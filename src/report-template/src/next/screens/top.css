@@ -99,23 +99,23 @@ button.otile:hover { background: var(--fill-2); }
 .hero .hero-note { margin-top: var(--s5); }
 
 /* Explore in Constellation: a small static preview card on the Dashboard */
-.cx-card { display: block; padding: var(--s5, 20px); text-decoration: none; color: inherit; margin: var(--s5) 0; transition: background var(--t-fast) var(--ease); }
-.cx-card:hover { background: var(--fill-1); }
+.cx-card { display: block; padding: var(--s5, 20px); }
 .cx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cx-head h3 { margin: 0; }
 .cx-go { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 560; color: var(--tint-strong); }
 .cx-go svg { width: 13px; height: 13px; }
-.cx-card .cx-live > p { margin: 6px 0 12px; }
-.cx-prev { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
-.cx-reg { padding: 10px 12px; border-radius: 14px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--hairline); display: grid; gap: 6px; }
+.cx-head { margin-bottom: 12px; }
+.cx-prev { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; }
+@media (max-width: 900px) { .cx-prev { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cx-reg { padding: 10px 12px; border-radius: 14px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--hairline); display: grid; grid-template-rows: auto 1fr; align-content: start; gap: 6px; min-width: 0; color: inherit; text-decoration: none; transition: background var(--t-fast) var(--ease); }
+.cx-reg:hover, .cx-reg:focus-visible { background: var(--fill-1); }
 .cx-rn { display: flex; align-items: center; gap: 7px; font-size: 12px; }
 .cx-rn svg { width: 14px; height: 14px; color: var(--tint-strong); flex: none; }
-.cx-rn b { font-weight: 600; letter-spacing: .02em; }
-.cx-mods { display: grid; gap: 3px; }
+.cx-rn b { font-weight: 600; letter-spacing: .02em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-mods { display: grid; gap: 3px; align-content: start; }
 .cx-m { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--label-2); min-width: 0; }
 .cx-m .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cx-m em { font-style: normal; color: var(--label-1); font-variant-numeric: tabular-nums; }
-.cx-m.more { color: var(--label-3); }
+.cx-m em { font-style: normal; color: var(--label-1); font-variant-numeric: tabular-nums; min-width: 4ch; text-align: right; }
 .cx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--label-4); flex: none; }
 .cx-print-note { display: none; margin: 0; font-size: 12px; color: var(--label-3); }
 .nav-item .cx-print-note { margin-left: auto; }
@@ -125,3 +125,27 @@ button.otile:hover { background: var(--fill-2); }
 .dash-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: stretch; }
 @media (max-width: 1100px) { .dash-trio { grid-template-columns: minmax(0, 1fr); } }
 .dash-trio .card-head { flex-wrap: nowrap; } .dash-trio .card-head > .btn { flex: none; white-space: nowrap; }
+
+/* Dashboard: one even gap between sections; Key Findings in the hero; count cards */
+.dash-stack { display: flex; flex-direction: column; gap: var(--s6); }
+.dash-stack > * { margin: 0; min-width: 0; }
+.kf-h { margin-top: var(--s2); }
+.kf { display: grid; gap: 2px; margin: var(--s2) 0 0 -8px; width: calc(100% + 8px); }
+.kf-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 7px 8px; border-radius: var(--r-control); font-size: var(--fs-subhead); line-height: 20px; transition: background var(--t-fast) var(--ease); }
+.kf-row:hover { background: var(--fill-2); }
+.kf-row .sevdot { margin-top: 6px; }
+.kf-t { display: grid; min-width: 0; } .kf-t > span { word-break: break-word; }
+.dash-counts { display: grid; gap: var(--s3); }
+.dash-counts { margin-top: var(--s10); } .dash-stack > .dash-counts { margin-top: 0; }
+.count-row { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s3); align-items: stretch; }
+@media (max-width: 1100px) { .count-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.count-card { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; padding: var(--s4) var(--s5); }
+.count-card .l { margin-top: 0; }
+.count-link { justify-self: start; }
+
+/* Scan Activity: the actions inside a zoomed window */
+.fp-win { margin-top: var(--s4); display: grid; gap: 2px; overflow-y: auto; }
+.fp-r { display: grid; grid-template-columns: 78px 150px minmax(0, 190px) minmax(0, 1fr); gap: var(--s3); align-items: baseline; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--r-control); font-size: var(--fs-subhead); }
+.fp-r:hover { background: var(--fill-2); } .fp-r > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fp-r > .fp-s { white-space: normal; overflow-wrap: anywhere; }
+.fp-more { justify-self: start; margin-top: var(--s2); }
+@media (max-width: 800px) { .fp-r { grid-template-columns: 70px minmax(0, 1fr); } .fp-r > :nth-child(2), .fp-r > :nth-child(3) { display: none; } }

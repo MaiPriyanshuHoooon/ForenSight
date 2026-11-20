@@ -1,0 +1,106 @@
+# Report Redesign Principles
+
+How to analyse and restructure any report screen or module so that an investigating officer anywhere in India can act on it quickly, whether or not that officer is technical. Learnt from the operator's walkthrough of the Dashboard (2026-11-20). Apply it to every module the operator names, without being told the individual changes. Wording rules live in `docs/WRITING-STANDARD.md`; this file covers what to show, where, and how it behaves.
+
+## 1. The reader and the goal
+
+- An investigating officer on scene. They may be technical or not, and they have no time to read.
+- Every element must answer a question that helps them act: what was found, where it is, how serious it is, and what was not checked.
+- Tone: like a tier-one commercial tool (Magnet OUTRIDER and AXIOM, Cellebrite). Short, specific, professional. No technical jargon, no long explanations, no describing the screen.
+- The goal of a redesign is to restructure the information: eliminate, merge, move, reword, and add intelligence. It is not to restyle.
+
+## 2. Rules
+
+1. **Specific, not generic.** Name the program, file, address, account or device that was found. A rule or category name is engine vocabulary and never the headline.
+   - Bad: "Program arrived and ran".
+   - Good: "Downloaded Program Was Run — p5tool (priyanshu)".
+2. **The engine keeps its rules, and the report translates them.** Backend keys and rule ids stay as they are. The front end maps them to plain, specific headings. It derives the display from stable keys (ids, linked findings, module ids), never by parsing prose. C# text is updated to the same words so the GUI and `facts.json` agree.
+3. **Plain names a non-technical officer understands, grounded in tier-one tools.**
+   - Vague category names fail: "Compromise", "Content of Interest", "Data Movement".
+   - Names that say what happened pass: "Malware and Unauthorised Access", "File Sharing and Transfer".
+4. **Delete, do not explain.** Remove:
+   - caveats ("A low score is not evidence of innocence")
+   - suggestions and recommended actions (unless the operator asks for them)
+   - control hints ("Select a kind to show or hide it")
+   - "at a glance" descriptions of what a card is
+   - rule mechanics ("Analysers do not count as independent sources")
+   - anything repeated elsewhere
+5. **Concise and complete.** Key information is never cut off with "…". Shorten the words instead, and let the line wrap.
+6. **Real module names everywhere.** Use the module display name shown in the sidebar, never an internal id (`crossplatform.browser`). This covers tooltips, the Scan Activity Log, sources, confidence, record drawers and charts. Check every new screen for it.
+7. **Show the finding, not a button to the finding.** If a button only reveals key facts (wallet address, server address, encryption state), show those facts on the card itself. Keep one or two navigation buttons at most, named after the screen they open.
+8. **Most important first.** Reasons come before mechanics, critical items before others, and the object before its context.
+9. **Every navigation lands visibly.**
+   - A link to another screen or section scrolls to the exact target and highlights it briefly (`landOn`).
+   - A panel opened from inside a panel has a Back button.
+   - If a link's target does not hold the information, link to the place that does.
+10. **Charts explain themselves.**
+    - Axes have titles and human units (clock time, not "1.7 min").
+    - Nothing draws outside the plot.
+    - Zoom works by drag, wheel or pinch, and resets on double-click. A zoomed view states its range and lists what happened in it.
+    - A legend click shows only that item; Shift-click combines items.
+    - Hover shows one short plain line and the real module name, never a paragraph.
+11. **Headline numbers are cards,** not a run-on line of text.
+12. **Spacing and alignment are consistent.**
+    - Sections have even gaps between them, and cards in a row have equal heights.
+    - Rows line up across cards, and every item is shown (no "+1 more" when there is room).
+    - Hover highlights the item under the pointer, not its whole container.
+13. **Fix the class.** One reported defect means sweeping every screen for the same defect.
+
+## 3. Procedure when the operator names a module or screen
+
+1. **See it.** Open it in the Windows, macOS and Linux reports (and the phone reports when asked). Screenshot every state: default, hover, click, panel, nested panel, zoom, filter, empty.
+2. **Interrogate every element** with these questions:
+   - What question does it answer for the officer?
+   - Is it specific?
+   - Would anyone miss it if it were deleted?
+   - Is it repeated elsewhere?
+   - Is it cut off?
+   - Does it show an id or jargon?
+   - Does every click land visibly, with a way back?
+   - Is the chart readable without explanation?
+3. **Classify each element:** Keep · Reword · Make Specific · Add Intelligence · Merge · Move · Delete.
+4. **Name things the tier-one way,** in plain words, and propose the names.
+5. **Present the redesign before building:**
+   - a table (element → change → why)
+   - a mockup built on a real reinjected payload
+   - the open questions
+
+   Wait for approval. The operator may correct any line.
+6. **Build:**
+   - The front end derives the display from keys; C# vocabulary is updated to match.
+   - Add tests for every display map (a tripwire against the C# ids).
+   - Reinject the three laptop payloads, screenshot every state, show the operator, then commit.
+
+## 4. Worked example — Dashboard (2026-11-20)
+
+| Element | Before | After | Rule |
+|---|---|---|---|
+| Triage Assessment card | Counts line, callout sentence, "Do not move funds" and "Review N correlated findings" buttons | Key Findings list with real objects (FileVault on /, wallet address, server address); Critical Findings button; How the Assessment Was Reached | 4, 7 |
+| Not examined | One sentence cut at 60 characters and "View Scan Coverage" | Short labels, complete; "Details" opens the panel at Not Examined, highlighted | 5, 9 |
+| Assessment areas | Compromise, Content of Interest, Data Movement | Malware and Unauthorised Access, Hash and Keyword Matches, File Sharing and Transfer | 3 |
+| Criteria | "Program arrived and ran", "Binary or command heuristic" | "Downloaded Program Was Run", "Attack-Pattern Command or Altered Program" | 1, 3 |
+| Reasons | "Anonymity tool ran, or Tor with bridges: bridge transports: obfs4, snowflake, Tor last wrote its state at …" | "Tor or Anonymity Tool Used — Bridges: obfs4, snowflake" | 1, 4 |
+| Panel | Recommended Actions, Also Noted, caveat, confidence sentence with module ids | Reasons first; areas; "Moderate · Browser Data, Document Text"; Not Examined; Back on nested views | 4, 6, 8, 9 |
+| Critical/Priority Findings card | A separate list on the Dashboard | Deleted; reached from the Triage Assessment card | 7 |
+| Evidence Map card | Whole card highlights on hover; "+1 more"; misaligned tiles; description line | Each tile its own link with its own hover; every module shown; aligned grid; no description | 4, 12 |
+| Scan Activity | Toggle legend, unreadable zoom, overflowing Running Total, unlabelled y-axis, paragraph tooltips, module ids | Solo/Shift legend, wheel zoom, clock axis, list of actions in the zoomed window, clipped plot, axis title, one-line tooltip with module name | 6, 10 |
+| Counts | One line of text | Six stat cards | 11 |
+
+Operator decisions on the Dashboard:
+- the legal-plain area names
+- the counts line removed
+- facts only on Key Findings rows, with no handling tags such as "Keep powered on"
+- a zoomed chart lists its actions
+
+## 5. Checklist for every agent brief
+
+Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
+
+- [ ] Specific objects shown, no generic rule names
+- [ ] No caveats, suggestions, control hints or descriptions
+- [ ] No "…" on key information
+- [ ] Module display names only
+- [ ] Every link lands with a highlight; nested panels have Back
+- [ ] Charts: axis titles, clip, wheel/drag zoom, solo legend, one-line tooltips, zoomed window lists its actions
+- [ ] Counts as cards; aligned, equal-height cards; item-level hover
+- [ ] The same defect class fixed on every screen

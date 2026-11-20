@@ -19,6 +19,7 @@ export const PATHS = {
     reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4 4v4.5h4.5"/>',
     expand: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
     chevron: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
+    chevL: '<path d="M15 5.5L8.5 12l6.5 6.5"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     doc: '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5A1.5 1.5 0 0 1 7.5 3.5z"/><path d="M14 3.5V8h4"/>',
     user: '<circle cx="12" cy="8.5" r="3.7"/><path d="M4.5 20c.8-3.7 3.7-5.5 7.5-5.5s6.7 1.8 7.5 5.5"/>',

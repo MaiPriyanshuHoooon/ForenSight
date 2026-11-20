@@ -27,6 +27,8 @@ you find:
 
 ### Reference docs — read these before re-deriving anything
 
+- `docs/REPORT-REDESIGN-PRINCIPLES.md` — **how to analyse and restructure any report screen** (learnt from the Dashboard review). Read it before any module redesign round; propose the redesign yourself.
+
 - `docs/FEATURES-LIVE-TRIAGE.md` and `docs/FEATURES-LAB-MODE.md` — the per-module reference: what each one reads, its algorithm, its per-OS behaviour, and its disclosed ceilings.
 - `docs/FEATURE-MATRIX.md` — the formal feature matrix and capability specification.
 - `docs/manual/` — installation, CLI reference, GUI guide, report guide, architecture, forensic soundness, validation, release packaging.
@@ -76,7 +78,7 @@ Forensic Relevance pass or measured against the parallel scheduler.
 | "About this artifact" brief | Every sub-artifact name the module emits needs an entry (`summary` / `shows` / `matters`, in plain language). Then rebuild `template.html`. | `src/report-template/src/modules/sub-artifact-briefs.json` |
 | Correlation projection | Every sub-artifact the module emits is either projected in `CorrelationTable.cs` (event kind, the person's act time, its time kind `exact`/`list`/`range`/`bound`, join keys with their `JoinKeys` normaliser) or listed there as not-an-act with a reason. The tripwire test fails on any `sub-artifact-briefs.json` key that is neither. | `docs/gateways/correlation-engine.md` §3.2, §3.8 |
 | Content identity | A module that reads, extracts, OCRs or YARA-scans file bodies takes the digest from `ContentIdentity` (`common/ContentIdentity.cs`, SHA-256 once per scan, `ReadOnlyOpen`) and reads one file per content; a byte-identical repeat is a light row, never a second extraction. Live Triage never hashes the walk. | `docs/PLAN-CONTENT-IDENTITY.md` |
-| Wording | Every user-facing string (report, C# footprint/finding/status text, GUI, CLI, manual) follows the writing standard: neutral third person, British/Indian spelling, glossary terms (artefact, artefact type, finding, Triage Assessment, Scan Activity Log), no intent attribution, banned-word list, Title Case labels, fixed empty/error/loading patterns, 3-part artefact descriptions. Machine-read footprint prefixes stay byte-identical. | `docs/WRITING-STANDARD.md` |
+| Wording | Every user-facing string (report, C# footprint/finding/status text, GUI, CLI, manual) follows the writing standard: neutral third person, British/Indian spelling, glossary terms (artefact, artefact type, finding, Triage Assessment, Scan Activity Log), no intent attribution, banned-word list, Title Case labels, fixed empty/error/loading patterns, 3-part artefact descriptions. Machine-read footprint prefixes stay byte-identical. Structure follows the redesign principles: specific objects, no caveats or hints, module display names, visible landing, Back in nested panels. | `docs/WRITING-STANDARD.md`, `docs/REPORT-REDESIGN-PRINCIPLES.md` |
 | Real-host verification | The gate below. | — |
 
 **When a new cross-cutting improvement lands:**

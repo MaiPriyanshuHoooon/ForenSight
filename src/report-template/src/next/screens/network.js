@@ -5,7 +5,7 @@ import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { cleanText } from "../shell/text.js";
-import { sheet, sevPill, sectionNav } from "../shell/kit.js";
+import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
 import { pageHead, empty, miniTable, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -84,6 +84,6 @@ export async function mount(host, app, { args = [] } = {}) {
 
   if (!sections.length) { host.append(el("div", { class: "card" }, empty("No network activity recorded."))); return {}; }
   host.append(sections.length >= 4 ? sectionNav(sections) : el("div", {}, sections.map((s) => { s.el.id = s.id; return s.el; })));
-  if (args[0]) setTimeout(() => document.getElementById(args[0])?.scrollIntoView(), 60);
+  if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
   return {};
 }

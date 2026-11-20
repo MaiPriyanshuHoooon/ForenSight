@@ -1,12 +1,13 @@
 // Scan Integrity: the evidentiary page. Metadata, hashes, modules run, settings and the Scan Activity Log with its full count.
-import { el, clear, S, ico, seg, vizCard, svgZoom, tipShow, tipHide, fmt } from "./evkit.js";
+import { el, clear, fmt } from "./evkit.js";
+import { tip } from "../shell/kit.js";
+import { footprintCard } from "../dash/charts.js";
 import { fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone } from "../../modules/dom.js";
 import { foldFootprint } from "../../modules/mac-volumes.js";
-import { countFootprintByKind, footprintElapsedMinutes, modulesRan } from "../../modules/data.js";
-import { moduleState, reasonText } from "../shell/names.js";
+import { countFootprintByKind, modulesRan, fpKindName, fpSummary } from "../../modules/data.js";
+import { moduleState, reasonText, moduleLabel } from "../shell/names.js";
 
-const KIND_LABEL = { CliChild: "Child Process", Elevation: "Elevation Used", TargetMount: "Target Mount", Network: "Network Access", Other: "Other Side Effect" };
-const kindName = (k) => (Object.hasOwn(KIND_LABEL, k) ? KIND_LABEL[k] : k);
+const kindName = fpKindName;
 const kv = (k, v) => el("div", { class: "kv" }, [el("span", { class: "k" }, k), el("span", { class: "v mono", style: "word-break:break-word;min-width:0" }, v ?? "—")]);
 const card = (title, kids, sub) => el("section", { class: "card" }, [el("div", { class: "card-head" }, [el("div", {}, [el("h3", {}, title), sub ? el("p", { class: "sub" }, sub) : null])]), ...[].concat(kids)]);
 const para = (t) => el("p", { class: "int-note" }, t);
@@ -38,7 +39,7 @@ function modulesCard(mods, app) {
   const state = (m) => [moduleState(m), m.NotRun || m.IncompleteReason ? "inert" : "on"];
   const detail = (m) => (m.NotRun ? (m.IncompleteReason ? reasonText(m) : "Not applicable on this host or not licensed.") : m.IncompleteReason ? reasonText(m) : m.IsAnalyzer ? "Analyser" : "");
   const hasDetail = mods.some((m) => detail(m)); // an all-empty Reason column is dropped
-  const rows = mods.map((m) => { const [t, c] = state(m); return el("tr", {}, [el("td", {}, [el("div", {}, m.DisplayName ?? m.Id), el("code", { class: "mono t-footnote c-3" }, m.Id)]), el("td", {}, el("span", { class: `state-pill ${c}` }, t)), hasDetail ? el("td", { class: "c-2", style: "word-break:break-word" }, detail(m)) : null]); });
+  const rows = mods.map((m) => { const [t, c] = state(m); return el("tr", {}, [el("td", {}, m.DisplayName ?? m.Id), el("td", {}, el("span", { class: `state-pill ${c}` }, t)), hasDetail ? el("td", { class: "c-2", style: "word-break:break-word" }, detail(m)) : null]); });
   return card("Modules", [para("Modules selected for this scan, with end state and reason. Results from a module that did not complete are partial."), el("div", { class: "cor-tscroll flat", style: "margin-top:var(--s3)" }, el("table", { class: "cor-tbl int-tbl" }, [el("thead", {}, el("tr", {}, ["Module", "State", ...(hasDetail ? ["Reason"] : [])].map((h) => el("th", {}, h)))), el("tbody", {}, rows)]))]);
 }
 
@@ -49,59 +50,25 @@ function settingsCard(meta) {
   return card("Scan Settings", [el("details", { class: "int-more" }, [el("summary", {}, "Each option is listed with its state, including Off. Read the full note."), para("Each collection option is listed with the state it was in, including Off. This table is not the full command line: the known-bad hashset sidecar (which reads and hashes matched file bodies) and search-index export with its key source are not recorded here. See the Scan Activity Log and the run's command line for those. An option that was Off was not attempted, so a missing result for it is not a negative finding. On (inert) means the option was requested but had no effect on this host or in this mode, for the reason in its row. Licence file paths and index passphrases are not listed.")]), el("div", { style: "margin-top:var(--s3)" }, body)]);
 }
 
-function charts(entries, meta) {
-  const start = Date.parse(meta.ScanStartUtc ?? entries[0]?.TimestampUtc), end = Date.parse(meta.ScanEndUtc ?? entries.at(-1)?.TimestampUtc ?? "") || start;
-  const mins = Math.max((end - start) / 60000, 0.5), el_ = footprintElapsedMinutes(entries, meta.ScanStartUtc ?? entries[0]?.TimestampUtc), counts = countFootprintByKind(entries).filter(([, n]) => n > 0);
-  let mode = "kind", z = null;
-  const sg = seg([{ key: "kind", label: "By Kind" }, { key: "cum", label: "Cumulative" }], "kind", (k) => { mode = k; draw(); }, "Scan activity view");
-  const c = vizCard({ title: "Scan Activity Timeline", sub: "Side effects recorded during the scan, by time and kind. Hover a mark for its entry.", bodyCls: "panable", ctrl: [sg.node], onZoom: (f) => z?.zoom(f), onReset: () => z?.reset(), onExpand: () => draw() });
-  function draw() {
-    clear(c.body);
-    if (!entries.length) { c.body.appendChild(el("p", { class: "tone-good t-subhead", style: "padding:var(--s4)" }, "No side effects recorded.")); return; }
-    const W = Math.max(560, (c.body.clientWidth || 900) - 8), L = 150, R = W - 20, kinds = counts.map(([k]) => k), rowH = 34, H = 40 + kinds.length * rowH + 30;
-    const x = (m) => L + (m / mins) * (R - L), svg = S("svg", { width: W, height: H, class: "ev-chart", role: "img", "aria-label": "Scan activity timeline" });
-    for (let i = 0; i <= 5; i++) { const m = (mins * i) / 5; svg.append(S("line", { class: "grd", x1: x(m), x2: x(m), y1: 12, y2: H - 28, stroke: "var(--hairline)" }), S("text", { x: x(m), y: H - 10, "text-anchor": "middle", fill: "var(--label-3)" }, `${m.toFixed(m < 10 ? 1 : 0)} min`)); }
-    if (mode === "kind") {
-      kinds.forEach((k, i) => {
-        const y = 30 + i * rowH, n = counts[i][1];
-        svg.append(S("text", { x: 0, y: y + 4, class: "lab", fill: "var(--label-2)" }, `${kindName(k)}`), S("text", { x: L - 10, y: y + 4, "text-anchor": "end", fill: "var(--label-3)" }, fmt(n)), S("line", { x1: L, x2: R, y1: y, y2: y, stroke: "var(--hairline)" }));
-        // ponytail: one mark per entry, capped at 600 per lane so a 12k-entry scan stays drawable; the log below lists every entry
-        el_.filter((e) => e.Kind === k).slice(0, 600).forEach((e) => { const d = S("circle", { cx: x(e.elapsedMinutes), cy: y, r: 3.6, fill: "var(--tint)", "fill-opacity": 0.55, "data-hit": "" }); d.addEventListener("pointermove", (ev) => tipShow(ev, kindName(e.Kind), [["When", fmtDateTimeUtc(e.TimestampUtc)], ["Module", e.ModuleId], ["Entry", String(e.Detail).slice(0, 160)]])); d.addEventListener("pointerleave", tipHide); svg.appendChild(d); });
-      });
-    } else {
-      const total = entries.length, y = (n) => H - 28 - (n / total) * (H - 56);
-      let d = `M${x(0)} ${y(0)}`; el_.forEach((e, i) => { d += `H${x(e.elapsedMinutes)}V${y(i + 1)}`; }); d += `H${R}`;
-      svg.append(S("path", { d, fill: "none", stroke: "var(--tint)", "stroke-width": 2 }), S("text", { x: 0, y: 20, class: "lab", fill: "var(--label-2)" }, `${fmt(total)} entries`));
-      const hit = S("rect", { x: L, y: 12, width: R - L, height: H - 40, fill: "transparent", "data-hit": "" });
-      hit.addEventListener("pointermove", (ev) => { const r = svg.getBoundingClientRect(), m = ((ev.clientX - r.left) * (W / r.width) - L) / (R - L) * mins; const n = el_.filter((e) => e.elapsedMinutes <= m).length; tipShow(ev, `${Math.max(0, m).toFixed(1)} min into the scan`, [["Entries so far", fmt(n)]]); });
-      hit.addEventListener("pointerleave", tipHide); svg.appendChild(hit);
-    }
-    svg.dataset.w = W; svg.dataset.h = H; svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    c.body.appendChild(svg); z = svgZoom(c.body, svg);
-  }
-  c.draw = draw;
-  return c;
-}
-
 function footprintLog(entries, total, os) {
   if (!entries.length) return card("Scan Activity Log", el("p", { class: "t-subhead" }, "No side effects recorded."));
   const summary = el("p", { class: "t-subhead c-3", "aria-live": "polite", style: "margin:var(--s2) 0" }), tbody = el("tbody");
   // Apple support-volume filler lines fold into one row whose cell lists every line verbatim
   const grouped = (g) => {
-    const first = g.group[0], list = el("div", { class: "fp-grp", hidden: "" }, g.group.map((e) => el("div", {}, [el("span", { class: "mono num" }, fmtDateTimeUtc(e.TimestampUtc)), ` ${e.ModuleId}: ${e.Detail}`])));
-    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(first.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(first.Kind)])), el("td", { class: "mono", style: "word-break:break-all" }, [...new Set(g.group.map((e) => e.ModuleId))].join(", ")), el("td", {}, [el("div", {}, `${g.mounts.length} Apple system volumes (no user data): ${g.group.length} log lines grouped. Select to list each one.`), list])]);
+    const first = g.group[0], list = el("div", { class: "fp-grp", hidden: "" }, g.group.map((e) => el("div", {}, [el("span", { class: "mono num" }, fmtDateTimeUtc(e.TimestampUtc)), ` ${moduleLabel(e.ModuleId)}: ${e.Detail}`])));
+    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(first.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(first.Kind)])), el("td", { style: "word-break:break-word" }, [...new Set(g.group.map((e) => moduleLabel(e.ModuleId)))].join(", ")), el("td", {}, [el("div", {}, `${g.mounts.length} Apple system volumes (no user data): ${g.group.length} log lines grouped. Select to list each one.`), list])]);
     const toggle = () => { list.hidden = !list.hidden; tr.setAttribute("aria-expanded", String(!list.hidden)); };
     tr.addEventListener("click", () => { if (!window.getSelection().toString()) toggle(); }); tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });
-    tr._s = g.group.map((e) => [fmtDateTimeUtc(e.TimestampUtc), kindName(e.Kind), e.ModuleId, e.Detail].join(" ")).join(" ").toLowerCase() + " apple system volumes";
+    tr._s = g.group.map((e) => [fmtDateTimeUtc(e.TimestampUtc), kindName(e.Kind), e.ModuleId, moduleLabel(e.ModuleId), e.Detail].join(" ")).join(" ").toLowerCase() + " apple system volumes";
     return tr;
   };
   const rows = foldFootprint(entries, os).map((x) => x.group ? grouped(x) : x.entry).map((e) => {
     if (e instanceof Node) return e;
-    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(e.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(e.Kind)])), el("td", { class: "mono", style: "word-break:break-all" }, e.ModuleId), el("td", { class: "fp-d", title: String(e.Detail).length > 120 ? String(e.Detail).slice(0, 600) : null }, e.Detail)]); // full text in the DOM; CSS ellipsis on screen, wrapped in print
+    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(e.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(e.Kind)])), el("td", { style: "word-break:break-word" }, moduleLabel(e.ModuleId)), el("td", { class: "fp-d" }, [el("span", { class: "fp-sum" }, fpSummary(e)), el("span", { class: "fp-full" }, e.Detail)])]); // the summary shows on screen; the full text stays in the DOM and prints
     let det = null;
-    const toggle = () => { if (window.getSelection().toString()) return; if (det) { det.remove(); det = null; tr.setAttribute("aria-expanded", "false"); return; } det = el("tr", { class: "fp-detail" }, el("td", { colspan: 4 }, el("dl", { class: "dl", style: "grid-template-columns:140px 1fr" }, [["Timestamp (UTC)", fmtDateTimeUtc(e.TimestampUtc)], ["Kind", kindName(e.Kind)], ["Module", e.ModuleId], ["Detail", e.Detail]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v ?? "—")])))); tr.after(det); tr.setAttribute("aria-expanded", "true"); };
+    const toggle = () => { if (window.getSelection().toString()) return; if (det) { det.remove(); det = null; tr.setAttribute("aria-expanded", "false"); return; } det = el("tr", { class: "fp-detail" }, el("td", { colspan: 4 }, el("dl", { class: "dl", style: "grid-template-columns:140px 1fr" }, [["Timestamp (UTC)", fmtDateTimeUtc(e.TimestampUtc)], ["Kind", kindName(e.Kind)], ["Module", moduleLabel(e.ModuleId)], ["Full Entry", e.Detail]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v ?? "—")])))); tr.after(det); tr.setAttribute("aria-expanded", "true"); };
     tr.addEventListener("click", toggle); tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });
-    tr._s = [fmtDateTimeUtc(e.TimestampUtc), kindName(e.Kind), e.ModuleId, e.Detail].join(" ").toLowerCase();
+    tr._s = [fmtDateTimeUtc(e.TimestampUtc), kindName(e.Kind), e.ModuleId, moduleLabel(e.ModuleId), e.Detail].join(" ").toLowerCase();
     return tr;
   });
   const apply = (q) => {
@@ -121,7 +88,7 @@ export function mount(host, app) {
   const mods = Array.isArray(meta.ModulesRunCollectors) ? meta.ModulesRunCollectors : Array.isArray(meta.ModulesRun) ? meta.ModulesRun : []; // the licensed collectors that ran, not the regrouped phone report groups
   clear(host);
   const elev = entries.filter((e) => e.Kind === "Elevation");
-  const tl = charts(entries, meta);
+  const tl = footprintCard(app);
   const countPhrase = total > entries.length ? `${fmt(total)} entries recorded, ${fmt(entries.length)} listed here. Where one entry repeats more than 50 times, its first and last occurrence are listed with one count-only line for the rest. footprint.json holds all ${fmt(total)}` : `${fmt(entries.length)} ${entries.length === 1 ? "entry" : "entries"} recorded`;
   const kinds = countFootprintByKind(entries);
   host.append(
@@ -131,11 +98,9 @@ export function mount(host, app) {
       card("Integrity Statement", para("This report was generated from a read-only scan with an in-memory working store. Data collection did not modify, create or delete any file, registry key or timestamp on the target system. Side effects of running the scan (child processes, elevation, network access) are listed in the Scan Activity Log.")),
       card("Elevation Notes", elev.length === 0 ? el("p", { class: "t-subhead" }, "No elevated privilege used.") : [para(`Elevated privilege applied to ${fmt(elev.length)} recorded ${elev.length === 1 ? "event" : "events"}, in scan order:`), el("ul", { style: "margin:var(--s3) 0 0;padding:0;list-style:none" }, elev.map((e) => el("li", { class: "t-subhead c-2", style: "padding:6px 0;border-top:1px solid var(--hairline)" }, [el("span", { class: "mono c-3", style: "margin-right:8px" }, fmtDateTimeUtc(e.TimestampUtc)), e.Detail])))]),
       card("Scan Activity by Kind", el("div", { class: "int-grid" }, [el("div", {}, kinds.map(([k, n]) => kv(kindName(k), fmt(n)))), el("div", {}, [kv("Entries in This Report", fmt(entries.length)), kv("Entries Recorded", fmt(total))])])),
-      tl.node,
+      tl,
       card("Side Effects of the Scan", para(`ForenSight does not write to, modify or delete anything on the target system, and does not change the access, modify or change timestamps of anything it reads. Running the scan can still leave operating-system traces outside its control, for example a Windows Prefetch entry or USBSTOR record from the media the scan ran from, or a helper process's own PID lifespan. Each one is logged below (${countPhrase}) with a timestamp, the responsible module and a plain-language explanation.`)),
       footprintLog(entries, total, meta.HostOs),
     ]));
-  requestAnimationFrame(() => tl.draw());
-  let t; const onr = () => { clearTimeout(t); t = setTimeout(() => tl.draw(), 120); }; window.addEventListener("resize", onr);
-  return { unmount() { window.removeEventListener("resize", onr); tipHide(); } };
+  return { unmount() { tip.hide(); } };
 }

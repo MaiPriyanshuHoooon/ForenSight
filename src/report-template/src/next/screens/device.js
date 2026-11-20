@@ -1,5 +1,6 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
+import { moduleLabel } from "../shell/names.js";
 import ForceGraph from "force-graph";
 import { ct, lbl, el, clear, S, ico, seg, pickChip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
@@ -349,7 +350,7 @@ function overview(host, app, facts, ds) {
   paint(null);
   Promise.resolve(app.verdict?.()).then((vf) => { if (vf) paint(parseVerdict(vf)); }).catch(() => {});
   // top findings, newest scoring first by severity
-  const top = sevd.filter((f) => TIER_RANK[severityTier(f)] >= 1).sort((a, b) => TIER_RANK[severityTier(b)] - TIER_RANK[severityTier(a)] || (dt(b) ?? 0) - (dt(a) ?? 0)).slice(0, 8), mod = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+  const top = sevd.filter((f) => TIER_RANK[severityTier(f)] >= 1).sort((a, b) => TIER_RANK[severityTier(b)] - TIER_RANK[severityTier(a)] || (dt(b) ?? 0) - (dt(a) ?? 0)).slice(0, 8), mod = { get: moduleLabel };
   const sect = (title, aside, body) => el("section", { class: "dz-pane dz-card", style: "margin-top:var(--s4)" }, [el("p", { class: "dz-sec" }, [title, aside ? el("small", {}, aside) : null]), body]);
   const rowOf = (f, cells) => el("tr", { class: "rw", tabindex: "0", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }), onKeydown: (e) => { if (e.key === "Enter") app.openRecord(f, { title: f.SubArtifact, siblings: [] }); } }, cells);
   const gist = (f) => ct(String(f.Fields?.title ?? f.Fields?.matchedValue ?? f.Fields?.name ?? f.Fields?.app ?? f.Fields?.path ?? f.Fields?.address ?? f.SubArtifact)).slice(0, 90);

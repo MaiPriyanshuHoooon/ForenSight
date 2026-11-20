@@ -4,7 +4,7 @@ import { flowCard } from "../dash/flow.js";
 import { GROUP_NAME } from "../../modules/correlation.js";
 import { SEV_NAME, SYSTEM_ACCT, base, hm, when, dkey, ms } from "../../modules/insight-kit.js";
 import { cleanText } from "../shell/text.js";
-import { sheet, tip } from "../shell/kit.js";
+import { sheet, tip, landOn } from "../shell/kit.js";
 import { icon, sv } from "../shell/icons.js";
 import { pageHead, sectionH, empty, card, seg, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { parseRange, buildModel, refTime, range, span, oneDate, weekdayDate, daysBetween, addDays, monthName, monthTotals, episodes, MONTH_LADDER_DAYS } from "./story-model.js";
@@ -66,7 +66,7 @@ export async function mount(host, app, { args = [] } = {}) {
 
   const fid = args[0] === "f" ? args[1] : args[0], hit = fid && !rng && !/^\d{4}-\d\d-\d\d$/.test(fid) ? M.dated.find((d) => d.f.id === fid)?.f ?? und.find((f) => f.id === fid) : null;
   if (hit) setTimeout(() => findingSheet(app, hit), 60);
-  else if (/^\d{4}-\d\d-\d\d$/.test(args[0] ?? "")) { const c = M.chapters.find((x) => args[0] >= x.a && args[0] <= x.b); if (c) { st.open.add(c.a); draw(); setTimeout(() => seq.querySelector(`[data-ch="${c.a}"]`)?.scrollIntoView({ block: "start" }), 60); } }
+  else if (/^\d{4}-\d\d-\d\d$/.test(args[0] ?? "")) { const c = M.chapters.find((x) => args[0] >= x.a && args[0] <= x.b); if (c) { st.open.add(c.a); draw(); setTimeout(() => landOn(seq.querySelector(`[data-ch="${c.a}"]`)), 60); } }
   return {};
 
   function strip() {

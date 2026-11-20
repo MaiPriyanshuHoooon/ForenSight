@@ -1,4 +1,5 @@
 // Correlation: findings grouped by what the person was doing; a row opens the finding sheet. Network graph and checks sit behind a toggle and a line.
+import { moduleLabel } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide } from "./evkit.js";
 import { parseFinding, checksLine, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { buildChain, timeOrder, verbOf, NO_TIME } from "../../modules/correlation-flow.js";
@@ -7,7 +8,7 @@ import { parseRules, NOT_EVALUABLE } from "../../modules/correlation-summary.js"
 import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount, ABSENT } from "../../modules/correlation-ui.js";
 import { fmtInstantUtc, fmtInstantZone, fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
-import { sheet, menu } from "../shell/kit.js";
+import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -45,7 +46,7 @@ function build(host, app, facts, routeId) {
   const byId = new Map(findings.map((f) => [f.id, f]));
   const activityFacts = mine.filter((f) => f.SubArtifact === "Activity Day");
   const coverage = mine.find((f) => f.SubArtifact === "Correlation Coverage") ?? null;
-  const moduleName = (id) => app.modules.find((m) => m.Id === id)?.DisplayName ?? id;
+  const moduleName = moduleLabel;
   const cited = new Map();
   for (const f of facts) { const refs = f.Fields?.finding_refs; if (!refs) continue; for (const r of String(refs).split(",")) { if (!cited.has(r)) cited.set(r, []); cited.get(r).push(f); } }
   const model = buildActivity(activityFacts);
@@ -127,7 +128,7 @@ function build(host, app, facts, routeId) {
   const headHost = el("div", {});
   const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more artefacts." : `${plural(findings.length, "correlated finding")}. Select one to see its steps.`)); };
   host.append(headHost, filtersHost, mainHost, allHost, checksHost);
-  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: () => {}, showFinding: (id) => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(id)}"]`); if (r) { expand(byId.get(id), r); r.scrollIntoView({ block: "center" }); } } };
+  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: () => {}, showFinding: (id) => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(id)}"]`); if (r) { expand(byId.get(id), r); landOn(r); } } };
   // one finding open at a time, in place under its row: flow strip first, graph on the switch
   let openId = null, openPanel = null;
   function collapse() { if (!openPanel) return; tipHide(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
@@ -243,5 +244,5 @@ function build(host, app, facts, routeId) {
   // a finding asked for as #/correlation/<id> (router args) or the older ?finding= form
   const want = routeId || new URLSearchParams(location.hash.split("?")[1] ?? "").get("finding");
   const w = want && byId.get(want);
-  if (w) requestAnimationFrame(() => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(want)}"]`); if (r) { expand(w, r); r.scrollIntoView({ block: "center" }); } });
+  if (w) requestAnimationFrame(() => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(want)}"]`); if (r) { expand(w, r); landOn(r); } });
 }

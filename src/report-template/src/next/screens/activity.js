@@ -2,7 +2,7 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { SYSTEM_ACCT, hm, dkey, dlabel, when, base } from "../../modules/insight-kit.js";
-import { sheet, vizTools, tip as tipKit, sectionNav, activityCalendar } from "../shell/kit.js";
+import { sheet, vizTools, tip as tipKit, sectionNav, activityCalendar, landOn } from "../shell/kit.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
 import { buildStory } from "../../modules/insight-story.js";
 import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
@@ -34,7 +34,7 @@ export async function mount(host, app, { args = [] } = {}) {
   const weekHost = el("div", {}), tlHost = el("div", {}), docHost = el("div", {}), usbHost = el("div", {}), cloudHost = el("div", {});
   const redraw = () => { S.limit = 30; week(); timeline(); docs(); usb(); calendar(); };
 
-  const eventSheet = (e) => sheet.open({ title: e.text, sub: `${e.kind}, ${when(e.t)}`, body: [kvRows([["When", when(e.t)], ["What", e.text], ["Account", e.acct || "Not recorded"]])] });
+  const eventSheet = (e) => sheet.push({ title: e.text, sub: `${e.kind}, ${when(e.t)}`, body: [kvRows([["When", when(e.t)], ["What", e.text], ["Account", e.acct || "Not recorded"]])] });
   function week() {
     const days = Array.from({ length: 7 }, (_, i) => dkey(P.ref - (6 - i) * DAY)), by = new Map(days.map((d) => [d, []]));
     P.events.filter((e) => okA(e.acct) && e.t <= P.ref).forEach((e) => by.get(dkey(e.t))?.push(e));
@@ -152,7 +152,7 @@ export async function mount(host, app, { args = [] } = {}) {
   ].filter(Boolean);
   host.append(el("div", { class: "filters" }, [chipRow(RANGES.map(([v, t]) => [v, t]), () => S.range, (v) => { S.range = v; redraw(); }), acctSel]), sectionNav(sections));
   redraw(); calendar();
-  if (args[0]) setTimeout(() => document.getElementById(args[0])?.scrollIntoView(), 60);
+  if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
   void SYSTEM_ACCT;
   return {};
 }

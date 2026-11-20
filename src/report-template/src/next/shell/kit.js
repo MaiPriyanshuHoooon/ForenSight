@@ -60,6 +60,7 @@ export function menu(anchor, items) {
 
 let cur = null;
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
+const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 function close(instant) {
   if (!cur) return;
   const { s, scrim, opener, onClose } = cur; cur = null; tip.hide();
@@ -67,23 +68,42 @@ function close(instant) {
   if (instant) return done();
   s.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 300);
 }
+// paints one view of the stack: header (with Back when deeper than one), body and foot
+function paint() {
+  const { s, stack } = cur, v = stack.at(-1), head = s.querySelector(".sheet-head"), body = s.querySelector(".sheet-body");
+  s.setAttribute("aria-label", v.label ?? v.title);
+  const back = stack.length > 1 ? el("button", { class: "btn sheet-back", "data-back": "", "aria-label": "Back", onClick: () => pop() }, [icon("chevL"), "Back"]) : null;
+  head.replaceChildren(...[el("div", { style: "flex:1;min-width:0" }, [back, el("h2", { class: "t-title3 sheet-title" }, ct(v.title)), v.sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, ct(v.sub)) : null]),
+    el("button", { class: "btn round", "data-close": "", "aria-label": "Close Details", onClick: () => close() }, icon("x"))]);
+  body.replaceChildren(...[].concat(v.body ?? []).filter(Boolean));
+  body.scrollTop = v.scroll ?? 0;
+  s.querySelector(".sheet-foot")?.remove();
+  if (v.foot) s.append(el("div", { class: "sheet-foot" }, v.foot));
+}
+function pop() {
+  if (!cur || cur.stack.length < 2) return;
+  cur.stack.pop(); paint(); (cur.s.querySelector("[data-back]") ?? cur.s.querySelector("[data-close]"))?.focus({ preventScroll: true });
+}
 /** Detail sheet: { label, title, sub, body: Node|Node[], foot: Node|Node[], onClose }. Esc, scrim and [data-close] close it; focus is trapped and restored. */
 function open({ label, title, sub, body, foot, onClose }) {
   close(true);
   const opener = document.activeElement, scrim = el("div", { class: "scrim" });
-  const s = el("aside", { class: "sheet pre anim", role: "dialog", "aria-modal": "true", "aria-label": label ?? title, tabindex: "-1" }, [
-    el("div", { class: "sheet-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "t-title3 sheet-title" }, ct(title)), sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, ct(sub)) : null]),
-      el("button", { class: "btn round", "data-close": "", "aria-label": "Close Details", onClick: () => close() }, icon("x"))]),
-    el("div", { class: "sheet-body" }, body),
-    foot ? el("div", { class: "sheet-foot" }, foot) : null,
-  ]);
+  const s = el("aside", { class: "sheet pre anim", role: "dialog", "aria-modal": "true", tabindex: "-1" }, [el("div", { class: "sheet-head" }), el("div", { class: "sheet-body" })]);
   document.body.append(scrim, s); document.body.classList.add("has-sheet");
-  cur = { s, scrim, opener, onClose };
+  cur = { s, scrim, opener, onClose, stack: [{ label, title, sub, body, foot }] };
+  paint();
   scrim.addEventListener("click", () => close());
   requestAnimationFrame(() => requestAnimationFrame(() => { s.classList.remove("pre"); scrim.classList.add("in"); s.querySelector("[data-close]").focus({ preventScroll: true }); }));
   return s;
 }
-export const sheet = { open, close };
+/** Opens a view above the current one (the previous view and its scroll are kept; the header shows Back). With no sheet open it behaves as open. */
+function push(spec) {
+  if (!cur) return open(spec);
+  const top = cur.stack.at(-1); top.scroll = cur.s.querySelector(".sheet-body").scrollTop;
+  cur.stack.push(spec); paint(); cur.s.querySelector("[data-back]")?.focus({ preventScroll: true });
+  return cur.s;
+}
+export const sheet = { open, push, close, back: pop, depth: () => cur?.stack.length ?? 0 };
 document.addEventListener("keydown", (e) => {
   if (!cur) return;
   if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -93,6 +113,15 @@ document.addEventListener("keydown", (e) => {
     if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
   }
 });
+
+/** Scrolls a deep-link target to the centre and tints it briefly (a fill that fades; a static fill under reduced motion). */
+export function landOn(node) {
+  if (!node) return;
+  const rm = reducedMotion();
+  node.scrollIntoView?.({ block: "center", behavior: rm ? "auto" : "smooth" });
+  node.classList.remove("landed"); void node.offsetWidth; node.classList.add("landed");
+  setTimeout(() => node.classList.remove("landed"), rm ? 1200 : 1600);
+}
 
 /** Severity pill. kind 'fde' (solid + lock) or 'ioc' (outlined + target) split Critical. */
 export function sevPill(tier, kind, text) {

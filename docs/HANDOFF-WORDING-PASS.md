@@ -14,6 +14,8 @@ wording pins, fixed in `ca9e7c1` (the 18 classes rerun: 261/261). `npm test` 169
 template (≈490 screenshots, 0 console errors) — outputs in `/Volumes/exFAT/ForenSight-runs/wording-check/final/`
 (`win/`, `mac/`, `linuxd/`, `ip/`, `and/`; driver in `driver/`).
 
+**Module round progress:** Dashboard redesign round in progress (2026-11-20) per `docs/REPORT-REDESIGN-PRINCIPLES.md` and the plan `~/.claude/plans/read-claude-md-then-docs-writing-standar-functional-ladybug.md`. For later modules, analyse the named module and propose the redesign yourself (principles §3).
+
 **Left, in order (operator, 2026-11-20):**
 1. **Module-by-module simplification round — FIRST.** The operator will name, one module or screen at a
    time, what to simplify (wording, removing clutter, plainer terms). Wait for each instruction; change only
@@ -103,6 +105,8 @@ The mockups (`reports/wording-mockups/`) were reviewed. The operator's direction
 2. **Flow strip:** steps are numbered in time order (undated last, "No time recorded"), and each connector carries its link label ("same account name", "same file", "same hash"). Same size and place.
 3. **Plain step wording** on the Dashboard, Correlated Findings, Flow strip and Timeline: use the rule's step name instead of the artefact-type name.
 4. **Inside a card:** each point appears once; long paragraphs become one short sentence.
+
+5. **Dashboard redesign (operator, 2026-11-20, supersedes item 1):** the top-action button and "Review N correlated findings" are removed; the card shows Key Findings (facts only), a Critical Findings button and How the Assessment Was Reached. The counts line and callout go. The Critical/Priority Findings card is deleted. The footline becomes six stat cards. New area and criterion names are in `docs/REPORT-REDESIGN-PRINCIPLES.md` and the plan.
 
 Accepted points from the mockup review:
 - Lab module display names follow "X (Lab)" (C2).

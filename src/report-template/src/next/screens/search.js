@@ -1,4 +1,5 @@
 // Search: one term across every collected artefact (metadata only), smart match with listed expansions, module scope, suggestions.
+import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABEL } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
@@ -56,7 +57,7 @@ export function mount(host, app, opts = {}) {
     clear(host);
     const facts = all;
     const blob = blobFor;
-    const names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+    const names = { get: moduleLabel };
     const counts = new Map(); for (const f of facts) if (f.ModuleId !== "analyzers.correlation") counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artefacts", "aria-label": "Search all artefacts", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart Match", onChange: () => run() });

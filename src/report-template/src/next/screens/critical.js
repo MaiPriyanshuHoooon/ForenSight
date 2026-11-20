@@ -1,4 +1,5 @@
 // Critical Findings: every High or Critical finding. Critical splits into encryption (solid pill, lock) and live indicator (outlined, target).
+import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl, sevPill } from "./evkit.js";
 import "./dossier.css";
 import { severityTier } from "../../modules/theme.js";
@@ -90,7 +91,7 @@ export function mount(host, app) {
   app.allFacts().then((facts) => { if (alive) build(facts); });
   function build(facts) {
     clear(host);
-    const hits = facts.filter((f) => TIERS[severityTier(f)] >= 2), names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+    const hits = facts.filter((f) => TIERS[severityTier(f)] >= 2), names = { get: moduleLabel };
     const headR = el("div", { class: "flex gap2", style: "align-items:center" }), galHost = el("div", { class: "no-print", hidden: true }), listWrap = el("div", {});
     host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, el("h1", {}, "Critical Findings")), headR]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }

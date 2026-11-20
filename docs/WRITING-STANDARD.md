@@ -53,8 +53,7 @@ Use instead: records, shows an entry for, matches, lists, contains, was recorded
 | The scan's own side-effect record | **Scan Activity Log** | footprint, footprint log, disclosure log |
 | What the scan reached and did not reach | **Scan Coverage** | what the tool did, what was searched |
 | The SEIZE / REVIEW ON SCENE / LOW PRIORITY card | **Triage Assessment** | verdict, triage verdict |
-| Its five scored areas | **assessment areas** | lenses |
-| Next steps on scene | **Recommended Actions** | order of work |
+| Its five scored areas | **assessment areas**: Malware and Unauthorised Access, Anti-Forensics, File Sharing and Transfer, Money and Cryptocurrency, Hash and Keyword Matches | lenses, Compromise, Content of Interest, Data Movement |
 | The level of a finding | **severity**: Low, Medium, High, Critical | tier (in prose) |
 | How well a finding is validated | **confidence** | — |
 | A correlation or scoring rule | **rule** (ID + plain name: "COR-ACCTABUSE-01 Account Abuse") | playbook |
@@ -121,7 +120,7 @@ When one point appears in two places, keep the better place and delete the other
 
 ## 7. Constraints on rewriting
 
-- **Layout is frozen (operator, 2026-11-20).** Card positions, card sizes, the large SEIZE card and the large keywords stay exactly as they are; this standard changes words, not layout. Repeats and filler inside a card are deleted, and long paragraphs shrink to one short sentence. The only approved structural changes are listed in `docs/HANDOFF-WORDING-PASS.md` §3.
+- **Layout is frozen (operator, 2026-11-20).** Card positions, card sizes, the large SEIZE card and the large keywords stay exactly as they are; this standard changes words, not layout. Repeats and filler inside a card are deleted, and long paragraphs shrink to one short sentence. The only approved structural changes are listed in `docs/HANDOFF-WORDING-PASS.md` §3, plus any module the operator names for a redesign round, which follows `docs/REPORT-REDESIGN-PRINCIPLES.md`.
 - **Plain wording on findings screens.** On the Dashboard, Correlated Findings, Flow strip and Timeline, a step says what happened in plain words: the rule's step name ("Account created", "Signed in", "Program ran", "Set to start automatically"), not the artefact-type name ("Account Changes", "Logon Events"). The sidebar and artefact pages keep the standard artefact-type names examiners search for (Prefetch, ShellBags, UserAssist).
 - **Tone reference.** Write the way a commercial triage product presents findings: short labels, one-line facts, no explanation an investigator does not need to act. Prefer common words ("move funds", not "transact").
 

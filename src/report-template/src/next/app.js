@@ -6,6 +6,7 @@ import { readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromS
 import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
 import { CORRELATION_MODULE } from "../modules/correlation.js";
 import { isPhoneReport } from "../modules/phone.js";
+import { setModuleNames, moduleLabel } from "./shell/names.js";
 import { MERGED_HIT_SUBS, mergeHits, galleryTiles } from "./screens/gallery-model.js";
 
 // B owns views/drawer.js; load it on demand so a missing file cannot break the build.
@@ -44,6 +45,7 @@ export async function createApp(shell, hooks = {}) {
   for (const [sub, b] of rawIndex.get("analyzers.keywordhash") ?? []) if (MERGED_HIT_SUBS.has(sub)) b.rawHits = true;
   const modules = resolveModules(meta, rawIndex);
   const shown = modules.filter((m) => m.Id !== CORRELATION_MODULE);
+  setModuleNames(modules);
   const summary = summarizeIndex(rawIndex, index, shown);
 
   const grouping = new Map();
@@ -77,7 +79,7 @@ export async function createApp(shell, hooks = {}) {
     },
     // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
     pictures() {
-      return (pics ??= app.allFacts().then((fs) => galleryTiles(fs, (id) => modules.find((m) => m.Id === id)?.DisplayName ?? id)));
+      return (pics ??= app.allFacts().then((fs) => galleryTiles(fs, moduleLabel)));
     },
     // verbatim like main's loadPayload: every island including the Triage Verdict
     async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },

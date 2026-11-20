@@ -23,3 +23,10 @@ export function reasonText(m) {
 }
 /** "Not run: reason", "Not run: included in X" or "Completed with errors: reason" in one line. */
 export const stateLine = (m) => (isSuperseded(m) ? `Not run: ${reasonText(m).replace(/^./, (x) => x.toLowerCase())}` : `${moduleState(m)}: ${reasonText(m)}`);
+
+const NAMES = new Map();
+const EXTRA = { licensing: "Licence Check", report: "Report", "report.thumbnails": "Report Thumbnails", "analyzers.correlation": "Correlation" };
+/** Fills the module display names once, from app.modules, at app start. */
+export const setModuleNames = (mods) => { for (const m of mods ?? []) if (m?.Id) NAMES.set(m.Id, m.DisplayName ?? m.Id); };
+/** The display name for a module id, a fixed name for the non-module ids, else the id itself. */
+export const moduleLabel = (id) => NAMES.get(id) ?? EXTRA[id] ?? String(id ?? "");

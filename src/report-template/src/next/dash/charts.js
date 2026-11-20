@@ -1,8 +1,9 @@
 // Dashboard charts as themed SVG: ranked bars (+donut), severity mix, footprint timeline. Every card has zoom, reset and expand; hover tips; clicks open details.
-import { el, fmtN } from "../../modules/dom.js";
-import { footprintElapsedMinutes, footprintCumulative } from "../../modules/data.js";
+import { el, fmtN, fmtInstant, displayZoneName, isZoneTimeDisplay } from "../../modules/dom.js";
+import { footprintElapsedMinutes, footprintCumulative, fpKindName, fpSummary } from "../../modules/data.js";
 import { icon, sv } from "../shell/icons.js";
-import { tip, vizTools } from "../shell/kit.js";
+import { tip, vizTools, sheet } from "../shell/kit.js";
+import { moduleLabel } from "../shell/names.js";
 import { cleanText } from "../shell/text.js";
 
 let uid = 0;
@@ -41,7 +42,7 @@ export function vizCard({ title, sub, extra, onZoom, onReset, onExpand, legend, 
     tools.exp.setAttribute("aria-label", on ? "Close Expanded View" : "Expand");
     onExpand?.(on);
   }
-  return { card, body, tools, setSub: (t) => { subEl.textContent = t; }, isExpanded: () => expanded };
+  return { card, body, tools, subEl, setSub: (t) => { subEl.textContent = t; }, isExpanded: () => expanded };
 }
 
 const num = (n) => fmtN(n);
@@ -130,8 +131,8 @@ export function rankedBarsCard(app, { title, sub, rows, empty, hier = false, def
     return svg;
   };
   tip.bind(vc.body, "[data-i],[data-m]", (t) => {
-    if (t.dataset.m != null) { const k = mods()[+t.dataset.m]; const v = rows.filter((r) => (r.module ?? "") === k).reduce((a, r) => a + r.value, 0); return { title: k || "Module", rows: [["Artefacts", num(v)], ["Share of Total", `${((v / (total || 1)) * 100).toFixed(1)}%`]] }; }
-    const r = rows[+t.dataset.i]; return r && { title: r.label, rows: [["Artefacts Collected", num(r.value)], ...(r.shown != null && r.shown < r.value ? [["In This Report", num(r.shown)]] : []), ["Share of Total", `${((r.value / (total || 1)) * 100).toFixed(1)}%`], ...(r.module ? [["Module", r.module]] : [])], note: r.route ? "Click to open" : r.note };
+    if (t.dataset.m != null) { const k = mods()[+t.dataset.m]; const v = rows.filter((r) => (r.module ?? "") === k).reduce((a, r) => a + r.value, 0); return { title: k ? moduleLabel(k) : "Module", rows: [["Artefacts", num(v)], ["Share of Total", `${((v / (total || 1)) * 100).toFixed(1)}%`]] }; }
+    const r = rows[+t.dataset.i]; return r && { title: r.label, rows: [["Artefacts Collected", num(r.value)], ...(r.shown != null && r.shown < r.value ? [["In This Report", num(r.shown)]] : []), ["Share of Total", `${((r.value / (total || 1)) * 100).toFixed(1)}%`], ...(r.module ? [["Module", moduleLabel(r.module)]] : [])], note: r.route ? "Click to open" : r.note };
   });
   scaleSeg.hidden = false;
   requestAnimationFrame(draw);
@@ -197,8 +198,8 @@ export function severityCard(app, { byModule, overall, refine }) {
 }
 const hatchDefs = (id) => sv("defs", {}, sv("pattern", { id: `hatch${id}`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, [sv("rect", { width: 6, height: 6, fill: "var(--sev-critical-fill)" }), sv("rect", { width: 3, height: 6, fill: "var(--sev-critical)" })]));
 
-// each footprint kind has its own mark and theme colour (--cat-N in shell.css); the legend toggles a kind
-const KINDS = [["CliChild", "Child Process", "circle", "--cat-1"], ["Elevation", "Elevation", "diamond", "--cat-2"], ["TargetMount", "Target Mount", "square", "--cat-3"], ["Network", "Network", "tri", "--cat-4"], ["Other", "Other", "ring", "--cat-5"]];
+// each footprint kind has its own mark and theme colour (--cat-N in shell.css); the legend shows one kind or several
+const KINDS = [["CliChild", "circle", "--cat-1"], ["Elevation", "diamond", "--cat-2"], ["TargetMount", "square", "--cat-3"], ["Network", "tri", "--cat-4"], ["Other", "ring", "--cat-5"]];
 const mark = (shape, x, y, s, color, extra) => {
   const a = { ...extra, fill: color, "fill-opacity": ".85" };
   if (shape === "diamond") return sv("rect", { ...a, x: x - s, y: y - s, width: s * 2, height: s * 2, transform: `rotate(45 ${x} ${y})`, rx: 2 });
@@ -209,49 +210,72 @@ const mark = (shape, x, y, s, color, extra) => {
 };
 const legendMark = (shape, color) => { const svg = sv("svg", { viewBox: "0 0 14 14", style: "width:14px;height:14px;display:inline-block" }, [mark(shape, 7, 7, 4.5, color, {})]); return svg; };
 
-/** Footprint timeline: every logged action on a lane per kind (or the running total), drag to zoom a span; legend items toggle a kind. */
+/** The wall-clock HH:MM:SS of an epoch in the report's display zone. */
+const clockOf = (ms) => /\d\d:\d\d:\d\d/.exec(fmtInstant(new Date(ms).toISOString()))?.[0] ?? "";
+
+/** Scan Activity: every logged action on a lane per kind (or the running total). Drag selects a window, the wheel or pinch zooms around the cursor, a double-click resets;
+ * the legend shows one kind (Shift, Cmd or Ctrl adds or removes kinds); a zoomed window lists its actions underneath. */
 export function footprintCard(app) {
-  const meta = app.meta, entries = footprintElapsedMinutes(app.footprint, meta.ScanStartUtc);
+  const meta = app.meta, entries = footprintElapsedMinutes(app.footprint, meta.ScanStartUtc), id = ++uid;
+  const startMs = Number.isFinite(Date.parse(meta.ScanStartUtc)) ? Date.parse(meta.ScanStartUtc) : Date.parse(app.footprint[0]?.TimestampUtc);
   const dur = Math.max(0.5, (Date.parse(meta.ScanEndUtc) - Date.parse(meta.ScanStartUtc)) / 60000 || Math.max(0.5, ...entries.map((e) => e.elapsedMinutes)));
-  let a = 0, b = dur, mode = "lanes"; const off = new Set();
+  let a = 0, b = dur, mode = "lanes", listAll = false, pend = false; const present = KINDS.filter(([k]) => entries.some((e) => e.Kind === k)).map(([k]) => k); let shown = new Set(present);
   const seg = el("div", { class: "seg", role: "group", "aria-label": "Chart type" }, [["lanes", "By Kind"], ["total", "Running Total"]].map(([k, t]) => el("button", { type: "button", "aria-pressed": String(k === mode), onClick: (e) => { mode = k; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === e.currentTarget))); draw(); } }, t)));
-  const zoom = (f) => { const c = (a + b) / 2, half = Math.max(dur / 200, ((b - a) * f) / 2); a = Math.max(0, c - half); b = Math.min(dur, c + half); if (b - a >= dur * 0.98) { a = 0; b = dur; } draw(); };
-  const legend = el("div", { class: "legend", style: "margin-top:14px" });
-  const vc = vizCard({ title: "Scan Activity", sub: "", extra: seg, onZoom: (d) => zoom(d > 0 ? 0.5 : 2), onReset: () => { a = 0; b = dur; off.clear(); draw(); }, onExpand: () => draw() });
-  vc.card.appendChild(legend);
+  const zoomed = () => !(a === 0 && b === dur);
+  const setWin = (na, nb) => { na = Math.max(0, na); nb = Math.min(dur, nb); if (nb - na >= dur * 0.98) { na = 0; nb = dur; } a = na; b = nb; listAll = false; };
+  const zoomAt = (c, f) => setWin(c - (c - a) * f, c + (b - c) * f);
+  const reset = () => { setWin(0, dur); shown = new Set(present); draw(); };
+  const legend = el("div", { class: "legend", style: "margin-top:14px" }), win = el("div", { class: "fp-win", hidden: "" });
+  const vc = vizCard({ title: "Scan Activity", sub: "", extra: seg, onZoom: (d) => { zoomAt((a + b) / 2, d > 0 ? 0.5 : 2); draw(); }, onReset: reset, onExpand: () => draw() });
+  vc.card.append(legend, win);
   if (!entries.length) { vc.body.appendChild(el("p", { class: "empty-state" }, "No scan activity recorded.")); vc.tools.node.hidden = seg.hidden = true; return vc.card; }
   const color = (c) => `var(${c})`, counts = new Map(KINDS.map(([k]) => [k, entries.filter((e) => e.Kind === k).length]));
-  const drawLegend = () => legend.replaceChildren(...KINDS.filter(([k]) => counts.get(k)).map(([k, t, shape, c]) => el("button", { type: "button", class: "chip", "aria-pressed": String(!off.has(k)), title: `${off.has(k) ? "Show" : "Hide"} ${t}`, onClick: () => { off.has(k) ? off.delete(k) : off.add(k); draw(); } }, [legendMark(shape, color(c)), t, el("span", { class: "num c-3" }, num(counts.get(k)))])), el("span", { class: "c-3 t-subhead" }, "Select a kind to show or hide it. Drag across the chart to zoom."));
-  const cum = footprintCumulative(entries);
+  const pick = (k, multi) => { if (multi) { shown.has(k) ? shown.delete(k) : shown.add(k); if (!shown.size) shown = new Set(present); } else shown = shown.size === 1 && shown.has(k) ? new Set(present) : new Set([k]); draw(); };
+  const drawLegend = () => legend.replaceChildren(...KINDS.filter(([k]) => counts.get(k)).map(([k, shape, c]) => el("button", { type: "button", class: "chip", "aria-pressed": String(shown.has(k)), title: `Show only ${fpKindName(k)}`, onClick: (e) => pick(k, e.shiftKey || e.metaKey || e.ctrlKey) }, [legendMark(shape, color(c)), fpKindName(k), el("span", { class: "num c-3" }, num(counts.get(k)))])));
+  const openEntry = (e) => sheet.open({ title: fpSummary(e), sub: `${fpKindName(e.Kind)} \u00b7 ${clockOf(Date.parse(e.TimestampUtc))}`, body: el("dl", { class: "dl", style: "grid-template-columns:110px 1fr" }, [["Time", fmtInstant(e.TimestampUtc)], ["Kind", fpKindName(e.Kind)], ["Module", moduleLabel(e.ModuleId)], ["Full Entry", e.Detail]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", { style: "text-align:left;word-break:break-word" }, v ?? "")])) });
+  const drawWin = (list) => {
+    win.hidden = !zoomed(); if (win.hidden) return win.replaceChildren();
+    win.style.maxHeight = listAll ? "360px" : "none"; const n = list.length, CAP = 500, rows = list.slice(0, listAll ? CAP : 8);
+    win.replaceChildren(...[...rows.map((e) => el("button", { type: "button", class: "fp-r", onClick: () => openEntry(e) }, [el("span", { class: "num c-3" }, clockOf(Date.parse(e.TimestampUtc))), el("span", { class: "c-2" }, fpKindName(e.Kind)), el("span", { class: "c-2" }, moduleLabel(e.ModuleId)), el("span", { class: "fp-s" }, fpSummary(e))])),
+      n > 8 ? el("button", { type: "button", class: "btn ghost fp-more", onClick: () => { listAll = !listAll; drawWin(list); } }, listAll ? "Show Fewer" : `Show All ${num(n)}`) : null,
+      listAll && n > CAP ? el("p", { class: "t-subhead c-3", style: "margin:6px 0 0" }, `Showing the first ${num(CAP)} of ${num(n)}. Zoom in to narrow the window.`) : null].filter(Boolean));
+  };
   let svgEl = null, W = 1000, sx = null;
   function draw() {
     W = vc.body.clientWidth || W; drawLegend();
-    const L = mode === "lanes" ? 108 : 40, T = 10, B = 30, rowH = 34, H = mode === "lanes" ? KINDS.length * rowH + T + B : (vc.isExpanded() ? 380 : 230);
-    const X = (m) => L + ((m - a) / (b - a)) * (W - L - 14);
-    const kids = [];
-    for (let i = 0; i <= 5; i++) { const m = a + ((b - a) * i) / 5, x = X(m); kids.push(sv("line", { class: "grid-line", x1: x, x2: x, y1: T, y2: H - B }), sv("text", { x, y: H - 10, "text-anchor": "middle" }, `${m.toFixed(m < 10 ? 1 : 0)} min`)); }
-    const vis = entries.filter((e) => e.elapsedMinutes >= a && e.elapsedMinutes <= b && !off.has(e.Kind));
-    if (mode === "lanes") {
-      KINDS.forEach(([k, t, , c], i) => kids.push(sv("text", { x: L - 12, y: T + i * rowH + rowH / 2 + 4, "text-anchor": "end", style: `fill:${off.has(k) ? "var(--label-4)" : "var(--label-2)"};font-size:12px` }, t), sv("line", { class: "grid-line", x1: L, x2: W - 14, y1: T + (i + 1) * rowH, y2: T + (i + 1) * rowH })));
-      for (const e of vis) { const i = Math.max(0, KINDS.findIndex(([k]) => k === e.Kind)); kids.push(mark(KINDS[i][2], X(e.elapsedMinutes), T + i * rowH + rowH / 2, 5, color(KINDS[i][3]), { tabindex: "0", "data-e": String(entries.indexOf(e)), style: "cursor:pointer" })); }
-      vc.setSub(`${fmtN(vis.length)} of ${fmtN(entries.length)} actions in view, ${a.toFixed(1)} to ${b.toFixed(1)} minutes into the scan.`);
+    const lanes = mode === "lanes", L = lanes ? 132 : 64, T = 10, B = 46, rowH = 34, H = lanes ? KINDS.length * rowH + T + B : (vc.isExpanded() ? 380 : 250), R = W - 14, z = zoomed();
+    const X = (m) => L + ((m - a) / (b - a)) * (R - L), clip = `fpclip${id}`;
+    const ent = entries.filter((e) => shown.has(e.Kind)), vis = ent.filter((e) => e.elapsedMinutes >= a && e.elapsedMinutes <= b);
+    const kids = [sv("defs", {}, sv("clipPath", { id: clip }, sv("rect", { x: L - 8, y: T, width: R - L + 16, height: H - B - T })))];
+    for (let i = 0; i <= 5; i++) { const m = a + ((b - a) * i) / 5, x = X(m); kids.push(sv("line", { class: "grid-line", x1: x, x2: x, y1: T, y2: H - B }), sv("text", { x, y: H - B + 16, "text-anchor": "middle" }, z ? clockOf(startMs + m * 60000) : `${m.toFixed(m < 10 ? 1 : 0)} min`)); }
+    kids.push(sv("text", { x: (L + R) / 2, y: H - 6, "text-anchor": "middle", style: "fill:var(--label-2)" }, z ? `Clock Time (${isZoneTimeDisplay() ? displayZoneName() : "UTC"})` : "Minutes Into the Scan"));
+    const plot = [];
+    if (lanes) {
+      KINDS.forEach(([k], i) => kids.push(sv("text", { x: L - 12, y: T + i * rowH + rowH / 2 + 4, "text-anchor": "end", style: `fill:${shown.has(k) ? "var(--label-2)" : "var(--label-4)"};font-size:12px` }, fpKindName(k)), sv("line", { class: "grid-line", x1: L, x2: R, y1: T + (i + 1) * rowH, y2: T + (i + 1) * rowH })));
+      for (const e of vis) { const i = Math.max(0, KINDS.findIndex(([k]) => k === e.Kind)); plot.push(mark(KINDS[i][1], X(e.elapsedMinutes), T + i * rowH + rowH / 2, 5, color(KINDS[i][2]), { tabindex: "0", "data-e": String(entries.indexOf(e)), style: "cursor:pointer" })); }
     } else {
-      const top = entries.length, Y = (v) => T + (H - B - T) * (1 - v / top);
-      for (let i = 0; i <= 4; i++) { const v = Math.round((top * i) / 4); kids.push(sv("line", { class: "grid-line", x1: L, x2: W - 14, y1: Y(v), y2: Y(v) }), sv("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, num(v))); }
-      let d = `M${X(cum[0].x)} ${Y(0)}`; cum.forEach((p) => { d += `H${X(p.x)}V${Y(p.y)}`; }); d += `H${X(b)}`;
-      kids.push(sv("path", { d, fill: "none", stroke: "var(--tint)", "stroke-width": 2, "stroke-linejoin": "round" }));
-      vc.setSub(`${fmtN(entries.length)} actions logged over ${dur.toFixed(1)} minutes.`);
+      const top = Math.max(1, ent.length), Y = (v) => T + (H - B - T) * (1 - v / top), cum = footprintCumulative(ent);
+      for (let i = 0; i <= 4; i++) { const v = Math.round((top * i) / 4); kids.push(sv("line", { class: "grid-line", x1: L, x2: R, y1: Y(v), y2: Y(v) }), sv("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, num(v))); }
+      kids.push(sv("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${(T + H - B) / 2})`, style: "fill:var(--label-2)" }, "Actions Logged (Running Total)"));
+      let before = 0; for (const p of cum) { if (p.x < a) before = p.y; else break; }
+      let d = `M${X(a)} ${Y(before)}`; for (const p of cum) if (p.x >= a && p.x <= b) d += `H${X(p.x)}V${Y(p.y)}`; d += `H${X(b)}`;
+      plot.push(sv("path", { d, fill: "none", stroke: "var(--tint)", "stroke-width": 2, "stroke-linejoin": "round" }));
     }
-    kids.push(sv("rect", { class: "sel-rect", y: T, height: H - B - T, width: 0, rx: 4 }));
+    kids.push(sv("g", { "clip-path": `url(#${clip})` }, [...plot, sv("rect", { class: "sel-rect", y: T, height: H - B - T, width: 0, rx: 4 })]));
     svgEl = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": "Scan activity over time" }, kids);
     vc.body.replaceChildren(svgEl);
-    vc.tools.zin.disabled = b - a < dur / 150; vc.tools.zout.disabled = vc.tools.reset.disabled = a === 0 && b === dur && !off.size;
-    const at = (ev) => { const r = svgEl.getBoundingClientRect(); return a + ((((ev.clientX - r.left) / r.width) * W - L) / (W - L - 14)) * (b - a); };
-    svgEl.addEventListener("pointerdown", (ev) => { sx = at(ev); svgEl.setPointerCapture(ev.pointerId); });
-    svgEl.addEventListener("pointermove", (ev) => { if (sx == null) return; const s = svgEl.querySelector(".sel-rect"), x0 = X(Math.min(sx, at(ev))), x1 = X(Math.max(sx, at(ev))); s.setAttribute("x", x0); s.setAttribute("width", Math.max(0, x1 - x0)); tip.hide(); });
-    svgEl.addEventListener("pointerup", (ev) => { if (sx == null) return; const e0 = Math.max(0, Math.min(sx, at(ev))), e1 = Math.min(dur, Math.max(sx, at(ev))); sx = null; if (e1 - e0 > dur / 300) { a = e0; b = e1; } draw(); });
+    if (z) { vc.subEl.replaceChildren(`${clockOf(startMs + a * 60000)} to ${clockOf(startMs + b * 60000)} \u00b7 ${num(vis.length)} ${vis.length === 1 ? "action" : "actions"} \u00b7 `, el("button", { type: "button", class: "link", onClick: reset }, "Reset")); }
+    else vc.setSub(`${num(ent.length)} ${ent.length === 1 ? "action" : "actions"} logged over ${dur.toFixed(1)} minutes.`);
+    drawWin(vis);
+    vc.tools.zin.disabled = b - a < dur / 150; vc.tools.zout.disabled = vc.tools.reset.disabled = !z && shown.size === present.length;
+    const at = (ev) => { const r = svgEl.getBoundingClientRect(); return a + ((((ev.clientX - r.left) / r.width) * W - L) / (R - L)) * (b - a); };
+    svgEl.addEventListener("pointerdown", (ev) => { if (ev.button !== 0) return; sx = at(ev); svgEl.setPointerCapture(ev.pointerId); });
+    svgEl.addEventListener("pointermove", (ev) => { if (sx == null) return; const s = svgEl.querySelector(".sel-rect"), x0 = X(Math.max(a, Math.min(sx, at(ev)))), x1 = X(Math.min(b, Math.max(sx, at(ev)))); s.setAttribute("x", x0); s.setAttribute("width", Math.max(0, x1 - x0)); tip.hide(); });
+    svgEl.addEventListener("pointerup", (ev) => { if (sx == null) return; const e0 = Math.max(0, Math.min(sx, at(ev))), e1 = Math.min(dur, Math.max(sx, at(ev))); sx = null; if (e1 - e0 > dur / 300) setWin(e0, e1); else { const m = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-e]"); if (m) return openEntry(entries[+m.dataset.e]); } draw(); });
+    svgEl.addEventListener("dblclick", () => { setWin(0, dur); draw(); });
+    svgEl.addEventListener("wheel", (ev) => { ev.preventDefault(); zoomAt(at(ev), Math.exp(ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015))); if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; draw(); }); } }, { passive: false });
   }
-  tip.bind(vc.body, "[data-e]", (t) => { const e = entries[+t.dataset.e]; return e && { title: `${KINDS.find(([k]) => k === e.Kind)?.[1] ?? e.Kind}, ${e.elapsedMinutes.toFixed(1)} min in`, rows: [["Module", e.ModuleId ?? ""]], note: e.Detail }; });
+  tip.bind(vc.body, "[data-e]", (t) => { const e = entries[+t.dataset.e]; return e && { title: `${fpKindName(e.Kind)}, ${clockOf(Date.parse(e.TimestampUtc))}`, rows: [["Module", moduleLabel(e.ModuleId)], ["What", fpSummary(e)], ["Minutes Into Scan", e.elapsedMinutes.toFixed(1)]] }; });
   requestAnimationFrame(draw);
   onResize(vc.card, draw);
   return vc.card;

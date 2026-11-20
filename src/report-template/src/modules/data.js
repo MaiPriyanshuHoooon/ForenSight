@@ -275,6 +275,26 @@ export function footprintElapsedMinutes(entries, scanStartUtc) {
   });
 }
 
+/** Plain names for the Scan Activity kinds. */
+export const FP_KIND = { CliChild: "Programs Started", Elevation: "Administrator Access", TargetMount: "Drive Mounted", Network: "Network Use", Other: "Other Actions" };
+export const fpKindName = (k) => (Object.hasOwn(FP_KIND, k) ? FP_KIND[k] : String(k));
+
+const FP_CAP = 90;
+const capWords = (t, n = FP_CAP) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, ""));
+/** One short line for a Scan Activity entry; the full text stays in the entry. Handles the "[performed once ...]" prefix and the "Component: ..." lead-in. */
+export function fpSummary(e) {
+  const d = String(e?.Detail ?? "").replace(/^\[performed once[^\]]*\]\s*/i, "").replace(/\s+/g, " ").trim();
+  const m = /^([^:]{1,40}):\s+(.*)$/.exec(d), label = m?.[1] ?? "", rest = m?.[2] ?? d;
+  if (e?.Kind === "CliChild") {
+    const sp = /spawned '([^']+)'/.exec(rest);
+    if (sp) { const cmd = sp[1], exe = (/^(.+?\.exe)\b/i.exec(cmd)?.[1] ?? cmd.split(/\s+/)[0]).split(/[\\/]/).pop(); return capWords(`Started ${exe}${label ? ` (${label})` : ""}`); }
+  }
+  const tail = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+  const short = rest.replace(/'([^']*[\\/][^']*)'/g, (_, p) => `'${tail(p)}'`).replace(/(?:[A-Za-z]:[\\/]|\/)(?:[^\s'\\/;,]+[\\/])+[^\s'\\/;,]*/g, tail);
+  const first = short.split(/\.\s|;|\s\u2014\s|\s-\s/)[0].replace(/\.$/, "").trim();
+  return capWords(label ? `${label}: ${first}` : first);
+}
+
 /** Cumulative footprint-entry count over elapsed time, for the "cumulative
  * stepped line" chart structure (UI.md §8, footprint-timeline pairing). Entry
  * order is scan-chronological already (data contract — never re-sorted), so a

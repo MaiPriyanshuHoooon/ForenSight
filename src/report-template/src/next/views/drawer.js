@@ -4,6 +4,7 @@ import { fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { severityTier } from "../../modules/theme.js";
 import { zoomImage, zoomButton } from "./lightbox.js";
+import { moduleLabel } from "../shell/names.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -39,7 +40,7 @@ function citedBy(app, f) {
 }
 
 function fieldRow(key, value, allInstant) {
-  const decoded = prettyEnum(fmtInstant(fieldValueFor(key, value)));
+  const decoded = key === "sourceModuleId" ? moduleLabel(value) : prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
   const rawStr = typeof value === "string" ? value : String(value);
   const showRaw = isInstant(value) || text !== rawStr;

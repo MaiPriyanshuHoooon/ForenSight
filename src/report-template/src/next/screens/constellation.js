@@ -1,4 +1,5 @@
 // Constellation v3: the landing universe. Canvas for links/halos/labels, DOM for nodes, lists and panels; semantic zoom device -> module -> sub-artifact rows. Every colour comes from the active theme's tokens.
+import { moduleLabel } from "../shell/names.js";
 import { el, fmtN } from "../../modules/dom.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
 import { parseVerdict } from "../../modules/verdict-hero.js";
@@ -6,7 +7,7 @@ import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { expand } from "../../modules/smart-match.js";
 import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
-import { sevPill } from "../shell/kit.js";
+import { sevPill, landOn } from "../shell/kit.js";
 import { subRoute, screenList } from "../shell/sidebar.js";
 import { getTheme, themePicker } from "../shell/theme.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
@@ -36,7 +37,7 @@ const RAIL = 256, SIDE = 296;
 const CACHE = new WeakMap();
 const layoutAspect = (w, h) => (w - SIDE - RAIL - 40) / Math.max(1, h - 274);
 
-export function mount(host, app) {
+export function mount(host, app, { args = [] } = {}) {
   const C = CACHE.get(app) ?? (CACHE.set(app, {}), CACHE.get(app));
   const model = (C.model ??= buildModel(app));
   if (!C.laid) { C.aspect = layoutAspect(innerWidth, innerHeight); layout(model, C.aspect); C.laid = true; }
@@ -312,7 +313,7 @@ export function mount(host, app) {
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
   let sTok = 0, st;
-  const names = new Map(app.modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+  const names = { get: moduleLabel };
   const chipB = (label, fn, ic, n) => el("button", { type: "button", class: "sg", onClick: fn }, [ic ? icon(ic) : null, label, n != null ? el("b", { class: "num" }, fmtN(n)) : null]);
   function renderSuggest() {
     const sg = suggestions(model, 8), sec = (h, kids) => el("div", { class: "sgs" }, [el("small", {}, h), el("div", { class: "sgr" }, kids)]);
@@ -913,6 +914,9 @@ export function mount(host, app) {
   window.addEventListener("fs-theme", onTheme); readPal();
   W = 0; H = 0; resize(); refreshDim(); renderSide(); crumbRender();
   requestAnimationFrame(frame);
+  // #/constellation/<hubId> opens that hub and tints its row in the Investigator Groups card
+  const want = model.hubs.find((h) => h.id === args[0]);
+  if (want) { focusGroup(want); setTimeout(() => landOn(side.querySelector('[aria-pressed="true"]')), 450); }
 
   return {
     unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); document.removeEventListener("pointerdown", onDocDown); clearTimeout(st); sTok++; root.remove(); document.documentElement.classList.remove("cn-on"); },

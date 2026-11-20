@@ -180,6 +180,8 @@
 .vw-cited-a:hover { background: var(--fill-3); }
 .vw-search .vw-input { width: 220px; }
 .fp-row .fp-d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-row .fp-full { display: none; }
+@media print { .fp-row .fp-sum { display: none; } .fp-row .fp-full { display: inline; } }
 @media print { .fp-row .fp-d { white-space: normal; overflow-wrap: anywhere; } .fp-scroll { max-height: none !important; overflow: visible !important; } }
 
 /* one card-grid rule for every archetype: cards in a row share a height and every row, the last included, spans the full width */

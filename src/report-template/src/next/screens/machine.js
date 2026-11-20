@@ -4,7 +4,7 @@ import { buildConclusions } from "../../modules/machine-conclusions.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { cleanText } from "../shell/text.js";
-import { sheet, sevPill, sectionNav } from "../shell/kit.js";
+import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
 import { pageHead, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -109,6 +109,6 @@ export async function mount(host, app, { args = [] } = {}) {
   sections.push({ id: "coverage", label: "Scan Coverage", el: sect("Scan Coverage", "Items checked and items not examined.", covRows) });
 
   host.append(sectionNav(sections));
-  if (args[0]) setTimeout(() => document.getElementById(args[0])?.scrollIntoView(), 60);
+  if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
   return {};
 }

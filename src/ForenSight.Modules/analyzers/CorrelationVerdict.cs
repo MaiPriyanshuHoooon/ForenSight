@@ -40,7 +40,7 @@ internal static class CorrelationVerdict
     private const string Comp = "compromise", Hide = "concealment", Data = "data", Money = "money", Content = "content";
     private static readonly (string Key, string Name)[] Lenses =
     {
-        (Comp, "Compromise"), (Hide, "Data Hiding and Removal"), (Data, "Data Movement"), (Money, "Money and Cryptocurrency"), (Content, "Content Matches"),
+        (Comp, "Malware and Unauthorised Access"), (Hide, "Anti-Forensics"), (Data, "File Sharing and Transfer"), (Money, "Money and Cryptocurrency"), (Content, "Hash and Keyword Matches"),
     };
 
     /// <summary>One indicator: scores once, however many records repeat it. Class H hard, A act, P presence, X heuristic.</summary>
@@ -49,43 +49,43 @@ internal static class CorrelationVerdict
     // Table order is evaluation order. Zero-point layers (chains, several-signals, unlinked, posture, hidden VM, conflicts, off-host, unusual hours) are deliberately absent: they never score.
     private static readonly Ind[] Table =
     {
-        new("c2-established", Comp, 'H', 10, "Live connection to a listed address"),
-        new("c2-attempt", Comp, 'H', 8, "Connection attempt to a listed address", "c2-established"),
-        new("known-bad-image", Comp, 'H', 10, "Program matches a known-bad hash list"),
-        new("yara", Comp, 'H', 8, "File matches a YARA rule"),
-        new("dropper", Comp, 'A', 6, "Program arrived and ran"),
-        new("acct-abuse", Comp, 'A', 5, "Account rule match"),
-        new("autostart-user", Comp, 'A', 5, "Auto-start from a user-writable folder"),
-        new("heuristic", Comp, 'X', 2, "Program or command pattern match"),
-        new("log-cleared", Hide, 'A', 6, "Event log cleared"),
-        new("vss-deleted", Hide, 'A', 6, "Recovery points deleted"),
-        new("history-removed", Hide, 'A', 4, "History or download removed"),
-        new("wiper-freespace", Hide, 'A', 3, "Wiper set to overwrite free space"),
-        new("wiper", Hide, 'P', 1, "Wiper present", "wiper-freespace"),
-        new("anon", Hide, 'A', 3, "Anonymity tool run, or Tor with bridges"),
-        new("tor-present", Hide, 'P', 1, "Tor installed", "anon"),
-        new("enc-used", Hide, 'A', 4, "Encrypted container used"),
-        new("container", Hide, 'P', 2, "Container history, or container on media not attached", "enc-used"),
-        new("enc-tool", Hide, 'P', 1, "Encryption program installed", "container", "enc-used"),
-        new("vpn", Hide, 'P', 1, "VPN set up"),
-        new("usb-out", Data, 'A', 8, "Same file on removable media and in a user folder"),
-        new("usb-run", Data, 'A', 5, "Program run from a removable volume"),
-        new("archive-stage", Data, 'A', 4, "Archive inside a cloud-sync folder"),
-        new("torrent-seeding", Data, 'A', 3, "Torrent uploaded more than downloaded"),
-        new("torrent", Data, 'A', 2, "Torrent activity recorded", "torrent-seeding"),
-        new("p2p-installed", Data, 'P', 1, "P2P client installed", "torrent", "torrent-seeding"),
-        new("watchlist", Money, 'H', 10, "Address on a loaded watchlist"),
-        new("wallet-used", Money, 'A', 5, "Wallet in use"),
-        new("wallet-present", Money, 'P', 2, "Wallet app or files found", "wallet-used"),
-        new("fin-number", Money, 'X', 3, "Checksum-valid financial number in a user file"),
-        new("hash-match", Content, 'H', 10, "File matches a loaded hash list"),
-        new("flagged-act", Content, 'A', 6, "Flagged file arrived, opened or shared"),
-        new("keyword", Content, 'X', 4, "Keyword or pattern match in user-file text or typed searches"),
-        new("enc-archive", Content, 'P', 2, "Encrypted archive"),
-        new("yara@concealment", Hide, 'H', 8, "File matches a YARA rule"),
-        new("yara@data", Data, 'H', 8, "File matches a YARA rule"),
-        new("yara@money", Money, 'H', 8, "File matches a YARA rule"),
-        new("yara@content", Content, 'H', 8, "File matches a YARA rule"),
+        new("c2-established", Comp, 'H', 10, "Live Connection to a C2 Server"),
+        new("c2-attempt", Comp, 'H', 8, "Contact With a C2 Server", "c2-established"),
+        new("known-bad-image", Comp, 'H', 10, "Program on a Known-Bad Hash List"),
+        new("yara", Comp, 'H', 8, "File Matches a YARA Rule"),
+        new("dropper", Comp, 'A', 6, "Downloaded Program Was Run"),
+        new("acct-abuse", Comp, 'A', 5, "Password Guessing or Account Changes"),
+        new("autostart-user", Comp, 'A', 5, "Startup Entry in a User or Temp Folder"),
+        new("heuristic", Comp, 'X', 2, "Attack-Pattern Command or Altered Program"),
+        new("log-cleared", Hide, 'A', 6, "Event Logs Cleared"),
+        new("vss-deleted", Hide, 'A', 6, "Restore Points Deleted"),
+        new("history-removed", Hide, 'A', 4, "Browser History or Downloads Deleted"),
+        new("wiper-freespace", Hide, 'A', 3, "Disk Wiper Set to Erase Free Space"),
+        new("wiper", Hide, 'P', 1, "Disk Wiper Installed", "wiper-freespace"),
+        new("anon", Hide, 'A', 3, "Tor or Anonymity Tool Used"),
+        new("tor-present", Hide, 'P', 1, "Tor Browser Installed", "anon"),
+        new("enc-used", Hide, 'A', 4, "Encrypted Container Opened"),
+        new("container", Hide, 'P', 2, "Encrypted Container Recorded", "enc-used"),
+        new("enc-tool", Hide, 'P', 1, "Encryption Program Installed", "container", "enc-used"),
+        new("vpn", Hide, 'P', 1, "VPN Installed"),
+        new("usb-out", Data, 'A', 8, "Same File on a USB Drive and This Computer"),
+        new("usb-run", Data, 'A', 5, "Program Run From a USB Drive"),
+        new("archive-stage", Data, 'A', 4, "Archive Placed in a Cloud-Sync Folder"),
+        new("torrent-seeding", Data, 'A', 3, "Files Shared by Torrent"),
+        new("torrent", Data, 'A', 2, "Torrent Downloads", "torrent-seeding"),
+        new("p2p-installed", Data, 'P', 1, "Torrent Program Installed", "torrent", "torrent-seeding"),
+        new("watchlist", Money, 'H', 10, "Wallet Address on a Watchlist"),
+        new("wallet-used", Money, 'A', 5, "Crypto Wallet Used"),
+        new("wallet-present", Money, 'P', 2, "Crypto Wallet Found", "wallet-used"),
+        new("fin-number", Money, 'X', 3, "Card or Bank Numbers in User Files"),
+        new("hash-match", Content, 'H', 10, "File Matches a Loaded Hash List"),
+        new("flagged-act", Content, 'A', 6, "Flagged File Downloaded, Opened or Shared"),
+        new("keyword", Content, 'X', 4, "Keyword Found in Documents or Searches"),
+        new("enc-archive", Content, 'P', 2, "Password-Protected Archive"),
+        new("yara@concealment", Hide, 'H', 8, "File Matches a YARA Rule"),
+        new("yara@data", Data, 'H', 8, "File Matches a YARA Rule"),
+        new("yara@money", Money, 'H', 8, "File Matches a YARA Rule"),
+        new("yara@content", Content, 'H', 8, "File Matches a YARA Rule"),
     };
 
     // Sub-artifacts that map straight to an indicator; the ones that need record_type "installed item" are in InstalledSubMap.
@@ -512,7 +512,7 @@ internal static class CorrelationVerdict
                 foreach (var x in reasons)
                 {
                     var a = acc[x.Id];
-                    var first = cited[x.Id].FirstOrDefault().Text;
+                    var first = a.FindingIds.Count > 0 && findings.FirstOrDefault(g => V(g, "finding_id") == a.FindingIds.Min) is { } lf && V(lf, "title") is { Length: > 0 } ft ? ft : cited[x.Id].FirstOrDefault().Text;   // linked finding title wins; Min is ordinal
                     var text = x.Label + (first is { Length: > 0 } ? ": " + first : "") + (a.Rows > 1 ? $" (+{a.Rows - 1} more)" : "") + (a.SeizeList is { } sl ? $"; {sl} is marked seize-on-match" : "");
                     w.WriteStartObject();
                     w.WriteString("reason_id", x.Id); w.WriteString("lens", x.Lens); w.WriteString("class", x.Cls.ToString()); w.WriteNumber("pts", x.Pts); w.WriteString("text", text);
