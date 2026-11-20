@@ -57,7 +57,7 @@ const FIELD_LABELS = {
   content_class_reason: "Classification Reason",
   entity_hits: "Personal Data Found",
   source_root: "Source Folder",
-  text_content: "Extracted Text",
+  text_content: "Document Text",
   hex_preview: "Hex Preview",
   container_path: "Found Inside",
   container_depth: "Nesting Depth",
@@ -155,6 +155,9 @@ const FIELD_LABELS = {
 const VALUE_LABELS = {
   is_directory: { true: "Folder", false: "File" },
   resident_data: { true: "Yes, stored in the record", false: "No, stored in clusters" },
+  // the keyword hit's own words for where and how it matched
+  fieldName: { text_content: "Document Text" },
+  matchKind: { keyword: "Keyword", hash: "Hash", regex: "Pattern", yara: "YARA", "crypto-watchlist": "Crypto Address Watchlist" },
 };
 
 /** Title-case a snake_case key, keeping short all-caps tokens (id, utc, sid) readable. */

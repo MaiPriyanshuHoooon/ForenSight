@@ -5,6 +5,9 @@ import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { severityTier } from "../../modules/theme.js";
 import { zoomImage, zoomButton } from "./lightbox.js";
 import { moduleLabel } from "../shell/names.js";
+import { parseFinding } from "../../modules/correlation.js";
+import { parseRules } from "../../modules/correlation-summary.js";
+import { describe } from "../../modules/correlation-display.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -29,8 +32,10 @@ function citedBy(app, f) {
   const refs = String(f.Fields?.finding_refs ?? "").split(",").filter(Boolean);
   if (!refs.length || f.SubArtifact === "Correlated Finding") return null;
   const list = el("div", { class: "vw-cited-l" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited By"), list]);
-  app.subFacts?.("analyzers.correlation", "Correlated Finding").then((fs) => {
-    const byId = new Map(fs.map((x) => [x.Fields?.finding_id, x.Fields?.title ?? "Finding"]));
+  Promise.all([app.subFacts?.("analyzers.correlation", "Correlated Finding"), app.subFacts?.("analyzers.correlation", "Correlation Coverage")]).then(([fs, cov]) => {
+    // the same "<Rule Name> — <object>" title the Correlated Findings page shows
+    const rules = parseRules(cov?.[0]), nameOf = (id) => rules.find((r) => r.rule_id === id)?.name;
+    const byId = new Map(fs.map((x) => { const p = parseFinding(x); return [p.id, describe(p, nameOf).title]; }));
     const found = refs.filter((r) => byId.has(r));
     if (!found.length) return;
     list.replaceChildren(...found.map((id) => el("a", { class: "vw-cited-a", href: `#/correlation/${encodeURIComponent(id)}`, onClick: () => closeRecord(true) }, `${String(byId.get(id)).slice(0, 80)} \u203a`)));
@@ -39,17 +44,20 @@ function citedBy(app, f) {
   return box;
 }
 
+// fields whose decoded value stands alone: a module id or a match word never repeats its raw form
+const PLAIN_RAW = new Set(["sourceModuleId", "matchKind", "fieldName"]);
+
 function fieldRow(key, value, allInstant) {
   const decoded = key === "sourceModuleId" ? moduleLabel(value) : prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
   const rawStr = typeof value === "string" ? value : String(value);
-  const showRaw = isInstant(value) || text !== rawStr;
+  const showRaw = isInstant(value) || (text !== rawStr && !PLAIN_RAW.has(key));
   const long = text.length > LONG || text.includes("\n");
   const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, [text, showRaw ? el("span", { class: "raw" }, `Original value: ${rawStr.length > 400 ? rawStr.slice(0, 400) + "…" : rawStr}`) : null]);
   return el("div", { class: "vw-field" }, [el("dt", {}, fieldLabelFor(key, isInstant(value))), dd]);
 }
 
-/** Opens (or re-targets) the drawer. opts: { title, subtitle, siblings: Fact[], extra: Node|()=>Node, onClose } */
+/** Opens (or re-targets) the drawer. opts: { title, subtitle, siblings: Fact[], extra: Node|()=>Node, onClose, onBack } (onBack adds a Back button that closes the drawer, then runs it) */
 export function openRecord(app, fact, opts = {}) {
   const siblings = opts.siblings ?? [];
   let idx = siblings.indexOf(fact);
@@ -73,7 +81,7 @@ export function openRecord(app, fact, opts = {}) {
   sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Press Esc to close")]));
 
   function show(f) {
-    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !PREVIEW_KEY.test(k));
+    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && k !== "finding_refs" && !PREVIEW_KEY.test(k));
     const preview = previewEl(F, { sheet: true }); // inline image, else the thumbs/ file; removed if it will not load
     const pvNote = () => ({ title: typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f)), note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
     if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, pvNote())); }
@@ -81,7 +89,8 @@ export function openRecord(app, fact, opts = {}) {
     const sub = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? `${f.SubArtifact}`);
     head.replaceChildren(
       el("div", { class: "ttl" }, [
-        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [isScored(f) ? sevPill(f) : null, el("span", { class: "vw-flag" }, f.Classification ?? "Artefact")]),
+        opts.onBack ? el("button", { type: "button", class: "btn vw-back", "data-back": "", "aria-label": "Back", onClick: () => { closeRecord(true); opts.onBack(); } }, [icon("chevL"), "Back"]) : null,
+        isScored(f) ? el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, sevPill(f)) : null,
         el("h2", {}, title), el("div", { class: "sub" }, sub),
       ]), close);
     const structured = (() => { try { return structuredContentView(f); } catch { return null; } })();
