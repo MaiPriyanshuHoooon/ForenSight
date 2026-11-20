@@ -45,42 +45,45 @@ function linkValue(s) {
   if (/^(Path|Folder)$/.test(k) && !ABSENT(v)) { const l = leaf(v), it = leaf(s.item ?? ""); return it.toLowerCase() === l.toLowerCase() ? it : l; }
   return ABSENT(v) ? null : String(v);
 }
+/** v spelt the way the item itself spells it (the item's own case), else v. */
+const spell = (v, s) => (v && new RegExp(String(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").exec(String(s.item ?? ""))?.[0]) || v;
 /** The link recorded on step s, in words ("same file: p5tool"); null when the step links to nothing. prev is the step before it in rule order. */
 export function verbOf(s, prev) {
-  const val = linkValue(s), withVal = (w) => (val ? `${w}: ${val}` : w);
+  const val = spell(linkValue(s), s), withVal = (w) => (val ? `${w}: ${val}` : w);
   const key = s.join_key ? String(s.join_key).split("+").map((k) => `same ${keyWords(k, s, prev)}`).join(" and ") : null;
   switch (s.link_type) {
     case "identity": case "value": return withVal(key ?? "same value");
-    case "record": return key ? withVal(key) : s.process ? `names ${leaf(s.process)}` : "same artefact";
+    case "record": return key ? withVal(key) : s.process ? `same program: ${spell(leaf(s.process), s)}` : "same artefact";
     case "sidebyside": return `${withVal("same account")}, close in time`;
     default: return null;
   }
 }
 
+/** A link's value spelt as the finding's own items spell it ("same program: svchost-update.exe"). */
+export const ownCase = (f, verb) => (verb ? verb.replace(/: ([^,]+)/, (m, v) => { const n = new Map(); for (const s of f.steps) { const l = leaf(s.item ?? ""); if (l.toLowerCase() === v.toLowerCase()) n.set(l, (n.get(l) ?? 0) + 1); } return `: ${[...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? v}`; }) : verb);
 /** Adds `chain` (distinct items in step order) to a finding and `node` to each step. */
 export function buildChain(f) {
   const idx = new Map();
   f.chain = [];
   f.steps.forEach((s, i) => {
     const id = nodeId(s);
-    if (!idx.has(id)) { idx.set(id, f.chain.length); f.chain.push({ id, kind: kindOf(s), verb: verbOf(s, f.steps[i - 1]) }); }
+    if (!idx.has(id)) { idx.set(id, f.chain.length); f.chain.push({ id, kind: kindOf(s), verb: ownCase(f, verbOf(s, f.steps[i - 1])) }); }
     s.node = idx.get(id);
     s.dashed = s.link_type === "value" || s.link_type === "sidebyside";
   });
 }
 
 /** Everything the findings say about one item, for hover details. */
-export function itemRows(findings, id) {
+export function itemRows(findings, id, moduleName = (m) => m) {
   let kind = null, first = null;
-  const subs = new Set(), names = new Set();
+  const subs = new Set();
   findings.forEach((f) => f.steps.forEach((s) => {
     if (f.chain[s.node]?.id !== id) return;
     kind ??= f.chain[s.node].kind;
-    subs.add(s.sub_artifact);
-    names.add(f.shortName);
+    subs.add(`${moduleName(s.module)} › ${s.sub_artifact}`);
     if (s.ms != null && (first == null || s.ms < first)) first = s.ms;
   }));
-  return [["Item", id], ["Type", KIND_NAME[kind] ?? "Item"], ["First seen", first == null ? NO_TIME : shortWhen(first)], ["Artefacts", [...subs].join(", ")], ["Correlated findings", [...names].join(", ")]];
+  return [["Item", id], ["Type", KIND_NAME[kind] ?? "Item"], ["First seen", first == null ? NO_TIME : shortWhen(first)], ["Source", [...subs].join("; ")]];
 }
 
 export function stepRows(f, s, quiet, moduleName = (m) => m) {
@@ -89,12 +92,13 @@ export function stepRows(f, s, quiet, moduleName = (m) => m) {
     ["Severity", TIER_LABEL[f.tier]],
     ["Item", s.item],
     ["Process", s.process],
+    ["Signal", s.signal],
     ["Launched by", s.parent],
     ["Account", s.account],
     ["Artefacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
     ["Hour", quiet ? "Outside this machine's usual active hours" : null],
     ["Source", `${moduleName(s.module)} › ${s.sub_artifact}`],
-    ["Link", verbOf(s, f.steps[f.steps.indexOf(s) - 1]) ?? (f.steps.indexOf(s) === 0 ? "First step" : null)],
+    ["Link", ownCase(f, verbOf(s, f.steps[f.steps.indexOf(s) - 1])) ?? (f.steps.indexOf(s) === 0 ? "First step" : null)],
   ];
 }
 
