@@ -14,27 +14,37 @@ wording pins, fixed in `ca9e7c1` (the 18 classes rerun: 261/261). `npm test` 169
 template (≈490 screenshots, 0 console errors) — outputs in `/Volumes/exFAT/ForenSight-runs/wording-check/final/`
 (`win/`, `mac/`, `linuxd/`, `ip/`, `and/`; driver in `driver/`).
 
-**Left, in order:**
-1. **Manual chapters 13–17** (maintainer procedures: validation, release packaging, Tesseract bundling,
-   signing station, trust-anchor ceremony) still use "you/your", "footprint", "§" and "fact" — ~136 hits.
-   Apply the standard (imperative voice, glossary terms); 01–12 + README are done (`9953704`).
-2. **Code review + security audit, once, over `62afd01..HEAD`** (both stopped by the usage limit before
-   reporting). Paste-ready briefs in §6 ("Review brief", "Audit brief"). Fixes go back to an agent per area;
-   commit each fix round.
-3. **Full `dotnet test` once more** after the review fixes (`--filter "Category!=Benchmark" < /dev/null`,
+**Left, in order (operator, 2026-11-20):**
+1. **Module-by-module simplification round — FIRST.** The operator will name, one module or screen at a
+   time, what to simplify (wording, removing clutter, plainer terms). Wait for each instruction; change only
+   what is named (layout frozen, `dont-redesign-unasked`); report-frontend / C# work goes to Sonnet agents,
+   commit + push each module as it lands. Do NOT run review, audit or the full test suite between modules.
+2. **Manual (Phase 4 remainder), after the module round:** chapters 13–17 (maintainer procedures: validation,
+   release packaging, Tesseract bundling, signing station, trust-anchor ceremony — ~136 hits of "you/your",
+   "footprint", "§", "fact") to the standard, AND re-check 01–12 + README for any label the module round
+   renamed. 01–12 + README were rewritten in `9953704`.
+3. **Code review + security audit, once, over `62afd01..HEAD`** — only after items 1–2. Paste-ready briefs in
+   §6 ("Review brief", "Audit brief"); widen the diff range to cover the module round. Fixes go back to an
+   agent per area; commit each fix round.
+4. **Full `dotnet test` once** after the review fixes (`--filter "Category!=Benchmark" < /dev/null`,
    watchdog on), plus `npm test`.
-4. **Check the long "(Lab)" module names render** — "Windows Artefacts (Lab)" is ~23 chars vs ~11 before.
-   Look at the report sidebar and the GUI Lab cards (GUI screenshots: `/Volumes/exFAT/ForenSight-runs/wording-check/gui/`
-   were taken before the rename — reshoot).
-5. **iPhone regen once** (`ZzRegenReport`, `FS_REGEN=1`, folder `-regen19`) so the new C# text appears, then
-   **one final elevated sweep per OS** (Mac, Linux VM; Windows is blocked on HANDOFF-ROUND11 §3 item 2, the
-   licence-timeout decision). Old payloads still show old C# wording ("OS Artifacts", old footprint lines) —
-   only new scans show the new text.
-6. **Perf quiet re-measure** — driver and spliced reports ready in `/Volumes/exFAT/ForenSight-runs/perf-r11/`
+5. **Check the long "(Lab)" module names render** — "Windows Artefacts (Lab)" is ~23 chars vs ~11 before.
+   Report sidebar and GUI Lab cards (GUI screenshots in `/Volumes/exFAT/ForenSight-runs/wording-check/gui/`
+   predate the rename — reshoot).
+6. **iPhone regen once** (`ZzRegenReport`, `FS_REGEN=1`, folder `-regen19`), then **one final elevated sweep
+   per OS** (Mac, Linux VM; Windows blocked on HANDOFF-ROUND11 §3 item 2, the licence-timeout decision). Old
+   payloads still show old C# wording — only new scans show the new text.
+7. **Perf quiet re-measure** — driver and spliced reports ready in `/Volumes/exFAT/ForenSight-runs/perf-r11/`
    (`run-matrix.sh`, `driver/perf.mjs`, `agg.mjs`). Re-check the +2-point Constellation drift CPU and +45 ms
-   category zoom on a quiet Mac. (The `wt-before` checkout was removed; the spliced before/a940/final reports are kept.)
-7. **Phase 7 deliverables:** finish §4 (redundancies) and §5 (open questions) below, then return to
+   category zoom on a quiet Mac.
+8. **Phase 7 deliverables:** finish §4 (redundancies) and §5 (open questions), then return to
    `docs/HANDOFF-ROUND11.md` §3 items 1–9 (minus item 4, done).
+
+For reviewing a module's current text, the swept reports with today's template are in
+`/Volumes/exFAT/ForenSight-runs/wording-check/final/` (`win/windows.html`, `mac/mac.html`, `linuxd/linux.html`,
+`ip/iphone.html`, `and/android.html`). To refresh one after a change: `cd src/report-template && npm run build:next`,
+then `python3 -I tools/ui-next/reinject.py <payload> dist-next/template.html <out>` (payload paths in the
+report sweep brief history, or reuse the spliced file as payload).
 
 ### What Phase 3 changed (summary)
 - **Screen names:** Evidence Map, Timeline, System Summary, User Activity, Network Activity, Correlated Findings,
