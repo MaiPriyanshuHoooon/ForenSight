@@ -145,7 +145,7 @@ public sealed class SettingsAndUpdatesTests
 
         Assert.False(vm.TrySetSidecar(empty));
         Assert.Equal(good, vm.SidecarPath);
-        Assert.Contains("No keywords/", vm.SidecarNotice);
+        Assert.Contains("No keywords", vm.SidecarNotice);
         Assert.Equal(seen, changes);
 
         vm.UseDefaultSidecarCommand.Execute(null);

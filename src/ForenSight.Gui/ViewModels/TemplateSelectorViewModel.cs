@@ -21,7 +21,7 @@ public sealed partial class ScanTemplateCardViewModel : ObservableObject
             var moduleCount = Template.ModuleIdsOrEmpty.Count;
             var mode = Template.Lab ? "Lab" : "Live";
             var flagCount = Template.Flags?.Count(kv => kv.Value) ?? 0;
-            var flagSuffix = flagCount > 0 ? $" · {flagCount} opt-in flag{(flagCount == 1 ? "" : "s")}" : "";
+            var flagSuffix = flagCount > 0 ? $" · {flagCount} optional setting{(flagCount == 1 ? "" : "s")}" : "";
             return $"{moduleCount} modules · {mode}{flagSuffix}";
         }
     }
@@ -29,14 +29,14 @@ public sealed partial class ScanTemplateCardViewModel : ObservableObject
     /// <summary>Plain-language line for the preset card; an unknown (USB override) template falls back to its counts.</summary>
     public string Blurb => Template.Id switch
     {
-        "quick-triage" => "Browsers, recent activity, encryption and running processes. The first look on scene.",
-        "usb-device-focus" => "USB and external-device history, with keyword rules for device names.",
-        "full-forensic-sweep" => "Every module, including the heavy lab analysis. Meant for HQ.",
-        "custom" => "Start empty and choose every module yourself.",
+        "quick-triage" => "Browsers, recent activity, encryption and running processes. First pass on scene.",
+        "usb-device-focus" => "USB and external device history, with keyword rules for device names.",
+        "full-forensic-sweep" => "Every module, including Lab analysis. Recommended at the lab.",
+        "custom" => "No modules selected. Select each module manually.",
         _ => Description,
     };
 
-    public string Chip => Template.Id == "custom" ? "Your choice" : $"{Template.ModuleIdsOrEmpty.Count} modules";
+    public string Chip => Template.Id == "custom" ? "Manual Selection" : $"{Template.ModuleIdsOrEmpty.Count} modules";
 
     [ObservableProperty]
     private bool _isSelected;
@@ -196,7 +196,7 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
         var list = new List<TimeZoneOption>
         {
             // Id null = "system default", so ScanRunner discloses it exactly as the CLI's no --timezone run does.
-            new(null, system.Resolved ? Label(system.Id) + "  ·  this computer" : "UTC  ·  this computer's zone could not be resolved"),
+            new(null, system.Resolved ? Label(system.Id) + "  ·  this computer" : "UTC  ·  this computer's time zone could not be resolved"),
             new(DisplayTimeZone.Utc, "UTC"),
         };
         list.AddRange(DisplayTimeZone.AllIds.Select(id => new TimeZoneOption(id, Label(id))));

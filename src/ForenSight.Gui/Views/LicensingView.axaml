@@ -13,7 +13,7 @@
     <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Licence" Classes="pageHeading" />
-        <SelectableTextBlock Text="ForenSight checks its licence offline, every time it starts and again before any scan writes a report." Classes="lead" TextWrapping="Wrap" />
+        <SelectableTextBlock Text="The licence is checked offline at start-up and again before a report is written." Classes="lead" TextWrapping="Wrap" />
       </StackPanel>
 
       <!-- Top: the licence itself on the left; what was checked and what it cannot protect on the right. Natural heights, balanced by content. -->
@@ -26,7 +26,7 @@
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <local:LineIcon Icon="shield" Width="14" Height="14" Foreground="{DynamicResource SuccessEmeraldBrush}" IsVisible="{Binding IsActive}" VerticalAlignment="Center" />
                     <TextBlock Text="Valid" FontWeight="SemiBold" Classes="pillOk" IsVisible="{Binding IsActive}" />
-                    <TextBlock Text="Not valid" FontWeight="SemiBold" Classes="pillBad" IsVisible="{Binding !IsActive}" />
+                    <TextBlock Text="Not Valid" FontWeight="SemiBold" Classes="pillBad" IsVisible="{Binding !IsActive}" />
                   </StackPanel>
                 </Border>
               </Grid>
@@ -45,13 +45,13 @@
               </StackPanel>
 
               <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12" Margin="0,6,0,0">
-                <TextBlock Text="Bound to" Classes="body" VerticalAlignment="Center" />
+                <TextBlock Text="Bound To" Classes="body" VerticalAlignment="Center" />
                 <SelectableTextBlock Grid.Column="1" Text="{Binding RequestMedium}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                <TextBlock Grid.Row="1" Text="Drive fingerprint" Classes="body" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="1" Text="Drive Fingerprint" Classes="body" VerticalAlignment="Center" />
                 <Border Grid.Row="1" Grid.Column="1" Classes="wash" Padding="10,6" HorizontalAlignment="Left">
                   <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BoundFingerprint}" />
                 </Border>
-                <TextBlock Grid.Row="2" Text="Signed with" Classes="body" />
+                <TextBlock Grid.Row="2" Text="Signed With" Classes="body" />
                 <TextBlock Grid.Row="2" Grid.Column="1" Text="Ed25519, verified against the key built into this copy" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
               </Grid>
 
@@ -63,7 +63,7 @@
         <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Top">
           <Border Classes="glassCard" Padding="26,22">
             <StackPanel Spacing="4">
-              <TextBlock Text="CHECKED AT LAUNCH" Classes="microLabel" Margin="0,0,0,6" />
+              <TextBlock Text="Checked at Start-up" Classes="microLabel" Margin="0,0,0,6" />
               <Border Classes="row" Padding="0,12">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                   <Panel Width="30" Height="30" VerticalAlignment="Center">
@@ -73,8 +73,8 @@
                     <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsActive}" />
                   </Panel>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="Bound to this drive" Classes="cardHeading" />
-                    <TextBlock Text="The drive fingerprint matches the licence" Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="Bound to This Drive" Classes="cardHeading" />
+                    <TextBlock Text="The drive fingerprint matches the licence." Classes="caption" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Border>
@@ -87,8 +87,8 @@
                     <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsActive}" />
                   </Panel>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="Signature valid" Classes="cardHeading" />
-                    <TextBlock Text="The licence file has not been edited" Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="Signature Valid" Classes="cardHeading" />
+                    <TextBlock Text="The licence file is unchanged." Classes="caption" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Border>
@@ -101,8 +101,8 @@
                     <local:LineIcon Icon="alert" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !ClockOk}" />
                   </Panel>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="Clock looks right" Classes="cardHeading" />
-                    <TextBlock Text="No sign it was set back since the last run" Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="Clock Check Passed" Classes="cardHeading" />
+                    <TextBlock Text="No clock roll-back was detected since the last run." Classes="caption" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Border>
@@ -119,33 +119,33 @@
         <StackPanel Spacing="14">
           <Border Classes="row" Padding="0,0,0,16">
             <StackPanel Spacing="8">
-              <TextBlock Text="LICENCE FILE" Classes="microLabel" />
+              <TextBlock Text="Licence File" Classes="microLabel" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono caption" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Classes="ghost" Content="Import licence…" Click="OnImportLicenseClicked"
-                        ToolTip.Tip="Pick a vendor-issued licence from this computer or a USB drive; ForenSight copies it into its folder and re-checks status." />
+                <Button Grid.Column="1" Classes="ghost" Content="Import Licence…" Click="OnImportLicenseClicked"
+                        ToolTip.Tip="Select a vendor-issued licence file. It is copied into the ForenSight folder and checked again." />
               </Grid>
               <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
                          IsVisible="{Binding ImportStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Border>
           <StackPanel Spacing="6">
-            <SelectableTextBlock Text="Generate a licence request" Classes="cardHeading" />
+            <SelectableTextBlock Text="Generate a Licence Request" Classes="cardHeading" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
-                       Text="Run this from the USB stick or external drive ForenSight will live on — never from a laptop's internal disk. The request binds to whatever medium the program is sitting on at the moment you click Generate." />
+                       Text="Run this from the USB drive or external drive that holds ForenSight, not from an internal disk. The request binds to the drive ForenSight is running from when Generate Request is selected." />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="14">
             <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-              <SelectableTextBlock Text="THIS BINARY IS RUNNING FROM" Classes="microLabel" />
+              <SelectableTextBlock Text="Running From" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding RequestBinaryLocation}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-              <SelectableTextBlock Text="DEVICE FINGERPRINT THIS REQUEST WILL CARRY" Classes="microLabel" />
+              <SelectableTextBlock Text="Device Fingerprint in This Request" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding RequestFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <SelectableTextBlock Text="STORAGE MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Text="Storage Medium" Classes="microLabel" />
               <SelectableTextBlock Classes="cardHeading" TextWrapping="Wrap"
                          Text="{Binding RequestMedium}" />
               <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
@@ -160,14 +160,14 @@
                refusal (UI.md §1 rose token), never watered down into a tooltip or a grey hint line. -->
           <Border Classes="toast">
             <StackPanel Spacing="6">
-              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="{DynamicResource Fs13}"
+              <SelectableTextBlock Text="Check Before Sending the Request" FontWeight="SemiBold" FontSize="{DynamicResource Fs13}"
                          Foreground="{DynamicResource DangerBrush}" />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
-                         Text="Your licence will be locked to the storage medium named above, and to nothing else — the device this program is sitting on at this moment, not the computer you are using, not the case folder, not your account." />
+                         Text="The licence is bound to the storage medium named above. It is not bound to the computer in use, the case folder or a user account." />
               <SelectableTextBlock Classes="body" TextWrapping="Wrap"
-                         Text="If that does NOT describe the USB stick or external drive you intend to carry ForenSight on, STOP. Copy ForenSight onto that device, run it from there, and generate the request again. A request made from a laptop's internal disk produces a licence that works only on that laptop, and your stick will be refused on every machine." />
+                         Text="If this is not the drive that will carry ForenSight, copy ForenSight to that drive, run it from there and generate the request again. A request made from an internal disk produces a licence that works only on that computer." />
               <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="The file contains no secret: a one-way fingerprint and a device model. Your drive's actual serial number is not in it and cannot be recovered from it." />
+                         Text="The file holds a one-way fingerprint and the device model. The drive serial number is not included and cannot be recovered from it." />
             </StackPanel>
           </Border>
 
@@ -177,7 +177,7 @@
           </Border>
 
           <StackPanel Orientation="Horizontal" Spacing="12">
-            <Button Classes="cyanAction" Content="Generate request…" Command="{Binding GenerateRequestCommand}"
+            <Button Classes="cyanAction" Content="Generate Request…" Command="{Binding GenerateRequestCommand}"
                     IsEnabled="{Binding CanGenerateRequest}" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center"
                        Text="{Binding RequestStatusMessage}"

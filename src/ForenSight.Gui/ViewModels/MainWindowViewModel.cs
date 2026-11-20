@@ -386,17 +386,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public string NextLabel => CurrentStep switch
     {
-        WizardStep.Template => "Continue to scope",
-        WizardStep.Scope => "Review modules",
-        WizardStep.Modules => "Start scan",
+        WizardStep.Template => "Continue to Evidence Source",
+        WizardStep.Scope => "Review Modules",
+        WizardStep.Modules => "Start Scan",
         _ => "Next",
     };
 
     public string FooterHint => CurrentStep switch
     {
-        WizardStep.Template => "Nothing is written to this computer except the report folder.",
-        WizardStep.Modules => "Analysis runs after collection, whatever you choose here.",
-        WizardStep.Result => "The report opens offline in your default browser.",
+        WizardStep.Template => "The scan writes only to the report folder.",
+        WizardStep.Modules => "Analysis runs after collection regardless of the modules selected.",
+        WizardStep.Result => "The report opens offline in the default browser.",
         _ => "",
     };
 
@@ -490,10 +490,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     private const string ScanRunningNotice =
-        "A scan is running. Cancel it before going back to an earlier step.";
+        "A scan is running. Stop it before going back.";
 
     private const string IncompleteStepNotice =
-        "Finish this step before moving on.";
+        "Complete this step to continue.";
 
     /// <summary>Sidebar step jump. Forward jumps are refused (each step gates the next on its own
     /// validation), and any jump is refused mid-scan — the operator is told to cancel first rather

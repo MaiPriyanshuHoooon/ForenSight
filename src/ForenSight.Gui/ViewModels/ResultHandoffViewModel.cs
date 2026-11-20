@@ -214,7 +214,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Could not open report: {ex.Message}";
+            StatusMessage = $"Unable to open the report. {ex.Message}";
         }
     }
 
@@ -261,7 +261,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Could not open folder: {ex.Message}";
+            StatusMessage = $"Unable to open the folder. {ex.Message}";
         }
     }
 

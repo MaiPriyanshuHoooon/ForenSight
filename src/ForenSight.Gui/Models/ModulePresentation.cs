@@ -12,16 +12,16 @@ public static class ModulePresentation
         ["macos.artifacts"] = new("user", "Persistence, app usage, download provenance, privacy grants, recent items, shell history and unified logs."),
         ["linux.artifacts"] = new("terminal", "Logons, the sudo log, shell history, and systemd and cron persistence."),
         ["crossplatform.browser"] = new("globe", "History, downloads, bookmarks, search terms and saved-login names for every browser profile."),
-        ["crossplatform.filecategory"] = new("folder", "Hashes and sorts files, and flags wallets, VPNs, cloud sync, messaging and anti-forensic apps."),
-        ["crossplatform.deletedfiles"] = new("trash", "Names and traces of removed files from the Recycle Bin or Trash and the file-system records."),
+        ["crossplatform.filecategory"] = new("folder", "Hashes and categorises files, and lists wallet, VPN, cloud sync, messaging and anti-forensic applications."),
+        ["crossplatform.deletedfiles"] = new("trash", "Deleted file names and traces from the Recycle Bin or Trash and the file system records."),
         ["crossplatform.liveioc"] = new("wifi", "Running programs, open connections and startup entries, matched against known-bad lists."),
         ["crossplatform.osmetrics"] = new("cpu", "Accounts and recent logons, installed software, hardware identity, USB and Wi-Fi history."),
-        ["crossplatform.encryption"] = new("lock", "Whether disks are encrypted and unlocked right now, plus encrypted containers and running encryptors."),
-        ["crossplatform.ramacquisition"] = new("layers", "Saves a copy of memory: keys, open documents and chats that exist only while the machine is on. Not zero-footprint."),
-        ["crossplatform.contentextraction"] = new("doc", "Reads text inside documents and images so their contents become searchable."),
-        ["crossplatform.carving"] = new("scan", "Searches free space for deleted files that have not been overwritten yet."),
-        ["windows.artifacts.lab"] = new("user", "A minute-by-minute timeline of every file on the volume, from the NTFS file table and change journal."),
-        ["windows.eventlogs.lab"] = new("doc", "Every event-log file on the machine and every record in it, with no event-ID filter."),
+        ["crossplatform.encryption"] = new("lock", "Disk encryption and lock state, encrypted containers and running encryption software."),
+        ["crossplatform.ramacquisition"] = new("layers", "Saves a copy of the computer's memory, including data that exists only while it is powered on. Writes to the host."),
+        ["crossplatform.contentextraction"] = new("doc", "Extracts text from documents and images so the content is searchable."),
+        ["crossplatform.carving"] = new("scan", "Searches free space for deleted files that are not yet overwritten."),
+        ["windows.artifacts.lab"] = new("user", "A timeline of file activity on the volume, from the NTFS file table and change journal."),
+        ["windows.eventlogs.lab"] = new("doc", "All event log files and records, without the event ID filter."),
         ["macos.artifacts.lab"] = new("user", "File-system events, the Spotlight store and the extra unified-log events."),
         ["linux.artifacts.lab"] = new("terminal", "The system journal, syslog and the audit log."),
     };
@@ -32,8 +32,8 @@ public static class ModulePresentation
     /// <summary>The cost chip on an option, from the CLI flag it mirrors. Null when it has nothing worth flagging.</summary>
     public static string? OptionTag(string flag, bool slow) => flag switch
     {
-        "--external-ip" or "--reverse-dns" or "--active-network-sweep" => "Uses the network",
-        "--wifi-passwords" or "--bitlocker-recovery-key" => "Reads account secrets",
+        "--external-ip" or "--reverse-dns" or "--active-network-sweep" => "Uses the Network",
+        "--wifi-passwords" or "--bitlocker-recovery-key" => "Reads Stored Passwords",
         _ => slow ? "Slow" : null,
     };
 

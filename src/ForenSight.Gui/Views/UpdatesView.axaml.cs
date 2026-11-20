@@ -10,8 +10,8 @@ public partial class UpdatesView : UserControl
     private async void OnChooseBundleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (DataContext is UpdatesViewModel vm
-            && await OperatorPicker.PickFileAsync(this, "Choose the update bundle (.zip)",
-                   new Avalonia.Platform.Storage.FilePickerFileType("ForenSight update bundle (*.zip)") { Patterns = new[] { "*.zip" } }) is { } path)
+            && await OperatorPicker.PickFileAsync(this, "Choose the Update Bundle (.zip)",
+                   new Avalonia.Platform.Storage.FilePickerFileType("ForenSight Update Bundle (*.zip)") { Patterns = new[] { "*.zip" } }) is { } path)
             vm.SetBundle(path);
     }
 }

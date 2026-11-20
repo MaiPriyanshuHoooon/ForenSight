@@ -8,15 +8,15 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
   <StackPanel Spacing="20" Margin="0,8,0,20">
     <StackPanel Spacing="10">
-      <SelectableTextBlock Text="Report ready" Classes="pageHeading" />
-      <SelectableTextBlock Text="The verdict, what to do next, and where the report was saved." Classes="lead" />
+      <SelectableTextBlock Text="Report Ready" Classes="pageHeading" />
+      <SelectableTextBlock Text="Triage Assessment, recommended actions and report location." Classes="lead" />
     </StackPanel>
 
     <!-- Static post-scan numbers; the scan ENGINE's time only (collection plus analysis), the same figure the report states. -->
     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
       <Border Grid.Column="0" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="Facts collected" Classes="caption" />
+          <SelectableTextBlock Text="Artefacts Collected" Classes="caption" />
           <SelectableTextBlock Text="{Binding DisplayedFactCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" />
         </StackPanel>
       </Border>
@@ -28,7 +28,7 @@
       </Border>
       <Border Grid.Column="2" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="Scan time" Classes="caption" />
+          <SelectableTextBlock Text="Scan Time" Classes="caption" />
           <SelectableTextBlock Text="{Binding ElapsedText}" Classes="heroMetric" />
         </StackPanel>
       </Border>
@@ -40,7 +40,7 @@
         <StackPanel Grid.Column="0" Spacing="20">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="8">
-              <SelectableTextBlock Text="Triage verdict" Classes="caption" />
+              <SelectableTextBlock Text="Triage Assessment" Classes="caption" />
               <SelectableTextBlock Text="{Binding VerdictWord}" Classes="verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" FontSize="{DynamicResource Fs40}" FontWeight="SemiBold" LetterSpacing="-1.2" />
               <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
               <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
@@ -67,7 +67,7 @@
           </ItemsControl>
 
           <StackPanel Spacing="6">
-            <SelectableTextBlock Text="WHY" Classes="microLabel" />
+            <SelectableTextBlock Text="Basis" Classes="microLabel" />
             <ItemsControl ItemsSource="{Binding VerdictReasons}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -88,7 +88,7 @@
         </StackPanel>
           <Border Grid.Column="1" Width="1" Margin="28,0" Background="{DynamicResource HairlineStrongBrush}" IsVisible="{Binding VerdictActions.Count}" />
           <StackPanel Grid.Column="2" Spacing="12" IsVisible="{Binding VerdictActions.Count}">
-            <SelectableTextBlock Text="ORDER OF WORK" Classes="microLabel" />
+            <SelectableTextBlock Text="Recommended Actions" Classes="microLabel" />
             <ItemsControl ItemsSource="{Binding VerdictActions}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -102,7 +102,7 @@
 
       <Border Classes="glassCard" Padding="26,22">
         <StackPanel Spacing="10">
-          <SelectableTextBlock Text="SAVED TO" Classes="microLabel" />
+          <SelectableTextBlock Text="Saved To" Classes="microLabel" />
           <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding SavedFiles}" IsVisible="{Binding HasSavedFiles}" Margin="0,6,0,0">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" ColumnSpacing="28" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -120,10 +120,10 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <SelectableTextBlock Text="This is the only thing the scan wrote to disk." Classes="caption" />
+          <SelectableTextBlock Text="The report folder is the only location the scan wrote to." Classes="caption" />
           <WrapPanel Margin="0,6,0,0" ItemSpacing="10" LineSpacing="10">
-            <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
-            <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" />
+            <Button Classes="ghost" Content="Open Output Folder" Command="{Binding OpenOutputFolderCommand}" />
+            <Button Classes="ghost" Content="Start New Scan" Command="{Binding StartNewScanCommand}" />
           </WrapPanel>
           <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{DynamicResource DangerBrush}"
                      IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />

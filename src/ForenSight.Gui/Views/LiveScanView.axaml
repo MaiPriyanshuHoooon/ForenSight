@@ -25,7 +25,7 @@
         </Border>
         <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsRunning}">
         <Ellipse Classes="spinnerRing" Width="16" Height="16" StrokeThickness="2" VerticalAlignment="Center" IsVisible="{Binding IsCancelling}" />
-        <Button Classes="ghost" Content="Stop scan" Command="{Binding CancelCommand}" Foreground="{DynamicResource DangerBrush}" />
+        <Button Classes="ghost" Content="Stop Scan" Command="{Binding CancelCommand}" Foreground="{DynamicResource DangerBrush}" />
         </StackPanel>
       </StackPanel>
     </Grid>
@@ -37,7 +37,7 @@
       <StackPanel Spacing="8">
         <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource DangerBrush}" />
         <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
-        <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
+        <Button Classes="ghost" Content="Choose Another Licence File…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
 
@@ -54,7 +54,7 @@
       </Border>
       <Border Grid.Column="1" Classes="liveSurface" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="Findings so far" Classes="caption" />
+          <SelectableTextBlock Text="Findings So Far" Classes="caption" />
           <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource DangerBrush}" />
         </StackPanel>
       </Border>
@@ -81,7 +81,7 @@
               </StackPanel>
               <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Center" Padding="14,6"
                       Content="Skip" Click="OnSkipRowClicked" IsVisible="{Binding !IsSkipping}" />
-              <SelectableTextBlock Grid.Column="1" Text="Skipping, waiting for it to stop" Classes="caption" VerticalAlignment="Center"
+              <SelectableTextBlock Grid.Column="1" Text="Skipping. Waiting for the module to stop." Classes="caption" VerticalAlignment="Center"
                                    IsVisible="{Binding IsSkipping}" />
             </Grid>
           </DataTemplate>
@@ -91,19 +91,19 @@
 
     <Button Classes="ghost" HorizontalAlignment="Left" Command="{Binding ToggleDetailsCommand}" Padding="14,7">
       <StackPanel Orientation="Horizontal" Spacing="6">
-        <TextBlock Text="Show details" IsVisible="{Binding !ShowDetails}" />
-        <TextBlock Text="Hide details" IsVisible="{Binding ShowDetails}" />
+        <TextBlock Text="Show Details" IsVisible="{Binding !ShowDetails}" />
+        <TextBlock Text="Hide Details" IsVisible="{Binding ShowDetails}" />
       </StackPanel>
     </Button>
 
     <Grid ColumnDefinitions="*,*" ColumnSpacing="14" IsVisible="{Binding ShowDetails}">
-      <!-- Modules in this run, in the order ScanRunner takes them. Facts per module, from the real checklist. -->
+      <!-- Modules in this run, in the order ScanRunner takes them. Artefacts per Module, from the real checklist. -->
       <Border Grid.Column="0" Classes="liveSurface" Padding="0" Height="420">
         <Grid RowDefinitions="Auto,*">
           <Border Padding="20,16" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
               <SelectableTextBlock Text="Modules" Classes="sectionHeading" />
-              <SelectableTextBlock Grid.Column="1" Text="Facts per module" Classes="caption" VerticalAlignment="Center" />
+              <SelectableTextBlock Grid.Column="1" Text="Artefacts per Module" Classes="caption" VerticalAlignment="Center" />
             </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" Padding="20,0">
@@ -138,7 +138,7 @@
           <Border Padding="20,12" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel VerticalAlignment="Center">
-                <SelectableTextBlock Text="Footprint log" Classes="sectionHeading" />
+                <SelectableTextBlock Text="Progress Log" Classes="sectionHeading" />
               </StackPanel>
               <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}" Click="OnCopyLogClicked" Padding="12,5" />
             </Grid>
@@ -155,7 +155,7 @@
       <Grid RowDefinitions="Auto,*">
         <Border Padding="20,12" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="*,Auto">
-            <SelectableTextBlock Text="What is being collected" Classes="sectionHeading" VerticalAlignment="Center" />
+            <SelectableTextBlock Text="Current Activity" Classes="sectionHeading" VerticalAlignment="Center" />
             <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyActivityLabel}" Click="OnCopyActivityClicked" Padding="12,5" />
           </Grid>
         </Border>
