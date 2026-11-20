@@ -160,3 +160,7 @@ button.otile:hover { background: var(--fill-2); }
 .cited-h + .cited-row { border-top: 0; }
 button.cited-row { color: var(--tint-strong); }
 .kf-more .link { color: var(--tint-strong); }
+button.cited-row { cursor: pointer; }
+button.cited-row::after { content: "\203A"; float: right; margin-left: var(--s2); color: var(--label-3); }
+.ev-lead { font-size: var(--fs-headline, 17px); font-weight: 600; line-height: 24px; color: var(--label-1, var(--label)); }
+button.ev-lead { color: var(--tint-strong); }

@@ -4,6 +4,7 @@ import { parseVerdict, reasonDetail, shortGap, shortNote, headingFor, indicatorH
 import { sv } from "../shell/icons.js";
 import { tip, sheet, landOn } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
+import { matchText, objectName } from "../../modules/correlation-display.js";
 import { moduleLabel, displayName } from "../shell/names.js";
 import { subRoute } from "../shell/sidebar.js";
 
@@ -52,22 +53,29 @@ function citedRow(ctx, g, text) {
   const go = citedGo(ctx, g, text), cls = "cited-row", body = cleanText(text);
   return go ? el("button", { type: "button", class: `${cls} link-row`, title: "Open this artefact", onClick: go }, body) : el("div", { class: cls }, body);
 }
-/** Example Artefacts (grouped by module and artefact type, each value once) and Sources (the artefact types they come from). */
+/** Example Artefacts: the cited values grouped by module and artefact type, each value once. */
 function citedBlocks(ctx, ind) {
-  const { groups, subs, total } = groupCited(ind?.cited);
-  const dup = new Map(); for (const s of subs) dup.set(s.sub, (dup.get(s.sub) ?? 0) + 1);
-  return [
-    ...(groups.length ? [h4(`Example Artefacts (${fmtN(total)})`), ...groups.map((g) => el("div", { class: "cited-g" }, [el("div", { class: "cited-h" }, `${moduleLabel(g.module)} › ${displayName(g.sub)}`), ...g.items.map((t) => citedRow(ctx, g, t))]))] : []),
-    ...(subs.length ? [h4("Sources"), el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, subs.map((s) => el("span", { class: "chip" }, dup.get(s.sub) > 1 ? `${displayName(s.sub)} (${moduleLabel(s.module)})` : displayName(s.sub))))] : [])];
+  const { groups, total } = groupCited(ind?.cited);
+  return groups.length ? [h4(`Example Artefacts (${fmtN(total)})`), ...groups.map((g) => el("div", { class: "cited-g" }, [el("div", { class: "cited-h" }, `${moduleLabel(g.module)} \u203a ${displayName(g.sub)}`), ...g.items.map((t) => citedRow(ctx, g, t))]))] : [];
 }
 
-/** The view behind one reason or one criterion: the item itself, an Open Artefact link, linked findings, and the artefacts it was found in. */
+const MATCH_KIND = { "Keyword Hit": "Keyword", "Hash Match": "Hash", "YARA Hit": "YARA", "Regex Hit": "Pattern" };
+/** The real fact behind a matched-file finding, read from the matched artefact's fields: "sync-notes.txt \u2014 matched keyword 'x' on list y". */
+function evidenceOf(ctx, id) {
+  const k = flagKind(ctx.byId.get(id)); if (!k) return null;
+  const hit = ctx.hitOf(id, k), m = matchText(MATCH_KIND[k.sub], hit?.Fields);
+  return { text: cleanText(`${objectName(hit?.Fields?.path ?? k.path)} \u2014 ${m.charAt(0).toLowerCase()}${m.slice(1)}`), hit };
+}
+
+/** The view behind one reason or one criterion: the evidence first, then each linked finding once, then the artefacts it was found in. */
 function indicatorView(ctx, ind, { t = (x) => x } = {}) {
-  const ids = (ind?.finding_ids ?? []).slice(0, 10), more = (ind?.finding_ids ?? []).length - ids.length;
-  const first = groupCited(ind?.cited).groups.flatMap((g) => g.items.map((x) => citedGo(ctx, g, x))).find(Boolean);
-  return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
-    first ? el("button", { type: "button", class: "btn primary", onClick: first }, "Open Artefact") : null,
-    ...(ids.length ? [h4("Correlated Findings"), el("div", {}, ids.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
+  const all = [...new Set(ind?.finding_ids ?? [])], seen = new Set(), ids = [], lead = new Map();
+  for (const id of all) { const label = findingLabel(ctx, id); if (seen.has(label)) continue; seen.add(label); ids.push(id); const e = evidenceOf(ctx, id); if (e && !lead.has(e.text)) lead.set(e.text, e); }
+  const shown = ids.slice(0, 10), more = ids.length - shown.length;
+  const evidence = [...lead.values()].map((e) => (e.hit ? el("button", { type: "button", class: "cited-row link-row ev-lead", title: "Open this artefact", onClick: () => openFrom(ctx, e.hit) }, e.text) : el("div", { class: "cited-row ev-lead" }, e.text)));
+  return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: evidence.length ? null : detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
+    ...(evidence.length ? [el("div", { class: "cited-g" }, evidence)] : []),
+    ...(shown.length ? [h4("Correlated Findings"), el("div", {}, shown.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
     ...citedBlocks(ctx, ind)] };
 }
 const indOf = (V, id) => V.lenses.flatMap((l) => l.indicators.map((x) => ({ x, l }))).find((p) => p.x.id === id);
