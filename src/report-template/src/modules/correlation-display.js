@@ -2,7 +2,7 @@ import { leaf, ABSENT } from "./correlation-ui.js";
 import { timeOrder } from "./correlation-flow.js";
 import { fmtInstant } from "./dom.js";
 import { parseFinding } from "./correlation.js";
-import { groupActs, listMechs, whenPhrase } from "./correlation-acts.js";
+import { groupActs, listMechs, whenPhrase, canonAccount } from "./correlation-acts.js";
 
 // Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artefact's fields); never from the engine's prose title.
 
@@ -32,7 +32,8 @@ export const RULE_NAME = { "COR-FLAGOPEN-01": "Match in Opened File", "COR-FLAGI
 export const ruleTitle = (id, name) => titleCase(RULE_NAME[id] ?? name ?? id);
 const FLAGGED = /flagged/i, STEP_NAME = { "Connected to flagged address": "Connected to Address on Indicator List" };
 /** A step's name; an engine step that says "flagged" becomes the match kind of the artefact it cites (Hash, Keyword, YARA, Pattern or Indicator Match). */
-export const stepName = (s) => (FLAGGED.test(s.step) ? STEP_NAME[s.step] ?? `${kindOfSub(s.sub_artifact) ?? "Indicator"} Match${/command/i.test(s.step) ? " on Command" : ""}` : s.step);
+const DISK = { "File seen (file-system record)": "Seen on disk", "File removed (file-system record)": "Removed from disk" };
+export const stepName = (s) => (DISK[s.step] ? DISK[s.step] : FLAGGED.test(s.step) ? STEP_NAME[s.step] ?? `${kindOfSub(s.sub_artifact) ?? "Indicator"} Match${/command/i.test(s.step) ? " on Command" : ""}` : s.step);
 /** The step that names the matched file, with its match kind; null for a rule that is not a match rule. */
 export function matchStep(f) {
   if (!MATCH_TAIL[f.rule]) return null;
@@ -138,14 +139,14 @@ function objectOf(f) {
  * { title, summary, path, sub, match }: title "<Meaning> — <object>", summary the one sentence that joins the steps, path the full path (or "").
  * getFact(f, s) returns the cited artefact for a step or null; ruleName(id) is the coverage rule's plain name, used only for an unmapped rule.
  */
-export function describe(f, ruleName, getFact = () => null) {
+export function describe(f, ruleName, getFact = () => null, factOf = null) {
   if (f.rule === "COR-POSTURE-01") {
     const names = uniq(f.steps.map(postureShort)), head = names.slice(0, 4), list = `${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`;
     const detail = uniq(f.steps.map((s) => { const n = postureShort(s), d = postureDetail(s); return d.toLowerCase().startsWith(n.toLowerCase()) ? d : `${n}: ${d}`; })).join("; ");
     return { title: `${RULE_INFO[f.rule].meaning}${DASH}${list}`, summary: `${plural(f.steps.length, "signal")} on this machine: ${detail}. These tools are used to hide activity or data.`, path: "", sub: "", posture: true, same: `posture|${names.join(",").toLowerCase()}` };
   }
   const m = matchStep(f), { obj, path } = objectOf(f), info = RULE_INFO[f.rule];
-  const acts = groupActs(f.steps, stepName), t = f.steps.map((s) => s.ms).filter((x) => x != null);
+  const acts = groupActs(f.steps, stepName, factOf && ((s) => factOf(f, s))), t = acts.flatMap((a) => [a.first, a.last]).filter((x) => x != null);
   const sum = (re) => acts.filter((a) => re.test(a.name)).reduce((n, a) => n + a.n, 0);
   const F = m ? getFact(f, m.step)?.Fields : null;
   const c = { obj: obj || "This item", acts, on: t.length ? ` ${whenPhrase(Math.min(...t), Math.max(...t))}` : "", m: F ? matchText(m.kind, F).replace(/^M/, "m") : "matched an indicator", n: sum, has: (re) => acts.some((a) => re.test(a.name)), mech: (re) => listMechs([...new Set(acts.filter((a) => re.test(a.name)).flatMap((a) => a.mechs))]) };
@@ -172,7 +173,7 @@ export function chainParts(f) {
 /** The accounts of a finding, each once (case-insensitive), in the order seen. */
 export function accountsOf(f) {
   const seen = new Set(), out = [];
-  for (const a of f.accounts) { const k = a.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(a); } }
+  for (const a0 of f.accounts) { const a = canonAccount(a0), k = a.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(a); } }
   return out;
 }
 
@@ -198,7 +199,7 @@ const union = (a, b, key = (x) => x) => { const seen = new Set(a.map(key)); retu
 /** Folds b into a: steps combined and deduped in time order, accounts, evidence and other explanations unioned. */
 function absorb(a, b) {
   a.steps = timeOrder(union(a.steps, b.steps, stepKey));
-  a.accounts = union(a.accounts, b.accounts, (x) => x.toLowerCase());
+  a.accounts = union(a.accounts, b.accounts, (x) => canonAccount(x).toLowerCase());
   a.evidence = union(a.evidence, b.evidence); a.others = union(a.others, b.others);
   if (b.first && (!a.first || b.first < a.first)) a.first = b.first;
   if (b.last && (!a.last || b.last > a.last)) a.last = b.last;
