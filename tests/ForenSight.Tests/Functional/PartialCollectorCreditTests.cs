@@ -50,7 +50,7 @@ public sealed class PartialCollectorCreditTests
 
         // Disclosed, never silent: the footprint states the failure and that the module is partial.
         Assert.Contains(footprint.Snapshot(), e =>
-            e.ModuleId == partial.Id && e.Detail.Contains("completed with errors") && e.Detail.Contains("marked incomplete"));
+            e.ModuleId == partial.Id && e.Detail.Contains("stopped after an error") && e.Detail.Contains("marked incomplete"));
     }
 
     [Fact]

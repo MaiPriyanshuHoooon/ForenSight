@@ -237,7 +237,7 @@ public sealed class MobileSysdiagnoseTests
         Assert.Equal(("Apple app or service", "Third-party app", "No bundle id"), (byName["locationd"]["process_kind"], byName["Foo"]["process_kind"], byName["agentd"]["process_kind"]));
         Assert.Equal(("Used network", "No network use"), (byName["agentd"]["network_activity"], byName["Foo"]["network_activity"]));
         Assert.Equal("Apple app or service", byName["bogus"]["process_kind"]);   // a label from the self-declared bundle id, never a reason to drop
-        Assert.Contains("5 row(s)", string.Join(' ', notes));
+        Assert.Contains("5 rows", string.Join(' ', notes));
     }
 
     [Fact]
@@ -376,7 +376,7 @@ public sealed class MobileSysdiagnoseTests
         c.Archive();
         var facts = await c.Run();
         Assert.True(facts.Count == 14, c.Notes);                                       // 2 + 6 + 2 + 4 from the NEWEST (the older one has no files)
-        Assert.Contains("2 sysdiagnose archive(s) on the phone", c.Notes);
+        Assert.Contains("2 sysdiagnose archives on the phone", c.Notes);
         Assert.Contains($"parsed {Top}.tar.gz", c.Notes);
         c.Evidence.Write(new CollectionContext { TargetPath = "x", OutputDirectory = Path.Combine(c.Parent, "case"), Progress = new ProgressBroadcaster(), Footprint = c.Footprint }, "mobile.ios", c.Phone);
         var csv = File.ReadAllText(Path.Combine(c.Phone, PhoneEvidenceManifest.FileName));
@@ -609,7 +609,7 @@ public sealed class MobileSysdiagnoseTests
         var notes = new List<string>();
         var rows = IosParsers.ProcessActivity("mobile.ios", withOff, "p", new HashSet<string>(), new HashSet<string>(), notes, CancellationToken.None, out _, out _);
         Assert.Equal("2026-09-21T14:13:20Z", rows.First(f => f.Fields["process_name"] == "agentd").Fields["first_seen_utc"]);   // 14:18:20 minus 300 s
-        Assert.Contains("system clock offset applied from 1 row(s)", string.Join(' ', notes));
+        Assert.Contains("system clock offset applied from 1 row", string.Join(' ', notes));
         var without = Path.Combine(dir.Path, "powerlog_b.PLSQL");
         MakePowerlog(without);
         var notes2 = new List<string>();

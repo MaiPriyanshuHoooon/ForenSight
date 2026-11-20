@@ -169,7 +169,7 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
 
         using var footprint = ParseFootprint();
         Assert.Contains(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("2000-match cap"));
+            e => e.GetProperty("Detail").GetString()!.Contains("after 2000 matches"));
 
         // Other groups sharing nothing with the capped directory are unaffected — the cap is
         // scoped to one WalkTarget, not global.

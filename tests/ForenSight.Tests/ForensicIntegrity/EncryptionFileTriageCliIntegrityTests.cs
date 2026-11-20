@@ -46,9 +46,9 @@ public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<Encryp
 
         using var footprint = JsonDocument.Parse(_f.FootprintJson1);
         Assert.DoesNotContain(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("Encryption/FDE file-triage enabled"));
+            e => e.GetProperty("Detail").GetString()!.Contains("Encryption file triage is on"));
         Assert.DoesNotContain(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("Encryption/FDE: sampled"));
+            e => e.GetProperty("Detail").GetString()!.Contains("to check for encryption. '"));
     }
 
     [Fact]
@@ -104,8 +104,8 @@ public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<Encryp
         using var footprint = JsonDocument.Parse(_f.FootprintJson2);
         var entries = footprint.RootElement.EnumerateArray().ToList();
 
-        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains("Encryption/FDE file-triage enabled"));
-        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains($"Encryption/FDE: sampled '{_f.ContainerCandidate}'"));
+        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains("Encryption file triage is on"));
+        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains($"to check for encryption. '{_f.ContainerCandidate}'"));
 
         // The size-gated-out sibling and the already-classified VM disk were never sampled.
         Assert.DoesNotContain(entries, e => e.GetProperty("Detail").GetString()!.Contains($"sampled '{_f.SmallResidue}'"));

@@ -45,7 +45,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
         Assert.DoesNotContain(footprint.RootElement.EnumerateArray(),
             e => e.GetProperty("Detail").GetString()!.Contains("collection-time hashing"));
         Assert.DoesNotContain(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("File Hash: promoted"));
+            e => e.GetProperty("Detail").GetString()!.Contains("to check it against the known-bad list"));
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
         var entries = footprint.RootElement.EnumerateArray().ToList();
 
         Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains("collection-time hashing"));
-        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains($"File Hash: promoted '{_f.WantedPath}'"));
-        Assert.DoesNotContain(entries, e => e.GetProperty("Detail").GetString()!.Contains($"'{_f.MismatchPath}'") && e.GetProperty("Detail").GetString()!.Contains("promoted"));
+        Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains($"'{_f.WantedPath}' ("));
+        Assert.DoesNotContain(entries, e => e.GetProperty("Detail").GetString()!.Contains($"'{_f.MismatchPath}'") && e.GetProperty("Detail").GetString()!.Contains("to check it against the known-bad list"));
 
         // Chain-of-custody: the loaded known-bad hashset's own name + SHA-256 is disclosed too
         // (docs/gateways/keyword-hash.md §5 #3 reproducibility requirement).

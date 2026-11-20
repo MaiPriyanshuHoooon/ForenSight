@@ -121,7 +121,7 @@ public sealed class MobileSafetyTests
         var log = Log(footprint);
         Assert.Contains("127.0.0.1:5037", log);
         Assert.Contains("adbkey", log);
-        Assert.Contains("stopped with 'adb kill-server'", log);
+        Assert.Contains("with 'adb kill-server'", log);
         Assert.Contains("any program or user signed in to this computer can connect to 127.0.0.1:5037", log);
     }
 
@@ -367,7 +367,7 @@ public sealed class MobileSafetyTests
             Assert.Equal(new[] { "com.whatsapp" }, facts.Where(f => f.SubArtifact == "Installed Applications").Select(f => f.Fields["package"]));
             Assert.DoesNotContain(facts, f => f.SubArtifact == "App Usage");
             var log = Log(footprint);
-            Assert.Contains("2 row(s) about ForenSight's own Collector app", log);
+            Assert.Contains("2 rows about ForenSight's own Collector app", log);
             Assert.Contains("installing it writes to the phone", log);
             Assert.DoesNotContain("ForenSight writes nothing to the phone", log);
         }

@@ -42,12 +42,12 @@ public sealed class ContentScanVolumeBoundaryTests
         var results = ContentExtractionModule.EnumerateCandidates("/", footprint, "test", HostOs.MacOS, Files, d => Dirs(MacTree, d), mounts: MacMounts);
 
         Assert.Contains("/Users/x-doc.txt", results);
-        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("volume boundary")).Detail;
-        Assert.Contains("4 mount point(s) not entered", line);
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Volume boundary")).Detail;
+        Assert.Contains("4 other volumes were not entered", line);
         Assert.Contains("/Volumes/exFAT (exfat)", line);
         Assert.Contains("/Volumes/Sample (apfs)", line);
         Assert.Contains("/System/Volumes/Data/home (autofs)", line);
-        Assert.Contains("2 mount point(s) entered", line);
+        Assert.Contains("2 mount points entered", line);
         Assert.Contains("/System/Volumes/Data (apfs)", line);
         Assert.Contains("firmlinks", line);
     }
@@ -60,7 +60,7 @@ public sealed class ContentScanVolumeBoundaryTests
             d => d == "/Volumes/exFAT" ? new[] { "/Volumes/exFAT/evidence.txt" } : Array.Empty<string>(), _ => Array.Empty<string>(), mounts: MacMounts);
 
         Assert.Equal(new[] { "/Volumes/exFAT/evidence.txt" }, results);
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("volume boundary"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Volume boundary"));
     }
 
     [Fact]
@@ -87,9 +87,9 @@ public sealed class ContentScanVolumeBoundaryTests
         var results = ContentExtractionModule.EnumerateCandidates("/", footprint, "test", HostOs.Linux, Files, d => Dirs(tree, d), mounts: mounts);
 
         Assert.Contains("/home/alice-notes.txt", results);
-        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("volume boundary")).Detail;
-        Assert.Contains("5 mount point(s) not entered", line);
-        Assert.Contains("3 mount point(s) entered", line);
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Volume boundary")).Detail;
+        Assert.Contains("5 other volumes were not entered", line);
+        Assert.Contains("3 mount points entered", line);
         Assert.Contains("/home (ext4)", line);
     }
 

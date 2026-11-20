@@ -141,7 +141,7 @@ public sealed class ScopePhoneTests
             var session = (ForenSight.Gui.Models.ScanSession)typeof(MainWindowViewModel)
                 .GetField("_session", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main)!;
             // Discovery spawned adb on this computer and the phone; the scan's footprint must say so (it was a throwaway log).
-            Assert.Contains(session.DiscoveryFootprint, e => e.Detail.Contains("adb on this computer"));
+            Assert.Contains(session.DiscoveryFootprint, e => e.Detail.Contains("The adb tool leaves traces"));
             Assert.Contains(session.DiscoveryFootprint, e => e.Detail.Contains("devices -l"));
         });
     }

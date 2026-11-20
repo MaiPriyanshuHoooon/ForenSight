@@ -444,7 +444,7 @@ public sealed class LicensingTests
 
         Assert.True(gate.Decision.IsValid);
         Assert.False(File.Exists(Path.Combine(licDir, ".forensight-hwm"))); // never written onto the target
-        Assert.Contains(gate.Decision.Disclosures, d => d.Contains("NOT written") && d.Contains("read-only-target"));
+        Assert.Contains(gate.Decision.Disclosures, d => d.Contains("was not written") && d.Contains("read-only-target"));
     }
 
     [Fact]

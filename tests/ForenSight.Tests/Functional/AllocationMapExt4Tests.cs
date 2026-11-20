@@ -156,7 +156,7 @@ public sealed class AllocationMapExt4Tests
 
         Assert.True(map.Recognised, map.Reason);
         Assert.Contains("0 uninitialised", map.Reason);
-        Assert.Contains("1 group(s) whose on-disk bitmap disagreed", map.Reason);
+        Assert.Contains("1 group whose on-disk bitmap disagreed", map.Reason);
         // NewImage(140) vs. the declared 129-block filesystem: 11,264 B of volume slack (N2), merged into
         // the widened group's free run: 65,536 + 11,264 = 76,800.
         Assert.Equal(new (long, long)[] { (11264, 54272), (66560, 76800) }, map.Extents);

@@ -49,8 +49,8 @@ public sealed class YaraReviewFixesTests
         var result = await YaraRunner.ScanCompiledAsync(stub, rules, compile, candidates, "t", fp, CancellationToken.None, dir.Path, useScanList: batch);
 
         Assert.Equal(new[] { "/ev/ok1", "/ev/ok2" }, result.ScannedPaths.Order());
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("'/ev/noperm.bin' was NOT scanned"));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("'/ev/missing.bin' was NOT scanned"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("'/ev/noperm.bin' was not scanned"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("'/ev/missing.bin' was not scanned"));
         if (batch) // the batch's stderr names them, so they are not re-run one process each
             Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("0 re-run one yara-x child each"));
     }
@@ -70,7 +70,7 @@ public sealed class YaraReviewFixesTests
         Assert.Equal(new[] { "/ev/a" }, result.ScannedPaths);
         var hit = Assert.Single(result.Hits);
         Assert.Equal("/ev/a", hit.FilePath);
-        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("NOT scanned"));
+        Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.Contains("was not scanned"));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class YaraReviewFixesTests
             Assert.DoesNotContain(fifo, result.ScannedPaths);
             Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("produced no result for") && e.Detail.Contains("was stopped"));
             Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("forcibly killed") && e.Detail.Contains("inactivity watchdog fired")); // not blamed on an operator cancel
-            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains($"'{fifo}' was NOT scanned"));
+            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains($"'{fifo}' was not scanned"));
         }
         finally { YaraRunner.PerFileTimeout = saved; }
     }
@@ -251,7 +251,7 @@ public sealed class YaraReviewFixesTests
             order, footprint, target.Path, output.Path);
 
         Assert.Equal(new[] { "start test.volatile", "end test.volatile", "prepare", "start test.bulk", "end test.bulk" }, order.Take(5));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("early work") && e.Detail.Contains("after the RAM capture (1 module(s)") && e.Detail.Contains("never runs beside a RAM capture"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("began early") && e.Detail.Contains("after the RAM capture (1 module)") && e.Detail.Contains("never runs beside a RAM capture"));
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed class YaraReviewFixesTests
         await Run(new ICollectorModule[] { new TierCollector("test.bulk", ModuleLoad.VolumeScan, order) }, order, footprint, target.Path, output.Path);
 
         Assert.Equal(new[] { "prepare", "start test.bulk", "end test.bulk" }, order.Take(3));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("early work") && e.Detail.Contains("with no RAM capture"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("began early") && e.Detail.Contains("with no RAM capture"));
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed class YaraReviewFixesTests
         await Run(new ICollectorModule[] { new TierCollector("test.bulk", ModuleLoad.VolumeScan, order) }, order, footprint, target.Path, output.Path, cap: 1);
 
         Assert.DoesNotContain("prepare", order);
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Analyser early work"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("began early"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("with no analyser work beside them"));
     }
 

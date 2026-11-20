@@ -59,12 +59,12 @@ public sealed class LabSpeedTests
         Assert.Equal("HELLO", r1.Text);
         Assert.Equal(r1, r2);
         Assert.Equal(2, Calls(calls).Length);   // a + c spawned; b reused
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("OCR reused from identical file") && e.Detail.Contains(a) && e.Detail.Contains(b));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("OCR reused from") && e.Detail.Contains(a) && e.Detail.Contains(b));
 
         OcrSidecarRunner.RecordTimingSummary("t", ctx);
-        var line = Assert.Single(ctx.Footprint.Snapshot().Where(e => e.Detail.StartsWith("OCR timing:"))).Detail;
-        Assert.Contains("2 full-resolution spawn(s)", line);
-        Assert.Contains("1 image(s) reused", line);
+        var line = Assert.Single(ctx.Footprint.Snapshot().Where(e => e.Detail.Contains("OCR timing:"))).Detail;
+        Assert.Contains("2 full-resolution spawns", line);
+        Assert.Contains("1 image reused", line);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class LabSpeedTests
         Assert.True(long.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(calls)!, "stdin.log")).Trim()) > 8);   // a real PNG was piped
         Assert.Empty(Directory.GetFiles(scratch));
         OcrSidecarRunner.RecordTimingSummary("t", ctx);
-        Assert.Contains("1 fed the downscaled PNG on stdin, 0 via a scratch PNG file", ctx.Footprint.Snapshot().Single(e => e.Detail.StartsWith("OCR timing:")).Detail);
+        Assert.Contains("1 fed the downscaled PNG on stdin, 0 via a scratch PNG file", ctx.Footprint.Snapshot().Single(e => e.Detail.Contains("OCR timing:")).Detail);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class LabSpeedTests
 
         Assert.Equal(candidates, result.Hits.Select(h => h.FilePath).ToList());
         Assert.Equal(candidates.ToHashSet(), result.ScannedPaths.ToHashSet());
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA timing:") && e.Detail.Contains("4 parallel lane(s)"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("YARA scanned") && e.Detail.Contains("4 parallel lanes"));
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class LabSpeedTests
             Assert.Equal(candidates.Where(c => c != "/ev/hang"), result.Hits.Select(h => h.FilePath));
             Assert.DoesNotContain("/ev/hang", result.ScannedPaths);
             Assert.Equal(5, result.ScannedPaths.Count);
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("'/ev/hang' was NOT scanned"));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("'/ev/hang' was not scanned"));
             Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Remaining candidates"));
         }
         finally { YaraRunner.PerFileTimeout = saved; }

@@ -193,7 +193,7 @@ public sealed class HitPreviewTests : IDisposable
 
         Assert.DoesNotContain(ThumbnailStage.FileField, result[0].Fields.Keys);
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("READ-ONLY"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 hit(s) inside PDFs"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 hit inside PDFs"));
         Assert.False(Directory.Exists(Path.Combine(output.Path, ThumbnailStage.ThumbsFolder)));
     }
 

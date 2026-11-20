@@ -114,7 +114,7 @@ public sealed class ScanRunnerConcurrencyTests
             await bDone.Task.WaitAsync(Bound);
             // Wait for the scheduler to record t.second's finish, so the footprint order below is deterministic.
             var deadline = DateTime.UtcNow + Bound;
-            while (!ctx.Footprint.Snapshot().Any(e => e.Detail.StartsWith("Module 'Fake t.second' finished", StringComparison.Ordinal)))
+            while (!ctx.Footprint.Snapshot().Any(e => e.Detail.StartsWith("Fake t.second module finished", StringComparison.Ordinal)))
             {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("t.second never recorded its finish");
                 await Task.Delay(10);
@@ -136,8 +136,8 @@ public sealed class ScanRunnerConcurrencyTests
             "facts.json is in completion order, not registry order");
         // The footprint is NOT reordered: it records the second module finishing first.
         var entries = result.FootprintEntries.Select(e => e.Detail).ToList();
-        Assert.True(entries.FindIndex(d => d.StartsWith("Module 'Fake t.second' finished", StringComparison.Ordinal))
-                    < entries.FindIndex(d => d.StartsWith("Module 'Fake t.first' finished", StringComparison.Ordinal)));
+        Assert.True(entries.FindIndex(d => d.StartsWith("Fake t.second module finished", StringComparison.Ordinal))
+                    < entries.FindIndex(d => d.StartsWith("Fake t.first module finished", StringComparison.Ordinal)));
     }
 
     private static List<string> FactsLines(string path) =>
@@ -230,7 +230,7 @@ public sealed class ScanRunnerConcurrencyTests
         {
             var legacy = ids.SelectMany(id => new[] { (id, "start"), (id, "end") }).ToList();
             Assert.Equal(legacy, tracker.Events.Select(e => (e.Id, e.Edge)).ToList());
-            Assert.DoesNotContain(result.FootprintEntries, e => e.Detail.Contains("' started at ", StringComparison.Ordinal));
+            Assert.DoesNotContain(result.FootprintEntries, e => e.Detail.Contains(" module started", StringComparison.Ordinal));
         }
     }
 
@@ -325,7 +325,7 @@ public sealed class ScanRunnerConcurrencyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(Bound));
         Assert.Equal(3, Volatile.Read(ref stoppedCount));
         var details = run.Footprint.Snapshot().Select(e => e.Detail).ToList();
-        var termination = details.FindIndex(d => d.Contains("SCAN CANCELLED BEFORE COMPLETION", StringComparison.Ordinal));
+        var termination = details.FindIndex(d => d.Contains("The scan was stopped before it finished", StringComparison.Ordinal));
         Assert.True(termination >= 0);
         Assert.All(new[] { "t.c1", "t.c2", "t.c3" }, id => Assert.True(details.IndexOf($"{id} stopped") < termination));
     }
@@ -675,7 +675,7 @@ public sealed class ScanRunnerConcurrencyTests
         own.Disclose(footprint, "t", "Walk");
 
         Assert.Equal(new[] { Path.Combine(scratch.Path, "keep.bin") }, files);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Walk: did not enter 1 director", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Walk: skipped this scan's own output folder", StringComparison.Ordinal));
     }
 
     // ---- 14: this run's own --output is never walked --------------------------------------------

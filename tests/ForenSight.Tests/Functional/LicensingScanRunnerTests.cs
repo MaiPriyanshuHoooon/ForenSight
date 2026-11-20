@@ -158,7 +158,7 @@ public sealed class LicensingScanRunnerTests
         Assert.True(entitled.WasInvoked);
 
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Detail.Contains("test.not-entitled") && e.Detail.Contains("not covered"));
+            e.Detail.Contains("test.not-entitled") && e.Detail.Contains("does not cover it"));
 
         // The run still completed normally and wrote a report (a skipped module degrades that one
         // module, not the whole scan).

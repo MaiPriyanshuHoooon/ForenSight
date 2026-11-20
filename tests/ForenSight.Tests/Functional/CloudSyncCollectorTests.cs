@@ -131,7 +131,7 @@ public sealed class CloudSyncCollectorTests
         });
 
         Assert.DoesNotContain(facts, f => f.Fields["provider"] == "Dropbox");
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("info.json' not read", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("could not read '", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class CloudSyncCollectorTests
         var (facts, footprint) = Run(_ => { });
         Assert.Empty(facts);
         var entry = Assert.Single(footprint.Snapshot(),
-            e => e.Detail.Contains("no cloud-client account configuration", StringComparison.Ordinal));
+            e => e.Detail.Contains("no cloud storage account settings", StringComparison.Ordinal));
         Assert.Contains("not 'no cloud storage in use'", entry.Detail);
     }
 }

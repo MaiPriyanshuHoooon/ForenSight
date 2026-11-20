@@ -84,7 +84,7 @@ public sealed class AnalysisTailGapTests
         Assert.Empty(Directory.EnumerateDirectories(output.Path, ".forensight-scratch*", SearchOption.AllDirectories));
         Assert.Empty(Directory.EnumerateFiles(output.Path, "*.yarc", SearchOption.AllDirectories));
         var entries = footprint.Snapshot();
-        Assert.Contains(entries, e => e.Detail.Contains("SCAN CANCELLED BEFORE COMPLETION"));
+        Assert.Contains(entries, e => e.Detail.Contains("The scan was stopped before it finished"));
         Assert.DoesNotContain(entries, e => e.Detail.Contains("FAILED to delete this run's scratch root"));
         Assert.DoesNotContain(entries, e => e.Detail.Contains("compiled at scan start")); // a killed compile must not claim success
     }
@@ -116,12 +116,12 @@ public sealed class AnalysisTailGapTests
 
         Assert.Empty(Directory.EnumerateDirectories(output.Path, ".forensight-scratch*", SearchOption.AllDirectories));
         Assert.Empty(Directory.EnumerateFiles(output.Path, "*.yarc", SearchOption.AllDirectories));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("SCAN CANCELLED BEFORE COMPLETION"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("The scan was stopped before it finished"));
     }
 
     // ---- 2. failure at scan start reads the same as the old inline failure ----
     private static string[] YaraLines(FootprintLog fp) =>
-        fp.Snapshot().Select(e => e.Detail).Where(d => d.StartsWith("YARA", StringComparison.Ordinal) && !d.StartsWith("YARA timing", StringComparison.Ordinal))
+        fp.Snapshot().Select(e => e.Detail).Where(d => d.StartsWith("YARA", StringComparison.Ordinal) && !d.StartsWith("YARA timing", StringComparison.Ordinal) && !d.StartsWith("YARA scanned", StringComparison.Ordinal) && !d.StartsWith("YARA rules were prepared", StringComparison.Ordinal))
             .Select(d => Regex.Replace(d.Replace("/sA", "/s").Replace("/sB", "/s"), @"pid \d+", "pid N")).Select(d => Regex.Replace(d, @"forensight-yara-[0-9a-f]+\.yarc|/[^ '""]*\.forensight-scratch[^ '""]*", "<scratch>")).ToArray();
 
     private static AnalysisContext Ctx(string sidecar, string scratch, List<Fact> facts, FootprintLog fp, bool memo) => new()
@@ -228,8 +228,8 @@ public sealed class AnalysisTailGapTests
             Assert.DoesNotContain("/ev/hang1", batch.ScannedPaths);
             Assert.DoesNotContain("/ev/hang2", batch.ScannedPaths);
             var footprints = batchFp.Snapshot().Select(e => e.Detail).ToList();
-            Assert.Contains(footprints, d => d.Contains("'/ev/hang1' was NOT scanned"));
-            Assert.Contains(footprints, d => d.Contains("5 of 7 candidate file(s) scanned") && d.Contains("5 through one yara-x process") && d.Contains("2 re-run one yara-x child each"));
+            Assert.Contains(footprints, d => d.Contains("'/ev/hang1' was not scanned"));
+            Assert.Contains(footprints, d => d.Contains("YARA scanned 5 of 7 candidate files") && d.Contains("5 through one yara-x process") && d.Contains("2 re-run one yara-x child each"));
             Assert.Empty(Directory.EnumerateFiles(dir.Path, "forensight-yara-list-*"));
         }
         finally { YaraRunner.PerFileTimeout = saved; }
@@ -337,7 +337,7 @@ public sealed class AnalysisTailGapTests
 
         var emails = findings.Where(f => f.SubArtifact == "PII Hit" && f.Fields["entityType"] == "EMAIL_ADDRESS").Select(f => f.Fields["matchedValue"]).ToList();
         Assert.Equal(Enumerable.Range(0, n).Select(i => $"user{i}@example.com"), emails);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("20,000-fact chunk") || e.Detail.Contains("20.000-fact chunk") || e.Detail.Contains("-fact chunk"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("20,000-fact chunk") || e.Detail.Contains("20.000-fact chunk") || e.Detail.Contains("-artefact chunk"));
     }
 
     // ---- 6. digit-run gate agrees with the regexes ----

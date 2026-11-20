@@ -86,7 +86,7 @@ public sealed class LiveIocAnalyzerTests
         await new LiveIocAnalyzer().AnalyzeAsync(ctx, CancellationToken.None);
 
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("known-good hash suppression matched 1"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good sets") && e.Detail.Contains("NOT consulted"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good sets") && e.Detail.Contains("were not consulted"));
     }
 
     // ---- C2 endpoint: dormant -> High, ESTABLISHED -> CriticalIoc, CIDR support -------------

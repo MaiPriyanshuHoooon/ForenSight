@@ -83,8 +83,8 @@ public sealed class ReportTimeZoneDbManifestTests
 
         Assert.True(File.Exists(result.ReportPath));
         Assert.Null(result.Metadata.CaseDatabaseFile);
-        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database export failed", StringComparison.Ordinal));
-        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database could not be saved", StringComparison.Ordinal));
+        Assert.DoesNotContain("The scan failed before it finished", File.ReadAllText(result.FootprintPath));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class ReportTimeZoneDbManifestTests
 
         Assert.NotNull(result.HashManifestError);
         Assert.True(File.Exists(result.ReportPath));
-        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
+        Assert.DoesNotContain("The scan failed before it finished", File.ReadAllText(result.FootprintPath));
         Assert.Contains("is written last", File.ReadAllText(result.FootprintPath));
     }
 
@@ -142,7 +142,7 @@ public sealed class ReportTimeZoneDbManifestTests
         Assert.NotNull(result.HashManifestError);
         Assert.False(File.Exists(Path.Combine(output, ScanRunner.HashManifestFileName)));
         Assert.True(File.Exists(result.ReportPath));
-        Assert.DoesNotContain("SCAN TERMINATED", File.ReadAllText(result.FootprintPath));
+        Assert.DoesNotContain("The scan failed before it finished", File.ReadAllText(result.FootprintPath));
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class ReportTimeZoneDbManifestTests
         count.CommandText = "SELECT COUNT(*) FROM facts;";
         Assert.Equal((long)factsLines, (long)count.ExecuteScalar()!);
         Assert.Equal(result.Metadata.FactsFileFactCount, factsLines);
-        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database written:", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("Case database saved to the report folder:", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -275,7 +275,7 @@ public sealed class FileCategoryModuleTests
         await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
 
         var scope = Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("File Categories scope:", StringComparison.Ordinal));
-        Assert.Contains("root(s) resolved from the catalogue", scope.Detail);
+        Assert.Contains("from the catalogue exist on this host", scope.Detail);
         Assert.Contains("is not itself walked by this", scope.Detail);
         Assert.Contains(context.TargetPath, scope.Detail);
     }

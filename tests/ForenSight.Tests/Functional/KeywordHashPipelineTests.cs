@@ -120,7 +120,7 @@ public sealed class KeywordHashPipelineTests
 
         // The failure is disclosed to the footprint log, not swallowed silently.
         Assert.Contains(footprint.Snapshot(), e =>
-            e.ModuleId == throwing.Id && e.Detail.Contains("completed with errors") && e.Detail.Contains("InvalidOperationException"));
+            e.ModuleId == throwing.Id && e.Detail.Contains("stopped after an error") && e.Detail.Contains("InvalidOperationException"));
 
         // ModulesRun credits every collector in registry order; the failed one carries its reason.
         Assert.Equal(

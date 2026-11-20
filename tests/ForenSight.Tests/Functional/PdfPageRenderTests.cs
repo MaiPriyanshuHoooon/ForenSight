@@ -198,7 +198,7 @@ public sealed class PdfPageRenderTests
             sidecar.Path, footprint, 1, CancellationToken.None, PdfRenderFixture.DevSignedVerifier(PdfRenderFixture.PinsFor(slot)));
 
         var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Unavoidable traces")).Detail;
-        Assert.Matches(@"executed 1 time\(s\) from '.+pdf-render'", line);
+        Assert.Matches(@"executed 1 time from '.+pdf-render'", line);
         if (OperatingSystem.IsMacOS()) Assert.Contains("syspolicyd", line);
     }
 
@@ -251,7 +251,7 @@ public sealed class PdfPageRenderTests
             Assert.Equal(int.Parse(f.Fields[ThumbnailStage.SourceWidthField]!), img.Width);
         }
         Assert.Equal(new[] { Path.Combine(output.Path, ThumbnailStage.ThumbsFolder) }, Directory.GetFileSystemEntries(output.Path)); // work folder purged
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("PDF page previews: 3 of 4 hit(s)") && e.Detail.Contains("1 match not on a PDF text layer"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("PDF page previews: 3 of 4 hits") && e.Detail.Contains("1 match not on a PDF text layer"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("cleared to exec"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("purged."));
     }

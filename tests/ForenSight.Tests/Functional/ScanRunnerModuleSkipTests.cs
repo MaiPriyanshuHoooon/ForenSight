@@ -96,7 +96,7 @@ public sealed class ScanRunnerModuleSkipTests
         // Disclosed in the footprint log — which module, and that it was the operator's action.
         Assert.Contains(result.FootprintEntries, e =>
             e.ModuleId == skippable.Id &&
-            e.Detail.Contains("stopped by operator", StringComparison.Ordinal) &&
+            e.Detail.Contains("was stopped by the operator", StringComparison.Ordinal) &&
             e.Detail.Contains(skippable.DisplayName, StringComparison.Ordinal));
 
         // A completed run, not a cancelled one — report.html/facts.json were written.

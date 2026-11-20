@@ -87,7 +87,7 @@ public sealed class AntiForensicsTorVpnTests
     {
         var (_, footprint) = Run(AntiForensicsCollector.Collect, _ => { });
         var entry = Assert.Single(footprint.Snapshot(),
-            e => e.Detail.Contains("no VeraCrypt/TrueCrypt volume history", StringComparison.Ordinal));
+            e => e.Detail.Contains("no VeraCrypt or TrueCrypt volume history", StringComparison.Ordinal));
         Assert.Contains("not 'no container was ever mounted'", entry.Detail);
         Assert.Contains("user-clearable", entry.Detail);
     }

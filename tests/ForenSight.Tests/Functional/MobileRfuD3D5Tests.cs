@@ -29,7 +29,7 @@ public sealed class MobileRfuD3D5Tests
             Device = new DeviceTarget(TargetKind.IosDevice, MobileIosTests.Udid),
         };
         var parsed = new IosPhoneModule().ParseBackup(context, backupDir, Password);
-        return (parsed.Facts, allLines ? string.Join("\n", footprint.Snapshot().Select(e => e.Detail)) : footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents parsed")).Detail);
+        return (parsed.Facts, allLines ? string.Join("\n", footprint.Snapshot().Select(e => e.Detail)) : footprint.Snapshot().Single(e => e.Detail.StartsWith("iPhone backup contents were read")).Detail);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("CalDAV; iCloud", acct.Fields["services"]);
         Assert.Equal("com.apple.Preferences", acct.Fields["owning_app"]);
         Assert.StartsWith("2025-", acct.Fields["created_utc"]);
-        Assert.Contains("Accounts (Accounts3.sqlite): 3 [3 of 6 account row(s) removed", line);
+        Assert.Contains("Accounts (Accounts3.sqlite): 3 [3 of 6 account rows removed", line);
         Assert.DoesNotContain("Schema not recognised", line);
     }
 
@@ -135,7 +135,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal(asha.Fields["times_utc"]!.Split("; ")[0], asha.Fields["first_utc"]);
         var incoming = Assert.Single(facts, f => f.Fields["direction"] == "incoming");
         Assert.Equal("+919876544104", incoming.Fields["counterpart"]); // an incoming one-to-one message keeps its sender
-        Assert.Contains("[0 of 4 interaction(s) removed", line); // 3 unnamed recipients of one id, and the mixed one, drop nothing
+        Assert.Contains("[0 of 4 interactions removed", line); // 3 unnamed recipients of one id, and the mixed one, drop nothing
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class MobileRfuD3D5Tests
             INSERT INTO Z_7INTERACTIONRECIPIENT VALUES (2, 1), (3, 1), (5, 1), (2, 2), (4, 2);
             """);
         Assert.Single(facts, f => f.SubArtifact == "Contact Interactions");
-        Assert.Contains("[1 of 2 interaction(s) removed", line);
+        Assert.Contains("[1 of 2 interactions removed", line);
     }
 
     private static (List<Fact> Facts, string Line) Notes(string sql) => Parse(("AppDomainGroup-group.com.apple.notes", "NoteStore.sqlite", IosBackupFixture.SqliteBytes(sql)));
@@ -210,7 +210,7 @@ public sealed class MobileRfuD3D5Tests
             INSERT INTO ZICNOTEDATA (ZNOTE, ZDATA) VALUES (1, zeroblob(5000000));
             """);
         Assert.Null(Assert.Single(facts, f => f.SubArtifact == "Notes").Fields["body"]);
-        Assert.Contains("1 note(s) listed without text", line);
+        Assert.Contains("1 note listed without text", line);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal(("true", null), (notes["Secret"].Fields["locked"], notes["Secret"].Fields["body"]));
         Assert.Equal("true", notes["Old"].Fields["deleted"]);
         Assert.StartsWith("2025-", notes["Shopping list"].Fields["created_utc"]);
-        Assert.Contains("Notes (NoteStore.sqlite): 3 [1 empty note record(s) removed", line);
+        Assert.Contains("Notes (NoteStore.sqlite): 3 [1 empty note record removed", line);
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Null(gone["gps_latitude"]);
         Assert.NotNull(gone["deleted_utc"]);
         Assert.Equal(("Video", "Screen recording", null), (photos["IMG_0004.MOV"].Fields["kind"], photos["IMG_0004.MOV"].Fields["type"], photos["IMG_0004.MOV"].Fields["gps_latitude"]));
-        Assert.Contains("2 of 3 asset(s) have no location", line);
+        Assert.Contains("2 of 3 assets have no location", line);
         Assert.All(photos.Values, f => Assert.Null(f.Severity));
     }
 
@@ -370,7 +370,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("Shared album", by["album.jpg"]["origin"]);
         Assert.Equal("Added by another iCloud user", by["theirs.jpg"]["origin"]);
         Assert.Equal("Other source (saved type 9)", by["odd.jpg"]["origin"]);
-        Assert.Contains("4 asset(s) are shared or from another source", line);
+        Assert.Contains("4 assets are shared or from another source", line);
     }
 
     [Fact]
@@ -605,7 +605,7 @@ public sealed class MobileRfuD3D5Tests
         var row = Assert.Single(facts, f => f.SubArtifact == "iPhone Wi-Fi Networks").Fields;
         Assert.Equal("TestNet-3", row["ssid"]);
         Assert.Null(row["security_type"]);
-        Assert.Contains("1 entr(ies) without AddedAt, 1 without SupportedSecurityTypes", line);
+        Assert.Contains("1 entry without AddedAt, 1 without SupportedSecurityTypes", line);
         Assert.Contains("removed networks: not in the backup", line);
     }
 
@@ -626,8 +626,8 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("02:00:00:00:00:02 @ 11.5,21.25 (2023-03-02T00:00:00Z); not-a-mac".Split(';')[0], row["locations"]!.Split("; ")[0]);
         Assert.Equal(3, row["locations"]!.Split("; ").Length);
         Assert.Equal("02:00:00:00:00:01; 02:00:00:00:00:02", row["bssid"]);   // padded and lower-cased; the malformed one is left out
-        Assert.Contains("1 access-point address(es) not in xx:xx:xx:xx:xx:xx form", line);
-        Assert.Contains("none of 1 entr(ies) has JoinedByUserAt", line);
+        Assert.Contains("1 access-point address not in xx:xx:xx:xx:xx:xx form", line);
+        Assert.Contains("none of 1 entry has JoinedByUserAt", line);
     }
 
     [Fact]
@@ -673,7 +673,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal(("TestNet-J", "Private-address record only", "02:00:00:00:00:05"), (only["ssid"], only["status"], only["private_mac_address"]));
         Assert.Contains("scanned, not emitted", line);
         Assert.Contains("unrecognised list 'Surprise'", line);
-        Assert.Contains("known networks: 1 entr(ies) skipped", line);
+        Assert.Contains("known networks: 1 entry skipped", line);
     }
 
     [Fact]

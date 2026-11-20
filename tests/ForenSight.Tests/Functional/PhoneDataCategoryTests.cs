@@ -109,7 +109,7 @@ public sealed class PhoneDataCategoryTests
         var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
         // The fixture backup has no Accounts3.sqlite or Wi-Fi plist: proof here is that both were LOOKED FOR, not skipped as unselected.
         Assert.Contains("Accounts (Accounts3.sqlite): not in the backup", log);
-        Assert.Contains("iPhone Wi-Fi networks: 0 network(s)", log); // read from the backup, not skipped
+        Assert.Contains("iPhone Wi-Fi networks: 0 networks", log); // read from the backup, not skipped
         Assert.Contains("Messages (sms.db): not selected by the operator", log);
     }
 

@@ -201,7 +201,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("loads kernel code"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("HARD-REFUSED"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("RAM capture was refused because"));
     }
 
     // ---- helpers ----

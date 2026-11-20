@@ -35,7 +35,7 @@ public sealed class MobileHostSafetyTests
 
         var facts = await c.Run();
         Assert.NotEmpty(facts);
-        Assert.Contains("2 symbolic link(s) or reparse point(s)", c.Notes);
+        Assert.Contains("2 symbolic links or reparse point(s)", c.Notes);
         Assert.Contains("not followed, hashed or parsed", c.Notes);
         c.Evidence.Write(new CollectionContext { TargetPath = "x", OutputDirectory = Path.Combine(c.Parent, "case"), Progress = new ProgressBroadcaster(), Footprint = c.Footprint }, "mobile.ios", c.Phone);
         var manifest = File.ReadAllText(Path.Combine(c.Phone, PhoneEvidenceManifest.FileName));
@@ -90,7 +90,7 @@ public sealed class MobileHostSafetyTests
             .File(Top + "/" + nfd, "second"));                                          // APFS: same name as the NFC spelling
         var facts = await c.Run();
         Assert.Equal(new[] { "launchd" }, facts.Where(f => f.SubArtifact == "Running Processes").Select(f => f.Fields["process_name"]));   // ps.txt kept, ps.txt. refused
-        Assert.Contains("Refused 1 entr(ies)", c.Notes);
+        Assert.Contains("Refused 1 entry", c.Notes);
         Assert.Contains("1 duplicate, case-only-different or Unicode-equivalent name(s) ignored", c.Notes);
         var kept = Directory.EnumerateFiles(Path.Combine(c.Phone, "sysdiagnose"), "shutdown-caf*", SearchOption.AllDirectories).ToList();
         Assert.Single(kept);

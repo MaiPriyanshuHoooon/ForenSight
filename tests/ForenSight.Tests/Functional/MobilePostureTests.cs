@@ -150,6 +150,6 @@ public sealed class MobilePostureTests
         using var dir = new TempDirectory();
         var root = PlainBackup(Path.Combine(dir.Path, "c"), (IosPosture.ProfileDomain, "Library/ConfigurationProfiles/ProfileTruth.plist", "\0\u0001 not a plist"));
         var f = IosPosture.Read(IosBackup.Open(root, null, Path.Combine(dir.Path, "s3")), Array.Empty<string>());
-        Assert.Equal("1 profile file(s) unreadable (could not be extracted or parsed)", f["mdm_profiles"]);
+        Assert.Equal("1 profile file unreadable (could not be extracted or parsed)", f["mdm_profiles"]);
     }
 }

@@ -67,7 +67,7 @@ public sealed class KeywordHashFixRoundTests
         Assert.Contains(facts, f => f.Fields["path"] == fileA);
         Assert.Contains(facts, f => f.Fields["path"] == fileB);
         Assert.All(facts, f => Assert.NotNull(f.Fields["sha256"]));
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("size-less known-bad fallback"));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("checked without a size match"));
     }
 
     // ---- H1: every sidecar hashset format is bounded — a corrupt/hostile file truncates with a
@@ -146,7 +146,7 @@ public sealed class KeywordHashFixRoundTests
 
         // The failure is disclosed, not swallowed silently.
         Assert.Contains(footprint.Snapshot(), e =>
-            e.ModuleId == throwingAnalyzer.Id && e.Detail.Contains("failed") && e.Detail.Contains("InvalidOperationException"));
+            e.ModuleId == throwingAnalyzer.Id && e.Detail.Contains("stopped after an error") && e.Detail.Contains("InvalidOperationException"));
 
         // ModulesRun records only the collector — the failed analyzer never gets credited as run.
         Assert.DoesNotContain(result.Metadata.ModulesRun, m => m.Id == throwingAnalyzer.Id);

@@ -155,7 +155,7 @@ public sealed class BrowserArtifactsModuleTests
         Assert.Equal(Path.GetFileName(home.Path), sibling[0].Fields["home_folder"]);
         Assert.DoesNotContain(facts, f => f.Fields.GetValueOrDefault("url") == "https://wal-only.test/"); // fallback excludes WAL-pending rows...
         Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("no such table") && e.Detail.Contains("WAL")); // ...and says so
-        Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("Home directory discovery: privilege")); // homes resolved once
+        Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("Looked for user home folders")); // homes resolved once
     }
 
     [Fact]

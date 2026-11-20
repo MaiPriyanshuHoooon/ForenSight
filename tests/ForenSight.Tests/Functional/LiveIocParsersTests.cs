@@ -828,7 +828,7 @@ public sealed class LiveIocParsersTests
         Assert.Equal("Acme Corp", OuiLookup.Resolve(table, "aa:bb:cc:11:22:33"));
         Assert.Equal("Widget Inc", OuiLookup.Resolve(table, "dd:ee:ff:00:00:01")); // bare-hex prefix form
         Assert.Null(OuiLookup.Resolve(table, "11:22:33:44:55:66"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("loaded OUI table"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Loaded the manufacturer lookup table"));
     }
 
     [Fact]
@@ -893,10 +893,10 @@ public sealed class LiveIocParsersTests
             ip = await ExternalIpProbe.TryGetAsync("crossplatform.liveioc", "External IP", ctx, CancellationToken.None));
         Assert.Null(ex);
 
-        var entries = footprint.Snapshot().Where(e => e.Detail.StartsWith("External IP:", StringComparison.Ordinal)).ToList();
+        var entries = footprint.Snapshot().Where(e => e.Detail.StartsWith("The external IP lookup", StringComparison.Ordinal)).ToList();
         var entry = Assert.Single(entries);
         if (ip is null)
-            Assert.True(entry.Detail.Contains("skipped") || entry.Detail.Contains("attempted and failed"),
+            Assert.True(entry.Detail.Contains("skipped") || entry.Detail.Contains("failed"),
                 $"null result must disclose skip-or-failure, got: {entry.Detail}");
         else
             Assert.Contains("succeeded", entry.Detail);

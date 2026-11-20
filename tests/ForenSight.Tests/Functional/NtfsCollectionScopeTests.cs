@@ -148,7 +148,7 @@ public sealed class NtfsCollectionScopeTests : IDisposable
             Assert.Contains(top, text);
         Assert.Contains("files sitting directly at the volume root", text);
         Assert.Contains("--all-filesystem-records", text);
-        Assert.Contains("1 record(s) resolved to a path inside one of those narrowed", text);
+        Assert.Contains("1 record resolved to a path inside one of those narrowed", text);
     }
 
     /// <summary>The Store package payload is the second narrowed tree — 63% of the File Activity

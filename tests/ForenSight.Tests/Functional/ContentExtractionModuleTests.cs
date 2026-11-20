@@ -335,7 +335,7 @@ public sealed class ContentExtractionModuleTests
         Assert.Null(fact.Fields["text_content"]);
         Assert.Contains("xref", fact.Fields["extraction_error"], StringComparison.OrdinalIgnoreCase);
         Assert.Contains(context.Footprint.Snapshot(),
-            e => e.Detail.Contains("failed to parse as pdf") && e.Detail.Contains("xref", StringComparison.OrdinalIgnoreCase));
+            e => e.Detail.Contains("could not be read as pdf") && e.Detail.Contains("xref", StringComparison.OrdinalIgnoreCase));
     }
 
     // ---- Tier-2 OCR: honest degrade when the sidecar binary is not provisioned -----------------

@@ -186,11 +186,11 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         var parallel = Details(_f.FootprintJsonAll);
 
         Assert.Contains(sequential, d => d.StartsWith("Parallel modules: 1 (operator --parallel-modules)", StringComparison.Ordinal));
-        Assert.DoesNotContain(sequential, d => d.Contains("' started at ", StringComparison.Ordinal));
+        Assert.DoesNotContain(sequential, d => d.Contains(" module started", StringComparison.Ordinal));
 
         Assert.Single(parallel, d => d.StartsWith("Parallel modules: ", StringComparison.Ordinal));
-        Assert.Contains(parallel, d => d.StartsWith("Module 'File Types' started at ", StringComparison.Ordinal));
-        Assert.Contains(parallel, d => d.StartsWith("Module 'File Types' finished at ", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("File Types module started", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("File Types module finished", StringComparison.Ordinal));
     }
 
     [Fact]

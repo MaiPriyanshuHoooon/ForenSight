@@ -256,7 +256,7 @@ public sealed class MobileAndroidTests
             // Noise: the system package with no launcher entry goes, Firefox (preinstalled but launchable) stays.
             Assert.Equal(new[] { "Firefox" }, facts.Where(f => f.SubArtifact == "Installed Applications").Select(f => f.Fields["application"]));
             Assert.Equal(new[] { "org.mozilla.firefox" }, facts.Where(f => f.SubArtifact == "App Usage").Select(f => f.Fields["package"]));
-            Assert.Contains("2 of 3 package(s) removed", log);
+            Assert.Contains("2 of 3 packages removed", log);
 
             Assert.DoesNotContain(fake.Calls, c => c.Contains("content query")); // no fallback needed
             Assert.Contains(fake.Calls, c => c.Contains("install -g"));
@@ -405,7 +405,7 @@ public sealed class MobileAndroidTests
             Assert.Equal("collector app", sms["source"]);
             Assert.Contains("It was cut off by", log);
             Assert.Matches("SHA-256 [0-9a-f]{64}", log);                                // the raw stream is still hashed
-            Assert.Contains("usage: PARTIAL — 1 row(s)", log);                            // unfinished, no fallback: labelled, not "Not collected"
+            Assert.Contains("usage: PARTIAL — 1 row", log);                            // unfinished, no fallback: labelled, not "Not collected"
             Assert.Matches("calls: [0-9]+ via ADB fallback", log);                       // unfinished with a fallback: re-read by ADB
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
         }

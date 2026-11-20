@@ -60,7 +60,7 @@ public sealed class ApfsHdiutilFixtureTests
         var map = AllocationMap.Read(stream, stream.Length);
 
         Assert.True(map.Recognised, map.Reason);
-        var match = Regex.Match(map.Reason, @"([\d,]+) recently-freed block\(s\) from the free queue");
+        var match = Regex.Match(map.Reason, @"([\d,]+) recently-freed blocks? from the free queue");
         Assert.True(match.Success, $"label did not carry a free-queue count: {map.Reason}");
         Assert.True(long.Parse(match.Groups[1].Value.Replace(",", "")) > 0,
             "a file deleted moments before the read produced ZERO free-queue blocks — §4.4's whole premise");

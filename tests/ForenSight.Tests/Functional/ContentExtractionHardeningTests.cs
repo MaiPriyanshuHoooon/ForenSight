@@ -328,7 +328,7 @@ public sealed class ContentExtractionHardeningTests
         var fact = Assert.Single(facts);
         Assert.Null(fact.Fields["text_content"]);
         Assert.Contains("whole-file-load cap", fact.Fields["extraction_error"]);
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("memory-amplification"));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("memory limit"));
     }
 
     // ---- LOW-2: explicit read-only shared handles tolerate a concurrent reader -------------------

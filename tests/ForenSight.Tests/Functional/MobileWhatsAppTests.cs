@@ -15,7 +15,7 @@ public sealed class MobileWhatsAppTests
     private static (List<Fact> Facts, string Line) Parse(params (string Path, byte[] Bytes)[] files)
     {
         var (facts, log) = ParseLog(files);
-        return (facts, log.Single(l => l.StartsWith("iPhone backup contents parsed")));
+        return (facts, log.Single(l => l.StartsWith("iPhone backup contents were read")));
     }
 
     private static (List<Fact> Facts, List<string> Log) ParseLog(params (string Path, byte[] Bytes)[] files)
@@ -100,7 +100,7 @@ public sealed class MobileWhatsAppTests
         Assert.Equal(("28.5", "77.25"), (Row(facts, "wa:8").Fields.GetValueOrDefault("gps_latitude"), Row(facts, "wa:8").Fields.GetValueOrDefault("gps_longitude")));
         Assert.Equal(("Voice or audio", "12"), (Row(facts, "wa:14").Fields.GetValueOrDefault("message_type"), Row(facts, "wa:14").Fields.GetValueOrDefault("duration_seconds")));
         Assert.Contains("WhatsApp Messages (ChatStorage.sqlite): 14", line); // 12 messages, the notice as an event row and its group's summary
-        Assert.Contains("1 incoming channel post(s)", line);
+        Assert.Contains("1 incoming channel post", line);
     }
 
     [Fact]
@@ -110,8 +110,8 @@ public sealed class MobileWhatsAppTests
         Assert.Equal("other (type 98)", Row(facts, "wa:13").Fields.GetValueOrDefault("message_type"));
         Assert.DoesNotContain(Msgs(facts), f => f.Fields.GetValueOrDefault("record_id") == "wa:12");
         Assert.Contains("1 protocol row(s) with no text or media (types 99)", line);
-        Assert.Contains("1 group and chat notice(s) kept as individual event rows", line);
-        Assert.Contains("1 incoming channel post(s)", line);
+        Assert.Contains("1 group and chat notice kept as individual event rows", line);
+        Assert.Contains("1 incoming channel post", line);
         var notice = Assert.Single(facts, f => f.SubArtifact == "WhatsApp Group Events");
         Assert.Equal("group event (type unknown)", notice.Fields.GetValueOrDefault("action")); // the fixture has no event-type column
     }
@@ -256,7 +256,7 @@ public sealed class MobileWhatsAppTests
         var (rows, removed) = IosParsers.WhatsAppChats("mobile.ios", db);
         Assert.Equal(new[] { "wa:1", "wa:2" }, rows.Select(f => f.Fields.GetValueOrDefault("record_id")).OrderBy(x => x).ToArray());
         Assert.Equal("1", rows.Single(f => f.Fields.GetValueOrDefault("record_id") == "wa:1").Fields.GetValueOrDefault("attachment_count"));
-        Assert.Contains("1 row(s) repeating an earlier message's key", removed);
+        Assert.Contains("1 row repeating an earlier message's key", removed);
         Assert.Contains("duplicate", removed);
     }
 
@@ -272,8 +272,8 @@ public sealed class MobileWhatsAppTests
             """));
         var (rows, removed) = IosParsers.WhatsAppChats("mobile.ios", db);
         Assert.Equal(new[] { "kept", "kept too" }, rows.Select(f => f.Fields.GetValueOrDefault("body")).OrderBy(x => x).ToArray());
-        Assert.Contains("1 row(s) with no usable key", removed);
-        Assert.Contains("unusable key(s) in the chat, member and media tables ignored", removed);
+        Assert.Contains("1 row with no usable key", removed);
+        Assert.Contains("in the chat, member and media tables ignored", removed);
     }
 
     [Fact]
@@ -326,11 +326,11 @@ public sealed class MobileWhatsAppTests
             summary.Fields.GetValueOrDefault("members_left_count"), summary.Fields.GetValueOrDefault("subject_changes_count"), summary.Fields.GetValueOrDefault("other_notices_count"), summary.Fields.GetValueOrDefault("owner_caused_count")));
         Assert.Contains("+10000000005", summary.Fields.GetValueOrDefault("members_removed"));
         Assert.True(string.CompareOrdinal(summary.Fields.GetValueOrDefault("first_utc"), summary.Fields.GetValueOrDefault("last_utc")) < 0);
-        Assert.Contains("7 group and chat notice(s) kept as individual event rows", line);
+        Assert.Contains("7 group and chat notices kept as individual event rows", line);
         // the owner's own channel post is kept; someone else's is removed and counted
         Assert.Contains(facts, f => f.SubArtifact == "WhatsApp Messages" && f.Fields.GetValueOrDefault("body") == "my own channel post");
         Assert.DoesNotContain(facts, f => f.Fields.GetValueOrDefault("body") == "someone else channel post");
-        Assert.Contains("1 incoming channel post(s)", line);
+        Assert.Contains("1 incoming channel post", line);
     }
 
     [Fact]
@@ -353,7 +353,7 @@ public sealed class MobileWhatsAppTests
         Assert.Contains("system call log", merged.Fields.GetValueOrDefault("sources"));
         Assert.Contains(wa, f => f.Fields.GetValueOrDefault("record_id") == "wa:2" && !f.Fields.ContainsKey("record_count")); // a different duration is a different call
         Assert.Contains(facts, f => f.SubArtifact == "Call Log" && f.Fields.GetValueOrDefault("app") == "Phone");
-        Assert.Contains(log, l => l.Contains("1 WhatsApp call(s) were in both"));
+        Assert.Contains(log, l => l.Contains("1 WhatsApp call were in both"));
     }
 
     private const string RosterTables = """
@@ -410,7 +410,7 @@ public sealed class MobileWhatsAppTests
             """, out var line));
         Assert.Equal("1200", s.Fields["current_members_count"]);
         Assert.EndsWith("(+100 more)", s.Fields["current_members"]);
-        Assert.Contains("1 group(s) hit the 1,100-person list cap", line);
+        Assert.Contains("1 group hit the 1,100-person list cap", line);
     }
 
     private static Fact Call(string sub, string id, string time, string direction, string? counterpart, string? dur = "30", bool group = false, string? participants = null) =>
@@ -477,7 +477,7 @@ public sealed class MobileWhatsAppTests
         var b = Assert.Single(facts, f => f.SubArtifact == "WhatsApp Group Summary" && f.Fields.GetValueOrDefault("chat_type") == "broadcast list");
         Assert.Equal(("My List", "2"), (b.Fields["chat_name"], b.Fields["current_members_count"]));
         Assert.DoesNotContain("group_created_utc", b.Fields.Keys);
-        Assert.Contains("1 member row(s) on one-to-one chats", line);
+        Assert.Contains("1 member row on one-to-one chats", line);
         Assert.Contains("broadcast list", line);
     }
 

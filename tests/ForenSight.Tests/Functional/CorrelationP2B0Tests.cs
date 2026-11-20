@@ -9,7 +9,7 @@ namespace ForenSight.Tests.Functional;
 public sealed class CorrelationP2B0Tests
 {
     private const string Exe = @"C:\Program Files\Vendor\app.exe";
-    private const string NoDict = "Correlation: no encryptor-process dictionary was supplied; built-in names only.";
+    private const string NoDict = "Correlation: no encryption-tool name list was supplied; built-in names only.";
 
     // ---- A.a ----
     [Theory]

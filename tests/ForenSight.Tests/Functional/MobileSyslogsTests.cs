@@ -246,9 +246,9 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         Assert.Equal(("Camera", "User-installed app", "allow", "2026-10-29T04:30:00Z", "2026-10-30T02:30:00Z", "5s"),
             (cam.Fields["permission"], cam.Fields["app_kind"], cam.Fields["current_setting"], cam.Fields["last_allowed_utc"], cam.Fields["last_rejected_utc"], cam.Fields["last_use_length"]));
         Assert.Equal("Preinstalled system app", perms.Single(p => p.Fields["package"] == "com.example.stock").Fields["app_kind"]);
-        Assert.Contains("1 pair(s) of the platform's own processes", log);
-        Assert.Contains("1 pair(s) granted but never used", log);
-        Assert.Contains("1 pair(s) of a special-access op", log);
+        Assert.Contains("1 pair of the platform's own processes", log);
+        Assert.Contains("1 pair granted but never used", log);
+        Assert.Contains("1 pair of a special-access op", log);
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         var adb = Assert.Single(ev, e => e.Fields["event"].StartsWith("USB debugging"));
         Assert.DoesNotContain(Key(3)[..20], adb.Fields["raw_lines"]);                   // the key is never copied
         Assert.DoesNotContain(ev, e => e.Fields["raw_lines"].Contains("WAKE_LOCK"));
-        Assert.Contains("1 line(s) not in logcat layout", log);
+        Assert.Contains("1 line not in logcat layout", log);
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         var procs = Sub(facts, "Running Processes");
         Assert.Equal(new[] { "com.example.spy", "init" }, procs.Select(p => p.Fields["process_name"]).OrderBy(x => x, StringComparer.Ordinal));
         Assert.Equal("App process", procs.Single(p => p.Fields["process_name"] == "com.example.spy").Fields["process_kind"]);
-        Assert.Contains("removed 2 kernel thread(s)", log);
+        Assert.Contains("removed 2 kernel threads", log);
     }
 
     [Fact]
@@ -373,8 +373,8 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         Assert.Equal(("com.example.longname", null), (full.Fields["process_name"], full.Fields["name_truncated"]));
         var cut = procs.Single(p => p.Fields["process_id"] == "9101");
         Assert.Equal(("com.example.oth", "true"), (cut.Fields["process_name"], cut.Fields["name_truncated"]));   // 15 characters and no pid-list entry: flagged, not guessed
-        Assert.Contains("1 name(s) were extended", log);
-        Assert.Contains("2 name(s) of exactly 15 characters could not be extended", log);   // com.example.oth, and com.example.spy which happens to be exactly 15 characters
+        Assert.Contains("1 name were extended", log);
+        Assert.Contains("2 names of exactly 15 characters could not be extended", log);   // com.example.oth, and com.example.spy which happens to be exactly 15 characters
     }
 
     [Fact]
@@ -475,7 +475,7 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
     {
         using var dir = new TempDirectory();
         var (facts, log, _, _) = Parse(SyntheticZip(edit: d => d.Replace("this line is not logcat", new string('x', 100_000))), dir.Path);
-        Assert.Contains("1 line(s) longer than 32,768 characters were cut", log.Replace("32768", "32,768"));
+        Assert.Contains("1 line longer than 32,768 characters were cut", log.Replace("32768", "32,768"));
         Assert.NotEmpty(Sub(facts, "Android Log Events"));
     }
 
