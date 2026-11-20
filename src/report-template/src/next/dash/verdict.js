@@ -183,6 +183,7 @@ export function buildVerdict(app, fact, truncations, counts) {
   const kfRows = kf.slice(0, KF_MAX).map((r) => el("button", { type: "button", class: "kf-row", role: "listitem", onClick: () => (r.view ? r.open() : r.open()) }, [el("i", { class: `sevdot ${r.tier}`, "aria-hidden": "true" }), el("span", { class: "kf-t" }, [el("b", { class: "w6" }, r.heading), r.detail ? el("span", { class: "c-2" }, r.detail) : null])]));
   if (kf.length > KF_MAX) kfRows.push(el("button", { type: "button", class: "kf-row kf-more", onClick: () => decidedSheet(ctx, notExamined, "reasons") }, el("span", { class: "kf-t" }, el("b", { class: "w6 link" }, `+${fmtN(kf.length - KF_MAX)} more`))));
   const kfList = el("div", { class: "kf", role: "list", "aria-label": "Key Findings" }, kfRows.length ? kfRows : el("p", { class: "t-subhead c-3", style: "margin:0" }, "No key findings recorded."));
+  const note = notExamined.length ? el("p", { class: "t-subhead c-3 hero-note" }, ["Not examined: ", gapLine, " ", el("button", { type: "button", class: "link", onClick: () => decidedSheet(ctx, notExamined, "gaps") }, "Details")]) : null;
   const hero = el("section", { class: `card hero tiered${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage Assessment", style: `--hero-tier:${col}` }, el("div", { class: "hero-grid" }, [
     el("div", { class: "hero-left" }, [
       el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: `color:${col}`, "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage Assessment${counts.os ? ` for this ${counts.os} computer` : ""}`)]),
@@ -191,9 +192,11 @@ export function buildVerdict(app, fact, truncations, counts) {
       el("div", { class: "hero-actions" }, [
         el("button", { class: "btn primary", onClick: () => app.go("#/critical") }, "Critical Findings"),
         el("button", { class: "btn ghost", onClick: () => decidedSheet(ctx, notExamined) }, "How the Assessment Was Reached")]),
-      notExamined.length ? el("p", { class: "t-subhead c-3 hero-note" }, ["Not examined: ", gapLine, " ", el("button", { type: "button", class: "link", onClick: () => decidedSheet(ctx, notExamined, "gaps") }, "Details")]) : null,
     ]),
-    lenses]));
+    lenses,
+    note]));
+  // the Not Examined note goes under whichever column is shorter, re-measured on resize
+  if (note && typeof ResizeObserver === "function") { const left = hero.querySelector(".hero-left"); new ResizeObserver(() => { const onRight = left.offsetHeight > lenses.offsetHeight; if (note.classList.contains("on-right") !== onRight) note.classList.toggle("on-right", onRight); }).observe(hero); }
   countUp(scoreNum, V.score, dial.arc);
   return { hero, V };
 }
