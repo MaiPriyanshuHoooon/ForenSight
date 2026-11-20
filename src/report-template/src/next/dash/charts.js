@@ -240,7 +240,7 @@ export function footprintCard(app) {
       n > 8 ? el("button", { type: "button", class: "btn ghost fp-more", onClick: () => { listAll = !listAll; drawWin(list); } }, listAll ? "Show Fewer" : `Show All ${num(n)}`) : null,
       listAll && n > CAP ? el("p", { class: "t-subhead c-3", style: "margin:6px 0 0" }, `Showing the first ${num(CAP)} of ${num(n)}. Zoom in to narrow the window.`) : null].filter(Boolean));
   };
-  let svgEl = null, W = 1000, sx = null;
+  let svgEl = null, W = 1000;
   function draw() {
     W = vc.body.clientWidth || W; drawLegend();
     const lanes = mode === "lanes", L = lanes ? 132 : 64, T = 10, B = 46, rowH = 34, H = lanes ? KINDS.length * rowH + T + B : (vc.isExpanded() ? 380 : 250), R = W - 14, z = zoomed();
@@ -261,20 +261,26 @@ export function footprintCard(app) {
       let d = `M${X(a)} ${Y(before)}`; for (const p of cum) if (p.x >= a && p.x <= b) d += `H${X(p.x)}V${Y(p.y)}`; d += `H${X(b)}`;
       plot.push(sv("path", { d, fill: "none", stroke: "var(--tint)", "stroke-width": 2, "stroke-linejoin": "round" }));
     }
-    kids.push(sv("g", { "clip-path": `url(#${clip})` }, [...plot, sv("rect", { class: "sel-rect", y: T, height: H - B - T, width: 0, rx: 4 })]));
+    kids.push(sv("g", { "clip-path": `url(#${clip})` }, [...plot]));
     svgEl = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": "Scan activity over time" }, kids);
     vc.body.replaceChildren(svgEl);
     if (z) { vc.subEl.replaceChildren(`${clockOf(startMs + a * 60000)} to ${clockOf(startMs + b * 60000)} \u00b7 ${num(vis.length)} ${vis.length === 1 ? "action" : "actions"} \u00b7 `, el("button", { type: "button", class: "link", onClick: reset }, "Reset")); }
     else vc.setSub(`${num(ent.length)} ${ent.length === 1 ? "action" : "actions"} logged over ${dur.toFixed(1)} minutes.`);
     drawWin(vis);
     vc.tools.zin.disabled = b - a < dur / 150; vc.tools.zout.disabled = vc.tools.reset.disabled = !z && shown.size === present.length;
-    const at = (ev) => { const r = svgEl.getBoundingClientRect(); return a + ((((ev.clientX - r.left) / r.width) * W - L) / (R - L)) * (b - a); };
-    svgEl.addEventListener("pointerdown", (ev) => { if (ev.button !== 0) return; sx = at(ev); svgEl.setPointerCapture(ev.pointerId); });
-    svgEl.addEventListener("pointermove", (ev) => { if (sx == null) return; const s = svgEl.querySelector(".sel-rect"), x0 = X(Math.max(a, Math.min(sx, at(ev)))), x1 = X(Math.min(b, Math.max(sx, at(ev)))); s.setAttribute("x", x0); s.setAttribute("width", Math.max(0, x1 - x0)); tip.hide(); });
-    svgEl.addEventListener("pointerup", (ev) => { if (sx == null) return; const e0 = Math.max(0, Math.min(sx, at(ev))), e1 = Math.min(dur, Math.max(sx, at(ev))); sx = null; if (e1 - e0 > dur / 300) setWin(e0, e1); else { const m = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-e]"); if (m) return openEntry(entries[+m.dataset.e]); } draw(); });
-    svgEl.addEventListener("dblclick", () => { setWin(0, dur); draw(); });
-    svgEl.addEventListener("wheel", (ev) => { ev.preventDefault(); zoomAt(at(ev), Math.exp(ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015))); if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; draw(); }); } }, { passive: false });
+    geom = { L, R };
   }
+  // handlers are bound once on the body (the svg is rebuilt on every draw): wheel and pinch zoom, drag pans a zoomed view, double-click resets
+  let geom = { L: 132, R: 986 }, drag = null;
+  const at = (ev) => { const r = svgEl.getBoundingClientRect(); return a + ((((ev.clientX - r.left) / r.width) * W - geom.L) / (geom.R - geom.L)) * (b - a); };
+  vc.body.classList.add("fp-pan");
+  vc.body.addEventListener("pointerdown", (ev) => { if (ev.button !== 0 || !svgEl?.contains(ev.target)) return; drag = { x: ev.clientX, a, b, moved: false }; vc.body.classList.add("fp-grabbing");
+    const move = (e) => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true; if (!drag.moved || !zoomed()) return; const r = svgEl.getBoundingClientRect(), dm = -(dx / r.width) * W / (geom.R - geom.L) * (drag.b - drag.a), span = drag.b - drag.a; let na = Math.max(0, Math.min(dur - span, drag.a + dm)); a = na; b = na + span; tip.hide(); if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; draw(); }); } };
+    const up = (e) => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); vc.body.classList.remove("fp-grabbing"); const d = drag; drag = null;
+      if (d && !d.moved) { const m = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("[data-e]"); if (m) openEntry(entries[+m.dataset.e]); } };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); });
+  vc.body.addEventListener("dblclick", (ev) => { if (!svgEl?.contains(ev.target)) return; setWin(0, dur); draw(); });
+  vc.body.addEventListener("wheel", (ev) => { if (!svgEl?.contains(ev.target)) return; ev.preventDefault(); zoomAt(at(ev), Math.exp(ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015))); if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; draw(); }); } }, { passive: false });
   tip.bind(vc.body, "[data-e]", (t) => { const e = entries[+t.dataset.e]; return e && { title: `${fpKindName(e.Kind)}, ${clockOf(Date.parse(e.TimestampUtc))}`, rows: [["Module", moduleLabel(e.ModuleId)], ["What", fpSummary(e)], ["Minutes Into Scan", e.elapsedMinutes.toFixed(1)]] }; });
   requestAnimationFrame(draw);
   onResize(vc.card, draw);

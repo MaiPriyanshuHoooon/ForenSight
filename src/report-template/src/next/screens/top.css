@@ -149,3 +149,14 @@ button.otile:hover { background: var(--fill-2); }
 .fp-r:hover { background: var(--fill-2); } .fp-r > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fp-r > .fp-s { white-space: normal; overflow-wrap: anywhere; }
 .fp-more { justify-self: start; margin-top: var(--s2); }
 @media (max-width: 800px) { .fp-r { grid-template-columns: 70px minmax(0, 1fr); } .fp-r > :nth-child(2), .fp-r > :nth-child(3) { display: none; } }
+.fp-pan svg { cursor: grab; } .fp-grabbing svg, .fp-grabbing svg * { cursor: grabbing !important; }
+
+/* panel: criteria rows and grouped artefact lists */
+.crit-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%; text-align: left; border-radius: var(--r-control); }
+.crit-row:hover, .link-row:hover { background: var(--fill-2); }
+.cited-g { margin: 0 0 var(--s4); }
+.cited-h { font-size: var(--fs-footnote); font-weight: 600; color: var(--label-3); margin: 0 0 var(--s1); overflow-wrap: anywhere; }
+.cited-row { display: block; width: 100%; text-align: left; padding: 6px 8px; margin: 0; border-top: 1px solid var(--hairline); font-size: var(--fs-subhead); line-height: 19px; color: var(--label-2); overflow-wrap: anywhere; word-break: break-word; }
+.cited-h + .cited-row { border-top: 0; }
+button.cited-row { color: var(--tint-strong); }
+.kf-more .link { color: var(--tint-strong); }

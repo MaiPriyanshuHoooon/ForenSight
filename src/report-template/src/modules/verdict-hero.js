@@ -14,7 +14,7 @@ export const INDICATOR_HEADING = {
   anon: "Tor or Anonymity Tool Used", "tor-present": "Tor Browser Installed", "enc-used": "Encrypted Container Opened", container: "Encrypted Container Recorded", "enc-tool": "Encryption Program Installed", vpn: "VPN Installed",
   "usb-out": "Same File on a USB Drive and This Computer", "usb-run": "Program Run From a USB Drive", "archive-stage": "Archive Placed in a Cloud-Sync Folder", "torrent-seeding": "Files Shared by Torrent", torrent: "Torrent Downloads", "p2p-installed": "Torrent Program Installed",
   watchlist: "Wallet Address on a Watchlist", "wallet-used": "Crypto Wallet Used", "wallet-present": "Crypto Wallet Found", "fin-number": "Card or Bank Numbers in User Files",
-  "hash-match": "File Matches a Loaded Hash List", "flagged-act": "Flagged File Downloaded, Opened or Shared", keyword: "Keyword Found in Documents or Searches", "enc-archive": "Password-Protected Archive",
+  "hash-match": "File Matches a Loaded Hash List", "flagged-act": "File Matching a Loaded List Downloaded, Opened or Shared", keyword: "Keyword Found in Documents or Searches", "enc-archive": "Password-Protected Archive",
 };
 
 /** The heading for an indicator id (every yara@area id reads as a YARA match); the payload's label is the fallback. */
@@ -36,6 +36,7 @@ export function parseVerdict(fact) {
 const base = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || String(p);
 const isPath = (t) => /^[A-Za-z]:[\\/]/.test(t) || /^\/[^\s/]/.test(t) || (/[\\/]/.test(t) && !/\s{2}|[→;]/.test(t) && !/^https?:/i.test(t));
 const addr = (t) => (/^0x[0-9a-f]{20,}$/i.test(t) || /^[13][A-Za-z0-9]{25,34}$/.test(t) || /^bc1[a-z0-9]{20,}$/i.test(t) ? `${t.slice(0, t.startsWith("0x") ? 6 : 5)}…${t.slice(-4)}` : t);
+export const cleanTitle = (t) => String(t ?? "").replace(/\s*\(account not recorded\)\s*$/i, "").trim();
 const clean = (t) => String(t).replace(/\s*\(account not recorded\)\s*$/i, "").replace(/^(.+?)\s*\(\1\)$/, "$1").trim();
 
 /** One cited text as display items: a path becomes its file name, and the Tor, torrent, wiper and VPN texts reduce to the object they name. */
@@ -66,15 +67,58 @@ export function findingDetail(title) {
   return t.replace(/(?:[A-Za-z]:[\\/]|\/)[^\s;,()]+/g, (p) => base(p)).trim();
 }
 
-/** The one detail line under a reason's heading: the first linked finding's title, else the first cited object; "+N more" counts the rest. findingsById: Map(finding_id -> title). */
-export function reasonDetail(V, r, findingsById) {
-  const ids = (r.finding_ids ?? []).filter((id) => findingsById?.has(id));
-  if (ids.length) return `${findingDetail(findingsById.get(ids[0]))}${(r.finding_ids ?? []).length > 1 ? ` +${(r.finding_ids ?? []).length - 1} more` : ""}`;
+const FLAG_ACTION = { "COR-FLAGIN-01": "Downloaded File", "COR-FLAGOPEN-01": "Opened File", "COR-CLOUDHIT-01": "File in Cloud-Sync Folder", "COR-P2PSHARE-01": "File Shared by Torrent" };
+const FLAG_LIST = { "Keyword Hit": "Keyword List", "Hash Match": "Hash List", "YARA Hit": "YARA Rule", "Regex Hit": "Pattern List" };
+const FLAG_WORD = { "Keyword Hit": "keyword", "Hash Match": "hash match", "YARA Hit": "YARA rule", "Regex Hit": "pattern" };
+export const FLAG_SUBS = new Set(Object.keys(FLAG_LIST));
+
+/** What flagged the file and what happened to it, read from a finding's fields (rule id and its "Flagged file" step); null for any other finding. */
+export function flagKind(F) {
+  const step = parseJ(F?.steps, []).find((x) => FLAG_LIST[x.sub_artifact]);
+  return step ? { action: FLAG_ACTION[F.rule_id] ?? "File", list: FLAG_LIST[step.sub_artifact], sub: step.sub_artifact, path: step.item ?? "" } : null;
+}
+/** The file name, the kind of match, the matched value and the list, e.g. "insurance.pdf · keyword 'policy number' (list case-terms)". hit is the Keyword Hit, Hash Match, YARA Hit or Regex Hit artefact, or null. */
+export function hitDetail(kind, hit) {
+  const F = hit?.Fields ?? {}, mv = F.matchedValue, list = F.listName ?? F.listOrSet;
+  return `${base(F.path ?? kind.path)} \u00b7 ${FLAG_WORD[kind.sub]}${mv ? ` '${mv}'` : ""}${list ? ` (list ${list})` : ""}`;
+}
+/** The heading for an indicator; "File matched a list" findings are named from their steps (the most common kind wins). byId: Map(finding_id -> finding fields). */
+export function headingFor(id, fallback, findingIds, byId) {
+  if (id === "flagged-act") {
+    const n = new Map();
+    for (const f of findingIds ?? []) { const k = flagKind(byId?.get(f)); if (k) n.set(`${k.action} Matches ${k.list}`, (n.get(`${k.action} Matches ${k.list}`) ?? 0) + 1); }
+    if (n.size) return [...n].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return indicatorHeading(id, fallback);
+}
+
+/** The one detail line under a reason's heading: the first linked finding's title (a flagged file: its name, matched value and list), else the first cited object; "+N more" counts the rest. byId: Map(finding_id -> finding fields); hitOf(findingId, kind) finds the matched artefact. */
+export function reasonDetail(V, r, byId, hitOf) {
+  const ids = (r.finding_ids ?? []).filter((id) => byId?.has(id)), more = (r.finding_ids ?? []).length > 1 ? ` +${(r.finding_ids ?? []).length - 1} more` : "";
+  if (r.reason_id === "flagged-act") { const id = ids.find((x) => flagKind(byId.get(x))); if (id) { const k = flagKind(byId.get(id)); return `${hitDetail(k, hitOf?.(id, k))}${more}`; } }
+  if (ids.length) return `${findingDetail(byId.get(ids[0]).title)}${more}`;
   const ind = V.lenses.flatMap((l) => l.indicators).find((x) => x.id === r.reason_id);
   const items = [...new Map((ind?.cited ?? []).flatMap(tidyCited).map((x) => [x.toLowerCase(), x])).values()];
   if (!items.length) return "";
-  const total = Math.max(items.length, ind?.rows ?? 0);
-  return `${items[0]}${total > 1 ? ` +${total - 1} more` : ""}`;
+  if (items.length === 1) return `${items[0]}${(ind?.rows ?? 0) > 1 ? ` \u00b7 ${ind.rows} matches` : ""}`;
+  return `${items[0]} +${items.length - 1} more`;
+}
+
+/** An indicator's cited artefacts grouped by module and artefact type, each value once (hex addresses compared without case). groups: [{ module, sub, items }]; subs: the artefact types the examples come from. */
+export function groupCited(cited) {
+  const seen = new Set(), groups = new Map(), subs = new Map();
+  for (const c of cited ?? []) {
+    if (typeof c === "string" || !c) continue;
+    const gk = `${c.module}|${c.sub_artifact}`; subs.set(gk, { module: c.module, sub: c.sub_artifact });
+    let t = String(c.text ?? "").trim();
+    if (c.sub_artifact && t.startsWith(`${c.sub_artifact}: `)) t = t.slice(c.sub_artifact.length + 2).trim();
+    if (!t || t === c.sub_artifact) continue;
+    const key = `${gk}|${/^0x[0-9a-f]+$/i.test(t) ? t.toLowerCase() : t}`;
+    if (seen.has(key)) continue; seen.add(key);
+    if (!groups.has(gk)) groups.set(gk, { module: c.module, sub: c.sub_artifact, items: [] });
+    groups.get(gk).items.push(t);
+  }
+  return { groups: [...groups.values()], subs: [...subs.values()], total: seen.size };
 }
 
 const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -37,8 +37,7 @@ function exploreCard(app) {
 function countsBlock(app, elapsed) {
   const cards = countCards({ meta: app.meta, summary: app.summary, footprint: app.footprint, truncations: app.truncations, elapsed });
   return el("div", { class: "dash-counts" }, [
-    el("div", { class: "count-row", style: `--n:${cards.length}` }, cards.map((c) => el("div", { class: "card stat count-card", title: c.title ?? null }, [el("div", { class: "v" }, c.value), el("div", { class: "l" }, c.label)]))),
-    el("a", { class: "link t-subhead count-link", href: "#/integrity" }, "Open Scan Integrity")]);
+    el("div", { class: "count-row", style: `--n:${cards.length}` }, cards.map((c) => el("div", { class: "card stat count-card", title: c.title ?? null }, [el("div", { class: "v" }, c.value), el("div", { class: "l" }, c.label)])))]);
 }
 
 export function mount(host, app) {

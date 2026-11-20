@@ -21,7 +21,7 @@ export const tip = {
   hide() { if (tipEl) tipEl.hidden = true; },
   at(spec, x, y) {
     const t = put(spec), r = t.getBoundingClientRect();
-    t.style.left = Math.min(x + 16, innerWidth - r.width - 12) + "px";
+    t.style.left = Math.max(8, Math.min(x + 16, innerWidth - r.width - 12)) + "px";
     t.style.top = (y + 18 + r.height > innerHeight ? y - r.height - 12 : y + 18) + "px";
   },
   near(node, spec) {
@@ -75,7 +75,7 @@ function paint() {
   const back = stack.length > 1 ? el("button", { class: "btn sheet-back", "data-back": "", "aria-label": "Back", onClick: () => pop() }, [icon("chevL"), "Back"]) : null;
   head.replaceChildren(...[el("div", { style: "flex:1;min-width:0" }, [back, el("h2", { class: "t-title3 sheet-title" }, ct(v.title)), v.sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, ct(v.sub)) : null]),
     el("button", { class: "btn round", "data-close": "", "aria-label": "Close Details", onClick: () => close() }, icon("x"))]);
-  body.replaceChildren(...[].concat(v.body ?? []).filter(Boolean));
+  body.replaceChildren(...[v.body ?? []].flat(Infinity).filter(Boolean));
   body.scrollTop = v.scroll ?? 0;
   s.querySelector(".sheet-foot")?.remove();
   if (v.foot) s.append(el("div", { class: "sheet-foot" }, v.foot));
@@ -114,13 +114,14 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** Scrolls a deep-link target to the centre and tints it briefly (a fill that fades; a static fill under reduced motion). */
+/** Scrolls a deep-link target to the top of its scroll container (as far as the page allows) and tints it: held about 2.5 s, then faded over 1 s; a static fill under reduced motion. */
 export function landOn(node) {
   if (!node) return;
   const rm = reducedMotion();
-  node.scrollIntoView?.({ block: "center", behavior: rm ? "auto" : "smooth" });
+  node.style.scrollMarginTop = node.closest(".sheet-body") ? "12px" : "88px"; // clears the sticky toolbar, or the panel edge
+  node.scrollIntoView?.({ block: "start", behavior: rm ? "auto" : "smooth" });
   node.classList.remove("landed"); void node.offsetWidth; node.classList.add("landed");
-  setTimeout(() => node.classList.remove("landed"), rm ? 1200 : 1600);
+  setTimeout(() => node.classList.remove("landed"), rm ? 2500 : 3500);
 }
 
 /** Severity pill. kind 'fde' (solid + lock) or 'ioc' (outlined + target) split Critical. */

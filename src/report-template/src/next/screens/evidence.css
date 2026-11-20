@@ -1,9 +1,10 @@
 /* Evidence screens (C): only theme variables, no hard-coded colours. */
-.ev-tip { position: fixed; z-index: 70; max-width: 340px; min-width: 180px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); pointer-events: none; color: var(--label-1); }
+.ev-tip { position: fixed; z-index: 70; width: max-content; max-width: min(92vw, 960px); min-width: 180px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); pointer-events: none; color: var(--label-1); }
 .ev-tip[hidden] { display: none; }
-.ev-tip .tt { font-weight: 600; margin-bottom: 6px; word-break: break-word; }
+.ev-tip .tt { font-weight: 600; margin-bottom: 6px; white-space: nowrap; }
 .ev-tip .tl { display: flex; justify-content: space-between; gap: var(--s4); color: var(--label-2); line-height: 19px; }
-.ev-tip .tl b { color: var(--label-1); font-weight: 560; text-align: right; word-break: break-word; max-width: 210px; }
+.ev-tip .tl > span { white-space: nowrap; }
+.ev-tip .tl b { color: var(--label-1); font-weight: 560; text-align: right; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
 .ev-viz { padding: var(--s5) var(--s6) var(--s5); }
 .ev-viz .card-head { margin-bottom: var(--s3); }

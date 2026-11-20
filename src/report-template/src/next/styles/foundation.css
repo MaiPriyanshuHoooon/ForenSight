@@ -276,8 +276,8 @@ svg { display: block; }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s4); }
 .sheet-back { height: 28px; padding: 0 var(--s3) 0 var(--s2); margin: 0 0 var(--s3) calc(-1 * var(--s2)); background: none; box-shadow: none; color: var(--tint-strong); }
 .sheet-back:hover { background: var(--fill-1); }
-.landed { animation: landed 1.6s ease-out; }
-@keyframes landed { from { background-color: var(--tint-fill); } }
+.landed { animation: landed 3.5s ease-out; }
+@keyframes landed { 0%, 71% { background-color: var(--tint-fill); } }
 @media (prefers-reduced-motion: reduce) { .landed { animation: none; background-color: var(--tint-fill); } }
 .sheet-body { flex: 1; overflow-y: auto; padding: 0 var(--s6) var(--s6); }
 .sheet-body h4 { margin: var(--s6) 0 var(--s3); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }
@@ -287,9 +287,10 @@ svg { display: block; }
 .sheet-foot .btn svg { display: inline-block; vertical-align: -3px; margin-left: 7px; }
 .sheet .inset { background: rgba(0,0,0,.22); border-radius: var(--r-row); padding: var(--s3) var(--s4); }
 /* tooltip: small popover, heavier than a chip */
-.tip { position: absolute; z-index: 30; min-width: 190px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); pointer-events: none; }
+.tip { position: absolute; z-index: 30; min-width: 190px; width: max-content; max-width: min(92vw, 960px); padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); pointer-events: none; }
 .tip .tt { font-weight: 600; margin-bottom: 6px; } .tip .tl { display: flex; justify-content: space-between; gap: var(--s5); color: var(--label-2); line-height: 20px; }
-.tip .tl b { color: var(--label-1); font-weight: 560; font-variant-numeric: tabular-nums; }
+.tip .tl b { color: var(--label-1); font-weight: 560; font-variant-numeric: tabular-nums; text-align: right; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.tip .tl > span, .tip .tt { white-space: nowrap; }
 
 /* ---------- 12. TIMELINE (vertical, step by step) ---------- */
 .steps { position: relative; margin: 0; padding: 0; list-style: none; }
@@ -337,7 +338,7 @@ h1, h2, h3, .t-title1, .t-title2, .t-title3 { text-wrap: balance; }
 .sheet.anim { transition: opacity var(--t-sheet) var(--ease), transform var(--t-sheet) var(--ease); }
 .sheet:focus { outline: none; }
 /* fixed tooltip that follows the pointer */
-.tip-fixed { position: fixed; z-index: 60; max-width: 320px; }
+.tip-fixed { position: fixed; z-index: 60; max-width: min(92vw, 960px); }
 .tip-fixed[hidden] { display: none; }
 /* popover menu */
 .menu { position: fixed; z-index: 55; min-width: 220px; padding: 6px; border-radius: var(--r-row); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; }

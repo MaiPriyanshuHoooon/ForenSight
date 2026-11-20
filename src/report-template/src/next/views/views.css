@@ -137,11 +137,12 @@
 .vw-dl { margin: 0; }
 
 /* tooltip + viz card shared by archetypes */
-.vw-tip { position: fixed; z-index: 60; max-width: 340px; min-width: 170px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); color: var(--label-1); pointer-events: none; overflow-wrap: anywhere; }
+.vw-tip { position: fixed; z-index: 60; width: max-content; max-width: min(92vw, 960px); min-width: 170px; padding: var(--s3) var(--s4); border-radius: var(--r-pop); background: var(--mat-pop); -webkit-backdrop-filter: var(--mat-pop-blur); backdrop-filter: var(--mat-pop-blur); box-shadow: var(--shadow-pop), 0 0 0 1px var(--hairline-strong) inset; font-size: var(--fs-subhead); color: var(--label-1); pointer-events: none; overflow-wrap: anywhere; }
 .vw-tip[hidden] { display: none; }
-.vw-tip .tt { font-weight: 600; margin-bottom: 4px; }
+.vw-tip .tt { font-weight: 600; margin-bottom: 4px; white-space: nowrap; }
+.vw-tip .tl > span { white-space: nowrap; }
 .vw-tip .tl { display: flex; justify-content: space-between; gap: var(--s5); color: var(--label-2); line-height: 20px; }
-.vw-tip .tl b { color: var(--label-1); font-weight: 560; font-variant-numeric: tabular-nums; text-align: right; }
+.vw-tip .tl b { color: var(--label-1); font-weight: 560; font-variant-numeric: tabular-nums; text-align: right; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .vw-card { position: relative; border-radius: var(--r-card); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; padding: var(--s5); min-width: 0; }
 .vw-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s3); }
 .vw-card-h h3 { margin: 0; font-size: var(--fs-headline); font-weight: 620; letter-spacing: var(--tr-headline); }
