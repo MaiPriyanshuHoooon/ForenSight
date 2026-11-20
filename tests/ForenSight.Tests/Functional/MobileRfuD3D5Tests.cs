@@ -692,7 +692,7 @@ public sealed class MobileRfuD3D5Tests
             new Dictionary<string, string?> { ["ssid"] = $"TestNet-{i}", ["status"] = "Removed from the phone's list", ["removed_utc"] = $"2023-02-01T10:{i:00}:00Z" })).ToList();
         var fp = new FootprintLog();
         CorrelationKit.Run(facts, fp);
-        Assert.Contains("0 burst(s)", string.Join(" ", fp.Snapshot().Select(e => e.Detail)));
+        Assert.Contains("0 bursts", string.Join(" ", fp.Snapshot().Select(e => e.Detail)));
     }
 
     [Fact]

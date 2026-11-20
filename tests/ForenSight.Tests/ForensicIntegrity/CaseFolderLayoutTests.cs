@@ -94,7 +94,7 @@ public sealed class CaseFolderLayoutTests
         Assert.Equal(caseFolder, Path.GetDirectoryName(Path.GetDirectoryName(second.ReportPath)));
         Assert.StartsWith("run-", Path.GetFileName(Path.GetDirectoryName(second.ReportPath)));
 
-        Assert.Contains(second.FootprintEntries, e => e.Detail.Contains("rather than overwriting"));
+        Assert.Contains(second.FootprintEntries, e => e.Detail.Contains("already held a scan's output"));
     }
 
     /// <summary>A case number that is only dots carries no illegal CHARACTER, yet as a path segment

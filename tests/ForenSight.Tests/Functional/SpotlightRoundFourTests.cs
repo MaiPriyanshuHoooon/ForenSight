@@ -470,7 +470,7 @@ public sealed class SpotlightRealHostTripwireTests
         Assert.All(parsedLines, e =>
         {
             var walked = System.Text.RegularExpressions.Regex.Match(e.Detail, @"([\d,]+) record headers were walked");
-            var dropped = System.Text.RegularExpressions.Regex.Match(e.Detail, @"and ([\d,]+) were dropped because");
+            var dropped = System.Text.RegularExpressions.Regex.Match(e.Detail, @"and ([\d,]+) were dropped as");
             Assert.True(walked.Success && dropped.Success, e.Detail);
             Assert.True(long.Parse(dropped.Groups[1].Value.Replace(",", "")) * 100 <= long.Parse(walked.Groups[1].Value.Replace(",", "")),
                 "more than 1% of per-user records were dropped as undecodable: " + e.Detail);

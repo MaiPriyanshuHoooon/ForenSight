@@ -250,7 +250,7 @@ public sealed class NoiseAndBudgetTests
     [Fact]
     public void Footprint_wording_states_the_outcome_either_way()
     {
-        Assert.Contains("NOT reached", ReportBudget.DescribeForFootprint(Array.Empty<FactTruncation>(), 5000, 12));
+        Assert.Contains("not reached", ReportBudget.DescribeForFootprint(Array.Empty<FactTruncation>(), 5000, 12));
         var trimmed = new[] { new FactTruncation("m", "NTFS $MFT (Deleted)", 5000, 200000) };
         var text = ReportBudget.DescribeForFootprint(trimmed, 5000, 203411);
         Assert.Contains("facts.json", text);

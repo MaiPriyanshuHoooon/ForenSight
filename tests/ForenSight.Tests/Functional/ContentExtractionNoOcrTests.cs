@@ -94,7 +94,7 @@ public sealed class ContentExtractionNoOcrTests
     {
         var vm = new ModuleSelectionViewModel(new ModuleRegistry().RegisterDefaults());
         var option = vm.Modules.Single(m => m.Id == "crossplatform.contentextraction").Options
-            .Single(o => o.Name.Contains("(OCR)", StringComparison.Ordinal));
+            .Single(o => o.Name.Contains("OCR of Images", StringComparison.Ordinal));
 
         Assert.True(option.IsOn); // ticked by default
         vm.SetLabMode(true);

@@ -369,7 +369,7 @@ public sealed class WizardNavigationTests
     // ---- Module display names fit the sidebar ---------------------------------------------------
 
     /// <summary>Long names overflowed the report/GUI sidebar ("Keyword Hits + Hash Matching" was
-    /// rendering as "Keyword Hits + Hash …"). Every module label is now at most two words.</summary>
+    /// rendering as "Keyword Hits + Hash …"). Every module label is at most two words; a trailing "(Lab)" is a tier badge and is not counted.</summary>
     [Fact]
     public void Every_module_display_name_is_at_most_two_words()
     {
@@ -378,6 +378,7 @@ public sealed class WizardNavigationTests
         var offenders = registry.All
             .Select(m => m.DisplayName)
             .Concat(registry.Analyzers.Select(a => a.DisplayName))
+            .Select(n => n.EndsWith(" (Lab)", StringComparison.Ordinal) ? n[..^6] : n)
             .Where(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 2)
             .ToList();
 
