@@ -1,9 +1,13 @@
 # Handoff — professional wording pass (started 2026-11-19)
 
-> **START HERE (new chat):** read CLAUDE.md, `docs/WRITING-STANDARD.md`, then this file — §0 is the
-> current state and the next steps in order. The plan is at
-> `~/.claude/plans/read-claude-md-then-docs-handoff-round11-whimsical-giraffe.md`. Agents: Sonnet for all
-> coding/review/audit; the main session (Opus) only plans and orchestrates.
+> **START HERE (new chat):** read, in order:
+> 1. CLAUDE.md
+> 2. `docs/REPORT-REDESIGN-PRINCIPLES.md` (**the redesign file**: the operator's rules for restructuring any report screen, learnt on the Dashboard)
+> 3. `docs/WRITING-STANDARD.md`
+> 4. this file. §0.1 is the next module and how to run it.
+>
+> Agents: Sonnet for all coding/review/audit; the main session (Opus) only plans and orchestrates.
+> **Commits:** one per change; tests are always a separate commit from code.
 
 ## 0. State at handoff (2026-11-20) and what is left, in order
 
@@ -14,7 +18,36 @@ wording pins, fixed in `ca9e7c1` (the 18 classes rerun: 261/261). `npm test` 169
 template (≈490 screenshots, 0 console errors) — outputs in `/Volumes/exFAT/ForenSight-runs/wording-check/final/`
 (`win/`, `mac/`, `linuxd/`, `ip/`, `and/`; driver in `driver/`).
 
-**Module round progress:** Dashboard redesign round in progress (2026-11-20) per `docs/REPORT-REDESIGN-PRINCIPLES.md` and the plan `~/.claude/plans/read-claude-md-then-docs-writing-standar-functional-ladybug.md`. For later modules, analyse the named module and propose the redesign yourself (principles §3).
+**Module round progress:** the **Dashboard is DONE** (2026-11-20, pushed, latest `3702363`). Plan: `~/.claude/plans/read-claude-md-then-docs-writing-standar-functional-ladybug.md`.
+
+It covered two operator rounds:
+- **Hero:** Key Findings mirror Reasons, specific flagged-file wording, Critical Findings button.
+- **Panel:** reasons first, drill-down, Back, deduped and grouped artefacts with links; Confidence removed.
+- **Areas and names:** plain area and criterion names; module display names everywhere.
+- **Navigation:** landing at the top with a 3.5 s highlight.
+- **Scan Activity:** hand-drag pan, wheel zoom, wide one-line tooltips.
+- **Engine log:** about 1,000 Scan Activity Log first sentences reworded.
+
+Operator closed the remaining technical log lines as "leave it".
+
+Reports to compare against:
+- `/Volumes/exFAT/ForenSight-runs/wording-check/dash-r1/{mac,linux,win}.html`: old payloads, new template.
+- `/Volumes/exFAT/ForenSight-runs/wording-check/dash-r2-scan/2026-CF-1120/report.html`: a short real Mac scan with the new engine.
+
+### 0.1 NEXT MODULE: Correlated Findings (`#/correlation`)
+Run it exactly as `docs/REPORT-REDESIGN-PRINCIPLES.md` §3 says. Do not wait to be told the individual changes.
+1. **See it.** Open Correlated Findings in the three reports above. Screenshot every state: list, expanded finding, flow strip, step drawer, filters, graph/alt view, empty. Reinject with `python3 -I tools/ui-next/reinject.py <old report> src/report-template/dist-next/template.html <out>`. Sources: `/Volumes/exFAT/ForenSight-runs/wording-check/final/{mac/mac.html,linuxd/linux.html,win/windows.html}`.
+2. **Interrogate and classify** every element against principles §2. Expect in particular:
+   - generic rule/step names where the object is known
+   - vague labels
+   - "other explanations" text
+   - ids
+   - cut-off titles
+   - links that don't land
+   - nested panels without Back
+   - counts that don't open their items
+3. **Bring the operator:** the change table, a mockup on a real reinjected payload (Sonnet builds it), and the open questions. Wait for approval, then build (Sonnet report-frontend; C# vocabulary to match via analyzer-dev).
+4. **Carry over from the Dashboard (operator, 2026-11-20):** wherever a finding comes from a keyword, hash or YARA match, the report must say plainly that the file matched an entry on the loaded list, naming the matched value and the list. Example: the Mac "ForenSight Feature List - Updated.docx" matched the keyword 'Encrypted Container' from list `financial-crime-terms`. The Dashboard detail shows this. Make sure Correlated Findings, step rows and drawers say it too, and never write a bare "flagged".
 
 **Left, in order (operator, 2026-11-20):**
 1. **Module-by-module simplification round — FIRST.** The operator will name, one module or screen at a
