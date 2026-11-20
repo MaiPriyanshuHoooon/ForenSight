@@ -13,7 +13,7 @@ test("verdict.js user-visible strings carry no banned word", () => {
   for (const s of strings) for (const w of [...BANNED, ...VERDICT_ONLY]) assert.ok(!new RegExp(`\\b${w}\\b`, "i").test(s), `banned word '${w}' in: ${s}`);
 });
 
-const { AREA_NAME, INDICATOR_HEADING, indicatorHeading, parseVerdict, reasonDetail, shortGap, tidyCited } = await import("../src/modules/verdict-hero.js");
+const { AREA_NAME, INDICATOR_HEADING, indicatorHeading, parseVerdict, reasonDetail, shortGap, tidyCited, headingFor, flagKind, groupCited } = await import("../src/modules/verdict-hero.js");
 const CS = readFileSync(new URL("../../ForenSight.Modules/analyzers/CorrelationVerdict.cs", import.meta.url), "utf8");
 
 test("tripwire: every indicator id and area key in CorrelationVerdict.cs has a display name", () => {
@@ -38,7 +38,7 @@ test("parseVerdict applies the area and heading maps and keeps the payload name 
 });
 
 test("reasonDetail uses the first linked finding title with paths shortened, then +N more", () => {
-  const V = V0([], []), titles = new Map([["F#1", "Script downloaded and ran: p5tool (priyanshu)"], ["F#2", "Flagged file arrived from outside: /Users/x/Downloads/a b.docx (account not recorded)"]]);
+  const V = V0([], []), titles = new Map([["F#1", { title: "Script downloaded and ran: p5tool (priyanshu)" }], ["F#2", { title: "Flagged file arrived from outside: /Users/x/Downloads/a b.docx (account not recorded)" }]]);
   assert.equal(reasonDetail(V, { reason_id: "dropper", finding_ids: ["F#1", "F#2"] }, titles), "p5tool (priyanshu) +1 more");
   assert.equal(reasonDetail(V, { reason_id: "flagged-act", finding_ids: ["F#2"] }, titles), "a b.docx");
 });
@@ -56,9 +56,9 @@ test("reasonDetail tidies cited text: Tor bridges, torrent names, wiper tool, VP
   assert.equal(d("anon"), "Bridges: obfs4, snowflake");
   assert.equal(d("torrent-seeding"), "Ubuntu 26.04 +1 more");
   assert.equal(d("wiper-freespace"), "BleachBit");
-  assert.equal(d("vpn"), "mullvad.net +3 more");
-  assert.equal(d("tor-present"), "TorBrowser-Data +1 more");
-  assert.equal(d("watchlist"), "0x742d…f44e +4 more");
+  assert.equal(d("vpn"), "mullvad.net +1 more");
+  assert.equal(d("tor-present"), "TorBrowser-Data \u00b7 2 matches");
+  assert.equal(d("watchlist"), "0x742d…f44e \u00b7 5 matches");
   assert.deepEqual(tidyCited({ sub_artifact: "Persistence (cron)", text: "Persistence (cron)" }), []);
 });
 
@@ -85,4 +85,24 @@ test("shortGap reads both the older and the current not-examined wording", () =>
   for (const [t, want] of pairs) assert.equal(shortGap(t, lab), want, t);
   const odd = shortGap("A completely different sentence that goes on for far longer than the forty-eight character limit allows.");
   assert.ok(odd.length <= 48 && !odd.endsWith("…"), odd);
+});
+
+const flagF = (rule, sub, path) => ({ rule_id: rule, title: "x", steps: JSON.stringify([{ step: "Flagged file", sub_artifact: sub, item: path }, { step: "Arrived", sub_artifact: "Downloads", item: path }]) });
+test("a flagged-file reason is named from its findings' steps and detailed from the matched artefact", () => {
+  const by = new Map([["A", flagF("COR-FLAGIN-01", "Keyword Hit", "/u/Downloads/insurance.pdf")], ["B", flagF("COR-FLAGIN-01", "Keyword Hit", "/u/Downloads/x.docx")], ["C", flagF("COR-P2PSHARE-01", "Hash Match", "/u/t/y.rar")]]);
+  assert.equal(headingFor("flagged-act", "x", ["A", "B", "C"], by), "Downloaded File Matches Keyword List");
+  assert.equal(headingFor("flagged-act", "x", ["C"], by), "File Shared by Torrent Matches Hash List");
+  assert.equal(headingFor("flagged-act", "x", [], by), "File Matching a Loaded List Downloaded, Opened or Shared");
+  assert.equal(flagKind(flagF("COR-CLOUDHIT-01", "YARA Hit", "/a/b")).action, "File in Cloud-Sync Folder");
+  const hit = { Fields: { path: "/u/Downloads/insurance.pdf", matchedValue: "policy number", listName: "case-terms" } };
+  const V = V0([], []);
+  assert.equal(reasonDetail(V, { reason_id: "flagged-act", finding_ids: ["A", "B"] }, by, () => hit), "insurance.pdf \u00b7 keyword 'policy number' (list case-terms) +1 more");
+});
+
+test("groupCited groups by module and type, drops the type prefix, and dedupes values (hex without case)", () => {
+  const c = (module, sub_artifact, text) => ({ module, sub_artifact, text });
+  const g = groupCited([c("m", "Keyword Hit", "0x742dAA"), c("m", "Keyword Hit", "Keyword Hit: 0x742daa"), c("m", "Keyword Hit", " 0x742dAA "), c("m", "Keyword Hit", "other"), c("n", "Downloads", "Downloads: /a/b.exe"), c("n", "Cron", "Cron")]);
+  assert.equal(g.total, 3);
+  assert.deepEqual(g.groups.map((x) => [x.sub, x.items]), [["Keyword Hit", ["0x742dAA", "other"]], ["Downloads", ["/a/b.exe"]]]);
+  assert.equal(g.subs.length, 3);
 });
