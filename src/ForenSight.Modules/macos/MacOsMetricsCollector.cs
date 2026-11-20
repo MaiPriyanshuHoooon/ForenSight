@@ -657,9 +657,9 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
             {
                 fields[Analyzers.NoiseClassifier.NoiseClassField] = Analyzers.NoiseClassifier.ClassSystemChurn;
                 fields[Analyzers.NoiseClassifier.NoiseReasonField] =
-                    $"Sub-minute {s.Line} session — opened and closed inside the same minute, which is " +
-                    "automated terminal/launchd churn rather than a human login. Summarised in the grouped " +
-                    $"row for {s.Line} on {s.LoginLocal:yyyy-MM-dd}. Classified only: this record is unchanged " +
+                    $"Sub-minute {s.Line} session: opened and closed within the same minute. " +
+                    "Summarised in the grouped " +
+                    $"row for {s.Line} on {s.LoginLocal:yyyy-MM-dd}. This record is unchanged " +
                     "here and is in facts.json in full.";
             }
             facts.Add(new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric, fields));

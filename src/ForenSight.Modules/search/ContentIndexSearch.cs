@@ -217,7 +217,7 @@ public sealed class ContentIndexSession : IDisposable
             // A malformed MATCH (unbalanced quotes, bad NEAR syntax, unknown column filter) throws here.
             // Contain it: friendly message, no partial results, never an unhandled crash (Q4).
             return new SearchResponse(Array.Empty<SearchHit>(), limit, offset,
-                $"Invalid query: {ex.Message.Trim()}. FTS5 supports phrases (\"wire transfer\"), AND/OR/NOT, " +
+                $"Invalid query: {ex.Message.Trim()}. FTS5 accepts phrases (\"wire transfer\"), AND/OR/NOT, " +
                 "prefix* and NEAR(a b). Check for unbalanced quotes or stray operators.");
         }
 

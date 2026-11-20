@@ -157,7 +157,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
     private static string Provenance(DpkgVerdict verdict, string? package) => verdict switch
     {
         DpkgVerdict.Unowned => "Not shipped by any installed package",
-        DpkgVerdict.PackagedModified => $"Shipped by package '{package}' but MODIFIED since install",
+        DpkgVerdict.PackagedModified => $"Shipped by package '{package}' but modified since install",
         DpkgVerdict.Masked => "Masked (symlinked to /dev/null by an administrator)",
         DpkgVerdict.PackagedNoChecksum => $"Shipped by package '{package}'; package recorded no checksum, so it could not be verified unmodified",
         DpkgVerdict.Unreadable => $"Shipped by package '{package}'; content unreadable, so it could not be verified unmodified",

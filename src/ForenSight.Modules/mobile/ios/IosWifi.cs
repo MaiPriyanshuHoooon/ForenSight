@@ -177,7 +177,7 @@ internal static class IosWifi
                 var count = (listValue as List<object?>)?.Count ?? 0;
                 if (!listKey.Contains("joined", StringComparison.OrdinalIgnoreCase))
                 {
-                    notes.Add($"private-address list '{listKey}': {count:N0} entr(ies){(listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase) ? ", networks only scanned (machinery), not emitted" : ", not a recognised list, not emitted")}");
+                    notes.Add($"private-address list '{listKey}': {count:N0} entr(ies){(listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase) ? ", networks only scanned, not emitted" : ", not a recognised list, not emitted")}");
                     if (!listKey.Contains("scanned", StringComparison.OrdinalIgnoreCase))
                         gaps.Add($"private-address networks: unrecognised list '{listKey}'");
                     continue;
@@ -216,7 +216,7 @@ internal static class IosWifi
                 best = Math.Max(best, i - j + 1);
             }
             if (best * 2 >= times.Count)
-                notes.Add($"{best:N0} of {times.Count:N0} removals within one hour; the list records no actor (consistent with Reset Network Settings, a restore or an OS migration)");
+                notes.Add($"{best:N0} of {times.Count:N0} removals within one hour; the list records no actor (a Reset Network Settings, a restore or an OS migration would produce this)");
         }
         if (badBssid > 0)
             gaps.Add($"{badBssid} access-point address(es) not in xx:xx:xx:xx:xx:xx form, left out");

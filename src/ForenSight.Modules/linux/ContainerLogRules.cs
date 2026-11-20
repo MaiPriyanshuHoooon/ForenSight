@@ -275,10 +275,10 @@ internal static class ContainerLogRules
                    (readTruncated ? $", of which only the newest {Scanned:N0} line(s) were read" : $", {Scanned:N0} line(s)") +
                    $"). {Kept:N0} line(s) collected: {byRule}. " +
                    $"{NoIndicatorDropped:N0} line(s) matched no security indicator and {NoiseDropped:N0} were static " +
-                   "operational chatter (liveness/health tokens, bare counter lines); neither is in facts.json." +
+                   "routine operational output (liveness and health tokens, bare counter lines); neither is in facts.json." +
                    (CappedOut > 0
-                       ? $" A further {CappedOut:N0} MATCHING line(s) exceeded the " +
-                         $"{DefaultMaxLinesPerContainer:N0}-line per-container cap and were dropped OLDEST-FIRST, so " +
+                       ? $" A further {CappedOut:N0} matching line(s) exceeded the " +
+                         $"{DefaultMaxLinesPerContainer:N0}-line per-container cap and were dropped oldest first, so " +
                          "this log's collected window is truncated at its start, not its end."
                        : string.Empty) +
                    " Container stdout/stderr is application output, not a record of an actor's action, so it is " +

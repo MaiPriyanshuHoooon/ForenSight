@@ -110,7 +110,7 @@ internal static class MacRecentItemsCollector
                             ["source_file"] = file,
                             ["fidelity"] = "Path decoded from the entry's own Apple bookmark blob — exact. The " +
                                            "NSKeyedArchiver wrapper is not unpacked, so the per-entry access " +
-                                           "TIMESTAMP and the list's ordering are not recoverable here: this " +
+                                           "timestamp and the list's ordering are not recoverable here: this " +
                                            "records that the file was opened by this app, not when.",
                         }));
                 }
@@ -136,7 +136,7 @@ internal static class MacRecentItemsCollector
                             ["disk_image_backed"] = null,
                             ["backing_file"] = null,
                             ["source_file"] = file,
-                            ["fidelity"] = "REDUCED — no bookmark blob in this list decoded, so these values come " +
+                            ["fidelity"] = "Reduced: no bookmark blob in this list decoded, so these values come " +
                                            "from the archive's string table instead, with no per-entry association " +
                                            "(which value belongs to which recent item, or its timestamp, is not " +
                                            "resolvable at this fidelity).",

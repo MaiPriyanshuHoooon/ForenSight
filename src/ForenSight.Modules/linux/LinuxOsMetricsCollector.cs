@@ -457,7 +457,7 @@ internal static class LinuxOsMetricsCollector
                     // Normalized cross-OS value, not /proc/meminfo's raw "8039312 kB" — macOS and
                     // Windows fill the same column from the same probe and formatter.
                     ["physical_memory"] = HardwareText.DescribeMemory(RamCapacityCheck.ProbePhysicalRam().Bytes),
-                    ["ceiling"] = "DMI values are what the FIRMWARE reports — a virtual machine reports its " +
+                    ["ceiling"] = "DMI values are what the firmware reports; a virtual machine reports its " +
                                   "hypervisor's synthetic values here, not physical hardware.",
                 }),
         };

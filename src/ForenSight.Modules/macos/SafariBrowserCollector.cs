@@ -577,7 +577,7 @@ internal static class SafariBrowserCollector
                                      "only be opened with the user account's own login password. Without that " +
                                      "password neither usernames nor the presence of saved passwords can be listed. " +
                                      "Its existence and last-changed time are reported instead. An empty Safari row " +
-                                     "here means UNREADABLE, not absent. Recorded rather than omitted from the report.",
+                                     "here means unreadable, not absent.",
                 }),
         };
     }
@@ -740,7 +740,7 @@ internal static class SafariBrowserCollector
                 ["cached_entries"] = total.ToString(),
                 ["disclosure"] =
                     $"{total} entries across {domains.Count} domains recovered from Safari's CFURL cache index " +
-                    "for Safari. NOTE: this index typically holds Safari's OWN configuration downloads rather than " +
+                    "for Safari. Note: this index typically holds Safari's own configuration downloads rather than " +
                     "the user's page traffic, so a short domain list here is normal and is not evidence of little " +
                     $"browsing. Safari's main page cache holds a further {blobCount} stored items whose web addresses " +
                     "Safari does not record alongside them, so no site can be attributed to those. This limitation is " +
@@ -899,8 +899,8 @@ internal static class SafariBrowserCollector
                     ["rowid"] = cell.RowIdKnown
                         ? cell.RowId.ToString()
                         : cell.RowId > 0
-                            ? $"{cell.RowId} (INFERRED — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
-                            : "unknown — the freeblock header overwrote this record's rowid varint; deduped on content, not on rowid",
+                            ? $"{cell.RowId} (inferred: recovered by scanning free space, where no cell pointer confirms the record boundary; deduplicated on content, not on this id)"
+                            : "unknown: the freeblock header overwrote this record's rowid varint; deduplicated on content, not on rowid",
                     ["history_item_id"] = historyItem.ToString(),
                     ["url_resolution"] = url is null
                         ? "The web address for this visit was also deleted and could not be recovered."

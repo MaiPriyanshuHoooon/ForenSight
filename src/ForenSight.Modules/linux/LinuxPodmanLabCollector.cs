@@ -268,7 +268,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
             {
                 ["layer_id"] = layerId,
                 ["deleted_path"] = path,
-                ["mechanism"] = "BCL heuristic: 0-byte non-directory entry whose File.OpenRead fails. Measured " +
+                ["mechanism"] = "Detected as a 0-byte non-directory entry whose File.OpenRead fails. Observed " +
                                  "on the real seeded whiteouts (elevated): System.IO.IOException 'No such " +
                                  "device or address' (errno ENXIO, HResult 6) — the overlayfs whiteout char " +
                                  "device (major/minor 0/0) has no registered driver to dispatch open() to. " +

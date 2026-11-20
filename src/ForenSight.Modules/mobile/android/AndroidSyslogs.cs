@@ -340,7 +340,7 @@ internal static partial class AndroidSyslogs
         // 2. Permission use.
         facts.AddRange(ops.Rows);
         D($"{PermissionUse}: {ops.Stats.Rows:N0} row(s) from {ops.Stats.PackageOps:N0} package x privacy-op pair(s) of a user-profile app. Removed: {ops.Stats.PlatformDropped:N0} pair(s) of the platform's own processes " +
-          $"(uids under 10000: system_server, the phone and bluetooth stacks — OS machinery); {ops.Stats.NeverUsed:N0} pair(s) granted but never used (no allowed or rejected time: a setting, not use); " +
+          $"(uids under 10000: system_server, the phone and bluetooth stacks — system activity); {ops.Stats.NeverUsed:N0} pair(s) granted but never used (no allowed or rejected time: a setting, not use); " +
           $"{ops.Stats.RejectOnlySpecial:N0} pair(s) of a special-access op (draw over other apps, all-files access, app-usage access, device identifiers, write SMS) with only a rejected time and no allowed time — the system or the app checking its own status, not an attempt to use it (a rejected camera, microphone, location or SMS read is kept: that app tried); " +
           $"{ops.Stats.NotPrivacy:N0} non-privacy op(s) (storage, wake lock, vibrate…) were never read. Preinstalled apps are kept and labelled (the stock camera or dialer is what a person uses); " +
           $"{kinds.Count:N0} package(s) were classified from 'dumpsys package' (system flag). " +
@@ -355,7 +355,7 @@ internal static partial class AndroidSyslogs
 
         // 4. Running processes (the Running Processes name makes a matching process CriticalIoc in the indicator matcher).
         facts.AddRange(ps.Rows);
-        D($"{PhoneFacts.RunningProcesses}: {ps.Rows.Count:N0} process(es) at capture; removed {ps.Kernel:N0} kernel thread(s) (parent kthreadd or no memory image — OS machinery) and {ps.Threads:N0} non-main thread row(s) (the same process). " +
+        D($"{PhoneFacts.RunningProcesses}: {ps.Rows.Count:N0} process(es) at capture; removed {ps.Kernel:N0} kernel thread(s) (parent kthreadd or no memory image — system activity) and {ps.Threads:N0} non-main thread row(s) (the same process). " +
           "ps shows a name, not a path, so no stock-path judgement is made; every other process is kept and labelled App process / System process. " +
           $"ps prints only 15 characters of a name (Android keeps the tail): {ps.Recovered:N0} name(s) were extended to the full name from the activity manager's pid list or an am_proc_start line (accepted only when it ends or begins with the printed name; Android keeps the tail of a long name); " +
           $"{ps.Truncated:N0} name(s) of exactly 15 characters could not be extended and carry name_truncated=true (an indicator naming the full process would not match them).");
