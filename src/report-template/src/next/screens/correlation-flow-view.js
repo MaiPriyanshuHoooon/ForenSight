@@ -34,7 +34,7 @@ export const flowSize = (acts) => ({ w: X0 * 2 + acts.length * BW + Math.max(0, 
 /** ctx: stepOn(s), stepTitle(f, s), openStep(f, s), focusAct(f, act), moduleName(id). One box per distinct act in step order, plain arrows between; returns the svg. */
 export function drawFlow(f, ctx) {
   FAM = getComputedStyle(document.body).fontFamily;
-  const acts = groupActs(f.steps, stepName), { w: W, h: H } = flowSize(acts), col = SEV[f.tier];
+  const acts = groupActs(f.steps, stepName, ctx.factOf && ((s) => ctx.factOf(f, s))), { w: W, h: H } = flowSize(acts), col = SEV[f.tier];
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow strip: ${ctx.title ?? f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const cy = Y0 + BH / 2;
@@ -46,7 +46,7 @@ export function drawFlow(f, ctx) {
     t.appendChild(S("tspan", { fill: "var(--label-3)" }, `${i + 1}  `));
     lines.forEach((l, li) => t.appendChild(S("tspan", li ? { x: x + 24, dy: 14 } : {}, l)));
     g.appendChild(t);
-    g.appendChild(S("text", { x: x + BW / 2, y: Y0 + BH + 18, fill: "var(--label-3)", "font-size": 10.5, "text-anchor": "middle" }, a.first == null ? NO_TIME : one ? shortWhen(a.first) : rangeText(a.first, a.last)));
+    g.appendChild(S("text", { x: x + BW / 2, y: Y0 + BH + 18, fill: "var(--label-3)", "font-size": 10.5, "text-anchor": "middle" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)));
     if (i < acts.length - 1) {
       const x1 = x + BW + 8, x2 = x + BW + GAP - 8;
       g.append(S("path", { d: `M${x1} ${cy}L${x2} ${cy}`, stroke: col, "stroke-opacity": 0.6, "stroke-width": 1.6 }), S("path", { d: `M${x2 - 6} ${cy - 4}L${x2} ${cy}L${x2 - 6} ${cy + 4}`, fill: "none", stroke: col, "stroke-opacity": 0.8, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }));
@@ -54,7 +54,7 @@ export function drawFlow(f, ctx) {
     svg.appendChild(g);
     const open = () => (one ? ctx.openStep(f, a.steps[0]) : ctx.focusAct(f, a));
     const hit = S("rect", { x, y: Y0, width: BW, height: BH, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `Act ${i + 1}: ${title}. ${one ? "Open artefact" : "Show every occurrence"}` });
-    hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, `${i + 1}. ${title}`, one ? stepRows(f, a.steps[0], ctx.isQuiet?.(a.steps[0]), ctx.moduleName) : [["Occurrences", String(a.n)], ["Seen in", listMechs(a.mechs)], ["First", a.first == null ? NO_TIME : shortWhen(a.first)], ["Last", a.last == null ? NO_TIME : shortWhen(a.last)]]); });
+    hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, `${i + 1}. ${title}`, one ? stepRows(f, a.steps[0], ctx.isQuiet?.(a.steps[0]), ctx.moduleName) : [["Occurrences", String(a.n)], ["Seen in", listMechs(a.mechs)], ["First", a.first == null ? NO_TIME : rangeText(a.first)], ["Last", a.last == null ? NO_TIME : rangeText(a.last)]]); });
     hit.addEventListener("pointerleave", tipHide);
     hit.addEventListener("click", open);
     hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });

@@ -13,7 +13,7 @@ import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { flowCard } from "./correlation-flow-view.js";
-import { groupActs, mechanism, listMechs, rangeText } from "../../modules/correlation-acts.js";
+import { groupActs, mechanism, listMechs, rangeText, canonAccount } from "../../modules/correlation-acts.js";
 
 const POSTURE_RULE = "COR-POSTURE-01";
 const SHOW = 3;
@@ -36,7 +36,7 @@ function build(host, app, facts, routeId) {
   }
   const all = mine.filter((f) => f.SubArtifact === "Correlated Finding").map(parseFinding);
   // free text out of seized data: control characters are dropped for display only
-  all.forEach((f) => { f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); }); });
+  all.forEach((f) => { f.accounts = f.accounts.map(canonAccount); f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); s.account = canonAccount(s.account); }); });
   const merged = sortMerge(all), findings = merged.list;
   findings.forEach((f, i) => { f.index = i; buildChain(f); });
   // an id the engine reported twice still resolves, to the one row kept
@@ -63,8 +63,13 @@ function build(host, app, facts, routeId) {
     const pick = best.length ? best : rows;
     return pick.length ? { fact: pick[0], siblings: pick.slice(0, 12) } : null;
   };
+  // the cited artefact's fields for one step, matched by position among the finding's steps from the same source (null when the counts differ)
+  const mechFields = (f, s) => {
+    const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact), same = f.steps.filter((x) => x.module === s.module && x.sub_artifact === s.sub_artifact);
+    return rows.length && rows.length === same.length ? rows[same.indexOf(s)]?.Fields ?? null : null;
+  };
   const ruleName = (id) => rules.find((r) => r.rule_id === id)?.name;
-  findings.forEach((f) => { f.d = describe(f, ruleName, (g, s) => realFact(g, s)?.fact ?? null); f.who = accountsOf(f); });
+  findings.forEach((f) => { f.d = describe(f, ruleName, (g, s) => realFact(g, s)?.fact ?? null, mechFields); f.who = accountsOf(f); });
   const stepTitle = (f, s) => {
     const m = f.d.match;
     if (m && m.step === s) { const F = realFact(f, s)?.fact.Fields; return F ? matchStepTitle(m.kind, F) : `${m.kind} Match`; }
@@ -100,8 +105,14 @@ function build(host, app, facts, routeId) {
   const when0 = (s) => (s.act_utc ? fmtInstant(s.act_utc) : NO_TIME);
   const critKind = (f) => (f.fact.Severity === "CriticalFde" ? "fde" : f.fact.Severity === "CriticalIoc" ? "ioc" : null);
   const fieldOf = (k, v) => el("span", { class: "cor-field" }, [el("span", { class: "c-3" }, `${k} `), v]);
-  const stepsFound = (f) => { const m = /^(\d+) of (\d+) steps/.exec(f.completeness); return m ? `${m[1]} of ${m[2]} steps found` : f.rule === POSTURE_RULE ? plural(f.steps.length, "signal") : plural(f.steps.length, "step"); };
-  const actsOf = (f) => (f.acts ??= groupActs(f.steps, stepName));
+  // the engine's "N of M steps" when it reports one; otherwise the distinct steps and the records behind them
+  const stepsFound = (f) => {
+    const m = /^(\d+) of (\d+) steps/.exec(f.completeness); if (m) return `${m[1]} of ${m[2]} steps found`;
+    if (f.rule === POSTURE_RULE) return plural(f.steps.length, "signal");
+    const acts = actsOf(f), n = acts.reduce((t, x) => t + x.n, 0);
+    return n > acts.length ? `${plural(acts.length, "step")}, ${plural(n, "record")}` : plural(acts.length, "step");
+  };
+  const actsOf = (f) => (f.acts ??= groupActs(f.steps, stepName, (s) => mechFields(f, s)));
   const detailOf = (f, s, posture) => {
     const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
     const showAcct = s.account && s.account !== "-" && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
@@ -115,7 +126,7 @@ function build(host, app, facts, routeId) {
       const merged = one && !posture && mergedTitle(s) != null;
       const subs = one ? null : el("ol", { class: "csub", hidden: "" }, a.steps.map((o) => el("li", {}, [
         el("span", { class: "t-subhead c-3 num cs-time" }, when0(o)),
-        el("span", { class: "t-subhead c-2 cs-item" }, [f.d.match && a.match ? stepTitle(f, o) : mechanism(o.sub_artifact), ...(o.item && o.item !== "-" && !a.match ? [el("span", { class: "c-3" }, `  · ${o.item}`)] : [])]),
+        el("span", { class: "t-subhead c-2 cs-item" }, [f.d.match && a.match ? stepTitle(f, o) : mechanism(o, mechFields(f, o)), ...(o.item && o.item !== "-" && !a.match ? [el("span", { class: "c-3" }, `  · ${o.item}`)] : [])]),
         el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, o), "aria-label": `Open artefact for ${title}` }, `${moduleName(o.module)} › ${o.sub_artifact}`)])));
       const toggle = one ? null : el("button", { type: "button", class: "link t-footnote cs-src", "aria-expanded": "false", onClick: (e) => { const on = subs.hidden; subs.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); e.currentTarget.textContent = on ? "Hide Occurrences" : `Show ${a.steps.length} Occurrences`; } }, `Show ${a.steps.length} Occurrences`);
       const li = el("li", { "data-act": a.key }, [
@@ -134,7 +145,7 @@ function build(host, app, facts, routeId) {
   const focusAct = (f, a) => { const li = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`)?.closest(".fitem")?.querySelector(`.csteps [data-act="${CSS.escape(a.key)}"]`); if (li) { li.showAll(); landOn(li); } };
   const othersCard = (f) => (f.others.length ? el("div", { class: "card flat cor-others-card" }, [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))]) : null);
   function panelBody(f, withStrip) {
-    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct }) : null;
+    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields }) : null;
     const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null].filter(Boolean));
     const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, el("h4", { class: "sheet-h" }, "Steps"), stepsList(f)]);
     return { node, strip };
