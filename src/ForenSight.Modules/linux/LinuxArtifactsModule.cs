@@ -49,14 +49,14 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         // fixes the same gap here).
         context.Footprint.Record(FootprintKind.Other, Id,
             "Linux Live Artifacts: every sub-module reads with the standard file API, which may update access times on the files read " +
-"(wtmp, btmp, utmp, lastlog, auth.log or secure, shell-history files, systemd unit, cron, rc.local and xdg autostart files, SSH authorized_keys, known_hosts and identity files, dpkg, apt, dnf and yum text logs, recently-used.xbel, fstab, passwd, group and the RPM rpmdb.sqlite database).");
+"(wtmp, btmp, utmp, lastlog, auth.log or secure, shell-history files, systemd unit, cron, rc.local and XDG autostart files, SSH authorized_keys, known_hosts and identity files, dpkg, apt, dnf and yum text logs, recently-used.xbel, fstab, passwd, group and the RPM rpmdb.sqlite database).");
 
         // The ponytail marker that used to sit here predicted this exact ceiling and it was reached:
         // every per-user root now loops the shared BrowserHomes enumerator instead of the current
         // user's home. Measured on the real host — two seeded XDG-autostart backdoors, one per user
         // home, of which the old single-home scope reported only one.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Linux Live Artifacts: Shell History, SSH, the per-user roots of Persistence (systemd user units, xdg autostart, shell profiles) and recently-used.xbel in Recent/Mount cover every user home in the OS user list. " +
+            "Linux Live Artifacts: Shell History, SSH, the per-user roots of Persistence (systemd user units, XDG autostart, shell profiles) and recently-used.xbel in Recent/Mount cover every user home in the OS user list. " +
 "The 'Home directory discovery' entries above list the homes enumerated. An account whose home directory was deleted leaves no per-user artefacts.");
 
         var facts = new List<Fact>();

@@ -95,7 +95,7 @@ internal sealed class CollectorSession
         if (before != false)
         {
             Refusal = before == true
-                ? $"{Package} is ALREADY INSTALLED on the phone (not by this run) — ForenSight never replaces or removes a package it did not install. " +
+                ? $"{Package} is already installed on the phone (not by this run) — ForenSight never replaces or removes a package it did not install. " +
                   $"If it is left over from an earlier ForenSight run, remove it with 'adb uninstall {Package}' and scan again"
                 : $"whether {Package} is already installed could not be checked ('pm path' failed), so the app was not installed";
             return null;

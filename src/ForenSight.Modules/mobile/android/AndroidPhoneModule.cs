@@ -19,10 +19,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
     public const string ModuleId = "mobile.android";
 
     /// <summary>What has been verified on real hardware (Gateway #26 §8), stated with its limits.</summary>
-    internal const string VerificationNote = "Android Phone: VERIFIED ON HARDWARE on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-30; " +
+    internal const string VerificationNote = "Android Phone: verified on hardware on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-30; " +
         "device identity, SMS, MMS, Call Log, Contacts, Calendar, apps, App Usage, Media, Accounts, paired Bluetooth and takeover access checked " +
-        "against the phone's own providers and dumpsys, docs/MOBILE-DEVICE-PROGRESS.md). Other makers and Android versions have not been verified " +
-        "yet; treat an empty or partial result from them with that in mind.";
+        "against the phone's own providers and dumpsys). Other makers and Android versions have not been verified; " +
+        "results from them may be empty or partial.";
 
     public string Id => ModuleId;
     public string DisplayName => "Android Phone";
@@ -143,7 +143,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
         }
         if (session.ApkSha256 is { } apkSha)
-            evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — NOT installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
+            evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — not installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
         if (session.StreamSha256 is { } streamSha && session.StreamPath is { } streamPath)
             evidence.Add("Collector app stream (adb forward, loopback)", "raw bytes the Collector app sent, saved exactly as received", streamSha, session.StreamBytes, evidence.StoredAs(streamPath), "every artifact the Collector app delivered");
         if (agent is null && appNeeded)
@@ -204,9 +204,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
             else if (facts.Count(f => ArtifactOf(f) == artifact) is var partial and > 0)
                 provenance.Add($"{artifact}: PARTIAL — {partial:N0} row(s) arrived before the Collector app stopped; {name} has no ADB fallback, " +
-                    "so the list is INCOMPLETE" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
+                    "so the list is incomplete" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
             else
-                provenance.Add($"{artifact}: NOT COLLECTED — {name} can only be read by the Collector app" +
+                provenance.Add($"{artifact}: Not collected: {name} can only be read by the Collector app" +
                     (agent?.Errors.GetValueOrDefault(artifact) is { } err ? $", which reported: {err}" : ", which did not run"));
         }
         facts.AddRange(fallback.Facts);
@@ -300,8 +300,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were not recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
         if (r.Unrecognised is { } sample)
             Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
-        Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the parsers follow aosp source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
-            "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; aosp prints no creation time. " +
+        Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
+            "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; AOSP prints no creation time. " +
             "Output is untrusted text: a saved network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
     }
 
@@ -356,7 +356,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     if (exit != 0)
                         return "the phone refused this provider to the adb shell user";
                     if (reader.Ambiguous)
-                        return "NOT COLLECTED — adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
+                        return "Not collected: adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
                                "contains a line that imitates a new row. The output cannot be split without risking a fabricated row, " +
                                "so none of it was used. This artifact needs the Collector app";
                     foreach (var line in AdbFallback.ToAgentLines(artifact, rows))

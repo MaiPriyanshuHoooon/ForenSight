@@ -186,7 +186,7 @@ internal static class IosUnifiedLog
                 if (r.ExitCode != 0)
                     notes[pass][i] = $" 'log show'{where} exited {r.ExitCode} — parsing whatever it emitted.";
             }
-            catch (TimeoutException) { notes[pass][i] = $" TRUNCATED BY TIMEOUT{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
+            catch (TimeoutException) { notes[pass][i] = $" Stopped by timeout{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             {
                 notes[pass][i] = $" 'log show'{where} could not run ({ex.GetType().Name}) — keeping the rows read before the failure.";

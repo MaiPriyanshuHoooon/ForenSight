@@ -274,7 +274,7 @@ internal static class ContainerLogRules
             return $"{sub}: container {containerId} — '{logPath}' ({fileBytes:N0} bytes on the target" +
                    (readTruncated ? $", of which only the newest {Scanned:N0} line(s) were read" : $", {Scanned:N0} line(s)") +
                    $"). {Kept:N0} line(s) collected: {byRule}. " +
-                   $"{NoIndicatorDropped:N0} line(s) matched NO security indicator and {NoiseDropped:N0} were static " +
+                   $"{NoIndicatorDropped:N0} line(s) matched no security indicator and {NoiseDropped:N0} were static " +
                    "operational chatter (liveness/health tokens, bare counter lines); neither is in facts.json." +
                    (CappedOut > 0
                        ? $" A further {CappedOut:N0} MATCHING line(s) exceeded the " +

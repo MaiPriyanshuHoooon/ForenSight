@@ -132,7 +132,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
                 try
                 {
                     using var fs = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    evidence.Add("bugreport zip (adb bugreport) — INCOMPLETE?", "the partial zip exactly as adb left it", Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant(),
+                    evidence.Add("bugreport zip (adb bugreport) — incomplete?", "the partial zip exactly as adb left it", Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant(),
                         fs.Length, evidence.StoredAs(partial), "kept only; not parsed because the bugreport did not finish");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

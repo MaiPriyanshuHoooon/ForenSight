@@ -254,7 +254,7 @@ internal static partial class AndroidSyslogs
             return facts;
         }
         if (zip.MainName is null)
-            D("no dumpstate text (main_entry.txt, dumpstate*.txt or bugreport*.txt) was found in the zip, so permission use, trusted ADB keys, log events and running processes were not checked; tombstones and anr files were still read.");
+            D("no dumpstate text (main_entry.txt, dumpstate*.txt or bugreport*.txt) was found in the zip, so permission use, trusted ADB keys, log events and running processes were not checked; tombstones and ANR files were still read.");
         else
             D($"main text '{zip.MainName}' read once ({zip.Entries:N0} zip entries, {zip.Sections.Count:N0} requested section(s) found)" + (zip.Truncated ? "; it hit the size cap, so the tail was not read (incomplete, not empty)" : "") + ".");
         var missing = WantedSections.Where(w => !zip.Sections.ContainsKey(w)).OrderBy(w => w, StringComparer.Ordinal).ToList();
@@ -331,11 +331,11 @@ internal static partial class AndroidSyslogs
         crashes = crashes.OrderBy(c => c.Fields.GetValueOrDefault("timestamp_utc") ?? c.Fields.GetValueOrDefault("timestamp_local"), StringComparer.Ordinal).ToList();
         facts.AddRange(crashes);
         D($"{CrashHistory}: {crashes.Count:N0} row(s) — {zip.Tombstones.Count:N0} tombstone(s) ({zip.TombstoneTwins.Count:N0} had a .pb twin, which is the same crash and is not counted again" +
-          (zip.TombstonePbOnly > 0 ? $"; {zip.TombstonePbOnly:N0} .pb with no text twin were not read" : "") + $"), {zip.AnrFiles.Count:N0} anr file(s) ({lastAnrMerged:N0} merged with the 'VM traces at last anr' section, {zip.AnrPbOnly:N0} .pb-only skipped), " +
+          (zip.TombstonePbOnly > 0 ? $"; {zip.TombstonePbOnly:N0} .pb with no text twin were not read" : "") + $"), {zip.AnrFiles.Count:N0} ANR file(s) ({lastAnrMerged:N0} merged with the 'VM traces at last ANR' section, {zip.AnrPbOnly:N0} .pb-only skipped), " +
           $"dropbox {drop.Rows.Count:N0} crash-class entry(ies) kept of {drop.Entries:N0} ({dropMerged:N0} SYSTEM_TOMBSTONE entries merged into the tombstone with the same time; " +
           $"removed as OS diagnostics: {(drop.Removed.Count == 0 ? "none" : string.Join(", ", drop.Removed.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}")))}), " +
-          $"system-log crashes {logs.Crashes.Count:N0} ({logMerged:N0} merged into a tombstone or anr row of the same kind with the same pid within 2 minutes). Every crash is kept: a crash is a compromise signal, never filtered by process.");
-        if (zip.OverCap > 0) D($"{zip.OverCap:N0} tombstone or anr file(s) over the size cap were not read.");
+          $"system-log crashes {logs.Crashes.Count:N0} ({logMerged:N0} merged into a tombstone or ANR row of the same kind with the same pid within 2 minutes). Every crash is kept: a crash is a compromise signal, never filtered by process.");
+        if (zip.OverCap > 0) D($"{zip.OverCap:N0} tombstone or ANR file(s) over the size cap were not read.");
 
         // 2. Permission use.
         facts.AddRange(ops.Rows);

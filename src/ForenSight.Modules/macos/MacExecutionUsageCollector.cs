@@ -477,7 +477,7 @@ internal static class MacExecutionUsageCollector
         var intentLine = AddIntentBursts(facts, moduleId, intentRows)
             + (intentRead.NoStart > 0 ? $" {intentRead.NoStart:N0} /app/intents row(s) dropped (start time missing or out of range)." : "")
             + (intentRead.DirectionUnavailable ? " /app/intents direction unavailable (schema) — incoming not filtered." : "")
-            + (intentRead.Truncated ? $" TRUNCATED: the /app/intents query hit its own {RowCap:N0}-row cap, so older donations are not read." : "");
+            + (intentRead.Truncated ? $" Truncated: the /app/intents query hit its own {RowCap:N0}-row cap, so older donations are not read." : "");
 
         footprint?.Record(FootprintKind.Other, moduleId,
             (read >= RowCap ? $"Truncated: the {RowCap:N0}-row limit was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +

@@ -22,7 +22,7 @@ internal static class IosSysdiagnose
 
     internal const string NoneFound = "no sysdiagnose on the phone — ask the user to press both volume buttons and the side button together for 1 second " +
         "(the phone buzzes), wait about 10 minutes, then scan again. Shutdown delays, running processes, app install history, activation history, " +
-        "process activity and the unified log were NOT checked.";
+        "process activity and the unified log were not checked.";
 
     private static readonly Regex NameTime = new(@"sysdiagnose_(?<y>\d{4})\.(?<mo>\d\d)\.(?<d>\d\d)_(?<h>\d\d)-(?<mi>\d\d)-(?<s>\d\d)(?<o>[+-]\d{4})?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -257,7 +257,7 @@ internal static class IosSysdiagnose
             return (fromHead, $"UTC{Fmt(fromHead)} (from the spindump header at capture)");
         if (a.Offset is { } fromName)
             return (fromName, $"UTC{Fmt(fromName)} (from the archive name at capture)");
-        return (null, "unknown (no zone in the archive): local phone times are reported as timestamp_local and are NOT UTC, so they are not ordered against other evidence");
+        return (null, "unknown (no zone in the archive): local phone times are reported as timestamp_local and are not UTC, so they are not ordered against other evidence");
     }
 
     private static string Fmt(TimeSpan o) => (o < TimeSpan.Zero ? "-" : "+") + o.Duration().ToString(@"hh\:mm");
@@ -394,7 +394,7 @@ internal static class IosSysdiagnose
         Step(PhoneFacts.ProcessActivity, () =>
         {
             var logs = bundle.Files.GetValueOrDefault(Kind.Powerlog);
-            if (logs is null) { D($"{PhoneFacts.ProcessActivity}: powerlog_*.plsql {Where(Kind.Powerlog)}."); return; }
+            if (logs is null) { D($"{PhoneFacts.ProcessActivity}: powerlog_*.PLSQL {Where(Kind.Powerlog)}."); return; }
             foreach (var log in logs)
             {
                 var notes = new List<string>();

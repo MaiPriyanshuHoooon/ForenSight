@@ -365,14 +365,14 @@ public sealed class MacUnifiedLogRelevanceTests
         MacUnifiedLogCollector.Parse("m", "", NoGuid, NoUid, out var s, sub);
         var text = MacUnifiedLogCollector.DescribeRun(sub, 0, s, true, 4, 2, new[] { "'kernel USB storage' (coverage ends at 2026-01-02T01:00:00.0000000+00:00)" }, "Darwin 27.0.0");
         Assert.Equal(sudo, text.Contains("not observed in the unified log on Darwin 27.0.0"));
-        Assert.Equal(sudo, text.Contains("absence of Sudo Command rows is NOT evidence"));
+        Assert.Equal(sudo, text.Contains("missing Sudo Command rows do not show"));
         Assert.Contains(family, text);
         Assert.Contains("4 concurrent", text);
         Assert.Contains("at most 2 at a time", text);
-        Assert.Contains("TRUNCATED BY TIMEOUT", text);
+        Assert.Contains("Stopped by timeout", text);
         Assert.Contains("coverage ends at 2026-01-02T01:00:00", text);
-        Assert.Contains("NOT full coverage", text);
+        Assert.Contains("not full coverage", text);
         Assert.Contains("Only 2 of 4 passes", text);
-        Assert.Contains("orphan up to 2", text);
+        Assert.Contains("leave up to 2", text);
     }
 }

@@ -738,7 +738,7 @@ public sealed class LinuxArtifactsTests
         Assert.NotNull(lines);
         var single = Assert.Single(lines!);
         Assert.Equal(LinuxTextLogReader.MaxLineLengthChars, single.Length);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("per-line cap") && e.Detail.Contains("1"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("per-line limit") && e.Detail.Contains("1"));
 
         // Downstream parsing (the regex this finding named) must also complete quickly and not throw
         // on the truncated line, whether or not the truncation happened to land mid-pattern.
@@ -769,6 +769,6 @@ public sealed class LinuxArtifactsTests
         var lines = LinuxTextLogReader.ReadLinesCapped("linux.artifacts", ctx, path, "Auth/Sudo Log", maxLines: 20_000);
 
         Assert.NotNull(lines);
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("per-line cap"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("per-line limit"));
     }
 }

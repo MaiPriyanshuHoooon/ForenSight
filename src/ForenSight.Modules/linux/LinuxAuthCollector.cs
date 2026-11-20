@@ -751,7 +751,7 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
                 $"{SubJournald}: {machineSessions:N0} machine-generated PAM session event(s) were excluded as system activity. " +
 "systemd opens and closes a session for every cron job, timer and logind unit, in the same shape as an interactive login. " +
 "Excluded only when the event is a session open or close from a cron, atd or systemd-user PAM session, a logind manager or background session, or a producer no person goes through. " +
-"A login success or failure, a sudo command and any message not recognised are always kept. The cron job itself is recorded by its cmd line.");
+"A login success or failure, a sudo command and any message not recognised are always kept. The cron job itself is recorded by its CMD line.");
 
         return facts;
     }
