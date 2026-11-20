@@ -30,13 +30,13 @@ How to analyse and restructure any report screen or module so that an investigat
 7. **Show the finding, not a button to the finding.** If a button only reveals key facts (wallet address, server address, encryption state), show those facts on the card itself. Keep one or two navigation buttons at most, named after the screen they open.
 8. **Most important first.** Reasons come before mechanics, critical items before others, and the object before its context.
 9. **Every navigation lands visibly.**
-   - A link to another screen or section scrolls to the exact target and highlights it briefly (`landOn`).
+   - A link to another screen or section scrolls the exact target to the TOP of the view and highlights it for about 3 seconds (`landOn`). This applies inside panels too.
    - A panel opened from inside a panel has a Back button.
    - If a link's target does not hold the information, link to the place that does.
 10. **Charts explain themselves.**
     - Axes have titles and human units (clock time, not "1.7 min").
     - Nothing draws outside the plot.
-    - Zoom works by drag, wheel or pinch, and resets on double-click. A zoomed view states its range and lists what happened in it.
+    - Zoom with the wheel, pinch or the buttons; drag (hand cursor) pans; double-click resets. A zoomed view states its range and lists what happened in it.
     - A legend click shows only that item; Shift-click combines items.
     - Hover shows one short plain line and the real module name, never a paragraph.
 11. **Headline numbers are cards,** not a run-on line of text.
@@ -44,7 +44,15 @@ How to analyse and restructure any report screen or module so that an investigat
     - Sections have even gaps between them, and cards in a row have equal heights.
     - Rows line up across cards, and every item is shown (no "+1 more" when there is room).
     - Hover highlights the item under the pointer, not its whole container.
-13. **Fix the class.** One reported defect means sweeping every screen for the same defect.
+13. **Every number and every criterion opens its items.** A score, a count or a "+4" can be clicked. It opens the exact items behind it (which history, which VPN, which file). Each item links to the artefact itself and lands on it.
+14. **Evidence lists are clean.**
+    - Group by artefact type: the header is printed once and each item gets its own full-width row with the exact value.
+    - Long values wrap inside the card.
+    - Duplicates are removed before counting.
+    - "Source" names the artefact type the item came from, not an unrelated module.
+15. **A summary shows everything its detail has.** If a card summarises a panel's reasons, it lists every reason; it never drops some silently.
+16. **Wide one-line hover cards.** Every hover card is wide enough that each row reads on one line.
+17. **Fix the class.** One reported defect means sweeping every screen for the same defect.
 
 ## 3. Procedure when the operator names a module or screen
 
@@ -86,6 +94,15 @@ How to analyse and restructure any report screen or module so that an investigat
 | Scan Activity | Toggle legend, unreadable zoom, overflowing Running Total, unlabelled y-axis, paragraph tooltips, module ids | Solo/Shift legend, wheel zoom, clock axis, list of actions in the zoomed window, clipped plot, axis title, one-line tooltip with module name | 6, 10 |
 | Counts | One line of text | Six stat cards | 11 |
 
+Round 2:
+- remove the duplicate sidebar link
+- drag pans with a hand cursor
+- Key Findings equal the Reasons
+- "flagged file" names what matched (keyword, hash list) and what happened
+- Confidence removed
+- every criterion opens its items
+- the engine log reworded to plain first sentences
+
 Operator decisions on the Dashboard:
 - the legal-plain area names
 - the counts line removed
@@ -100,7 +117,9 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] No caveats, suggestions, control hints or descriptions
 - [ ] No "…" on key information
 - [ ] Module display names only
-- [ ] Every link lands with a highlight; nested panels have Back
-- [ ] Charts: axis titles, clip, wheel/drag zoom, solo legend, one-line tooltips, zoomed window lists its actions
+- [ ] Every link lands at the top with a 3 s highlight; nested panels have Back
+- [ ] Every number/criterion opens its items; items deduped, grouped, linked to the artefact
+- [ ] Wide one-line hover cards; summaries list everything their detail has
+- [ ] Charts: axis titles, clip, wheel zoom, hand-drag pan, solo legend, one-line tooltips, zoomed window lists its actions
 - [ ] Counts as cards; aligned, equal-height cards; item-level hover
 - [ ] The same defect class fixed on every screen
