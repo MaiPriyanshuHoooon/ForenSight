@@ -197,7 +197,7 @@ internal static class ContentExtraction
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{path}' ({size:N0} bytes) exceeds the {MaxWholeFileLoadBytes / (1024 * 1024)}MB " +
-                "whole-file-load cap for OLE2/legacy-Office/email formats (MEDIUM-2 memory-amplification bound — " +
+                "whole-file-load cap for OLE2/legacy-Office/email formats (medium-2 memory-amplification bound — " +
                 "OpenMcdf/NPOI/MsgReader buffer the entire file in memory at once, unlike the streaming-ish PdfPig/OOXML " +
                 "paths) — not opened for extraction.");
             return Single(Degraded(moduleId, path, format, containerPath, depth,
@@ -379,8 +379,8 @@ internal static class ContentExtraction
             if (ocrBudget.Exhausted)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{path}' OCR SKIPPED — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
-                    "aggregate per-top-level-file OCR budget (MEDIUM-1) was already exhausted by earlier work in this " +
+                    $"Content Extraction: '{path}' OCR skipped — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
+                    "aggregate per-top-level-file OCR budget (medium-1) was already exhausted by earlier work in this " +
                     "file's own attachment tree.");
                 return BuildFact(moduleId, path, "pdf", "ocr-tesseract+embedded-image", null, false, pageCount, null, containerPath, depth,
                     "aggregate per-file/container OCR time budget exhausted before this PDF could be rasterized", probabilistic: false);
@@ -968,7 +968,7 @@ internal static class ContentExtraction
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Content Extraction: '{containerPath}' has more than {MaxAttachmentsPerContainer} extractable " +
-                    "attachments — remaining NOT recursed into (bounded, Nuix bottomless-pit lesson).");
+                    "attachments — remaining not recursed into (bounded, Nuix bottomless-pit lesson).");
                 break;
             }
             count++;
@@ -1005,8 +1005,8 @@ internal static class ContentExtraction
         if (ocrBudget.Exhausted)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: '{path}' OCR SKIPPED — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
-                "aggregate per-top-level-file OCR budget (MEDIUM-1) was already exhausted by earlier work in this " +
+                $"Content Extraction: '{path}' OCR skipped — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
+                "aggregate per-top-level-file OCR budget (medium-1) was already exhausted by earlier work in this " +
                 "file's own attachment tree.");
             return BuildFact(moduleId, path, "image", "ocr-tesseract", null, false, 1, null, containerPath, depth,
                 "aggregate per-file/container OCR time budget exhausted before this image could be OCR'd", probabilistic: false);

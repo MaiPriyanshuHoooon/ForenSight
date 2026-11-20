@@ -87,7 +87,7 @@ internal static class TorStateCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, found.Count == 0
             ? $"{SubArtifact}: no Tor data directory was found at any known location for this host, so no Tor " +
-              "configuration or last-use timestamp could be read. That is 'no data directory present', NOT 'Tor was " +
+              "configuration or last-use timestamp could be read. That is 'no data directory present', not 'Tor was " +
               "never used' — a portable Tor Browser carries its own data directory with it on removable media, and " +
               "leaves nothing at these paths."
             : $"{SubArtifact}: read Tor configuration/state from {found.Count} data director(ies) — " +

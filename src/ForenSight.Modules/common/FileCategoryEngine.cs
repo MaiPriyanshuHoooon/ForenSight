@@ -140,13 +140,13 @@ internal static class FileCategoryEngine
             .ToList();
         var presentRoots = scopedRoots.Where(Directory.Exists).OrderBy(d => d, StringComparer.Ordinal).ToList();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalog for this host, " +
+            $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalogue for this host, " +
             $"{presentRoots.Count} of which exist and were searched" +
             (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(r => EncryptionScan.Sanitize(r)))) +
             $". Removable/external intake contributed {removableRoots.Count} mounted volume(s): only the volume holding --target is ever read, every other mounted drive is skipped (see the volume-boundary line). " +
-            $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is NOT itself walked by this " +
-            "module: scope comes from the catalog's OS/home locations plus mounted removable volumes, so a " +
-            "file outside those roots is NOT searched and its absence from this report is NOT evidence it " +
+            $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is not itself walked by this " +
+            "module: scope comes from the catalogue's OS/home locations plus mounted removable volumes, so a " +
+            "file outside those roots is not searched and its absence from this report is not evidence it " +
             "does not exist.");
 
         var facts = new ConcurrentBag<Fact>();
@@ -308,7 +308,7 @@ internal static class FileCategoryEngine
                     {
                         context.Footprint.Record(FootprintKind.Other, moduleId,
                             $"Archive scan: reached the {ZipEntryScanner.MaxArchivesPerScan}-archive-per-scan cap — " +
-                            "remaining .zip files walked by File Category Scanner will NOT have their entry names listed.");
+                            "remaining .zip files walked by File Category Scanner will not have their entry names listed.");
                     }
                 }
 
@@ -348,7 +348,7 @@ internal static class FileCategoryEngine
         if (residueDropped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"File Categories: '{target.Directory}' hit the {MaxResiduePerWalkTarget}-file Encryption/FDE " +
-                $"residue cap — {residueDropped} additional unclassified file(s) were NOT entropy-scanned this walk.");
+                $"residue cap — {residueDropped} additional unclassified file(s) were not entropy-scanned this walk.");
 
         return results;
     }
@@ -581,35 +581,35 @@ internal static class FileCategoryEngine
             "File Categories: Stage-1 name/path matching enumerates directory entries only " +
             "(filename, size, timestamps read from directory metadata) and never opens a file " +
             "body — atime is never touched by Stage-1, and this module always reads a candidate's " +
-            "accessed_utc from directory metadata BEFORE Stage-2 opens it, so a reported accessed_utc " +
+            "accessed_utc from directory metadata before Stage-2 opens it, so a reported accessed_utc " +
             "is the file's pre-scan value even where the read below changes it. Stage-2 magic-number " +
-            "confirmation opens only the small set of Stage-1 candidates whose catalog rule declares a " +
+            "confirmation opens only the small set of Stage-1 candidates whose catalogue rule declares a " +
             "signature, reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
-            "codebase (the same unbuilt-machinery gap the Browser Artifacts module already discloses), " +
+            "codebase (the same unbuilt-machinery gap the Browser Artefacts module already discloses), " +
             "so this Stage-2 read (and the ZIP central-directory read below) goes through a standard " +
-            "file-open, with the following MEASURED per-OS effect on atime: on WINDOWS it may update " +
-            "atime unless NtfsDisableLastAccessUpdate is set on the host; on LINUX it opens with " +
-            "O_NOATIME so atime is NOT updated by this read, " +
-            $"except {fallbacks:N0} file(s) this run that fell back to a normal open because the " +
+            "file-open, with the following measured per-OS effect on atime: on Windows it may update " +
+            "atime unless NtfsDisableLastAccessUpdate is set on the host; on Linux it opens with " +
+            "O_NOATIME so atime is not updated by this read, " +
+            $"except {fallbacks:N0} file(s) this run that fell back to a normal open since the " +
             "process lacked ownership/CAP_FOWNER on that file and may have had atime updated under " +
             "relatime; on macOS (APFS/HFS+) there is no O_NOATIME equivalent, and a read updates the " +
             "access time whenever it is older than the modification time — this module records each " +
-            "file's access time BEFORE reading it, so the reported value is the pre-scan one, but the " +
+            "file's access time before reading it, so the reported value is the pre-scan one, but the " +
             "target's on-disk atime may change as a result of this scan. Disclosed here rather than " +
             "hidden. Additionally: recursive walks use " +
             "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
-            "read is silently skipped by the .NET enumerator during the walk — it is NOT " +
-            "individually named in this footprint log, so this report cannot claim exhaustive " +
+            "read is silently skipped by the .NET enumerator during the walk — it is not " +
+            "individually named in this Scan Activity Log, so this report cannot claim exhaustive " +
             "coverage of every subdirectory under a walked root. Additionally: every '.zip' file " +
-            "this walk touches (matched or not) has its ZIP CENTRAL DIRECTORY read to list entry " +
+            "this walk touches (matched or not) has its ZIP central directory read to list entry " +
             "filenames only — no entry is ever extracted or decompressed. That read opens the " +
             "archive with the same read-only handle described above (O_NOATIME on Linux, a plain " +
-            "open elsewhere), so mtime/ctime cannot move, and it IS a real file-body read subject to " +
+            "open elsewhere), so mtime/ctime cannot move, and it is a real file-body read subject to " +
             "the same per-OS atime effect just disclosed. A single scan reads at " +
             $"most {ZipEntryScanner.MaxArchivesPerScan} archives this way (logged once, if hit); an " +
             "archive above the source-size ceiling is skipped silently and never opened; an archive " +
             "whose end-of-central-directory record is unreadable or declares more entries than the " +
-            "hard ceiling is skipped without being opened and IS logged individually; and a single " +
+            "hard ceiling is skipped without being opened and is logged individually; and a single " +
             "archive's own entry-count/filename-length caps are logged individually, per archive, when " +
             "they truncate its listed entries.");
     }

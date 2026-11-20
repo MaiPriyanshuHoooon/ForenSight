@@ -31,8 +31,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 "Deleted History (Recovered): skipped for every browser/profile — Lab Mode is off. Deleted-" +
                 "record recovery (rollback-journal pre-images, WAL frame images, main-DB freelist/freeblock/" +
-                "page-gap scanning) is a Lab-tier deep-recovery pass locked to --lab by docs/gateways/" +
-                "browser-artifacts.md §5 #8, never the default Live Triage path.");
+                "page-gap scanning) is a Lab Mode pass and does not run in Live Triage.");
         }
 
         // Gateway §5 #2: locked-DB copies go to the run's scratch root on the output media; deleted before return.
@@ -43,7 +42,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         {
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Scratch area '{scratchDir}' could not be created ({ex.GetType().Name}: {ex.Message}) — live WAL-mode browser stores are " +
-                "read immutable (read-only, no WAL replay) so their WAL-pending rows are NOT included; every other store is unaffected.");
+                "read immutable (read-only, no WAL replay) so their WAL-pending rows are not included; every other store is unaffected.");
             scratchDir = string.Empty;
         }
 
@@ -53,7 +52,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "the default relatime/noatime mount policy most macOS/Linux volumes use; a possible " +
             "atime touch on a strictatime-mounted volume is disclosed here rather than hidden " +
             "Windows has no raw-volume NTFS reader either (the same unbuilt " +
-            "#1 machinery) — EVERY Windows read (the immutable SQLite open, and every FileStream " +
+            "#1 machinery) — every Windows read (the immutable SQLite open, and every FileStream " +
             "read of Bookmarks/Preferences/Local State/sessionstore-style files) goes through the " +
             "standard file API, not a raw sector read, and may therefore update atime unless the " +
             "volume/host has NtfsDisableLastAccessUpdate set; disclosed here for the same reason " +
@@ -62,23 +61,23 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "it reads — one fewer interaction with the evidence, and the reason a DB held open by a " +
             "running browser is readable at all (the switch is consulted only by the Unix FileStream " +
             "implementation; on Windows it is inert and share modes govern instead). " +
-            "In Lab Mode the deleted-record recovery pass additionally READS two target artifacts " +
+            "In Lab Mode the deleted-record recovery pass additionally reads two target artefacts " +
             "nothing read before: the rollback journal ('<store>-journal') and, when present, the " +
             "WAL ('<store>-wal'), both opened read-only and never written, plus up to three extra " +
             "read-only opens of the main store itself. A per-scan scratch directory is created under " +
-            "the SYSTEM TEMP of the examining workstation (never the target volume) and deleted " +
+            "the SYSTEM temp of the examining workstation (never the target volume) and deleted " +
             "before this module returns. A hard exclusive lock on Windows would additionally " +
             "require that same unbuilt raw-volume reader to recover and is skipped-and-logged per " +
             "profile instead (see BrowserSqliteAcquisition).");
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Timestamp normalization: every browser's history visit time is emitted under ONE key, " +
+            "Timestamp normalization: every browser's history visit time is emitted under one key, " +
             "'visit_time_utc', so a table holding several browsers has one consistent time column " +
             "instead of Safari rows appearing undated beside Chromium rows. The underlying columns " +
-            "differ in MEANING and that difference is not visible per row, so it is stated here: for " +
-            "Chromium-family and Firefox the value is the URL's MOST RECENT visit (urls.last_visit_time " +
+            "differ in meaning and that difference is not visible per row, so it is stated here: for " +
+            "Chromium-family and Firefox the value is the URL's most recent visit (urls.last_visit_time " +
             "/ moz_places.last_visit_date — one row per URL, earlier visits of the same URL are not " +
-            "separate facts), while for Safari it is ONE specific visit (history_visits.visit_time — the " +
+            "separate artefacts), while for Safari it is one specific visit (history_visits.visit_time — the " +
             "same URL can appear repeatedly). A Safari row count is therefore visits; a Chromium/Firefox " +
             "row count is distinct URLs. No value is altered by the rename — only the key it is filed under.");
 
@@ -98,7 +97,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         {
             // Stamping only orders the report; losing it must never lose the facts.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Default-browser detection failed ({ex.GetType().Name}: {ex.Message}) — every browser's facts are marked 'unknown'.");
+                $"Default-browser detection failed ({ex.GetType().Name}: {ex.Message}) — every browser's artefacts are marked 'unknown'.");
         }
 
         // Stamped on the way to the store and on return with the same instance, so the live count moves without double rows.
@@ -159,16 +158,16 @@ public sealed class BrowserArtifactsModule : ICollectorModule
 
         context.Footprint.Record(FootprintKind.Other, Id,
             defaultBrowser is null
-                ? $"Default browser: NOT determined ({source}). Read-only preference lookup, no child process. " +
-                  "Every browser's facts are therefore marked 'unknown' and none is sorted ahead of the others — " +
+                ? $"Default browser: not determined ({source}). Read-only preference lookup, no child process. " +
+                  "Every browser's artefacts are therefore marked 'unknown' and none is sorted ahead of the others — " +
                   "absence of a default is stated, never guessed from whichever browser happens to hold the most rows."
                 : $"Default browser: {defaultBrowser}, from {source}. Read-only preference lookup, no child process. " +
                   "This is the registration for the user whose home resolved first (the current user unless the " +
                   "scan is elevated), not necessarily every account on the machine. It is recorded as context only: " +
-                  "it drives report ORDERING and nothing else — no fact is added, dropped, or scored because of it. " +
-                  "HOST-VERIFICATION STATUS: the macOS LaunchServices path is verified on a real host; the Windows " +
+                  "it drives report ordering and nothing else — no artefact is added, dropped, or scored since of it. " +
+                  "HOST-VERIFICATION status: the macOS LaunchServices path is verified on a real host; the Windows " +
                   "(HKCU UserChoice) and Linux (mimeapps.list) paths are written from the documented registration " +
-                  "locations and have NOT been run on a real host of those platforms.");
+                  "locations and have not been run on a real host of those platforms.");
 
         return defaultBrowser;
     }

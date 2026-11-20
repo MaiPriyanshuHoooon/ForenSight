@@ -108,7 +108,7 @@ internal static class BrowsingHistoryGrouping
             $"URL(s) and {otherVisits.Count} visit time(s) are carried in 'other_urls' and " +
             "'other_visits_utc' — nothing was dropped, the records were re-shaped." +
             (members.Count > MaxGroupMembers + 1
-                ? $" CAPPED: only the {MaxGroupMembers} most recent of them are listed here."
+                ? $" capped: only the {MaxGroupMembers} most recent of them are listed here."
                 : string.Empty);
 
         return new Fact(moduleId, subArtifact, newest.Classification, fields);

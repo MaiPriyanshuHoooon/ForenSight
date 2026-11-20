@@ -474,17 +474,17 @@ public static class SystemPathExclusions
             _ => Array.Empty<string>(),
         };
 
-        return $"{subArtifact}: {skipped:N0} file(s) under stock operating-system directories were NOT read. " +
+        return $"{subArtifact}: {skipped:N0} file(s) under stock operating-system directories were not read. " +
                "These hold the distribution's own icon themes, MIME database, documentation, software catalogue " +
                "and package images — the OS reading itself back, with no record of anything a person did. " +
-               $"Prefixes skipped: {string.Join(", ", prefixes)}. NOT skipped, deliberately: /usr/local and /opt " +
+               $"Prefixes skipped: {string.Join(", ", prefixes)}. Not skipped, deliberately: /usr/local and /opt " +
                "(locally installed software), /usr/bin and /usr/sbin (a tampered stock binary is exactly what an " +
                "IOC sweep looks for), and every user home. To read one of these trees anyway, point --target " +
                $"straight at it (e.g. --target /usr/share/icons) — naming a directory explicitly turns this off " +
                $"for that run. Current target: '{targetPath}'. Also skipped on every OS, wherever they " +
                "live: machine-generated dependency trees (" + string.Join(", ", DependencyCacheFragments.Take(8)) +
                ", and others) — a package manager downloaded these, nobody authored them — and any directory " +
-               "holding a previous ForenSight report (facts.json beside report.html), which is this tool's own " +
+               "holding a previous ForenSight report (facts.json beside report.html), which is ForenSight's own " +
                "output rather than evidence about the target.";
     }
 }

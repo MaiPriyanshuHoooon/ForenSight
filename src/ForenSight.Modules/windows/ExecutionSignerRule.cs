@@ -59,9 +59,8 @@ internal static class ExecutionSignerRule
             {
                 [NoiseClassifier.NoiseClassField] = NoiseClassifier.ClassSystemNoise,
                 [NoiseClassifier.NoiseReasonField] =
-                    "a Trusted Authenticode signature AND a path under Program Files, Program Files (x86) "
-                    + "or ProgramData — the vendor's own unmodified binary, where the OS puts vendor payload "
-                    + "(R3-2). Neither signal alone would have been enough.",
+                    "A Trusted Authenticode signature and a path under Program Files, Program Files (x86) "
+                    + "or ProgramData: a vendor binary in its standard install location.",
             };
             result.Add(fact with { Fields = fields });
         }
@@ -72,17 +71,11 @@ internal static class ExecutionSignerRule
 
     private static void Disclose(CollectionContext context, string moduleId, string subArtifact, int stamped, bool optedOut) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{subArtifact}: R3-2 stamped {stamped:N0} record(s) carrying BOTH a Trusted Authenticode "
-            + "signature AND a path under Program Files, Program Files (x86) or ProgramData — the vendor's "
-            + "own signed binary sitting where Windows puts vendor payload. BOTH halves are required and "
-            + "that is the point: the signature describes the OBJECT, which is the only kind of field a "
-            + "filter may key on, while the path alone must never decide an EXECUTION artifact, because "
-            + "real launchable software a suspect ran is kept visible. So an Unsigned or Untrusted binary "
-            + "under Program Files is KEPT, a Trusted binary under a user's own folder is KEPT, and a "
-            + "record whose signature could not be read at all is KEPT — an unreadable signature is a "
-            + "reason to look, not to hide. Classify-then-drop, not a hard exclude: a stamped row an "
-            + "analyzer scores Medium or above survives anyway."
-            + (optedOut ? " SKIPPED this run: --keep-servicing-artifacts is set, so the count is 0 by opt-out, not because nothing matched." : string.Empty));
+            $"{subArtifact}: {stamped:N0} record(s) excluded as system activity: a Trusted Authenticode "
+            + "signature and a path under Program Files, Program Files (x86) or ProgramData. "
+            + "Unsigned or Untrusted binaries, Trusted binaries in a user's own folder and records with an "
+            + "unreadable signature are kept. A record an analyser scores Medium or above is kept."
+            + (optedOut ? " Skipped this run: --keep-servicing-artefacts is set, so the count is 0." : string.Empty));
 
     /// <summary>Amcache records an absolute path with a drive letter; the shared rule works in
     /// volume-relative form, exactly as DocumentContentWindowsRules does for the content walk.</summary>

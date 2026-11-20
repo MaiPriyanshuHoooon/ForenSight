@@ -35,7 +35,7 @@ internal static class FirefoxLocalProfileScope
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"W-FFLOCAL: could not enumerate '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
+                $"Firefox Local profile rule: could not enumerate '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
                 "nothing this run rather than guessing at which users exist.");
             return Array.Empty<string>();
         }
@@ -86,7 +86,7 @@ internal static class FirefoxLocalProfileScope
         {
             [NoiseClassifier.NoiseClassField] = NoiseClassifier.ClassSystemNoise,
             [NoiseClassifier.NoiseReasonField] =
-                "under a Firefox LOCAL profile directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>) " +
+                "under a Firefox local profile directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>) " +
                 "— Mozilla's own disposable cache/telemetry store; the Roaming twin at the same profile " +
                 "leaf is where the user's actual browser data lives and is never touched by this rule.",
         };

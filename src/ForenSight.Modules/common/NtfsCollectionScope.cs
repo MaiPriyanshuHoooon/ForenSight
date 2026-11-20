@@ -68,7 +68,7 @@ public sealed class NtfsCollectionScope
         // here?" — they are state the OS keeps about itself, and each is a question some OTHER module
         // already answers properly.
         "ProgramData\\Microsoft\\Windows\\AppRepository",     // MSIX package-state DB — Installed Applications owns this
-        "ProgramData\\Microsoft\\Diagnosis",                   // DiagTrack telemetry cache (CLAUDE.md §2 names these)
+        "ProgramData\\Microsoft\\Diagnosis",                   // DiagTrack telemetry cache 
         "ProgramData\\Microsoft\\NetFramework",                // .NET breadcrumb/telemetry store
         "ProgramData\\USOShared",                               // Update Session Orchestrator .etl logs
         // AV ENGINE binaries only. \Scans and the quarantine store are NOT excluded — a Defender
@@ -155,7 +155,7 @@ public sealed class NtfsCollectionScope
     public static NtfsCollectionScope For(CollectionContext context, string? volumeRoot)
     {
         if (context.AllFilesystemRecordsOptIn)
-            return Whole("--all-filesystem-records was passed, so the Gateway #24 §7 collection scope is OFF");
+            return Whole("--all-filesystem-records was passed, so the default collection scope is off");
 
         if (string.IsNullOrEmpty(volumeRoot))
             return Whole("the target had no resolvable drive letter, so the volume could not be checked for an " +
@@ -240,7 +240,7 @@ public sealed class NtfsCollectionScope
     public string Describe(string subArtifact, int kept)
     {
         if (WholeVolume)
-            return $"{subArtifact}: collection scope — {Reason}. This walk enumerated THE ENTIRE VOLUME; " +
+            return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the entire volume; " +
                    $"nothing was excluded by scope. {kept:N0} record(s) collected.";
 
         var roots = new List<string> { "\\ (files sitting directly at the volume root)" };
@@ -249,7 +249,7 @@ public sealed class NtfsCollectionScope
 
         return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the following roots, and " +
                $"nothing else: {string.Join(", ", roots)}. The top-level directories in that list are the ones " +
-               $@"present on the volume when the walk ran; any OTHER top-level directory is in scope too, " +
+               $@"present on the volume when the walk ran; any other top-level directory is in scope too, " +
                $@"including one that has itself been deleted and survives only as an $MFT record — the trees " +
                $@"narrowed are \{OsPayloadTree}, and only to the subtrees listed above, plus the vendor payload " +
                $"and filesystem-metadata tree(s) {string.Join(", ", VendorPayloadTrees.Select(t => "\\" + t))}, " +
@@ -257,16 +257,16 @@ public sealed class NtfsCollectionScope
                $"Applications instead; \\$Extend is NTFS's own metadata tree, including the \\$Extend\\$Deleted " +
                $"deferred-delete holding area a file is moved into when it is unlinked with a handle still " +
                $"open — the filesystem talking to itself, where no user can place anything. \\$Recycle.Bin is " +
-               $"NOT excluded: it is user-reachable and is exactly what the deleted tiers exist to read). " +
+               $"not excluded: it is user-reachable and is exactly what the deleted tiers exist to read). " +
                $"{kept:N0} record(s) " +
                $"collected. {OutOfScope:N0} record(s) resolved to a path inside one of those narrowed " +
                $@"trees — the \{OsPayloadTree} vendor payload (component store, driver store, servicing and " +
-               "update caches), the Store package payload, or NTFS's own $Extend metadata tree — and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
-               "COLLECTION SCOPE, not a suppression rule: it was fixed before the volume was read, it is " +
+               "update caches), the Store package payload, or NTFS's own $Extend metadata tree — and were not collected: they are not in facts.json and not in the report. That is a declared " +
+               "collection scope, not a suppression rule: it was fixed before the volume was read, it is " +
                "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
                "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
                (Unlocated > 0
-                   ? $" A further {Unlocated:N0} record(s) carry NO resolved path; they were KEPT, because an " +
+                   ? $" A further {Unlocated:N0} record(s) carry no resolved path; they were kept, since an " +
                      "unlocated record cannot be shown to be outside the scope and dropping it would turn a " +
                      "path-resolution failure into missing evidence."
                    : string.Empty);

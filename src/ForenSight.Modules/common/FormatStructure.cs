@@ -41,7 +41,7 @@ internal static partial class FormatStructure
         public static Verdict Bomb(string note) => new(false, 0, note, Reason: DropReason.BombCap);
         public static Verdict Unsupported(string note) => new(false, 0, note, Reason: DropReason.Unsupported);
         public static Verdict Truncated(long validPrefix, string note, long declaredTotal = 0)
-            => new(false, 0, validPrefix > 0 ? $"{note} (structure parsed cleanly to byte {validPrefix:N0})" : note, declaredTotal, DropReason.Truncated);
+            => new(false, 0, validPrefix > 0 ? $"{note} (structure parsed without error to byte {validPrefix:N0})" : note, declaredTotal, DropReason.Truncated);
         public static Verdict Ok(long total, string note, int w = 0, int h = 0, bool alpha = false,
             string? detail = null, string? ext = null, string? name = null, DateTime? modified = null,
             bool webCache = false, bool appPackage = false, string? executables = null, double? seconds = null, bool siriCatalog = false)

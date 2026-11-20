@@ -159,7 +159,7 @@ internal sealed class UsnJournalLookup
 
     internal static void Note(CollectionContext context, string moduleId, string sub, string why) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: $UsnJrnl path recovery UNAVAILABLE — {why}. Paths were resolved from the $MFT directory index only; " +
+            $"{sub}: $UsnJrnl path recovery unavailable — {why}. Paths were resolved from the $MFT directory index only; " +
             "a deleted file whose parent directory's MFT record was reused stays unlocated, and no deletion time was filled from the journal (a Recycle Bin $I time still fills it). " +
             "Read-only raw route, no file API on $J, no timestamp touched.");
 
@@ -168,11 +168,11 @@ internal sealed class UsnJournalLookup
         static string Iso(long ft) { try { return DateTime.FromFileTimeUtc(ft).ToString("yyyy-MM-dd HH:mm:ss 'UTC'"); } catch (ArgumentOutOfRangeException) { return "unknown"; } }
         var span = FirstTimestamp > 0 ? $"{Iso(FirstTimestamp)} to {Iso(LastTimestamp)}" : "no timestamps";
         return $"{sub}: $UsnJrnl used as an internal lookup to rebuild deleted-directory paths and deletion times (the journal's own " +
-               $"facts belong to the NTFS $UsnJrnl sub-artifact). Read {RecordsRead:N0} journal record(s) from stream offset " +
+               $"artefacts belong to the NTFS $UsnJrnl artefact type). Read {RecordsRead:N0} journal record(s) from stream offset " +
                $"{StartOffset:N0} of {TotalLength:N0} (the last {MaxJournalBytes / (1024 * 1024):N0} MB at most, read once in " +
                $"{ChunkBytes / (1024 * 1024)} MB chunks); journal time span {span}; lookup holds {DirectoryCount:N0} directory " +
                $"identities and {DeleteCount:N0} delete events" +
-               (Capped ? $" (a map cap of {MaxDirectories:N0} directories / {MaxDeletes:N0} deletes was reached, so the NEWEST entries were refused: records arrive oldest-first and new keys are not accepted once the map is full)" : "") +
+               (Capped ? $" (a map cap of {MaxDirectories:N0} directories / {MaxDeletes:N0} deletes was reached, so the newest entries were refused: records arrive oldest-first and new keys are not accepted once the map is full)" : "") +
                (SkippedCorrupt + SkippedUnsupported > 0 ? $"; {SkippedCorrupt:N0} corrupt or misaligned record position(s) and {SkippedUnsupported:N0} unsupported-version (V1/V4) record(s) were skipped" : "") +
                ". A wrapped journal only remembers its recent history, so a folder removed before that span stays unlocated.";
     }

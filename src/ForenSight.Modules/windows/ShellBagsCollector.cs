@@ -109,8 +109,8 @@ internal static class ShellBagsCollector
 
         if (!resolvedAnyHive && userDirs.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: TRIPWIRE — {userDirs.Count} user profile(s) enumerated but NOT ONE NTUSER.DAT or UsrClass.dat " +
-                "resolved — this indicates a broken read path, not a legitimately-empty result.");
+                $"{Sub}: tripwire — {userDirs.Count} user profile(s) enumerated but not one NTUSER.DAT or UsrClass.dat " +
+                "resolved — this shows a broken read path, not a legitimately-empty result.");
 
         return facts;
     }

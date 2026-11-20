@@ -90,7 +90,7 @@ internal static class EventLogsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Event Logs Lab: listing '{logsDir}' failed ({ex.GetType().Name}) — likely unelevated. Skipped.");
+                $"Event Logs Lab: listing '{logsDir}' failed ({ex.GetType().Name}) — probably unelevated. Skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -122,9 +122,9 @@ internal static class EventLogsCollector
             .Select(kv => $"{kv.Key} ({kv.Value:N0})");
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Event Logs Lab / 'Event Record': {total:N0} record(s) across {dismissedByChannel.Count:N0} " +
-            "channel(s) were DISMISSED AT COLLECTION and are not in facts.json — their event IDs are not " +
+            "channel(s) were dismissed at collection and are not in facts.json — their event IDs are not " +
             "in the investigative target set (see EventLogChannels.IsHighValueRecord). This keys on what " +
-            "each record IS — its own event ID — never on which channel it came from, and every record " +
+            "each record is — its own event ID — never on which channel it came from, and every record " +
             "that maps to a finding bucket (logon, process execution, account change, service install, " +
             "RDP, task, and 1102/104 log clearing) was kept regardless of the set. Largest contributors: " +
             $"{string.Join(", ", top)}. Re-run with --all-event-ids to collect every record from every " +
@@ -221,7 +221,7 @@ internal static class EventLogsCollector
         if (capped)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: channel '{channel}' — {materialized.Count:N0} curated-event-ID records found, " +
-                $"capped to the newest {disclosedCap:N0} for this report. The channel is NOT fully " +
+                $"capped to the newest {disclosedCap:N0} for this report. The channel is not fully " +
                 "represented above the cap; re-run in Lab Mode for the full timeline.");
 
         var fourSixEightEightMissingCmdLine = 0;
@@ -249,9 +249,9 @@ internal static class EventLogsCollector
         if (fourSixEightEightMissingCmdLine > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: {fourSixEightEightMissingCmdLine:N0} of {fourSixEightEightTotal:N0} '4688' Process " +
-                "Execution events on this host carry NO CommandLine field. This is audit-policy-dependent " +
-                "(\"Include command line in process creation events\" is usually OFF by default) — a blank " +
-                "command line means the setting was off, NOT that nothing ran.");
+                "Execution events on this host carry no CommandLine field. This is audit-policy-dependent " +
+                "(\"Include command line in process creation events\" is usually off by default) — a blank " +
+                "command line means the setting was off, not that nothing ran.");
 
         return facts;
     }
@@ -423,7 +423,7 @@ internal static class EventLogsCollector
                 "disconnect/reconnect, and logoff are steps of one act by the person at the keyboard, tied " +
                 "together by the OS's own SessionID and closed by the episode's own 23 (logoff). The merged row " +
                 "keeps every field of every record it absorbed, lists the step timestamps by name plus " +
-                "duration (logon to logoff), and carries record_count. Correlated on SessionID AND ORDER, never " +
+                "duration (logon to logoff), and carries record_count. Correlated on SessionID and order, never " +
                 "SessionID alone — the OS reuses a SessionID across many separate episodes.");
 
         return result;
@@ -529,7 +529,7 @@ internal static class EventLogsCollector
                 "(special privileges assigned) an instant later, then 4634/4647 at logoff — four steps of one " +
                 "act, tied together by the OS's own Logon ID. The merged row keeps every field of every record " +
                 "it absorbed, lists them in session_events, brackets the session with first/last_event_utc and " +
-                "carries record_count. 4625 (FAILED logon) and 4648 (explicit-credential logon) are NOT merged: " +
+                "carries record_count. 4625 (failed logon) and 4648 (explicit-credential logon) are not merged: " +
                 "a failed logon opens no session, and a run-as inside a session is a separate act.");
 
         return result;
@@ -632,12 +632,12 @@ internal static class EventLogsCollector
         if (absorbed > 0)
             footprint.Record(FootprintKind.Other, moduleId,
                 $"Logon Events: {absorbed:N0} row(s) repeated a shape another row already carries and were " +
-                $"STACKED into it — {facts.Count:N0} row(s) became {result.Count:N0}. Two rows are the same " +
-                "shape only when the event(s), the target account name AND SID, the logon type, the source " +
+                $"stacked into it — {facts.Count:N0} row(s) became {result.Count:N0}. Two rows are the same " +
+                "shape only when the event(s), the target account name and SID, the logon type, the source " +
                 "process and the workstation/IP are all identical; change any one and it stays its own row. " +
                 "The stacked row carries occurrence_count, brackets the repetitions with first/last_event_utc, " +
-                "and lists EVERY absorbed timestamp in occurrence_times_utc, so the cadence survives in full. " +
-                "A FAILED logon (4625, or any record Windows marked Audit Failure) is NEVER stacked: ten " +
+                "and lists every absorbed timestamp in occurrence_times_utc, so the cadence survives in full. " +
+                "A failed logon (4625, or any record Windows marked Audit Failure) is never stacked: ten " +
                 "failures followed by a success is the brute-force signature, and stacking would erase it.");
 
         return result;
@@ -763,7 +763,7 @@ internal static class EventLogsCollector
                 "fragments are reassembled in MessageNumber order into one readable script_text, keyed on the " +
                 "OS's own identifier rather than a heuristic. The merged row carries fragment_count and " +
                 "record_count, brackets the script with first/last_event_utc, and keeps every other field of " +
-                "every record it absorbed. Where the log had already wrapped and fragments are GONE, the row " +
+                "every record it absorbed. Where the log had already wrapped and fragments are gone, the row " +
                 "is still reported and fragments_missing names exactly which numbers are absent — a partial " +
                 "script is evidence, and presenting it as whole would not be.");
 

@@ -96,8 +96,8 @@ internal static class LinuxDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"ext4 recovery: opening RAW block device '{device}' (read-only). Raw reads bypass the FS layer — " +
-            "they do NOT update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
+            $"ext4 recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
         try
@@ -275,16 +275,16 @@ internal static class LinuxDeletedCollector
             $"ext4 recovery: walked {dataBlocksRead:N0} journaled data block(s) across {descriptors:N0} " +
             $"descriptor block(s), of {journalBlocks.Count:N0} block(s) in the journal " +
             $"({(journalBlocks.Count > 0 ? 100.0 * dataBlocksRead / journalBlocks.Count : 0):F1}% coverage) — " +
-            "stated because a walk that silently abandons the journal early looks exactly like a volume " +
+            "stated since a walk that silently abandons the journal early looks exactly like a volume " +
             "with few deletions, and once did: a quadratic index bug left ~0.1% of a 512 MB journal read " +
             "while every count below still looked plausible. " +
             $"{deleted.Count} deleted inode(s) recovered from the jbd2 journal; " +
-            $"{rejectedSlots} journaled inode slot(s) carried a non-zero i_dtime but were REJECTED as " +
+            $"{rejectedSlots} journaled inode slot(s) carried a non-zero i_dtime but were rejected as " +
             "erased/fill rather than reported — an all-ones or partially-overwritten inode-table block " +
             "yields S_IFMT 0xF000 (not a POSIX file type), links_count 65535 and a negative i_size, and " +
             "reporting those would fabricate deleted files that never existed. Accepted only slots with " +
             "a legal file type, links_count 0, a non-negative size and a dtime that is neither 0 nor " +
-            "0xFFFFFFFF. Filenames AND full paths are re-linked by inode number from journaled directory " +
+            "0xFFFFFFFF. Filenames and full paths are re-linked by inode number from journaled directory " +
             "blocks and are best-effort: ext4 reuses inode numbers, so any component (name or directory) " +
             "may belong to an earlier tenant of that inode/slot — this risk compounds across a path's " +
             "components, so treat path_confidence as the reliability signal, not the path string alone.");
@@ -327,23 +327,23 @@ internal static class LinuxDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"ext4 slack-carved filenames: of {deleted.Count} deleted inode(s), {chainNamedCount} already had " +
             "a name from the live rec_len directory-entry chain; a further " +
-            $"{nSlackResolved} were named ONLY by byte-scanning directory-block slack for dirents the live " +
+            $"{nSlackResolved} were named only by byte-scanning directory-block slack for dirents the live " +
             "chain walk steps over (ext4 unlink splices a dirent out by extending the previous entry's " +
             $"rec_len over it, not by zeroing it — the freed name+inode survive as slack). {nSlackRejectedByType} " +
-            "candidate(s) were REJECTED by inode-reuse corroboration: either the dirent's file_type disagreed " +
-            "with the recovered inode's own S_IFMT, or the name was still CHAINED LIVE in its directory in a " +
+            "candidate(s) were rejected by inode-reuse corroboration: either the dirent's file_type disagreed " +
+            "with the recovered inode's own S_IFMT, or the name was still chained live in its directory in a " +
             "transaction after the one recording this inode as deleted — both mechanical evidence the name " +
             "belongs to a different tenant of that inode number, since ext4 reuses them. That second gate is " +
-            "applied to LIVE sightings only: a slack carve's transaction is merely an upper bound on a dead " +
+            "applied to live sightings only: a slack carve's transaction is merely an upper bound on a dead " +
             "dirent's age, so a live sighting outranks a slack one regardless of which block looks newer — " +
             "without that asymmetry a stale carve from a high-churn directory (podman overlay, dpkg staging) " +
             "launders itself into the newest-looking evidence on the volume and lands a wrong directory " +
             $"mid-path. {nCollisionsRaw} inode(s) had two or more " +
-            $"distinct candidate names before corroboration; {nCollisionsCorroborated} of those STILL had two " +
+            $"distinct candidate names before corroboration; {nCollisionsCorroborated} of those still had two " +
             "or more surviving names after the file_type check and were reported as " +
             "path_confidence=name_ambiguous (file_name and full_path left null — never guessed) rather than " +
             "one name picked arbitrarily. A transaction-adjacency tiebreaker for these collisions is deferred " +
-            "pending this measured rate (docs/PLAN-EXT4-DELETED-RECOVERY.md §3.2).");
+            "pending this measured rate.");
 
         // Every inode the chain walk can ever visit as a path COMPONENT: something's parent, or something
         // that recorded a "..". Only these need directory-name resolution, which keeps the per-leaf views
@@ -387,17 +387,17 @@ internal static class LinuxDeletedCollector
             foreach (var d in v.Links.Keys) dirInodesNamed.Add(d);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "ext4 path components: each deleted file's ancestor directory names were resolved AS OF THAT " +
-            "FILE'S OWN DELETE TRANSACTION, under the same two inode-reuse gates as its filename — a " +
+            "ext4 path components: each deleted file's ancestor directory names were resolved as of that " +
+            "FILE'S own delete transaction, under the same two inode-reuse gates as its filename — a " +
             "component dirent must carry file_type=FT_DIR (or an unset type) and must not have been " +
             "committed after the delete, and a directory inode with two or more surviving names at its " +
-            "newest qualifying transaction resolves to none. Stated because the alternative (the journal's " +
-            "final view of the directory tree) silently splices a reused directory inode's NEXT tenant " +
+            "newest qualifying transaction resolves to none. Stated since the alternative (the journal's " +
+            "final view of the directory tree) silently splices a reused directory inode's next tenant " +
             $"into the middle of an otherwise complete path. Of {dirCandidates.Count:N0} directory inode(s) " +
             $"carrying at least one candidate name in the journal, {dirInodesNamed.Count:N0} resolved to a " +
             $"corroborated name, and those named {nComponentsNamed:N0} path component(s) across " +
             $"{chains.Count:N0} chain(s) from journal evidence alone; the remainder are left '?' for the " +
-            "live-filesystem cross-reference below. Both counts are stated because 'the live tree completed " +
+            "live-filesystem cross-reference below. Both counts are stated since 'the live tree completed " +
             "the path' looks identical whether this stage named components correctly or named none at all — " +
             "reaching root needs /home and /home/<user>, which a recent journal window rarely holds, so " +
             "chain completeness alone cannot show this stage is working.");
@@ -489,46 +489,41 @@ internal static class LinuxDeletedCollector
             facts.Add(BuildUnnamedDeletionSummaryFact(moduleId, noneDropped, noneEarliestDtime, noneLatestDtime, noneDirs, noneFiles, noneSymlinks));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {noneDropped:N0} of {deleted.Count:N0} recovered inode(s) carried path_confidence=none — no " +
-            "filename and no path recovered from the journal, only a bare inode number — and were HARD-EXCLUDED " +
-            "at collection; they are NOT in facts.json as individual rows. A row naming nothing answers none of " +
-            "CLAUDE.md §4C's who/what/when/where/why, and cannot fall under §1a's 'only surviving evidence of a " +
-            "user object' exception, since it names no object. Replaced with ONE consolidated summary fact " +
-            $"(directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
-            $"deletion window {UnixIso(noneEarliestDtime ?? 0) ?? "n/a"} .. {UnixIso(noneLatestDtime ?? 0) ?? "n/a"}) " +
-            "so the bulk-deletion signal itself is not lost.");
+            $"{Sub}: {noneDropped:N0} of {deleted.Count:N0} recovered inode(s) had no filename or path (inode number only) and were excluded at collection, so they are not in facts.json as individual rows. " +
+            $"One summary artefact replaces them (directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
+            $"deletion window {UnixIso(noneEarliestDtime ?? 0) ?? "n/a"} .. {UnixIso(noneLatestDtime ?? 0) ?? "n/a"}).");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"ext4 path recovery: of {deleted.Count} recovered inode(s) — {nJournal} reached ext4 root from " +
             $"journal evidence alone (path_confidence=complete_journal); {nLiveMatched} were completed by " +
-            $"matching a directory INODE NUMBER against the live filesystem (path_confidence=complete_live_matched) " +
-            $"— of those, {nLiveExistsNow} full paths currently exist on disk right now, which this build CANNOT " +
+            $"matching a directory inode number against the live filesystem (path_confidence=complete_live_matched) " +
+            $"— of those, {nLiveExistsNow} full paths currently exist on disk right now, which this build cannot " +
             "distinguish from a coincidental inode-reuse mismatch (ext4 reuses inode numbers; a live-tree match " +
-            "proves only 'this is who holds that inode NOW', not who held it at deletion time) — treat every " +
+            "proves only 'this is who holds that inode now', not who held it at deletion time) — treat every " +
             $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
             $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
-            "name; HARD-EXCLUDED individually and folded into the one bulk-deletion summary fact above); " +
+            "name; HARD-EXCLUDED individually and folded into the one bulk-deletion summary artefact above); " +
             $"{nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
-            $"slack-carving disclosure above); {nRejected} REJECTED as structurally impossible (an assembled " +
+            $"slack-carving disclosure above); {nRejected} rejected as structurally impossible (an assembled " +
             "path had a live filesystem entry that is not a directory sitting where a directory was required " +
             $"— never reported as a path). Chain walk to ext4 root inode {RootExt4Inode} capped at " +
             $"{ChainDepthCap} directory levels and guarded against cycles in a corrupt '..' chain.");
 
         if (!dpkgTimezoneResolved)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: L-DPKG-STAGING (dpkg atomic-write staging/control file exclusion) did NOT run — the " +
-                "target's own timezone could not be resolved from /etc/localtime (dpkg.log timestamps are LOCAL " +
-                "time and must be converted using the TARGET's zone, never the examiner's) — nothing was " +
+                $"{Sub}: L-DPKG-STAGING (dpkg atomic-write staging/control file exclusion) did not run — the " +
+                "target's own timezone could not be resolved from /etc/localtime (dpkg.log timestamps are local " +
+                "time and must be converted using the target's zone, never the examiner's) — nothing was " +
                 "excluded by this rule this run.");
         else if (dpkgStagingDropped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {dpkgStagingDropped:N0} dpkg atomic-write staging/control-file deletion(s) were " +
                 "HARD-EXCLUDED — the recovered name matches dpkg's own atomic-write suffix " +
-                "('.dpkg-tmp'/'.dpkg-new'/'.dpkg-old'/'.dpkg-dist') or a dpkg-deb control-member name, AND the " +
+                "('.dpkg-tmp'/'.dpkg-new'/'.dpkg-old'/'.dpkg-dist') or a dpkg-deb control-member name, and the " +
                 "deletion falls within ±120s of a dpkg.log transaction (converted from the target's own local " +
-                "timezone). The name describes what the OBJECT IS; the transaction corroborates the ACTOR was " +
-                "dpkg itself, not a suspect naming a file the same way outside any package operation, which is " +
-                "why an UNCORROBORATED staging/control-named deletion is KEPT, not excluded.");
+                "timezone). The name describes what the object is; the transaction corroborates the actor was " +
+                "dpkg itself, not a user naming a file the same way outside any package operation, which is " +
+                "why an uncorroborated staging/control-named deletion is kept, not excluded.");
 
         // L-DEL-BURST: run AFTER L-DPKG-STAGING so the corrected (uncorroborated) staging rows that
         // survive above are eligible to chain into a burst too. Removes nothing -- only collapses a
@@ -539,7 +534,7 @@ internal static class LinuxDeletedCollector
             facts.Clear();
             facts.AddRange(burstAggregated);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {burstAbsorbed:N0} name_only row(s) were not individually removed but COLLAPSED into " +
+                $"{Sub}: {burstAbsorbed:N0} name_only row(s) were not individually removed but collapsed into " +
                 $"{burstRows:N0} burst summary row(s) (a chain of 20 or more name_only deletions with gaps of 5s " +
                 "or less between them is one bulk-deletion act, e.g. 'rm -rf', not one row per name) — every " +
                 "recovered name is preserved in the summary row's 'names' field, and count/first_deleted_utc/" +
@@ -688,7 +683,7 @@ internal static class LinuxDeletedCollector
                 "the filename was recovered, but the directory block carrying it held no '.' self-reference, " +
                 "so which directory the name lived in is unknown and no path can be assembled. This is the " +
                 "normal outcome for a name recovered from an htree (hash-indexed) directory: ext4 keeps " +
-                "'.' and '..' only in such a directory's ROOT block, and the LEAF blocks that hold the actual " +
+                "'.' and '..' only in such a directory's root block, and the leaf blocks that hold the actual " +
                 "entries carry no self-reference at all. The name itself is evidence and is reported; the " +
                 "location is not guessed", null);
         if (!chains.TryGetValue(ino, out var chain))
@@ -701,7 +696,7 @@ internal static class LinuxDeletedCollector
             if (HasImpossibleIntermediate("", chain.Parts))
                 return (null, "rejected_impossible",
                     "journal-only chain assembled a path where a live filesystem entry sits where a directory " +
-                    "was required and is NOT a directory — the chain mixes mismatched links (likely inode reuse) " +
+                    "was required and is not a directory — the chain mixes mismatched links (probably inode reuse) " +
                     "and is structurally impossible; not reported as a path", null);
             var path = "/" + string.Join('/', chain.Parts);
             return (path, "complete_journal", "source: ext4 jbd2 journal chain to root", ExistsFlag(path));
@@ -716,24 +711,24 @@ internal static class LinuxDeletedCollector
                 if (HasImpossibleIntermediate(distinct[0], suffix))
                     return (null, "rejected_impossible",
                         $"live-tree match at directory inode {stuck} -> '{distinct[0]}' produced a path where a " +
-                        "live filesystem entry sits where a directory was required and is NOT a directory — " +
+                        "live filesystem entry sits where a directory was required and is not a directory — " +
                         "structurally impossible; not reported as a path", null);
                 var path = distinct[0].TrimEnd('/') + "/" + string.Join('/', suffix);
                 var existsNow = ExistsFlag(path);
                 var note = $"source: journal chain + live-filesystem cross-reference (directory inode {stuck} -> " +
-                    $"'{distinct[0]}') — MATCHED BY CURRENT INODE OCCUPANT, not independently verified: ext4 " +
+                    $"'{distinct[0]}') — matched by current inode occupant, not independently verified: ext4 " +
                     "reuses inode numbers, so this directory link is either the genuine former parent or a " +
                     "coincidental reuse, and this build cannot tell which. " + (existsNow == "true"
-                        ? "The full path currently exists on disk: EITHER the deleted file was replaced by a " +
-                          "newer file at the same path (common for rewrite-in-place state files), OR the inode " +
+                        ? "The full path currently exists on disk: either the deleted file was replaced by a " +
+                          "newer file at the same path (common for rewrite-in-place state files), or the inode " +
                           "was reused and this name/path pairing is simply wrong — do not assume the file at " +
                           "this path today is the one that was deleted."
-                        : "The full path does not currently exist, which is consistent with (but not proof of) " +
+                        : "The full path does not currently exist, which matches (but does not prove) " +
                           "a genuine deletion at this location.");
                 return (path, "complete_live_matched", note, existsNow);
             }
             return ("/" + string.Join('/', chain.Parts), "partial",
-                $"{chain.Reason}; directory inode {stuck} is AMBIGUOUS on the live filesystem " +
+                $"{chain.Reason}; directory inode {stuck} is ambiguous on the live filesystem " +
                 $"({distinct.Count} matching paths: {string.Join(", ", distinct)}) — not resolved, to avoid guessing",
                 null);
         }
@@ -831,7 +826,7 @@ internal static class LinuxDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"ext4 path recovery: live-filesystem cross-reference visited {visited} director" +
             (visited == 1 ? "y" : "ies") + $" under '{root}' (cap {LiveDirVisitCap})" +
-            (capped ? " — CAP REACHED, some directories were not visited and some partial paths may not have completed" : "") + ".");
+            (capped ? " — cap reached, some directories were not visited and some partial paths may not have completed" : "") + ".");
         return matches;
     }
 
@@ -879,9 +874,9 @@ internal static class LinuxDeletedCollector
                 ["directories_deleted"] = directoriesDeleted.ToString(),
                 ["files_deleted"] = filesDeleted.ToString(),
                 ["symlinks_deleted"] = symlinksDeleted.ToString(),
-                ["note"] = "summarises every deleted ext4 inode this run recovered NO filename and NO path for " +
+                ["note"] = "summarises every deleted ext4 inode this run recovered no filename and no path for " +
                     "(path_confidence=none). Each dropped inode carried no field naming what it was, so no " +
-                    "individual row was reported for it — but the VOLUME and TIME SPAN of the deletion is itself " +
+                    "individual row was reported for it — but the volume and time span of the deletion is itself " +
                     "anti-forensic evidence and is preserved here rather than lost with the rows.",
                 ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
             });

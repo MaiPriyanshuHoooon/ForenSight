@@ -64,12 +64,12 @@ internal static class UsbRegistryCollector
             "Times: Properties 0065/0066/0067 are written by Windows at install/arrival/removal; Partition/Diagnostic 1006 is cleared by feature updates; " +
             "Kernel-PnP and setupapi.dev.log roll over, so a device may show fewer connections than really occurred. " +
             "Running ForenSight from a USB stick writes that stick's own entries into these keys and logs; it is flagged is_examiner_media=yes, not hidden. " +
-            "Per-row caveats (no per-row evidence column): first_connected taken from setupapi.dev.log is host LOCAL time (marked in the value); " +
-            "mount_point is the CURRENT MountedDevices mapping and may have been reassigned since; users are those whose NTUSER MountPoints2 holds the volume " +
+            "Per-row caveats (no per-row evidence column): first_connected taken from setupapi.dev.log is host local time (marked in the value); " +
+            "mount_point is the current MountedDevices mapping and may have been reassigned since; users are those whose NTUSER MountPoints2 holds the volume " +
             "(Explorer mounted it in their session); last_removed older than last_connected means the device may still be attached or its removal was not recorded; " +
             "serial_is_unique=no means Windows invented the instance id, so identical units cannot be told apart; connection_count merges records within 2 minutes; " +
             "capacity, filesystem and volume_serial need a retained Partition/Diagnostic 1006 record (cleared by feature updates). " +
-            "'attached_now' is 'unknown' because an offline hive cannot say whether a device is plugged in.");
+            "'attached_now' is 'unknown' since an offline hive cannot say whether a device is plugged in.");
         return r.Facts;
     }
 
@@ -79,7 +79,7 @@ internal static class UsbRegistryCollector
         var memo = DeviceFingerprint.TryGetMemoised();
         if (memo is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was NOT assessed (this collector never starts that read: it spawns PowerShell).");
+                $"{Sub}: the examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was not assessed (this collector never starts that read: it spawns PowerShell).");
         return memo?.Serial;
     }
 
@@ -160,7 +160,7 @@ internal static class UsbRegistryCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: setupapi.dev.log — {list.Count:N0} USB/USBSTOR install section(s)" +
             (bytes.Length > len ? $"; only the first {MaxSetupApiBytes / (1024 * 1024)} MB of {bytes.Length / (1024 * 1024)} MB read (cap)" : "") +
-            ". Timestamps are the host's LOCAL time with no UTC offset; rotated setupapi.dev.*.log archives are not read.");
+            ". Timestamps are the host's local time with no UTC offset; rotated setupapi.dev.*.log archives are not read.");
         return list;
     }
 

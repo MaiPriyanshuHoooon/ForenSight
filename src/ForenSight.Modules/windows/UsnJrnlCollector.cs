@@ -135,12 +135,12 @@ internal static class UsnJrnlCollector
             context.Footprint.Record(viaRaw ? FootprintKind.Elevation : FootprintKind.Other, moduleId,
                 $"{Sub}: reading '{usnJrnlPath}:$J' via the " +
                 (viaRaw
-                    ? "RAW volume route (no atime touch, bypasses the OS file lock)"
+                    ? "raw volume route (no atime touch, bypasses the OS file lock)"
                     : "standard file API (disclosed fallback — may touch this file's atime unless " +
                       "NtfsDisableLastAccessUpdate is set)") +
-                $". Bounded to the LAST {MaxJournalBytes / (1024 * 1024):N0}MB of journal data / " +
+                $". Bounded to the last {MaxJournalBytes / (1024 * 1024):N0}MB of journal data / " +
                 $"{MaxRecords:N0} records (whichever is hit first) — a Lab-tier full-parse cap, not a " +
-                "triage-scope one. A USN record's byte offset in the stream IS its USN, so the journal " +
+                "triage-scope one. A USN record's byte offset in the stream is its USN, so the journal " +
                 "grows at the end and the deallocated front (as it wraps) is the oldest data; the tail " +
                 "is read, not the head.");
 
@@ -148,8 +148,8 @@ internal static class UsnJrnlCollector
             if (startOffset > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: '{usnJrnlPath}:$J' is {totalLength:N0} bytes; read the last {buffer.Length:N0} " +
-                    $"bytes starting at offset {startOffset:N0}. Everything BEFORE that offset — the " +
-                    "journal's OLDEST entries — was not read, so the timeline is truncated at its START, " +
+                    $"bytes starting at offset {startOffset:N0}. Everything before that offset — the " +
+                    "journal's oldest entries — was not read, so the timeline is truncated at its start, " +
                     "not its end." +
                     (viaRaw && firstNonSparseOffset > 0 && startOffset <= firstNonSparseOffset
                         ? $" The raw route located the journal's leading sparse hole and skipped straight " +
@@ -191,7 +191,7 @@ internal static class UsnJrnlCollector
             if (byEntry is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: the $MFT of this volume did not parse, so no journal record could be resolved to a " +
-                    "path. Every record is therefore reported UNLOCATED and none was excluded by collection " +
+                    "path. Every record is therefore reported unlocated and none was excluded by collection " +
                     "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
 
             // docs/ANALYSIS-WINDOWS-NOISE.md §2: three more MEASURED rules on top of everything above.
@@ -239,58 +239,32 @@ internal static class UsnJrnlCollector
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: {bursts.Sum(b => b.Members.Count):N0} file operation(s) on " +
                     $"{bursts.Sum(b => b.Members.Select(m => m.FileReferenceNumber).Distinct().Count()):N0} " +
-                    $"distinct file(s) were folder-churn bursts and are reported as {bursts.Count:N0} summary " +
-                    $"row(s) — {BurstMinFiles}+ operations inside a single folder, each within " +
-                    $"{BurstWindowSeconds} seconds of the next, which is an installer or a background service " +
-                    "sweeping, not a person working. Nothing is discarded: each summary row names every file it " +
-                    "stands for in file_names (each with its own operation count), carries the union of the " +
-                    "change types, the summed record_count and the USN range to re-read the raw records. " +
-                    "DELETIONS AND RENAMES ARE NEVER COLLAPSED — a mass deletion is exactly the act (rm -rf, an " +
-                    "emptied folder, anti-forensic wiping) this module exists to show, so those rows always " +
-                    "stand alone however many land in one run. An operation whose parent directory could not be " +
-                    "NAMED is still grouped, by its MFT parent reference — one specific folder, reported with " +
-                    "parent_record_number and path_status instead of a path. The unlocated rows are never lumped " +
-                    "together as one burst; each parent reference is its own group.");
+                    $"distinct file(s) reported as {bursts.Count:N0} folder-burst summary row(s): {BurstMinFiles}+ operations in one folder, each within " +
+                    $"{BurstWindowSeconds} seconds of the next. Each row lists every file with its operation count. " +
+                    "Deletions and renames are never merged. Operations with an unresolved parent are grouped by parent reference.");
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: W-REWRITE collapsed {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) sharing " +
-                $"the SAME path and the SAME change type into {rewriteGroups.Count:N0} summary row(s) — an " +
-                "atomic-replace or telemetry loop rewriting one file 20+ times inside the journal window " +
-                "(Firefox Glean's create/rename/delete cycle on data.safe.bin was the measured case), not a " +
-                "person acting repeatedly. Removes nothing: each row carries occurrences, first/last change " +
-                "time, the summed record_count and the full USN range to re-read every raw record.");
+                $"{Sub}: {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) with the same path and change type merged into " +
+                $"{rewriteGroups.Count:N0} summary row(s). Each row carries the occurrence count, first and last change time and the USN range.");
 
             if (kept.Count > operations.Count)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {kept.Count:N0} journal record(s) describe {operations.Count:N0} file operation(s), " +
-                    "and are reported as one row each rather than one row per record. NTFS writes a record every " +
-                    "time the reason mask CHANGES during a single operation, so saving one file emits FileCreate, " +
-                    "then DataExtend|FileCreate, then DataExtend|FileCreate|Close — three records, one act. The " +
-                    "rows are grouped by file reference and closed by the journal's own USN_REASON_CLOSE marker, " +
-                    "which is the boundary Windows itself sets. Nothing is discarded: change_types is the union of " +
-                    "every reason in the group, first/last_change_utc bound it in time, record_count states how " +
-                    "many records it merged, and first/last_usn give the exact journal offsets to re-read the raw " +
-                    "records from. Intermediate masks are strict subsets of the union, so no reason is lost.");
+                    $"{Sub}: {kept.Count:N0} journal record(s) merged into {operations.Count:N0} file operation(s), one row each. " +
+                    "Each row carries the union of change types, the record count and the first and last USN.");
 
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
             if (servicingDisclosure is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: W-FFLOCAL stamped {ffLocalStamped:N0} row(s) under a Firefox LOCAL profile " +
-                "directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>, resolved per real user from " +
-                "that user's own Roaming profiles.ini). Classify-then-drop, not a hard exclude — AppData " +
-                "is suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin " +
-                "— the user's actual browser data — is never touched by this rule." +
-                (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+                $"{Sub}: {ffLocalStamped:N0} row(s) under a Firefox Local profile folder classified as system activity. " +
+                "The Roaming profile is not affected." +
+                (filterServicing ? "" : " Skipped this run: --keep-servicing-artefacts is set."));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: W-BROWSERINT stamped {browserIntStamped:N0} row(s) under a browser-internal plumbing " +
-                "subdirectory (safebrowsing, datareporting, crashpad, shader cache and similar) of a resolved " +
-                "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly " +
-                "at the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is " +
-                "never touched by this rule." +
-                (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+                $"{Sub}: {browserIntStamped:N0} row(s) under Firefox Roaming profile internal folders (safebrowsing, datareporting, crashpad, shader cache and similar) classified as system activity. " +
+                "Files directly in the profile root are kept." +
+                (filterServicing ? "" : " Skipped this run: --keep-servicing-artefacts is set."));
 
             // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
             // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint in §3 of that doc:
@@ -299,92 +273,25 @@ internal static class UsnJrnlCollector
             // event survives after its MFT record was reused, which is the artifact's highest-value
             // contribution on an anti-forensics case.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: W-SIDECAR suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
-                "-journal (SQLite's own write-staging-file naming — the write, not the document). " +
-                $"W-PATHLESS-ATTR suppressed {pathlessAttrDropped:N0} operation(s) that had NO resolved " +
-                "path AND whose change_types recorded none of FileDelete/FileCreate/RenameOldName/" +
-                "RenameNewName/DataOverwrite/DataExtend/DataTruncation/SecurityChange/StreamChange/" +
-                "EncryptionChange — pure attribute, hard-link, EA or index churn on a record whose file is " +
-                "already gone. A pathless operation that DOES record one of those ops is NEVER dropped by " +
-                "THIS rule, on any run: it is this artifact's only surviving trace of a deletion/rename/" +
-                "overwrite after the MFT record describing it was reused, which is the highest-value thing " +
-                "this walk contributes on an anti-forensics case. The two rules added below hold to the " +
-                "same line: neither removes an operation whose reason mask records a deletion or a rename, " +
-                "wherever it sits and whatever it is called. " +
-                $"W-NCI suppressed {nciDropped:N0} operation(s) carrying FILE_ATTRIBUTE_NOT_CONTENT_INDEXED " +
-                "in their own $STANDARD_INFORMATION — an OBJECT property, inherited from the folder's " +
-                "\"don't index\" setting, not a name denylist. " +
-                $"W-VENDORROOT suppressed {decisions.VendorRootDropped:N0} operation(s) whose resolved " +
-                "path's first component is Program Files, Program Files (x86) or ProgramData — Windows' own " +
-                "reserved vendor-payload roots, a statement about where the OS itself puts vendor payload " +
-                "and not a name denylist. The same rule has always governed the File Activity Timeline, " +
-                "which reports nothing under those roots at all; extending it to this artifact makes the " +
-                "two consistent. MEASURED on the real-host sweep it was built against: of the 1,228 rows it " +
-                "reached, 1,186 were Edge, EdgeCore, EdgeWebView, EdgeUpdate and Copilot self-update churn, " +
-                "0 resolved under any user-content folder, and 243 recorded a deletion or a rename and were " +
-                "therefore SPARED — 985 dropped. " +
-                $"W-APPXPKG suppressed {decisions.AppxPkgDropped:N0} operation(s) whose file name is one of " +
-                "the six members Microsoft's Appx/MSIX package format reserves — AppxBlockMap.xml, " +
-                "AppxManifest.xml, AppxSignature.p7x, AppxBundleManifest.xml, AppxMetadata, Package.appx. " +
-                "ITS CEILING, STATED PLAINLY BECAUSE IT IS THE ONLY RULE ON THIS ARTIFACT THAT CARRIES ONE: " +
-                "the file NAME is the sole basis, and a suspect controls file names, so a record " +
-                "deliberately given one of those six names is removed on that alone. It exists because this " +
-                "journal's records are overwhelmingly PATHLESS once the directory they named has itself " +
-                "been deleted (87.0% on the sweep it was measured against), and a pathless record offers no " +
-                "locational signal to reason from. It is confined to exactly that case: an operation whose " +
-                "path DID resolve is never judged on its name here, so a file a person put in their own " +
-                "Downloads folder is out of this rule's reach however it is named. The remaining " +
-                "consequence is not hidden either: a pathless row cannot be rescued by the scored-finding " +
-                "floor, which is keyed on path, so this removal has NO safety net. What " +
-                "bounds it is the deletion/rename exemption above — MEASURED: of the 472 rows the name set " +
-                "reached, 280 recorded a deletion or a rename and were SPARED, 192 dropped. So the act of " +
-                "removing or renaming a file is preserved here even under a name this rule otherwise " +
-                "matches; what is dropped is an update writing its own package members. Adopted 2026-09-21 " +
-                "as an explicit operator decision, over a recorded objection to filtering this artifact on " +
-                "name at all. " +
-                $"W-USN-ACL suppressed {decisions.AclStampDropped:N0} operation(s) that are a security " +
-                "descriptor being stamped and nothing else — SecurityChange with NO create, delete, rename, " +
-                "data-write, stream or reparse bit alongside it, no resolved path, and no deletion or " +
-                "rename of that same object anywhere else in the journal. All three clauses are required. " +
-                "WHY EACH: with only SecurityChange set, nothing about the file is different afterwards but " +
-                "its ACL; with no path, the directory that held it is gone, so it was staging rather than " +
-                "something a person filed somewhere — a PATHED security change is NOT touched, because a " +
-                "suspect taking ownership of a file to reach it is a real act and deserves to stay visible; " +
-                "and the journal-wide delete/rename check stops this rule removing the early chapters of a " +
-                "deletion story whose later rows are deliberately spared. MEASURED on the W11 sweep: 4,162 " +
-                "pathless SecurityChange-only rows, of which 663 belong to an object deleted elsewhere and " +
-                "were KEPT, leaving 3,499 — an installer applying permissions in bulk. The measurement that " +
-                "SHAPED this rule is worth recording too: a wider version, dropping every addressable " +
-                "pathless row, was rejected because 3,136 of the 3,137 non-SecurityChange rows it would " +
-                "have taken belong to objects the journal records being deleted, and removing them would " +
-                "keep 'this file was deleted' while discarding 'this file was created and written'" +
+                $"{Sub}: {sidecarDropped:N0} record(s) excluded as system activity: file names ending -wal, -shm or -journal. " +
+                $"{pathlessAttrDropped:N0} pathless operation(s) excluded: attribute, hard-link, extended-attribute or index changes only. " +
+                $"{nciDropped:N0} operation(s) excluded: flagged not content indexed. " +
+                $"{decisions.VendorRootDropped:N0} operation(s) excluded: path under Program Files, Program Files (x86) or ProgramData. " +
+                $"{decisions.AppxPkgDropped:N0} operation(s) excluded: Appx/MSIX package members (AppxBlockMap.xml, AppxManifest.xml, AppxSignature.p7x, AppxBundleManifest.xml, AppxMetadata, Package.appx). " +
+                $"{decisions.AclStampDropped:N0} pathless operation(s) excluded: security descriptor change only. " +
+                "Operations recording a deletion or rename are kept." +
                 (filterServicing
-                    ? "."
-                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all six counts above " +
-                      "are 0 by opt-out, not because nothing matched.") +
-                " Re-run with --keep-servicing-artifacts to report them.");
+                    ? ""
+                    : " Skipped this run: --keep-servicing-artefacts is set, so all six counts are 0.") +
+                " Re-run with --keep-servicing-artefacts to report them.");
 
             // W-FINDING-8 part two — disclosed every run, counts included even when zero (CLAUDE.md §2a).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: parent-directory resolution. A USN record names its parent by an NTFS file " +
-                "reference — an entry number PLUS a 16-bit sequence number that NTFS bumps whenever it " +
-                "reuses a freed record. Both halves are used here. " +
-                $"{parentStats.ResolvedFromDeletedParent:N0} row(s) were given a path that ONLY a deleted " +
-                "directory record could supply: the journal outlives the folders it names, so an " +
-                "installer's staging directory that was created, written and then removed leaves records " +
-                "whose parent no longer exists as a live directory. Those are read from the $MFT's freed " +
-                $"records. {parentStats.RefusedSlotReused:N0} chain(s) were REFUSED because the record now " +
-                "in that slot is a different object than the journal meant — each one is a path the " +
-                "previous sequence-blind resolver would have produced CONFIDENTLY AND WRONGLY, placing a " +
-                "file in a folder it was never in. Those rows are reported unlocated instead, which is the " +
-                "honest answer: the parent is gone, not somewhere else. " +
-                $"Of those refusals {parentStats.RefusedNextIncarnation:N0} were the very next incarnation " +
-                "of the same slot (sequence + 1), which MIGHT be the same folder freshly unlinked or might " +
-                "be an unrelated one — NTFS bumps the sequence on delete for some operations and on reuse " +
-                "for others. They are counted here and never resolved on that basis, because a wrong guess " +
-                "puts evidence in the wrong folder. A row left unlocated still carries its parent " +
-                "reference, and folder-churn grouping uses it, so the folder identity survives without its " +
-                "name.");
+                $"{Sub}: parent-directory resolution. {parentStats.ResolvedFromDeletedParent:N0} row(s) were given a path " +
+                "from a deleted directory record in the $MFT. " +
+                $"{parentStats.RefusedSlotReused:N0} path(s) were left unresolved since the record slot now holds a " +
+                $"different object ({parentStats.RefusedNextIncarnation:N0} of them the next incarnation of the same slot). " +
+                "Unresolved rows keep their parent reference.");
 
             // §7.2: the roots walked are listed verbatim, always.
             context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, facts.Count));
@@ -401,10 +308,8 @@ internal static class UsnJrnlCollector
 
             if (unsupportedVersion > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {unsupportedVersion:N0} record(s) declared MajorVersion 1 or 4 and were not " +
-                    "decoded — this parser reads V2/V3 only, by design (fail-closed rather than guess an " +
-                    "unrecognized layout). This is NOT corruption: V4 means write-range tracking is " +
-                    "enabled on this volume (its extra fields are simply not read); V1 is paper-only.");
+                    $"{Sub}: {unsupportedVersion:N0} record(s) declared MajorVersion 1 or 4 and were not decoded. " +
+                    "Only USN record versions 2 and 3 are read.");
 
             // W-FINDING-7 (2026-09-21). Reported in BYTES, because `skipped` counts 8-byte REALIGNMENT
             // STEPS, not records — and the old wording ("N corrupt/unrecognized record span(s)") read as
@@ -418,12 +323,9 @@ internal static class UsnJrnlCollector
                 long skippedBytes = (long)skipped * 8;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: {skippedBytes:N0} byte(s) of the {buffer.Length:N0} read ({(double)skippedBytes / buffer.Length:P2}) " +
-                    "did not parse as USN records and were stepped over. Counted as bytes deliberately: the walk " +
-                    "realigns in 8-byte increments (the journal's own record alignment) across a bad region, so " +
-                    $"this was {skipped:N0} realignment step(s), NOT {skipped:N0} lost records — do not read it as " +
-                    "a record count. Expected causes are the wrap boundary and the partial record at the start of " +
-                    "a cluster-aligned raw read, neither of which is corruption of live data. Every record " +
-                    "successfully parsed before and after each region is kept.");
+                    "did not parse as USN records and were stepped over. " +
+                    $"The walk realigns in 8-byte steps: {skipped:N0} realignment step(s), not {skipped:N0} lost records. " +
+                    "The wrap boundary and the partial record at the start of a raw read account for this.");
             }
         }
         finally
@@ -1023,7 +925,7 @@ internal static class UsnJrnlCollector
                 ["first_usn"] = members.Min(m => m.FirstUsn).ToString(),
                 ["last_usn"] = members.Max(m => m.LastUsn).ToString(),
                 ["rewrite_summary"] =
-                    $"{members.Count:N0} separate operations on this SAME path all carried the SAME change " +
+                    $"{members.Count:N0} separate operations on this same path all carried the same change " +
                     $"type ({FlagsDecoder.Decode<UsnReason>(group.ReasonMask)}) inside this journal window — " +
                     "an atomic-replace or telemetry loop (e.g. Firefox Glean's create/rename/delete cycle on " +
                     "one file), not a person acting 20+ times. Collapsed to one row; every occurrence's " +
@@ -1080,10 +982,10 @@ internal static class UsnJrnlCollector
                     ? burst.Directory[UnresolvedDirPrefix.Length..]
                     : null,
                 ["path_status"] = burst.Directory.StartsWith(UnresolvedDirPrefix, StringComparison.Ordinal)
-                    ? "UNRESOLVED — these operations share one parent directory (named by its MFT parent "
+                    ? "unresolved — these operations share one parent directory (named by its MFT parent "
                       + "reference above), but that directory's own record no longer resolves to a name on "
                       + "this volume. Typical cause: the folder was created, written and deleted before the "
-                      + "scan, which is what an application update does. The grouping is still evidence-safe "
+                      + "scan, which is what an application update does. The grouping keeps every record "
                       + "— it is one real folder, not the unlocated rows lumped together."
                     : null,
                 ["first_change_utc"] = FileTimeIso(members.Min(m => m.FirstTimestamp)),
@@ -1102,7 +1004,7 @@ internal static class UsnJrnlCollector
                     $"each within {BurstWindowSeconds} seconds of the next — the shape of an installer, an update " +
                     "service or a background sweep, not a person working. Collapsed to one row; every file name " +
                     "(with its own operation count), the union of the change types, the summed record count and " +
-                    "the USN range are all on this row. Deletions and renames are NEVER collapsed this way.",
+                    "the USN range are all on this row. Deletions and renames are never collapsed this way.",
             });
     }
 

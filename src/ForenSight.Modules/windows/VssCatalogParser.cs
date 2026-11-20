@@ -85,12 +85,12 @@ internal static class VssCatalogParser
     {
         if (catalog.Length < BlockSize)
             return Unrecognized(catalog,
-                $"the catalog is {catalog.Length:N0} byte(s), under one {BlockSize:N0}-byte catalog block — truncated, or not a VSS catalog at all");
+                $"the catalogue is {catalog.Length:N0} byte(s), under one {BlockSize:N0}-byte catalogue block — truncated, or not a VSS catalogue at all");
 
         if (ReadGuid(catalog, 0) != IdentifierGuid)
             return Unrecognized(catalog,
                 "the first 16 bytes of block 0 do not match the VSS identifier GUID — this file is not a " +
-                "recognizable VSS catalog, or this parser's assumed block layout is wrong");
+                "recognizable VSS catalogue, or this parser's assumed block layout is wrong");
 
         var entries = new List<VssCatalogEntry>();
         var corrupt = 0;
@@ -131,14 +131,14 @@ internal static class VssCatalogParser
         // and it must not be misled into treating an offset bug as a clean negative result.
         if (entries.Count == 0 && corrupt > 0)
             return Unrecognized(catalog,
-                $"the catalog header matched, but {corrupt:N0} non-empty entry slot(s) all failed a " +
+                $"the catalogue header matched, but {corrupt:N0} non-empty entry slot(s) all failed a " +
                 "plausibility check (implausible creation timestamp / empty identifiers) — this parser's " +
                 "entry-field offsets are probably wrong");
 
         return new VssCatalogParseResult(VssCatalogStatus.Parsed, entries, corrupt,
             entries.Count == 0
-                ? "parsed cleanly; every catalog slot was empty (unused)"
-                : $"parsed cleanly; {entries.Count:N0} entry(ies) found",
+                ? "parsed without error; every catalogue slot was empty (unused)"
+                : $"parsed without error; {entries.Count:N0} entry(ies) found",
             DiagnosticHexDump: null);
     }
 

@@ -120,8 +120,8 @@ internal static class UsbDeviceCorrelator
             }
             if (parts.Count > 0) { r.Fields["possibly_same_device"] = string.Join(" | ", parts); leads++; }
         }
-        notes.Add($"Device links: {rows.Count(r => r.Fields.ContainsKey("physical_device"))} row(s) carry physical_device (PROVEN: Windows serial is unique, and every volume, drive letter, MountPoints2 GUID and WPD label folded into the row joined by device path / ContainerID / 1006 partition table); " +
-                  $"{leads} row(s) with a synthesised (non-unique) serial carry possibly_same_device, a LEAD only (same vendor ID, product ID and product, capacity within 1% of a proven row, both capacities known) and are never given physical_device. " +
+        notes.Add($"Device links: {rows.Count(r => r.Fields.ContainsKey("physical_device"))} row(s) carry physical_device (proven: Windows serial is unique, and every volume, drive letter, MountPoints2 GUID and WPD label folded into the row joined by device path / ContainerID / 1006 partition table); " +
+                  $"{leads} row(s) with a synthesised (non-unique) serial carry possibly_same_device, a lead only (same vendor ID, product ID and product, capacity within 1% of a proven row, both capacities known) and are never given physical_device. " +
                   "Volume records that join to no device (unmatched MountedDevices / MountPoints2 GUIDs) are not kept as rows, so they produce no lead; their counts are disclosed above.");
         facts.AddRange(rows.OrderByDescending(r => r.Last ?? DateTime.MinValue).ThenBy(r => r.Name, StringComparer.Ordinal)
             .Select(r => new Fact(moduleId, Sub, FactClassification.SystemContextMetric, UsbColumns.Ordered(r.Fields))));
@@ -551,7 +551,7 @@ internal static class UsbDeviceCorrelator
                     g.VolumeGuids.Add(name[10..].Trim('{', '}').ToLowerInvariant());
             }
         }
-        notes.Add($"MountedDevices: {matched} mapping(s) attached to a USB device row ({orphanRows} of them to device-only rows built from the mapped USBSTOR path because no Enum key remains); {dropped} mapping(s) do not belong to a USB device " +
+        notes.Add($"MountedDevices: {matched} mapping(s) attached to a USB device row ({orphanRows} of them to device-only rows built from the mapped USBSTOR path since no Enum key remains); {dropped} mapping(s) do not belong to a USB device " +
                   "(internal disks, optical drives, or devices whose identifiers are no longer in the registry or the Partition/Diagnostic log) — dropped.");
     }
 

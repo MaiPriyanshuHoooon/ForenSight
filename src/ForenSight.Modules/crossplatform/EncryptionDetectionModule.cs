@@ -69,7 +69,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             else if (bitlockerVolumes.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
                     $"Encryption/FDE: BitLocker present on {bitlockerVolumes.Count} volume(s) but recovery-key " +
-                    "extraction is OFF (--bitlocker-recovery-key not set) — protector presence/type only, no " +
+                    "extraction is off (--bitlocker-recovery-key not set) — protector presence/type only, no " +
                     "secret read. Enabling it reads a real recovery password and requires elevation.");
         }
         else if (context.BitLockerRecoveryKeyOptIn)
@@ -77,7 +77,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             // L2: the flag is a no-op off Windows — disclose it rather than silently ignoring.
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Encryption/FDE: --bitlocker-recovery-key was set but the host is {context.HostOs}, not Windows — " +
-                "BitLocker recovery-key extraction is Windows-only; skipped cleanly, no secret read.");
+                "BitLocker recovery-key extraction is Windows-only; skipped, no secret read.");
         }
 
         return facts;
@@ -260,8 +260,8 @@ public sealed class EncryptionDetectionModule : ICollectorModule
         if (!Environment.IsPrivilegedProcess)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Encryption/FDE: --bitlocker-recovery-key was set but the process is NOT elevated — reading " +
-                "protectors requires elevation; recovery-key stage skipped cleanly (no secret read).");
+                "Encryption/FDE: --bitlocker-recovery-key was set but the process is not elevated — reading " +
+                "protectors requires elevation; recovery-key stage skipped (no secret read).");
             return facts;
         }
 
@@ -292,8 +292,8 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             // no-masking). Elevation + opt-in + disclosure are the guardrails, not masking. The
             // footprint log + report MUST disclose that a secret was read.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption/FDE: READ a BitLocker recovery password for volume '{vol}' (key id '{keyId}') via " +
-                "'manage-bde -protectors -get' — this is a real secret, stored VERBATIM in the facts/report " +
+                $"Encryption/FDE: read a BitLocker recovery password for volume '{vol}' (key id '{keyId}') via " +
+                "'manage-bde -protectors -get' — this is a real secret, stored verbatim in the artefacts/report " +
                 "(opt-in + elevated). Disclosed here, never silent.");
 
             facts.Add(new Fact(Id, "BitLocker Recovery Key", FactClassification.SystemContextMetric,
@@ -343,9 +343,9 @@ public sealed class EncryptionDetectionModule : ICollectorModule
 
         var snippet = stderr.Length > 200 ? stderr[..200] + "…" : stderr;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Encryption/FDE: '{command}' surface DEGRADED (exit={result.ExitCode}, {parsedCount} volume(s) parsed" +
+            $"Encryption/FDE: '{command}' surface degraded (exit={result.ExitCode}, {parsedCount} volume(s) parsed" +
             (snippet.Length > 0 ? $", stderr='{snippet}'" : "") +
-            ") — this is NOT proof of 'no FDE'; the query may have failed (e.g. unelevated). Treat detection as inconclusive for this surface.");
+            ") — this is not proof of 'no FDE'; the query may have failed (e.g. unelevated). Treat detection as inconclusive for this surface.");
     }
 
     // H1: never spawn an UNQUALIFIED executable name — on Windows CreateProcess searches the app
@@ -359,7 +359,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             return path;
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Encryption/FDE: manage-bde.exe not found at the trusted System32 path '{EncryptionScan.Sanitize(path)}' — " +
-            "BitLocker surface skipped (a PATH/CWD lookup is refused to prevent a target-planted binary executing).");
+            "BitLocker surface skipped (a path/CWD lookup is refused to prevent a target-planted binary executing).");
         return null;
     }
 

@@ -39,13 +39,13 @@ internal static class BamCollector
             // key genuinely doesn't exist, which matters if a future/older image is scanned instead.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 modernKey is not null
-                    ? $"{Sub}: '{service}' modern key '{modernPath}' FOUND — used for this scan."
-                    : $"{Sub}: '{service}' modern key '{modernPath}' MISSING.");
+                    ? $"{Sub}: '{service}' modern key '{modernPath}' found — used for this scan."
+                    : $"{Sub}: '{service}' modern key '{modernPath}' missing.");
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 legacyKey is not null
-                    ? $"{Sub}: '{service}' legacy key '{legacyPath}' FOUND" +
+                    ? $"{Sub}: '{service}' legacy key '{legacyPath}' found" +
                       (modernKey is not null ? " (modern already resolved for this scan; legacy left unwalked)." : " — used for this scan.")
-                    : $"{Sub}: '{service}' legacy key '{legacyPath}' MISSING.");
+                    : $"{Sub}: '{service}' legacy key '{legacyPath}' missing.");
 
             var root = modernKey ?? legacyKey;
             if (root is null)
@@ -73,8 +73,8 @@ internal static class BamCollector
 
         if (!anyServiceFound)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: TRIPWIRE — the SYSTEM hive opened successfully but neither bam nor dam resolved " +
-                $"under '{controlSet}\\Services' in ANY key shape — broken read path, not a legitimately-empty result.");
+                $"{Sub}: tripwire — the SYSTEM hive opened successfully but neither bam nor dam resolved " +
+                $"under '{controlSet}\\Services' in any key shape — broken read path, not a legitimately-empty result.");
 
         return facts;
     }

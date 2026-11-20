@@ -81,16 +81,16 @@ internal static class AntiForensicsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, containerVolumes == 0
             ? $"{ContainerHistorySubArtifact}: no VeraCrypt/TrueCrypt volume history or favourites list was found. " +
-              "That is 'no history file present', NOT 'no container was ever mounted' — the history list is " +
+              "That is 'no history file present', not 'no container was ever mounted' — the history list is " +
               "user-clearable from inside VeraCrypt itself, and clearing it is a single menu item."
             : $"{ContainerHistorySubArtifact}: recovered {containerVolumes} previously-referenced container volume " +
-              "path(s) from tool configuration. A path here means the tool RECORDED that volume, not that the volume " +
-              "is present now — a path resolving to absent media indicates a container on a device that is not " +
+              "path(s) from tool configuration. A path here means ForenSight recorded that volume, not that the volume " +
+              "is present now — a path resolving to absent media shows a container on a device that is not " +
               "attached to this machine. No container was opened and nothing was mounted.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId, wiperConfigs == 0
             ? $"{WiperSubArtifact}: no BleachBit/CCleaner configuration file was found, so no anti-forensic tool " +
-              "settings or last-interaction timestamp could be read. That is 'no config present', NOT 'no wiping " +
+              "settings or last-interaction timestamp could be read. That is 'no config present', not 'no wiping " +
               "took place' — a portable build, a tool run once and uninstalled, or a manually cleared config all " +
               "leave nothing at these paths."
             : $"{WiperSubArtifact}: read {wiperConfigs} anti-forensic tool configuration(s). Settings and file " +
@@ -204,8 +204,8 @@ internal static class AntiForensicsCollector
                 // a confirmed execution time.
                 ["config_last_written_utc"] = FileTimestamps.LastWriteUtc(path),
                 ["config_source"] = path,
-                ["timestamp_meaning"] = "Last modification of the tool's configuration file. This is a PROXY for when " +
-                                        "the tool was last interacted with, NOT a record that a wipe ran — these tools " +
+                ["timestamp_meaning"] = "Last modification of ForenSight's configuration file. This is a PROXY for when " +
+                                        "ForenSight was last interacted with, not a record that a wipe ran — these tools " +
                                         "keep no run log by default. A wipe may have run without changing this file, " +
                                         "and this file may have changed without a wipe running.",
             });

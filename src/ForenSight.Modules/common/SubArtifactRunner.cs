@@ -29,7 +29,7 @@ internal static class SubArtifactRunner
             var result = await collect();
             // Only a store that takes >= 1s earns a line: a profile has ~10 sub-artifacts and fast ones would just bloat the footprint.
             if (timer.Elapsed >= TimeSpan.FromSeconds(1))
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"Sub-artifact timing: {subArtifact} took {timer.Elapsed.TotalSeconds:0.0}s for {result.Count:N0} fact(s).");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"Artefact type timing: {subArtifact} took {timer.Elapsed.TotalSeconds:0.0}s for {result.Count:N0} artefact(s).");
             facts.AddRange(result);
             if (result.Count > 0)
             {

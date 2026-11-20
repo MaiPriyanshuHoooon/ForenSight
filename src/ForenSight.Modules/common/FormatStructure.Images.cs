@@ -275,7 +275,7 @@ internal static partial class FormatStructure
                     if (overshot)  // a tolerated run overshoot needs a byte-exact ending: ones padding, then FF + a real marker, no pad skipped
                     {
                         marker = br.TakeMarker();
-                        if (!padOk || marker is < 0 or 0 or (>= 0xD0 and <= 0xD7)) return Verdict.Corrupt("coefficient run past the block and the scan did not end cleanly");
+                        if (!padOk || marker is < 0 or 0 or (>= 0xD0 and <= 0xD7)) return Verdict.Corrupt("coefficient run past the block and the scan did not end without error");
                     }
                     else marker = br.TakeMarkerAfterScan();
                     if (marker < 0) return Verdict.Corrupt("scan not followed by a marker");
@@ -401,7 +401,7 @@ internal static partial class FormatStructure
             if (interlace == 0)
             {
                 PngPassBytes(w, h, bpp, out long rowLen);
-                if (!InflateRows(z, h, rowLen, ref total)) return Verdict.Corrupt("PNG pixel data does not inflate cleanly");
+                if (!InflateRows(z, h, rowLen, ref total)) return Verdict.Corrupt("PNG pixel data does not inflate without error");
             }
             else
             {
@@ -409,7 +409,7 @@ internal static partial class FormatStructure
                 {
                     if (pw == 0 || ph == 0) continue;
                     long rowLen = 1 + (pw * bpp + 7) / 8;
-                    if (!InflateRows(z, ph, rowLen, ref total)) return Verdict.Corrupt("PNG pixel data does not inflate cleanly");
+                    if (!InflateRows(z, ph, rowLen, ref total)) return Verdict.Corrupt("PNG pixel data does not inflate without error");
                 }
             }
             if (z.Read(new byte[1], 0, 1) != 0 || total != expected) return Verdict.Corrupt("PNG inflated size differs from IHDR");

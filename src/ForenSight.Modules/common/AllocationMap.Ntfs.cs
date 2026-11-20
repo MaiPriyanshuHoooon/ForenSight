@@ -72,7 +72,7 @@ internal static partial class AllocationMap
 
         long clusterCount = effectiveVolumeLength / bytesPerCluster;
         if (clusterCount <= 0)
-            return FreeSpace.Unrecognised("NTFS: the volume reports NO free clusters at all");
+            return FreeSpace.Unrecognised("NTFS: the volume reports no free clusters at all");
         long neededBitmapBytes = (clusterCount + 7) / 8;
 
         // Nothing above proves record 6 IS $Bitmap — only that it FILE/fixup-parses and has a plausible
@@ -168,7 +168,7 @@ internal static partial class AllocationMap
         if (builder.Overflowed)
             return FreeSpace.Unrecognised($"NTFS: over {MaxExtents:N0} free extents — too fragmented to map");
         if (extents.Count == 0)
-            return FreeSpace.Unrecognised("NTFS: the volume reports NO free clusters at all");
+            return FreeSpace.Unrecognised("NTFS: the volume reports no free clusters at all");
 
         // A final sanity check on the derived map itself, independent of the identity check above: cluster 0
         // (the boot sector) and the cluster $MFT itself starts at are fixed, always-allocated metadata on any
@@ -184,7 +184,7 @@ internal static partial class AllocationMap
                 "volume's own fixed metadata — the bitmap cannot be trusted");
 
         var label = $"NTFS ({clusterCount:N0} clusters of {bytesPerCluster:N0} bytes; $Bitmap read from the raw " +
-            "volume — on a MOUNTED volume it can lag clusters freed moments before, which are then not scanned)" +
+            "volume — on a mounted volume it can lag clusters freed moments before, which are then not scanned)" +
             (addedSlackBytes > 0
                 ? $" + {addedSlackBytes:N0} byte(s) of volume slack past the filesystem's own declared end, " +
                   "excluding the backup boot sector (the volume is smaller than its surface — over-inclusion, never omission)"

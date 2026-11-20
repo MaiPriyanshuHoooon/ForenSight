@@ -133,7 +133,7 @@ internal static class VolumeSignatureReader
             if (toolRoots.Contains(root))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Encryption/FDE: excluded the tool's own volume '{EncryptionScan.Sanitize(root)}' from the raw first-sector " +
+                    $"Encryption/FDE: excluded ForenSight's own volume '{EncryptionScan.Sanitize(root)}' from the raw first-sector " +
                     "signature read (never self-flag our own binary/sidecar media).");
                 continue;
             }
@@ -349,7 +349,7 @@ internal static class EncryptorProcessScan
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Encryption/FDE: encryptor-process dictionary '{System.IO.Path.GetFileName(load.FilePath)}' exceeded the " +
-                "1MB sidecar cap — NOT loaded; built-in defaults only.");
+                "1MB sidecar cap — not loaded; built-in defaults only.");
             return load.Names;
         }
         if (load.FilePath is null)
@@ -449,7 +449,7 @@ internal static class EncryptionSidecar
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Encryption/FDE: thresholds file '{System.IO.Path.GetFileName(file)}' exceeded the 1MB sidecar " +
-                "cap — NOT loaded; built-in defaults used.");
+                "cap — not loaded; built-in defaults used.");
             return EncryptionThresholds.Default;
         }
 

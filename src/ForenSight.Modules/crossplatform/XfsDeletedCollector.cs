@@ -74,8 +74,8 @@ internal static class XfsDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"XFS recovery: opening RAW block device '{device}' (read-only). Raw reads bypass the FS layer — " +
-            "they do NOT update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
+            $"XFS recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
         try
@@ -119,7 +119,7 @@ internal static class XfsDeletedCollector
         if (g.LogStartBlock == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "XFS recovery: superblock reports an EXTERNAL log device (sb_logstart=0) — this build only " +
+                "XFS recovery: superblock reports an external log device (sb_logstart=0) — this build only " +
                 "reads the single target block device, so an external log is unreachable. Falling back to the " +
                 "AGI unlinked-list tier only (in-AG, no log access needed).");
         }
@@ -152,7 +152,7 @@ internal static class XfsDeletedCollector
                 pathRejected++;
                 paths[ino] = (null, "rejected_impossible",
                     "assembled path collides with a live filesystem entry that is not a directory where one was " +
-                    "required — structurally impossible (likely inode reuse); not reported as a path");
+                    "required — structurally impossible (probably inode reuse); not reported as a path");
             }
             else if (chain.Complete)
             {
@@ -171,37 +171,37 @@ internal static class XfsDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"XFS recovery: {deleted.Count} deleted inode(s) recovered from the internal log; " +
             $"{unlinkedDeleted.Count} more recovered from AGI unlinked-inode buckets (unlinked while still " +
-            $"open). {liveInodesSeen} journaled inode snapshot(s) were live (nlink != 0) and correctly NOT " +
-            $"reported. {structurallyInvalid} candidate slot(s) matched the 'IN' magic + v3 version byte but " +
-            "failed mode/format/size/timestamp validation and were REJECTED as coincidental or corrupt bytes, " +
+            $"open). {liveInodesSeen} journaled inode snapshot(s) were live (nlink != 0) and correctly not " +
+            $"reported. {structurallyInvalid} candidate slot(s) matched the 'in' magic + v3 version byte but " +
+            "failed mode/format/size/timestamp validation and were rejected as coincidental or corrupt bytes, " +
             "not reported — the same fabricated-evidence risk the ext4 tier's 0xFF-fill bug taught us to guard " +
             "against. Accepted only slots with a legal POSIX file type, links_count 0, a legal di_format, a " +
             "non-negative plausible size, and plausible MACB timestamps. " +
-            $"NAME RECOVERY parses TWO directory layouts: shortform (xfs_dir2_sf — entries inline in a live " +
+            $"name recovery parses two directory layouts: shortform (xfs_dir2_sf — entries inline in a live " +
             $"or deleted directory's own inode; {namesFromShortform} name(s) recovered this way, " +
-            $"{shortformRejected} candidate entries REJECTED for a truncated/implausible namelen, an embedded " +
+            $"{shortformRejected} candidate entries rejected for a truncated/implausible namelen, an embedded " +
             "NUL/'/', or a zero inode number) and block-form (XDB3/XDD3-tagged directory data blocks in the " +
-            $"log; {namesFromBlockDir} name(s) recovered this way — these carry NO owning-directory reference, " +
-            "so they get path_confidence=name_only, never a reconstructed path). NOT parsed: leaf-form/node-" +
+            $"log; {namesFromBlockDir} name(s) recovered this way — these carry no owning-directory reference, " +
+            "so they get path_confidence=name_only, never a reconstructed path). Not parsed: leaf-form/node-" +
             "form (B+tree-indexed) directories — a real directory that outgrew shortform falls back to those " +
             $"and is invisible to this build. {deleted.Count - names.Keys.Count(k => deleted.ContainsKey(k))} " +
-            "of the log-tier deleted inode(s) above have NO recovered name — this means 'not reachable by " +
+            "of the log-tier deleted inode(s) above have no recovered name — this means 'not reachable by " +
             "this build' (the retained log window never carried that directory's entry, or it lived in an " +
-            "unparsed leaf/node-form directory), NEVER 'the file had no name'. Any recovered name may still " +
+            "unparsed leaf/node-form directory), never 'the file had no name'. Any recovered name may still " +
             "belong to an earlier tenant of a reused inode number, same caveat as the ext4 tier. " +
-            $"PATH RECONSTRUCTION (shortform-sourced names only): {pathComplete} reached the superblock root " +
+            $"path reconstruction (shortform-sourced names only): {pathComplete} reached the superblock root " +
             $"inode {g.RootIno} from journal evidence alone (path_confidence=complete_journal); {pathPartial} " +
             $"partial (chain broke — depth cap, cycle, or an ancestor directory's shortform entry was never " +
-            $"journaled); {pathRejected} REJECTED as structurally impossible; {nameOnlyNoParent} name-only (no " +
-            "parent context available). Unlike the ext4 tier, XFS partial chains are NOT cross-referenced " +
+            $"journaled); {pathRejected} rejected as structurally impossible; {nameOnlyNoParent} name-only (no " +
+            "parent context available). Unlike the ext4 tier, XFS partial chains are not cross-referenced " +
             "against the live filesystem in this build — a deferred, disclosed ceiling, not a silent gap. " +
-            "CONTENT: format-2 (extents) files are metadata-only — XFS frees extents on unlink, same " +
+            "content: format-2 (extents) files are metadata-only — XFS frees extents on unlink, same " +
             "ceiling as the ext4 tier; this report must not be read as \"these files can be carved back\". " +
             "Format-1 (local/inline) small files may still carry content bytes in the captured inode blob — " +
-            "presence is disclosed as a fact, not extracted. NOTE (verified on a real host): a normally-" +
-            "closed unlink is usually logged AFTER XFS's inode-free transaction has already reset mode and " +
+            "presence is disclosed as a artefact, not extracted. Note (verified on a real host): a normally-" +
+            "closed unlink is usually logged after XFS's inode-free transaction has already reset mode and " +
             "size to 0 in the same operation — mode_octal '0' and size_bytes '0' mean the inode was fully " +
-            "freed at the moment captured, NOT that the file was originally empty; is_directory is reported " +
+            "freed at the moment captured, not that the file was originally empty; is_directory is reported " +
             "as unknown (null) rather than false in that case for the same reason. An inode still unlinked-" +
             "while-open (not yet freed) instead retains its real mode/size, as seen from the AGI tier.");
 

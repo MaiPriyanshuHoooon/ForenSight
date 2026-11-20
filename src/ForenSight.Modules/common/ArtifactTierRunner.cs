@@ -75,12 +75,12 @@ internal static class ArtifactTierRunner
         context.PublishFacts(tierFacts);
         context.Progress.ReportItems(tierFacts.Count);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{modulePrefix}: {tier} tier — {tierFacts.Count:N0} fact(s) in {clock.Elapsed.TotalSeconds:F1} s.");
+            $"{modulePrefix}: {tier} tier — {tierFacts.Count:N0} artefact(s) in {clock.Elapsed.TotalSeconds:F1} s.");
     }
 
     private static void Aborted(CollectionContext context, string moduleId, string modulePrefix, string tier, Exception ex) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artifact " +
+            $"{modulePrefix}: {tier} tier aborted on a malformed/hostile artefact " +
             $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
 
     /// <summary>
@@ -118,7 +118,7 @@ internal static class ArtifactTierRunner
             {
                 // S4: a failed cleanup is disclosed, never swallowed; ScanRunner retries the whole root at run end.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{namePrefix}: FAILED to purge the ephemeral scratch dir '{scratchDir}' — " +
+                    $"{namePrefix}: failed to purge the ephemeral scratch dir '{scratchDir}' — " +
                     $"{ex.GetType().Name}: {ex.Message}. This path may still hold a copy of target " +
                     "SQLite data; the run-end scratch-root deletion retries it, and a failure there is disclosed too.");
             }

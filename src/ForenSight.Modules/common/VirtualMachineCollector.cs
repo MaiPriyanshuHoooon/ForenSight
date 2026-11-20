@@ -46,13 +46,13 @@ internal static class VirtualMachineCollector
         context.Footprint.Record(FootprintKind.Other, moduleId, facts.Count == 0
             ? (RegistriesSeen.Count == 0
                 ? $"{InventorySubArtifact}: no hypervisor machine registry was found, so no VM inventory could be read. " +
-                  "That is 'no registry present', NOT 'no virtual machine exists' — a VM run from portable media, or one " +
+                  "That is 'no registry present', not 'no virtual machine exists' — a VM run from portable media, or one " +
                   "whose hypervisor was uninstalled, leaves no entry here."
-                : $"{InventorySubArtifact}: {RegistriesSeen.Count} hypervisor registry file(s) EXIST and were parsed — " +
+                : $"{InventorySubArtifact}: {RegistriesSeen.Count} hypervisor registry file(s) exist and were parsed — " +
                   string.Join(", ", RegistriesSeen) + " — but contain zero registered machines. This is a hypervisor " +
                   "installed with no VM registered to it, which is a different finding from no registry at all.")
             : $"{InventorySubArtifact}: {facts.Count} registered virtual machine(s) found, of which {offHost} " +
-              "reference a configuration path that does NOT resolve on this host. A non-resolving path means the VM's " +
+              "reference a configuration path that does not resolve on this host. A non-resolving path means the VM's " +
               "files are on storage that is not attached — external media, a network share, or a deleted directory — " +
               "and that storage holds a complete filesystem this scan has not seen. No VM was started and no disk was mounted.");
 
@@ -63,9 +63,9 @@ internal static class VirtualMachineCollector
                      f.Fields.GetValueOrDefault("path") is not null).ToList();
         if (diskCandidates.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{DiskSubArtifact}: the catalog walk matched no virtual disk image, so no disk header was read. " +
-                "That is 'no disk found at a catalog location', NOT 'no virtual disk exists' — an image outside the " +
-                "catalog's directories, or on media not attached, is not visible to this stage.");
+                $"{DiskSubArtifact}: the catalogue walk matched no virtual disk image, so no disk header was read. " +
+                "That is 'no disk found at a catalogue location', not 'no virtual disk exists' — an image outside the " +
+                "catalogue's directories, or on media not attached, is not visible to this stage.");
 
         facts.AddRange(ConsolidateDisks(moduleId, diskCandidates, context));
 
@@ -237,17 +237,17 @@ internal static class VirtualMachineCollector
                 ["extents"] = string.Join(" | ", pieces.Select(f => Path.GetFileName(f.Fields["path"]!))),
                 ["record_count"] = (pieces.Count + read.Count).ToString(),
                 ["contents_examined"] = "False",
-                ["examination_note"] = "HEADER ONLY. This virtual disk contains a filesystem that was NOT scanned. " +
-                                       "No finding in this report — and no ABSENCE of a finding — applies to its " +
+                ["examination_note"] = "header only. This virtual disk contains a filesystem that was not scanned. " +
+                                       "No finding in this report — and no absence of a finding — applies to its " +
                                        "contents. Attach and scan it separately.",
             };
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{DiskSubArtifact}: '{path}' — {fields["disk_format"] ?? "header not read"}, {pieces.Count} piece file(s), {size?.ToString("N0") ?? "unknown"} bytes allocated on disk" +
                 (capacity is { } vs ? $", {vs:N0} bytes virtual capacity" : "") +
-                ". Only the HEADER of each piece was read. Its CONTENTS WERE NOT EXAMINED: a virtual disk holds a complete " +
+                ". Only the header of each piece was read. Its contents were not examined: a virtual disk holds a complete " +
                 "filesystem that this scan did not enter, so nothing in this report says anything about what is inside " +
-                "it. Absence of findings for this machine is NOT evidence the disk is clean — it must be attached and " +
+                "it. Absence of findings for this machine does not show the disk is empty — it must be attached and " +
                 "scanned separately.");
             rows += pieces.Count + read.Count;
             result.Add(new Fact(moduleId, DiskSubArtifact, FactClassification.SystemContextMetric, fields));
@@ -256,7 +256,7 @@ internal static class VirtualMachineCollector
         if (files > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{DiskSubArtifact}: {rows:N0} file rows consolidated into {result.Count:N0} disks ({files - result.Count:N0} extents collapsed). " +
-                "Each disk file used to carry two rows (the catalog walk's and the header read's) and a split VMware disk one pair per " +
+                "Each disk file used to carry two rows (the catalogue walk's and the header read's) and a split VMware disk one pair per " +
                 "extent; every piece is still named in that disk's Piece Files column, with sizes summed and the earliest created / latest modified time kept.");
         return result;
     }
@@ -284,7 +284,7 @@ internal static class VirtualMachineCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{DiskSubArtifact}: '{path}' header not read — {ex.GetType().Name}: {ex.Message}. The file still appears from the catalog walk.");
+                $"{DiskSubArtifact}: '{path}' header not read — {ex.GetType().Name}: {ex.Message}. The file still appears from the catalogue walk.");
             return null;
         }
 

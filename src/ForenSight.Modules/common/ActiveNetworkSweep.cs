@@ -116,18 +116,18 @@ internal static class ActiveNetworkSweep
 
         var subnetList = string.Join(", ", subnets.Select(s => s.ToString()));
         context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC active sweep RAN: subnet(s) {subnetList} swept, {attempted} address(es) " +
+            $"Live/IoC active sweep ran: subnet(s) {subnetList} swept, {attempted} address(es) " +
             $"probed on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram(s) were " +
             $"accepted by the local IP stack and {attempted - accepted} were refused by it (EHOSTUNREACH/ENOBUFS " +
             "— the normal result when a neighbour entry for that address already exists but is unresolved, e.g. " +
             "from an earlier sweep in this same investigation). Each attempted address causes the local IP " +
             "stack to solicit that address unless the send failed before reaching the wire, so probed addresses " +
             "are potentially observable by anything on that LAN segment. No reverse-DNS or other name " +
-            "resolution was performed. This also causes the seized host's OWN ARP/neighbour cache to gain or " +
+            "resolution was performed. This also causes the seized host's own ARP/neighbour cache to gain or " +
             $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address(es) " +
-            $"across {subnetList}; any entry left (incomplete) is a non-answering address the tool itself " +
-            "created and is NOT evidence of prior target activity. Any device tagged active_sweep in the " +
-            "resulting facts is one that first appeared in the cache during or after this window — that is " +
+            $"across {subnetList}; any entry left (incomplete) is a non-answering address ForenSight itself " +
+            "created and is not evidence of prior target activity. Any device tagged active_sweep in the " +
+            "resulting artefacts is one that first appeared in the cache during or after this window — that is " +
             "temporal correlation with the sweep, not proof the sweep caused it; ordinary background traffic " +
             $"in the same ~1.5s window would be indistinguishable. Timestamp: {DateTimeOffset.UtcNow:O}.");
 
@@ -139,7 +139,7 @@ internal static class ActiveNetworkSweep
     private static SweepOutcome Skip(CollectionContext context, string moduleId, string reason)
     {
         context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC active sweep NOT run — {reason}. Passive ARP-cache read is the only connected-device " +
+            $"Live/IoC active sweep not run — {reason}. Passive ARP-cache read is the only connected-device " +
             "surface for this pass.");
         return new SweepOutcome(false, Array.Empty<SweptSubnet>(), 0, reason);
     }

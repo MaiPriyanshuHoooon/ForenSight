@@ -125,8 +125,8 @@ public static class AuthenticodeVerifier
 
         if (inUserWritable && borrowsSystemName)
             notes.Add("carries the name of a Windows system binary but runs from a user-writable " +
-                      "location — the shape of masquerading, and TRUE EVEN WHEN THE FILE IS VALIDLY " +
-                      "SIGNED, because copying a real signed system binary somewhere it does not " +
+                      "location — the shape of masquerading, and true even when the FILE is validly " +
+                      "signed, since copying a real signed system binary somewhere it does not " +
                       "belong keeps its signature intact");
         else if (inUserWritable)
             notes.Add("runs from a user-writable location rather than a program directory");
@@ -307,13 +307,13 @@ public static class AuthenticodeVerifier
         {
             0 => new Result(SignatureStatus.Trusted, signer,
                 viaCatalog
-                    ? "signed and validated by Windows through a CATALOG — the normal state for a stock " +
+                    ? "signed and validated by Windows through a catalogue — the normal state for a stock " +
                       "operating-system binary, which carries no embedded certificate of its own"
-                    : $"signed and validated by Windows through an EMBEDDED certificate" +
+                    : $"signed and validated by Windows through an embedded certificate" +
                       (signer is null ? string.Empty : $", subject '{signer}'")),
             TrustENoSignature or CryptENoMatch or TrustESubjectFormUnknown or TrustEProviderUnknown =>
                 new Result(SignatureStatus.Unsigned, null,
-                    "NO signature — neither an embedded certificate nor a catalog entry"),
+                    "no signature — neither an embedded certificate nor a catalogue entry"),
             TrustEBadDigest => new Result(SignatureStatus.Untrusted, signer,
                 "the file's contents do not match its signature — the binary was modified after signing"),
             CertEExpired => new Result(SignatureStatus.Untrusted, signer, "the signing certificate has expired"),

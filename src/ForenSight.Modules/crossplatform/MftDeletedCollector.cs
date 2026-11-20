@@ -113,8 +113,8 @@ internal static class MftDeletedCollector
             return Array.Empty<Fact>();
         }
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"NTFS $MFT recovery: opening RAW volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
-            "Raw sector reads bypass the file API — they do NOT update any file's atime/mtime/ctime (" +
+            $"NTFS $MFT recovery: opening raw volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
+            "Raw sector reads bypass the file API — they do not update any file's atime/mtime/ctime (" +
             "no-timestamp-mutation is satisfied, not merely disclosed). No write is ever issued to the volume.");
 
         var facts = new List<Fact>();
@@ -171,8 +171,8 @@ internal static class MftDeletedCollector
             // Distinct from "not NTFS": we never got to look. Conflating the two would put a false
             // filesystem-type claim into the evidence record.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "NTFS $MFT recovery: sector 0 of the raw volume could not be READ (I/O error or the " +
-                "handle addresses nothing). The filesystem type is therefore UNKNOWN — this is not a " +
+                "NTFS $MFT recovery: sector 0 of the raw volume could not be read (I/O error or the " +
+                "handle addresses nothing). The filesystem type is therefore unknown — this is not a " +
                 "finding that the volume is non-NTFS. Empty result set; the trash tier is unaffected.");
             return;
         }
@@ -395,26 +395,26 @@ internal static class MftDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
         if (capTripped)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the walk STOPPED EARLY at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} fact(s) held " +
-                $"when it tripped (record cap {recordScanCap:N0}, fact cap {factCap:N0}). Every $MFT record after that point was NOT scanned, so deleted files " +
-                "recorded later in the table are absent from this result; this is incomplete coverage, not a finding that nothing else was deleted. " +
-                "The records already read were still hashed, resolved to paths and given a Content State (Gateway #24 §7.3 Q6).");
+                $"{Sub}: the walk stopped early at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} artefact(s) held " +
+                $"when it tripped (record cap {recordScanCap:N0}, artefact cap {factCap:N0}). Every $MFT record after that point was not scanned, so deleted files " +
+                "recorded later in the table are absent from this result. " +
+                "The records already read were hashed, resolved to paths and given a Content State.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: content HASHING — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
+            $"{Sub}: content hashing — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
             $"the MFT record itself (no extra read), {hashTally.NonResident:N0} read back off the platter " +
             $"through their cluster runs ({hashTally.PartiallyZeroed:N0} of those hold at least one whole all-zero cluster, " +
-            $"labelled 'partially zeroed (TRIM likely)' with the hash KEPT — the Content State line below gives the reason and the ceiling). " +
+            $"labelled 'partially zeroed (TRIM likely)' with the hash kept — the Content State line below gives the reason and the ceiling). " +
             $"{hashTally.Zeroed:N0} more were read back as all zero bytes (TRIM or wiped) " +
-            $"and deliberately given NO hash. NOT hashed: {hashTally.NoContent:N0} with no recoverable content " +
-            $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a SPARSE hole (the body " +
+            $"and given no hash. Not hashed: {hashTally.NoContent:N0} with no recoverable content " +
+            $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a sparse hole (the body " +
             $"cannot be reconstructed, so any digest would be of something that never existed on disk), " +
             $"{hashTally.OverCap:N0} larger than the {ContentHashCapBytes / (1024 * 1024)}MB cap, and " +
-            $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is emitted ONLY for the " +
-            "COMPLETE body: a partial digest matches nothing in any hashset and would read as a failed " +
+            $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is emitted only for the " +
+            "complete body: a partial digest matches nothing in any hashset and would read as a failed " +
             "lookup rather than as the absent measurement it is. These digests are what let the known-bad " +
-            "hashset and the Medium+ survival clause reach this artifact at all — before them, a deleted " +
-            "record had nothing any analyzer could match on.");
+            "hashset and the Medium+ survival clause reach this artefact at all — before them, a deleted " +
+            "record had nothing any analyser could match on.");
 
         // ponytail: the FactCap above is spent on PRE-scope records — a parent chain cannot be resolved
         // until the directory index is complete, so the scope can only be applied here, after the walk.
@@ -601,7 +601,7 @@ internal static class MftDeletedCollector
         $"{Sub}: bulk-read walk stats — {stats.RecordsScanned:N0} record slot(s) scanned, " +
         $"{stats.BytesRead:N0} byte(s) read across {stats.ChunkReadCount:N0} chunk read(s). " +
         $"Wall time split: read {stats.ReadElapsed.TotalSeconds:N2}s / parse (parallel) " +
-        $"{stats.ParseElapsed.TotalSeconds:N2}s / filter+fact-build (sequential) " +
+        $"{stats.ParseElapsed.TotalSeconds:N2}s / filter+artefact-build (sequential) " +
         $"{stats.FilterElapsed.TotalSeconds:N2}s / content-hash {stats.HashElapsed.TotalSeconds:N2}s " +
         $"(walk total {stats.TotalElapsed.TotalSeconds:N2}s). If read is small relative to the total, the " +
         "walk is CPU-bound, not I/O-bound — re-chunking the read further will not help.";
@@ -703,15 +703,10 @@ internal static class MftDeletedCollector
                     // examiner would have relied on. It now says what actually happens, and names the
                     // one thing that brings the row back.
                     fields[NoiseClassifier.NoiseReasonField] =
-                        "the operating system deleted this while maintaining itself, not a person. Its " +
-                        "content is still addressable — resident in the MFT record, or reachable through " +
-                        "its cluster runs — and this walk hashes it, so the known-bad hashset and YARA " +
-                        "reach it. BE CLEAR ABOUT WHAT HAPPENS NEXT: under CLAUDE.md §2a a stamped row is " +
-                        "REMOVED from both facts.json and report.html, not hidden behind a toggle. It " +
-                        "survives only if an analyzer scores a finding at Medium or above against its path " +
-                        "OR its content hash. An unallocated executable with no resolved path cannot be " +
-                        "told apart from a planted one by name alone — a hash match, an Authenticode or an " +
-                        "execution-artifact signal is what promotes it back.";
+                        "The operating system deleted this while maintaining itself. Its content is still " +
+                        "addressable and is hashed, so the known-bad hashset and YARA can reach it. The record is " +
+                        "removed from facts.json and report.html unless an analyser scores a finding at Medium or above " +
+                        "against its path or content hash.";
                     if (verdict is UserDeletionScope.Verdict.Hide) hideCount++; else dropAddressableCount++;
                 }
                 else if (verdict is UserDeletionScope.Verdict.Drop)
@@ -777,43 +772,23 @@ internal static class MftDeletedCollector
         {
             var unlocatedCount = unlocatedDrops.Values.Sum(g => g.Count);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {systemDeletions:N0} deleted record(s) were NOT reported as individual rows because " +
-                "they are the operating system deleting its own files — records resolving under \\Windows, " +
-                "\\Program Files, \\Program Files (x86), \\ProgramData or \\System Volume Information, " +
-                $"plus {unlocatedCount:N0} unlocated record(s) whose name is not a user document, script or " +
-                "archive type. This walk is running in USER-DELETED-ONLY mode, which reports what a PERSON " +
-                "deleted and not what Windows Update, the component store or an application removed while " +
-                "maintaining itself. The trade is stated plainly: a payload an intruder staged and deleted " +
-                "inside a system tree is NOT reported in this mode. Every folder a person created is still in " +
-                "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
-                "five named vendor trees, it does not keep only a blessed list. Re-run with " +
-                "--include-system-deletions to report every deleted record regardless of who deleted it. " +
-                $"The {unlocatedCount:N0} unlocated record(s) among these are NOT silently gone — they are " +
-                "counted and named in the dropped-record disclosure that follows, not emitted as rows.");
+                $"{Sub}: {systemDeletions:N0} deleted record(s) were not reported as individual rows: " +
+                "records under \\Windows, \\Program Files, \\Program Files (x86), \\ProgramData or \\System Volume Information, " +
+                $"plus {unlocatedCount:N0} unlocated record(s) whose name is not a user document, script or archive type. " +
+                "Only user-deleted records are reported in this mode. Folders a person created, including at the volume root, remain in scope. " +
+                "Re-run with --include-system-deletions to report every deleted record. " +
+                $"The {unlocatedCount:N0} unlocated record(s) are counted and named in the dropped-record entry that follows.");
         }
 
         if (hideCount + dropAddressableCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: a further {hideCount + dropAddressableCount:N0} record(s) were stamped as system " +
-                $"noise — {hideCount:N0} verdict=Hide (an unallocated executable/image/script with no " +
-                "resolved path, which cannot be told apart from a planted one by name alone) and " +
-                $"{dropAddressableCount:N0} verdict=Drop-but-addressable (an OS self-maintenance record whose " +
-                "content is still recoverable — resident in the MFT record, or reachable through its cluster " +
-                "runs). Both get the SAME treatment: they are still COLLECTED rather than discarded at " +
-                "collection, so they reach the analyzers at all. WHAT THE ANALYZERS CAN ACTUALLY DO WITH " +
-                "THEM IS NARROWER THAN 'COLLECTED' SUGGESTS, AND THE DIFFERENCE IS STATED HERE RATHER THAN " +
-                "LEFT TO BE ASSUMED: this collector hashes the content it can still reach (resident in the MFT " +
-                "record, or read back through unallocated cluster runs), so known-bad hash matching and YARA " +
-                "candidacy can select a stamped row that has a hash AND a resolved path. A hash is absent when " +
-                "the body was overwritten, all zero (TRIM or wiped), sparse, too large or unreadable, and a " +
-                "verdict=Hide row has no resolved path, so YARA candidacy cannot select it. Keyword, regex and " +
-                "PII matching over the text fields (a file NAME) always reaches them. What happens to a stamped " +
-                "row AFTER that is the report stage's call, and under the current policy (CLAUDE.md §2a) it is " +
-                "REMOVED from both facts.json and report.html unless a finding scored Medium or above names " +
-                "the same path; that rescue is keyed on path, so for verdict=Hide rows (no path) removal is " +
-                "unconditional in practice. The exact number " +
-                "removed, per sub-artifact, is disclosed separately by the 'System-noise drop' entry — read " +
-                "the two together, because this count is what was stamped, not what survived.");
+                $"{Sub}: a further {hideCount + dropAddressableCount:N0} record(s) were classified as system activity: " +
+                $"{hideCount:N0} unallocated executable, image or script record(s) with no resolved path, and " +
+                $"{dropAddressableCount:N0} operating-system record(s) whose content is still recoverable. " +
+                "Both are still collected and hashed where content is available, so hash matching and YARA can select a record with a hash and a resolved path. " +
+                "A record with no resolved path cannot be selected for YARA. " +
+                "Classified records are removed from facts.json and report.html unless a finding scored Medium or above names the same path. " +
+                "The final count is in the 'System-noise drop' entry.");
 
         if (unlocatedDrops.Count > 0)
         {
@@ -829,7 +804,7 @@ internal static class MftDeletedCollector
                     string.Join("; ", kv.Value.Names)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {totalDropped:N0} unlocated deleted record(s) were dropped (parent directory gone, name " +
-                "not a user document/script/archive type) and are NOT rows. By extension class: " +
+                "not a user document/script/archive type) and are not rows. By extension class: " +
                 $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} " +
                 $"(sums to {byExtClass.Sum(x => x.Count):N0}). An unlocated record's extension is the only signal it " +
                 $"carries. File names they stood for, grouped by lost parent record — {listed:N0} of {totalDropped:N0} " +
@@ -851,31 +826,31 @@ internal static class MftDeletedCollector
                     ? "Allocation read from the raw volume's $Bitmap (on a mounted volume it can lag clusters freed moments earlier). "
                     : "The volume's $Bitmap could not be read, so no record could be tested for overwrite" +
                       (allocation is null ? "" : $" ({allocation.Reason})") + ". ") +
-                $"{hashesSuppressed:N0} content hash(es) were REMOVED from overwritten records: the digest was of the " +
+                $"{hashesSuppressed:N0} content hash(es) were removed from overwritten records: the digest was of the " +
                 "bytes now occupying those clusters, another file's, and would have matched a hashset against the " +
-                $"deleted name. {stateCounts.GetValueOrDefault(ZeroedState):N0} further body(ies) read back as ALL ZERO bytes (SSD TRIM or a wipe) and " +
+                $"deleted name. {stateCounts.GetValueOrDefault(ZeroedState):N0} further body(ies) read back as all zero bytes (SSD TRIM or a wipe) and " +
                 "were never given a hash: a zero digest matches nothing useful and would collide across unrelated files. " +
                 $"{stateCounts.GetValueOrDefault(PartiallyZeroedState):N0} body(ies) are 'partially zeroed (TRIM likely)': at least one whole cluster read back as zero bytes, so the SSD likely TRIMmed part of the file; " +
-                "their hash is KEPT (a deleted executable can legitimately hold a whole zero cluster and known-bad matching must not lose it) " +
+                "their hash is kept (a deleted executable can legitimately hold a whole zero cluster and known-bad matching must not lose it) " +
                 "but a partial-TRIM digest will usually match no hashset, and a genuine file with a whole zero cluster (executables, databases, disk images) also lands here — a disclosed ceiling. " +
                 "'hashed from free clusters (unverified)' means the clusters were unallocated when read and the digest " +
-                "is of whatever they held then; it is NOT proof the body is the original file.");
+                "is of whatever they held then; it is not proof the body is the original file.");
 
         if (kept.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: path resolution of the {kept.Count:N0} collected record(s) — {resolvedViaMft:N0} resolved via the $MFT " +
                 $"directory index alone, {resolvedViaJournal:N0} resolved via $UsnJrnl (at least one directory level was named by " +
-                $"the change journal because its MFT record had been reused or was gone; path_source = \"MFT + $UsnJrnl\"), and " +
-                $"{parentGone + ancestryBroken:N0} still UNLOCATED: {parentGone:N0} because the parent record is not in the $MFT " +
+                $"the change journal since its MFT record had been reused or was gone; path_source = \"MFT + $UsnJrnl\"), and " +
+                $"{parentGone + ancestryBroken:N0} still unlocated: {parentGone:N0} since the parent record is not in the $MFT " +
                 $"directory index and the journal lookup could not supply a complete chain either (it may name the parent yet not reach the root)" + (journal is null ? " (no journal lookup was available this run)" : "") +
-                $", and {ancestryBroken:N0} because the parent is indexed but rejected (its record was reused for another " +
+                $", and {ancestryBroken:N0} since the parent is indexed but rejected (its record was reused for another " +
                 "folder) or a directory further up the chain could not be reached. A deleted parent at recorded sequence + 1 is " +
                 "accepted, since NTFS bumps the sequence when a record is freed; a journal level must match the exact " +
                 "(record, sequence) the child recorded. No partial path is ever emitted: naming a surviving ancestor alone would " +
                 "place the file somewhere it never was. Unlocated records still report file_name and parent_record. " +
                 (journal is not null
                     ? $"{deletedTimesFilled:N0} record(s) received a deleted_utc from a journal FILE_DELETE record, matched on the " +
-                      "record number, the sequence it had while alive (current sequence - 1, then the current sequence) AND the file name " +
+                      "record number, the sequence it had while alive (current sequence - 1, then the current sequence) and the file name " +
                       "(case-insensitive); the rest carry no deletion time from the journal, which is absent rather than guessed. " +
                       "Where a Recycle Bin $I record is paired, deleted_utc is the time the file was moved to the bin; otherwise it is the " +
                       "journal FILE_DELETE time, which for a $R body is when the bin was emptied. "

@@ -110,7 +110,7 @@ internal static class WindowsOsMetricsParsers
         "23" => "broadband (mobile)",
         "71" => "wireless (Wi-Fi)",
         null => null,
-        _ => $"unrecognized NameType {value} (not decoded rather than guessed)",
+        _ => $"unrecognised NameType {value} (not decoded rather than guessed)",
     };
 
     /// <summary>Parses `netsh wlan show profiles` rows: "    All User Profile     : MyNetwork".</summary>

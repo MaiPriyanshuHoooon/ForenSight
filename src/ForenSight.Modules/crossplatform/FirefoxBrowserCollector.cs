@@ -76,7 +76,7 @@ internal static class FirefoxBrowserCollector
                 }
                 BrowserHomes.StampUser(facts, factsBefore, user);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
+                    $"Browser timing: Firefox profile '{Path.GetFileName(profileDir)}' (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} artefact(s).");
             }
         }
 
@@ -242,7 +242,7 @@ internal static class FirefoxBrowserCollector
             {
                 facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
                     SqliteDeletedRecords.BuildUnexaminedDisclosureFields("Firefox", Path.GetFileName(profileDir),
-                        "'places.sqlite' could not be opened (see the footprint log for the acquisition failure)")));
+                        "'places.sqlite' could not be opened (see the Scan Activity Log for the acquisition failure)")));
             }
         }
 
@@ -378,13 +378,13 @@ internal static class FirefoxBrowserCollector
                     $"{domains.Count} distinct site(s) identified from {entryCount - unreadable} stored item(s) in " +
                     $"'{entriesDir}'; {unreadable} further item(s) carried no readable web address. " +
                     (sampled
-                        ? $"Examination STOPPED at {entryCap:N0} item(s) — this profile holds more, so every count " +
-                          "here is a SAMPLE, not a total. Entry files are named by hash, so the order they are read " +
+                        ? $"Examination stopped at {entryCap:N0} item(s) — this profile holds more, so every count " +
+                          "here is a sample, not a total. Entry files are named by hash, so the order they are read " +
                           "in is effectively random with respect to site: every site listed was really visited, but " +
-                          "a site's ABSENCE from this list proves nothing. " +
+                          "a site's absence from this list proves nothing. " +
                           (context.LabMode
                               ? "This is the Lab Mode limit."
-                              : $"This is the LIVE TRIAGE limit, set so an on-scene pass stays in minutes — walking " +
+                              : $"This is the live triage limit, set so an on-scene pass stays in minutes — walking " +
                                 $"{RowCap:N0} entries measured ~1.2 minutes per profile on a real host. Re-run with " +
                                 "--lab for the deeper walk.") + " "
                         : "") +
@@ -392,9 +392,9 @@ internal static class FirefoxBrowserCollector
                         ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond " +
                           "that were counted in the summary but not listed individually. "
                         : "") +
-                    "WHY THIS ARTIFACT MATTERS SEPARATELY FROM HISTORY: a cache entry is proof the content was " +
-                    "actually FETCHED, and it survives a history wipe — places.sqlite can be cleared while this " +
-                    "store sits untouched. Rows are aggregated per site rather than per entry, because one page " +
+                    "why this artefact matters separately from history: a cache entry is proof the content was " +
+                    "actually fetched, and it survives a history wipe — places.sqlite can be cleared while this " +
+                    "store sits untouched. Rows are aggregated per site rather than per entry, since one page " +
                     "view writes dozens of entries and reporting each would inflate one act into many. Document, " +
                     "image and media counts come from the web address alone, so an item served from an address " +
                     "with no file extension is not counted in them.",
@@ -777,7 +777,7 @@ internal static class FirefoxBrowserCollector
                     ["rowid"] = cell.RowIdKnown
                         ? cell.RowId.ToString()
                         : cell.RowId > 0
-                            ? $"{cell.RowId} (INFERRED — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
+                            ? $"{cell.RowId} (inferred — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
                             : "unknown — the freeblock header overwrote this record's rowid varint; deduped on content, not on rowid",
                 }));
         }

@@ -54,7 +54,7 @@ internal static class MftTimelineCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). $MFT is locked while Windows is running, so there is no " +
-                "standard-API fallback for a FULL timeline walk (unlike the bounded /1b artifacts, " +
+                "standard-API fallback for a full timeline walk (unlike the bounded bounded artefacts, " +
                 "this needs the whole table at once, not one resolvable path at a time).");
             return Array.Empty<Fact>();
         }
@@ -89,7 +89,7 @@ internal static class MftTimelineCollector
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"{Sub}: parsed the $MFT of this volume ({mft.FileRecords.Count:N0} allocated FILE records) via " +
-            "raw sector reads — no file was opened through the Windows file API, so no artifact's atime was " +
+            "raw sector reads — no file was opened through the Windows file API, so no artefact's atime was " +
             "touched. The parse is in-memory and ephemeral; nothing was written to the target or anywhere else.");
 
         // Entry -> record, so a record's parent chain can be walked to a full path. Before this the
@@ -214,54 +214,54 @@ internal static class MftTimelineCollector
         // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
         // (CLAUDE.md §2a: a rule that removes nothing must still be visible as having run).
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: W-SIDECAR suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
+            $"{Sub}: Database side-file rule suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
             "-journal (SQLite's own write-staging-file naming — the write, not the document). " +
-            $"W-VSCODE suppressed {vsCodeDropped:N0} record(s) under a \\.vscode\\extensions\\ path (the " +
+            $"VS Code extension rule suppressed {vsCodeDropped:N0} record(s) under a \\.vscode\\extensions\\ path (the " +
             "VS Code marketplace's own <publisher>.<id>-<semver> install directory convention; VS Code " +
             "installs extensions under the user profile, not AppData, so the installed-application-asset " +
-            $"rule above never reaches it). W-VENDORROOT suppressed {vendorRootDropped:N0} record(s) whose " +
+            $"rule above never reaches it). Vendor folder rule suppressed {vendorRootDropped:N0} record(s) whose " +
             "path's first component is Program Files, Program Files (x86) or ProgramData — Windows' own " +
-            "reserved vendor-payload roots. All three describe what the object IS or WHERE THE OS ITSELF " +
-            "PUTS IT, never a name denylist" +
+            "reserved vendor-payload roots. All three describe what the object is or where the OS itself " +
+            "puts it, never a name denylist" +
             (filterServicing
                 ? "."
-                : " — SKIPPED this run: --keep-servicing-artifacts is set, so all three counts above are 0 " +
-                  "by opt-out, not because nothing matched.") +
-            " Re-run with --keep-servicing-artifacts to report them.");
+                : " — skipped this run: --keep-servicing-artefacts is set, so all three counts above are 0 " +
+                  "by opt-out, not since nothing matched.") +
+            " Re-run with --keep-servicing-artefacts to report them.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: W-FFLOCAL stamped {ffLocalStamped:N0} record(s) under a Firefox LOCAL profile " +
+            $"{Sub}: Firefox Local profile rule classified {ffLocalStamped:N0} record(s) under a Firefox local profile " +
             "directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>, resolved per real user from " +
             "that user's own Roaming profiles.ini — a user with no profiles.ini contributes nothing, so " +
             "nothing is dropped for them). Classify-then-drop, not a hard exclude: AppData is " +
-            "suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin — the " +
+            "user-writable, so a Medium+ scored hit inside it still survives. The Roaming twin — the " +
             "user's actual browser data — is never touched by this rule." +
-            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: W-BROWSERINT stamped {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
+            $"{Sub}: Browser internal folder rule classified {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
             "subdirectory (safebrowsing, datareporting, crashpad, shader cache and similar) of a resolved " +
             "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly at " +
             "the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is never " +
             "touched by this rule." +
-            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: W-INSTALLROOT stamped {installRootStamped:N0} record(s) under an InstallLocation " +
+            $"{Sub}: Install folder rule classified {installRootStamped:N0} record(s) under an InstallLocation " +
             "Windows' own Uninstall registry keys record (HKLM + WOW6432Node + every readable user's HKCU). " +
-            "Classify-then-drop, not a hard exclude. GUARDED: a location that is a volume root, a bare " +
+            "Classify-then-drop, not a hard exclude. Guarded: a location that is a volume root, a bare " +
             "profile root, AppData/Roaming/Local/LocalLow themselves, or equals/is an ancestor of a user-" +
             "content root (Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) is rejected before it " +
-            "can ever become a marker — a malicious installer cannot claim one of those to hide behind." +
-            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+            "can ever become a marker — an installer cannot claim one of those." +
+            (filterServicing ? "" : " skipped this run: --keep-servicing-artefacts is set."));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: W-BULKCREATE collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +
-            $"created in ONE non-user-root folder with consecutive si_created_utc gaps of " +
+            $"{Sub}: Bulk file creation rule collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +
+            $"created in one non-user-root folder with consecutive si_created_utc gaps of " +
             $"{BulkCreateWindowSeconds}s or less — into {bulkCreateGroups:N0} summary row(s): an extraction, " +
-            "install or build, not that many separate acts. NEVER applied under a user-content root " +
+            "install or build, not that many separate acts. Never applied under a user-content root " +
             "(Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) — there, each file's own MACB " +
-            "timestamps ARE the evidence (a photo's original timestamps, a build tree's own order), so every " +
+            "timestamps are the evidence (a photo's original timestamps, a build tree's own order), so every " +
             "row in those trees stays one-per-file regardless of how many land in one window. Nothing is " +
             "discarded: each summary row carries the folder, the count, the time span, the record_number " +
             "range and every file name.");
@@ -272,11 +272,11 @@ internal static class MftTimelineCollector
 
         if (facts.Count >= FactCap)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {FactCap:N0}-record cap — the timeline was TRUNCATED. This volume carries " +
+                $"{Sub}: hit the {FactCap:N0}-record cap — the timeline was truncated. This volume carries " +
                 $"{mft.FileRecords.Count:N0} allocated FILE records in total.");
         if (unresolvedPaths > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {unresolvedPaths:N0} of {facts.Count:N0} entries carry NO resolved path — their " +
+                $"{Sub}: {unresolvedPaths:N0} of {facts.Count:N0} entries carry no resolved path — their " +
                 "parent chain does not reach the volume root (an unallocated or unreachable parent " +
                 "directory, or a chain longer/more cyclic than the walk's bound). Those entries still " +
                 "report file_name and parent_record_number; they are not omitted, only unlocated.");

@@ -37,7 +37,7 @@ internal static class EncryptionFileTriage
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Encryption/FDE file-triage enabled: the EFS/attribute bit is read from directory " +
             "metadata already in hand (no body read); the archive-encryption bit and Shannon-entropy " +
-            "container heuristic open ONLY the walk's unclassified residue files that pass the size gate " +
+            "container heuristic open only the walk's unclassified residue files that pass the size gate " +
             $"(≥ {thresholds.MinSizeBytes:N0} bytes), for a bounded {SampleBytes}-byte first-block read. " +
             "Each such promoted read is logged below; this carries the same atime posture already " +
             "disclosed for the File Category Stage-2 signature reads.");

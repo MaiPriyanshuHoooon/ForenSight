@@ -86,8 +86,8 @@ internal static class UserAssistCollector
 
         if (!resolvedAnyHive && userDirs.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: TRIPWIRE — {userDirs.Count} user profile(s) enumerated but NOT ONE NTUSER.DAT resolved " +
-                "— this indicates a broken read path, not a legitimately-empty result.");
+                $"{Sub}: tripwire — {userDirs.Count} user profile(s) enumerated but not one NTUSER.DAT resolved " +
+                "— this shows a broken read path, not a legitimately-empty result.");
 
         return facts;
     }
@@ -116,9 +116,9 @@ internal static class UserAssistCollector
         }
         else
         {
-            formatNote = $"payload length was {raw?.Length ?? 0} byte(s), not the recognized 72-byte Win7+ shape " +
+            formatNote = $"payload length was {raw?.Length ?? 0} byte(s), not the recognised 72-byte Win7+ shape " +
                           "(the 16-byte XP layout is a different field arrangement this collector does not attempt) " +
-                          "— FAILED CLOSED: no counts decoded, name only.";
+                          "— failed closed: no counts decoded, name only.";
         }
 
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>

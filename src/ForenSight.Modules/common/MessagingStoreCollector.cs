@@ -45,11 +45,11 @@ internal static class MessagingStoreCollector
             "Local databases present; readability varies by client version."),
 
         new("Discord", "Library/Application Support/discord", HostOs.MacOS, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does NOT read."),
+            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
         new("Discord", ".config/discord", HostOs.Linux, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does NOT read."),
+            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
         new("Discord", "AppData/Roaming/discord", HostOs.Windows, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does NOT read."),
+            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
 
         new("Session", "Library/Application Support/Session", HostOs.MacOS, "sql/db.sqlite", true,
             "SQLCipher-encrypted, same shape as Signal. Content recovery is a Lab-Mode task requiring the key."),
@@ -120,14 +120,14 @@ internal static class MessagingStoreCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, facts.Count == 0
             ? $"{SubArtifact}: no messaging-client data directory was found for this host. That is 'no client data " +
-              "present', NOT 'no messaging took place' — a web client, a phone, or a client whose data was removed all " +
+              "present', not 'no messaging took place' — a web client, a phone, or a client whose data was removed all " +
               "leave nothing at these paths."
-            : $"{SubArtifact}: inventoried {facts.Count} messaging client data director(ies). Store SIZE and " +
-              "TIMESTAMPS only — NO message body was read and no database was opened. " +
+            : $"{SubArtifact}: inventoried {facts.Count} messaging client data director(ies). Store size and " +
+              "timestamps only — no message body was read and no database was opened. " +
               $"{secretsSkipped} key/token-bearing file(s) (Signal/Session config.json, Telegram key_datas, Discord " +
-              "LevelDB session store) were RECOGNISED AND DELIBERATELY NOT READ: this module reports what exists, " +
+              "LevelDB session store) were recognised and not read: this module reports what exists, " +
               "never the material needed to decrypt it or impersonate the account. Where a store is marked encrypted " +
-              "at rest, its content is NOT recoverable from this scan and needs a Lab-Mode pass with the key.");
+              "at rest, its content is not recoverable from this scan and needs a Lab-Mode pass with the key.");
 
         return facts;
     }
@@ -170,7 +170,7 @@ internal static class MessagingStoreCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubArtifact}: '{path}' could not be fully sized — {ex.GetType().Name}: {ex.Message}. The reported size is a LOWER BOUND.");
+                $"{SubArtifact}: '{path}' could not be fully sized — {ex.GetType().Name}: {ex.Message}. The reported size is a lower bound.");
         }
 
         return (total, newest == DateTime.MinValue ? null : newest.ToString("O"));

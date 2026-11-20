@@ -148,11 +148,11 @@ internal static class FileHashProvider
         if (inertSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"File Hash: {inertSkipped:N0} candidate(s) were NOT hashed — their extension claims a flat, " +
-                "non-container format (plain text, .xml/.ini/.csv/.log/.mum/.cat, or a raster image) AND a 32-byte " +
+                "non-container format (plain text, .xml/.ini/.csv/.log/.mum/.cat, or a raster image) and a 32-byte " +
                 "header read confirmed it. Nothing executable, no archive/Office/PDF/LNK container and no .tmp is " +
                 "ever eligible for this skip; a file whose header could not be read is hashed, not skipped. Those " +
                 $"{inertSkipped:N0} file(s) were therefore never matched against any hashset — their absence from " +
-                "the hash results is NOT a clearance.");
+                "the hash results is not a clearance.");
 
         if (mismatches > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
