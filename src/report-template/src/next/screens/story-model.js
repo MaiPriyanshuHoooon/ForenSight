@@ -184,7 +184,7 @@ export function buildModel(facts, ref, rng = null) {
   const firstUse = findFirstUse(facts), anch = anchorCounts(localDayCounts(act, off), firstUse, off), counts = scopeCounts(anch.counts, rng), pre = anch.pre;
   const chapters = buildChapters(counts), blocks = foldBlocks(chapters);
   const appRows = facts.filter((f) => f.SubArtifact === "App Usage" && f.ModuleId === "macos.artifacts");
-  const findings = buildStory(facts), dated = findings.filter((f) => f.t0 != null).map((f) => ({ t: f.t0, day: localKey(f.t0), kind: "Finding", name: f.line, src: f.rule ?? "Correlated finding", score: SCORE.Finding, f })).filter((d) => inRange(d.day, rng));
+  const findings = buildStory(facts), dated = findings.filter((f) => f.t0 != null).map((f) => ({ t: f.t0, day: localKey(f.t0), kind: "Finding", name: f.line, src: "Correlated finding", score: SCORE.Finding, f })).filter((d) => inRange(d.day, rng));
   const raw = [...collectActs(facts), ...firstUses(appRows)].filter((x) => inRange(x.day, rng)), all = aggregate([...raw, ...dated]);
   const web = new Map(), sea = new Map(), bump = (m, t) => { if (t != null) { const k = localKey(t); m.set(k, (m.get(k) ?? 0) + 1); } };
   for (const f of facts) { if (f.SubArtifact === "Browsing History") bump(web, ms(f.Fields?.visit_time_utc)); else if (f.SubArtifact === "Search Terms") bump(sea, ms(f.Fields?.searched_at_utc)); }

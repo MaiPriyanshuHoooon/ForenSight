@@ -196,7 +196,7 @@ const JSON_LISTS = {
   occurrences: (x) => x.snippet != null && [x.at, x.field, x.page && "p." + x.page, x.snippet].filter(Boolean).join(" · "),
   sourceHits: (x) => x.src != null && [x.src, x.sev, x.conf, x.at, x.field, x.snippet].filter(Boolean).join(" · "),
   steps: (x) => x.step && [x.step, fmtInstant(x.act_utc), x.item, x.account].filter(Boolean).join(" · "),
-  rules: (x) => x.rule_id && `${x.rule_id} ${x.name ?? ""}: ${x.status ?? ""}${x.found ? ` (${x.found} found)` : ""}`,
+  rules: (x) => x.rule_id && `${x.name ?? ""}: ${x.status ?? ""}${x.found ? ` (${x.found} found)` : ""}`,
 };
 
 function jsonList(line, value) {

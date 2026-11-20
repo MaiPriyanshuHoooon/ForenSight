@@ -13,6 +13,7 @@ import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/cont
 let cur = null;
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
 const LONG = 160;
+const HIDDEN = new Set(["finding_refs", "rule_id", "rule_source"]); // internal ids stay in the data, not on screen
 
 export function closeRecord(instant) {
   if (!cur) return;
@@ -81,7 +82,7 @@ export function openRecord(app, fact, opts = {}) {
   sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Press Esc to close")]));
 
   function show(f) {
-    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && k !== "finding_refs" && !PREVIEW_KEY.test(k));
+    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !HIDDEN.has(k) && !PREVIEW_KEY.test(k));
     const preview = previewEl(F, { sheet: true }); // inline image, else the thumbs/ file; removed if it will not load
     const pvNote = () => ({ title: typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f)), note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
     if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, pvNote())); }

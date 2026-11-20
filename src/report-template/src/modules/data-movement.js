@@ -29,7 +29,7 @@ export function buildFlow(facts) {
   const archBy = {}; arch.forEach((a) => { archBy[a.folder] = (archBy[a.folder] ?? 0) + 1; });
   const cloud = facts.filter((f) => f.SubArtifact === "Cloud-Sync" && f.Fields?.record_type === "installed item").map((f) => f.Fields);
   const cov = facts.find((f) => f.SubArtifact === "Correlation Coverage" && f.ModuleId === "analyzers.correlation");
-  const rules = parseRules(cov).filter((r) => /USBOUT|USBRUN|ARCHIVESTAGE/.test(r.rule_id ?? "")).map((r) => `${r.rule_id}: ${String(r.status ?? "").split(";")[0]}`);
+  const rules = parseRules(cov).filter((r) => /USBOUT|USBRUN|ARCHIVESTAGE/.test(r.rule_id ?? "")).map((r) => `${r.name ?? "Check"}: ${String(r.status ?? "").split(";")[0]}`);
   return { sources: [...src.values()], arch, archBy, exits: exitList, onedrive: links.filter((l) => /[\\/](OneDrive|Dropbox|Google Drive|iCloud Drive|CloudStorage)[\\/]/i.test(l.t)).length, cloud, usb, rules, total: links.length };
 }
 
