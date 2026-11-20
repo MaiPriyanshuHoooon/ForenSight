@@ -183,7 +183,7 @@ $"not uid 0, not within /etc/login.defs UID_MIN..UID_MAX ({range.Value.UidMin}..
                 var kept = groups.Where(f => IsHumanGroup(f.Fields, range.Value)).ToList();
                 if (kept.Count < groups.Count)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entrie(s) were not reported as system or service groups: " +
+                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entries were not reported as system or service groups: " +
 $"no members and outside /etc/login.defs GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
                 facts.AddRange(kept);
             }

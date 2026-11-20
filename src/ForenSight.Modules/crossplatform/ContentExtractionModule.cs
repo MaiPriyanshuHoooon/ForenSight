@@ -820,7 +820,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "Vendor folder rule and dropped non-rescuably, so the walk was reading, OCR-ing and hashing files " +
                 "whose rows are deleted before the report is written. Measured on the real host that " +
                 "justified this: 7,586 OCR spawns produced 91 surviving image rows, and 81.2% of those " +
-                "spawns were outside the user's own folders. Deliberately not skipped: /usr/local and /opt " +
+                "spawns were outside the user's own folders. Not skipped: /usr/local and /opt " +
                 "on Linux, where locally installed software is exactly where a planted binary blends in; " +
                 "and every user profile on every OS. A tree the operator names directly with --target is " +
                 "always walked, so pointing --target at one of these turns this off for that run.");

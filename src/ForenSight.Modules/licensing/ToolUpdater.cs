@@ -87,7 +87,7 @@ public static class ToolUpdater
         if (Directory.Exists(versionDir))
             return Refuse($"REFUSED: version {manifest.BundleVersion} is already installed at " +
                           $"{versionDir}. An update writes a NEW directory and never overwrites one — " +
-                          "remove that folder deliberately if you mean to reinstall.");
+                          "remove that folder first to reinstall.");
 
         lines.Add($"Bundle    : {Path.GetFileName(bundlePath)}");
         lines.Add($"Version   : {manifest.BundleVersion}  ({manifest.Rid}, built {manifest.CreatedUtc:u})");
@@ -229,7 +229,7 @@ public static class ToolUpdater
                   $"`triage update rollback --to {current}` points back at it. Nothing was deleted, " +
                   "downloaded or reconstructed.");
         lines.Add("Note      : this rolled back the CODE only. sidecar/ data (malware hashes, YARA rules, " +
-                  "NSRL) is shared by every version and is deliberately left current; the footprint log of " +
+                  "NSRL) is shared by every version and is left current; the footprint log of " +
                   "each scan records exactly which data files it read.");
         return new UpdateOutcome(true, lines);
     }

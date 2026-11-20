@@ -98,13 +98,13 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
 
         if (scaffoldSuppressed > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer entrie(s) were not reported. Each is a bind-mount destination named in the container's own OCI spec " +
+                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer {(scaffoldSuppressed == 1 ? "entry was" : "entries were")} not reported. Each is a bind-mount destination named in the container's own OCI spec " +
 "(overlay-containers/<id>/userdata/config.json, mounts[].destination: typically /etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc and volume mounts) or a parent directory of one. " +
 "A write to a bind-mounted path goes to the mounted file or device, not this layer. A container with no readable config.json has nothing excluded by this rule.");
 
         if (suppressedImageBaseline > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubImageBaseline}: {suppressedImageBaseline:N0} entrie(s) across layer(s) {string.Join(", ", imageBaselineLayerIds)} were not reported as '{SubImageBaseline}' artefacts. " +
+                $"{SubImageBaseline}: {suppressedImageBaseline:N0} {(suppressedImageBaseline == 1 ? "entry" : "entries")} across the layers {string.Join(", ", imageBaselineLayerIds)} {(suppressedImageBaseline == 1 ? "was" : "were")} not reported as '{SubImageBaseline}' artefacts. " +
 "The kernel mounts an overlayfs lower (image) layer read-only to the running container, so it holds the vendor's own file tree. " +
 "The same test removes these entries from hashing (see 'File Hash' below).");
 
@@ -119,7 +119,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         // above, now reused here rather than a new one invented. A further 60 (here + volumes) were
         // empty files, whose hash is the fixed empty-file constant and can never match a known-bad set.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entrie(s) and {fileHashSkippedEmpty:N0} empty file(s) (0 bytes) were excluded from hashing at collection and are not in facts.json. " +
+            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entries and {fileHashSkippedEmpty:N0} empty file(s) (0 bytes) were excluded from hashing at collection and are not in facts.json. " +
 "The lower-layer test is the one 'Podman Image Baseline' applies: the entry sits in a read-only image layer. " +
 "A known-bad match inside a base image layer therefore does not surface in this pass; check the base image against its published digest if that is in scope. " +
 "Files in the container's writable upper layer or in a mounted volume are hashed and reported at any size.");

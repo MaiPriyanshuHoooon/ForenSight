@@ -407,7 +407,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
                 }
             }
-            timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} facts, longest first per {ChunkFacts:N0}-fact chunk");
+            timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} artefacts, longest first per {ChunkFacts:N0}-artefact chunk");
             phase.Restart();
 
             for (var factIndex = 0; factIndex < facts.Count; factIndex++)

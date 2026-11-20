@@ -2089,7 +2089,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             + "incarnation than the reference asks for (the file reference's 16-bit sequence number does "
             + "not match the record's). This index resolves parents without checking that sequence, so "
             + "each one is a path built from a reused directory record. It is reported and not yet fixed, "
-            + "deliberately: unlike $UsnJrnl — a historical log whose parents are routinely gone, where "
+            + "on purpose: unlike $UsnJrnl — a historical log whose parents are routinely gone, where "
             + "the check is now enforced — this index is a current-state snapshot of live files, where a "
             + "stale parent should be vanishingly rare. A non-zero count here is the signal that the "
             + "sequence check has to widen to every artefact this index feeds (File Activity Timeline, "
