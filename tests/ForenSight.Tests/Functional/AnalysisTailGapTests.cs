@@ -179,7 +179,7 @@ public sealed class AnalysisTailGapTests
             new FactsCollector(Candidates(1)), new IAnalyzerModule[] { analyzer }, target.Path, output.Path, labMode: true,
             new ProgressBroadcaster(), fp, CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
         Assert.True(analyzer.Analyzed);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("could not pre-start") && e.Detail.Contains("InvalidOperationException") && e.Detail.Contains("during analysis instead"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("could not start its early work") && e.Detail.Contains("InvalidOperationException") && e.Detail.Contains("during analysis instead"));
         Assert.NotNull(result);
     }
 

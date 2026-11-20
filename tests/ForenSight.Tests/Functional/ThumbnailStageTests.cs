@@ -237,7 +237,7 @@ public sealed class ThumbnailStageTests : IDisposable
             // real scan rather than either never engaging or blocking everything from the start.
             Assert.True(withThumbnail > 0, "expected at least the first fact to get a thumbnail before the tiny budget was reached");
             Assert.True(withoutThumbnail > 0, "expected the budget to actually cut off later facts — every fact got a thumbnail, so the budget never engaged");
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("embedded-thumbnail budget"));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("total preview limit"));
         }
         finally
         {

@@ -341,7 +341,7 @@ public sealed class BrowserDeletedHistoryRecoveryTests
         Assert.NotNull(row.Fields["url_resolution"]);
         // The substance under test is that the row says the address was matched in, not recovered —
         // the internal join key is no longer echoed into the report.
-        Assert.Contains("NOT recovered with the record itself", row.Fields["url_resolution"]!);
+        Assert.Contains("not recovered with the record itself", row.Fields["url_resolution"]!);
         Assert.Contains("Treat it as uncertain", row.Fields["url_resolution"]!);
     }
 

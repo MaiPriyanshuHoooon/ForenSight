@@ -62,8 +62,8 @@ public sealed class ScratchRootTests
         Assert.Equal(root, seer.Seen);
         Assert.False(Directory.Exists(root), "scratch root survived a successful run");
         Assert.True(File.Exists(Path.Combine(output, "report.html")));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Scratch root = ", StringComparison.Ordinal));
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("FAILED to delete this run's scratch root", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Scratch folder: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Unable to delete the scratch folder", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class ScratchRootTests
         }
 
         Assert.True(Directory.Exists(root));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("FAILED to delete this run's scratch root", StringComparison.Ordinal)
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Unable to delete the scratch folder", StringComparison.Ordinal)
                                                   && e.Detail.Contains(root, StringComparison.Ordinal));
     }
 

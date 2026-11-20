@@ -71,7 +71,7 @@ public sealed class ScanRunnerFactsOutputTests
         Assert.Equal(onDisk, old.Sha256);
         Assert.Equal(newBytes.LongLength, old.Bytes);
         Assert.Equal(newBytes.LongLength, old.BytesByGroup.Values.Sum());
-        Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("computed in-stream", StringComparison.Ordinal));
+        Assert.Contains(result.FootprintEntries, e => e.Detail.Contains("computed while writing", StringComparison.Ordinal));
         Assert.Contains(result.FootprintEntries, e => e.Detail.StartsWith("facts.json write (", StringComparison.Ordinal));
     }
 

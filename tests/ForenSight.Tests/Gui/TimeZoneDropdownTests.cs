@@ -60,7 +60,7 @@ public sealed class TimeZoneDropdownTests
             var window = new Window { Content = view, Width = 900, Height = 200 };
             window.Show();
             Pump();
-            var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open output folder");
+            var open = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Open Output Folder");
             // The buttons live in the Saved-to card inside the scroller; scrolling must bring them on screen.
             open.BringIntoView();
             Pump();

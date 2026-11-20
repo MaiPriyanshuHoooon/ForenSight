@@ -187,7 +187,7 @@ public sealed class UpdateBundleTests
 
         Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "0.0.0"), "--medium", medium));
         var state = ToolMedium.VersionPointerState("1.0.0", ToolMedium.CurrentVersion(medium));
-        Assert.Contains("MISMATCH", state, StringComparison.Ordinal);
+        Assert.Contains("Mismatch", state, StringComparison.Ordinal);
         Assert.Contains("1.1.0", state, StringComparison.Ordinal);
         Assert.Contains("1.0.0", state, StringComparison.Ordinal);
     }

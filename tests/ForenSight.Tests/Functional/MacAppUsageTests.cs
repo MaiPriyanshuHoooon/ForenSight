@@ -298,6 +298,6 @@ public sealed class MacAppUsageTests
     {
         var log = new FootprintLog();
         await Analyze(new List<Fact>(), log);
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("Off-hours activity: NOT assessed"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("Off-hours activity: not assessed"));
     }
 }

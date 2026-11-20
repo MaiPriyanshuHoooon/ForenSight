@@ -264,7 +264,7 @@ public sealed class PhoneIndicatorTests
         var names = kept.Where(k => k.SubArtifact == "Process Activity").Select(k => k.Fields["process_name"]!).OrderBy(x => x, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { "Foo", "Mappit", "badproc", "quietd" }, names);   // daemonx dropped; badproc kept by its hit
         Assert.Contains(kept, k => k.SubArtifact == PhoneIndicators.HitSubArtifact && k.Severity == Severity.High);
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("kept by the process-name key"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("matched by process name"));
     }
 
     [Fact]

@@ -47,7 +47,7 @@ public class FootprintBudgetTests
         Assert.Equal(3, ocr.Count);
         Assert.Equal(corpus[0], ocr[0]);                       // first occurrence, verbatim
         Assert.Equal(corpus[^1], ocr[^1]);                     // last occurrence, verbatim
-        Assert.Contains("for 10,000 occurrence(s)", ocr[1].Detail);
+        Assert.Contains("for 10,000 occurrences", ocr[1].Detail);
         Assert.Contains("OCR (tesseract): spawned", ocr[1].Detail);
         // The aggregate must say where the other 9,998 are, not merely that they exist.
         Assert.Contains("footprint.json", ocr[1].Detail);
