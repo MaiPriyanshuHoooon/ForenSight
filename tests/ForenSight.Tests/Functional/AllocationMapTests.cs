@@ -51,7 +51,7 @@ public sealed class AllocationMapTests
         var map = AllocationMap.Read(fs, fs.Length);
 
         Assert.False(map.Recognised);
-        Assert.Contains("NO free clusters", map.Reason);
+        Assert.Contains("no free clusters", map.Reason);
         Assert.Empty(map.Extents);
     }
 

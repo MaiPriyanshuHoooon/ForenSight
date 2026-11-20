@@ -40,7 +40,7 @@ internal static class FirefoxBrowserInternalsScope
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"W-BROWSERINT: could not enumerate '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
+                $"Browser internal folder rule: could not enumerate '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
                 "nothing this run rather than guessing at which users exist.");
             return Array.Empty<string>();
         }

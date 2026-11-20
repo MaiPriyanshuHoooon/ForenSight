@@ -19,7 +19,7 @@ public static class ScanTemplateCatalogSource
     {
         var assembly = typeof(ScanTemplateCatalogSource).Assembly;
         using var stream = assembly.GetManifestResourceStream(EmbeddedResourceName)
-            ?? throw new InvalidOperationException($"Embedded catalog '{EmbeddedResourceName}' not found.");
+            ?? throw new InvalidOperationException($"Embedded catalogue '{EmbeddedResourceName}' not found.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

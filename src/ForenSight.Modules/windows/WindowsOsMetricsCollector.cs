@@ -60,10 +60,10 @@ internal static class WindowsOsMetricsCollector
 
         if (software is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "OS Artifacts: the SOFTWARE hive could not be read (see the disclosure above) — installed " +
+                "OS Artefacts: the SOFTWARE hive could not be read (see the disclosure above) — installed " +
                 "applications, user accounts, last-logged-on user, OS install info and saved networks are " +
-                "ALL unavailable this run. Empty is a read failure here, NOT a finding about the target. " +
-                "The usual cause on a LIVE Windows host is running unprivileged: Windows holds SOFTWARE and " +
+                "all unavailable this run. Empty is a read failure here, not a finding about the target. " +
+                "The usual cause on a live Windows host is running unprivileged: Windows holds SOFTWARE and " +
                 "SYSTEM exclusively open, so the only way in is the raw-volume route, and that needs " +
                 "Administrator. Re-run elevated.");
 
@@ -111,8 +111,8 @@ internal static class WindowsOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Installed Applications: read from the Uninstall registry keys (HKLM 64-bit + WOW6432Node " +
-            $"32-bit + each user's NTUSER.DAT), NEVER from WMI Win32_Product — that class triggers an MSI " +
-            $"reconfiguration, i.e. a WRITE on the seized machine. {noDisplayName} Uninstall key(s) carrying " +
+            $"32-bit + each user's NTUSER.DAT), never from WMI Win32_Product — that class triggers an MSI " +
+            $"reconfiguration, i.e. a write on the seized machine. {noDisplayName} Uninstall key(s) carrying " +
             "no DisplayName were skipped: those are overwhelmingly OS patches/components, not user-installed " +
             "applications. Machine-wide entries are visible even for apps installed by a user who has never " +
             "logged on during this scan; per-user entries depend on that user's NTUSER.DAT being readable.");
@@ -207,9 +207,9 @@ internal static class WindowsOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "User Accounts: enumerated from the SOFTWARE hive's ProfileList key — every account that has a " +
-            "profile ON THIS MACHINE. Ceiling, disclosed rather than implied: an account that exists in SAM " +
-            "but has NEVER logged on has no ProfileList entry and does NOT appear here, and SAM's own " +
-            "per-account V/F binary blobs (password-last-set, logon count, account flags) are NOT decoded in " +
+            "profile on this machine. Ceiling, disclosed rather than implied: an account that exists in SAM " +
+            "but has never logged on has no ProfileList entry and does not appear here, and SAM's own " +
+            "per-account V/F binary blobs (password-last-set, logon count, account flags) are not decoded in " +
             "this build. 'profile_hive_last_write_utc' is NTUSER.DAT's mtime — a last-logoff PROXY, not a " +
             "logon record.");
         return facts;
@@ -223,9 +223,9 @@ internal static class WindowsOsMetricsCollector
             return Array.Empty<Fact>();
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Recently Logged-On Users: the LogonUI key records only the SINGLE most recent interactive " +
+            "Recently Logged-On Users: the LogonUI key records only the single most recent interactive " +
             "logon, not a session history — a full logon history needs the Security event log (EVTX), which " +
-            "this module does not parse. Per-profile last-use proxies are on the User Accounts facts.");
+            "this module does not parse. Per-profile last-use proxies are on the User Accounts artefacts.");
 
         return new List<Fact>
         {
@@ -260,8 +260,8 @@ internal static class WindowsOsMetricsCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "OS Install Info: read from the SOFTWARE hive's CurrentVersion key and the SYSTEM hive's " +
             "TimeZoneInformation/ComputerName keys. 'install_date_utc' is the CurrentVersion InstallDate " +
-            "value (Unix epoch) — Windows REWRITES it on a major feature upgrade, so it dates the current " +
-            "build's install, NOT necessarily the machine's first install.");
+            "value (Unix epoch) — Windows rewrites it on a major feature upgrade, so it dates the current " +
+            "build's install, not necessarily the machine's first install.");
 
         return new List<Fact>
         {
@@ -319,13 +319,13 @@ internal static class WindowsOsMetricsCollector
             live is not null
                 ? @"Hardware Footprint: firmware/SMBIOS values read from the LIVE registry key HKLM\SYSTEM\" +
                   @"CurrentControlSet\Control\SystemInformation (read-only open, no WMI provider host spawned, " +
-                  "Win32_Product never touched). The live route is used because the kernel publishes these at " +
-                  "boot and does NOT flush them to the on-disk SYSTEM hive — reading the hive copy returns " +
+                  "Win32_Product never touched). The live route is used since the kernel publishes these at " +
+                  "boot and does not flush them to the on-disk SYSTEM hive — reading the hive copy returns " +
                   "blanks on a machine that plainly has a BIOS."
                 : @"Hardware Footprint: the live registry key HKLM\SYSTEM\CurrentControlSet\Control\" +
                   "SystemInformation could not be opened, so these values fall back to the on-disk SYSTEM " +
-                  "hive, which typically does NOT carry them — blank firmware fields here mean 'not " +
-                  "retrievable this run', NOT 'this machine reports no BIOS'.");
+                  "hive, which typically does not carry them — blank firmware fields here mean 'not " +
+                  "retrievable this run', not 'this machine reports no BIOS'.");
 
         return new List<Fact>
         {
@@ -347,7 +347,7 @@ internal static class WindowsOsMetricsCollector
                     ["source"] = live is not null
                         ? @"live HKLM\SYSTEM\CurrentControlSet\Control\SystemInformation (read-only)"
                         : @"on-disk SYSTEM hive (live key unavailable)",
-                    ["ceiling"] = "SMBIOS system UUID and chassis serial are NOT read: the only routes are WMI " +
+                    ["ceiling"] = "SMBIOS system UUID and chassis serial are not read: the only routes are WMI " +
                                   "Win32_ComputerSystemProduct (a provider-host spawn) or a raw SMBIOS table " +
                                   "read, neither of which this collector does. MachineGuid is a " +
                                   "Windows-install identifier, not a hardware serial — it changes on reinstall.",
@@ -381,9 +381,9 @@ internal static class WindowsOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Mapped Network Drives: read from each user's NTUSER.DAT 'Network' key — these are the " +
-            "PERSISTENT (reconnect-at-logon) mappings recorded on disk. A drive mapped for the current " +
+            "persistent (reconnect-at-logon) mappings recorded on disk. A drive mapped for the current " +
             "session only, or a UNC path used without mapping a letter, leaves no entry here and is not " +
-            "reported. Currently-mounted network sessions are live state, not an on-disk artifact.");
+            "reported. Currently-mounted network sessions are live state, not an on-disk artefact.");
         return facts;
     }
 
@@ -427,15 +427,15 @@ internal static class WindowsOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Saved Wi-Fi Networks: the NetworkList profile keys are the OS's list of networks this machine " +
-            "has CONNECTED TO, wired as well as wireless (see 'network_type') — read straight off the " +
+            "has connected to, wired as well as wireless (see 'network_type') — read straight off the " +
             "SOFTWARE hive, no scan requested and no radio touched. Windows records DateCreated/" +
-            "DateLastConnected as SYSTEMTIME in the machine's LOCAL time. BOTH spellings are reported: " +
+            "DateLastConnected as SYSTEMTIME in the machine's local time. Both spellings are reported: " +
             "'*_local' is exactly as recorded and remains the authoritative reading, and '*_utc' is that " +
-            "same value converted using the machine's OWN time-zone bias" +
+            "same value converted using the machine's own time-zone bias" +
             (biasMinutes is null
-                ? " — except the bias could not be read on this host, so the UTC columns are EMPTY and only the local ones are present."
-                : $" of {biasMinutes} minute(s), so the report can sort these rows against other artifacts and " +
-                  "re-render them in the examiner's zone. That conversion uses the CURRENT bias: an event " +
+                ? " — except the bias could not be read on this host, so the UTC columns are empty and only the local ones are present."
+                : $" of {biasMinutes} minute(s), so the report can sort these rows against other artefacts and " +
+                  "re-render them in the examiner's zone. That conversion uses the current bias: an event " +
                   "recorded under the opposite DST state converts one hour out, and a machine whose time zone " +
                   "changed after the event converts by the wrong offset entirely. Where the two disagree, the " +
                   "local column is the record."));
@@ -459,7 +459,7 @@ internal static class WindowsOsMetricsCollector
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
                 "Saved Wi-Fi Passwords: skipped — the cleartext key is DPAPI-sealed and only 'netsh wlan show " +
                 "profile ... key=clear' running as Administrator can unseal it. Not attempted, so the absence " +
-                "of this sub-artifact says nothing about whether saved keys exist.");
+                "of this artefact type says nothing about whether saved keys exist.");
             return keys;
         }
 
@@ -467,7 +467,7 @@ internal static class WindowsOsMetricsCollector
         if (!File.Exists(netsh))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi Passwords: netsh.exe not found at the trusted System32 path — skipped (no PATH/CWD fallback).");
+                "Saved Wi-Fi Passwords: netsh.exe not found at the trusted System32 path — skipped (no path/CWD fallback).");
             return keys;
         }
 
@@ -477,7 +477,7 @@ internal static class WindowsOsMetricsCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Saved Wi-Fi Passwords: 'netsh wlan show profiles' exited {listExit} (no Wi-Fi adapter, adapter " +
-                "disabled, or the WLAN AutoConfig service isn't running) — surface degraded/unknown, NOT a " +
+                "disabled, or the WLAN AutoConfig service isn't running) — surface degraded/unknown, not a " +
                 "finding of 'no saved networks'.");
             return keys;
         }
@@ -486,8 +486,8 @@ internal static class WindowsOsMetricsCollector
         if (profileNames.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi Passwords: 'netsh wlan show profiles' succeeded but ZERO profile names parsed. The " +
-                "parser matches the ENGLISH label 'All User Profile', so a localized Windows install produces " +
+                "Saved Wi-Fi Passwords: 'netsh wlan show profiles' succeeded but zero profile names parsed. The " +
+                "parser matches the english label 'All User Profile', so a localized Windows install produces " +
                 "exactly this outcome even when profiles exist. Degraded/unknown, not evidence of absence.");
             return keys;
         }
@@ -589,11 +589,11 @@ internal static class WindowsOsMetricsCollector
     /// module on Windows, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (Windows): sub-artifacts in this module's scope are deliberately NOT collected " +
-            "here because another module already collects them, and a second copy would double-count in the " +
-            "report — scheduled tasks come from 'Windows Artifacts' " +
-            "(Task-Scheduler-store reads; USB Device History, which absorbed Mounted Devices, is collected HERE on every OS); active network connections, services, external IP, firewall " +
-            "and visible Wi-Fi come from 'Live System Artifacts & IoC Radar'. Their absence from this section " +
+            "OS Artefacts (Windows): artefact types in this module's scope are not collected " +
+            "here since another module already collects them, and a second copy would double-count in the " +
+            "report — scheduled tasks come from 'Windows Artefacts' " +
+            "(Task-Scheduler-store reads; USB Device History, which absorbed Mounted Devices, is collected here on every OS); active network connections, services, external IP, firewall " +
+            "and visible Wi-Fi come from 'Live System Artefacts & IoC Radar'. Their absence from this section " +
             "is a routing decision, not a finding about the target.");
 
     /// <summary>Read-only open of the live Control\SystemInformation key. Returns null (never

@@ -29,7 +29,7 @@ internal static class RecycleTrashCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Deleted-file recovery (trash tier): trash/Recycle-Bin metadata files are read through the " +
             "standard file API (no raw-volume reader exists on this tier), so on a strictatime-mounted " +
-            "volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them MAY update the " +
+            "volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them may update the " +
             "metadata file's atime. Disclosed here rather than hidden; the target content ($R*/files) " +
             "is never opened, only its presence checked.");
 
@@ -149,8 +149,8 @@ internal static class RecycleTrashCollector
                 disclosed = true;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     "Trash tier (Linux): the freedesktop .trashinfo 'DeletionDate' is recorded in the " +
-                    "deleting machine's LOCAL time with no zone. deletion_time_utc is therefore a " +
-                    $"CONVERSION using this host's offset ({TimeZoneInfo.Local.BaseUtcOffset:hh\\:mm} " +
+                    "deleting machine's local time with no zone. deletion_time_utc is therefore a " +
+                    $"conversion using this host's offset ({TimeZoneInfo.Local.BaseUtcOffset:hh\\:mm} " +
                     $"{TimeZoneInfo.Local.Id}); the untouched on-disk string is carried beside it as " +
                     "deletion_time_recorded. On a Lab-Mode image taken from a machine in another zone " +
                     "(or one whose zone changed since the deletion) the converted value will be wrong by " +
@@ -320,7 +320,7 @@ internal static class RecycleTrashCollector
         new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                ["scope"] = "Items currently in the OS trash/Recycle Bin only — NOT items emptied from it. " +
+                ["scope"] = "Items currently in the OS trash/Recycle Bin only — not items emptied from it. " +
                             "True post-empty recovery on NTFS is the $MFT deleted-entry tier; deep unallocated " +
                             "carving is a separate Lab-Mode pass.",
                 ["macos_original_path"] = os == HostOs.MacOS

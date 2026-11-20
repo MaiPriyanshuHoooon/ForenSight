@@ -122,7 +122,7 @@ internal static class ShellItemParser
         if (BinaryPrimitives.ReadUInt16LittleEndian(item.Slice(12, 2)) != 16)
             return new Parsed(0x00, null, null, null, null, null, null,
                 "users-property-view item carries a non-GUID identifier (property-store variant) — not " +
-                "decoded; its raw bytes are preserved in the fact's item_type_raw only.");
+                "decoded; its raw bytes are preserved in the artefact's item_type_raw only.");
 
         var guid = new Guid(item.Slice(14, 16));
         var name = KnownFolderGuids.TryGetValue(guid, out var known) ? known : $"{{{guid.ToString().ToUpperInvariant()}}}";
@@ -231,7 +231,7 @@ internal static class ShellItemParser
         // Version < 3 carries no long name at all; anything past the block is refused, not guessed.
         var longName = version >= 3 && cursor < blockEnd ? ReadNullTerminatedUnicode(item, cursor, blockEnd) : null;
 
-        var note = $"BEEF0004 v{version}: created/accessed are DOS date-times (2-second resolution, LOCAL " +
+        var note = $"BEEF0004 v{version}: created/accessed are DOS date-times (2-second resolution, local " +
                    "time on the originating host, not UTC), not Win32 FILETIMEs; MFT reference " +
                    $"{(mftEntry is null ? "absent (block version < 7)" : "present")}; long name " +
                    $"{(longName is null ? "absent" : "decoded")} at the version-gated field offset.";

@@ -21,7 +21,7 @@ public sealed class NoUnselectedVolumeTests
 
         Assert.Empty(kept);
         var line = Assert.Single(log.Snapshot(), e => e.Detail.Contains("volume boundary")).Detail;
-        Assert.Contains("2 mount point(s) NOT entered", line);
+        Assert.Contains("2 mount point(s) not entered", line);
         Assert.Contains("/Volumes/exFAT (exfat)", line);
     }
 
@@ -56,7 +56,7 @@ public sealed class NoUnselectedVolumeTests
         var log = new FootprintLog();
         var cands = new[] { @"D:\", @"E:\" };
         Assert.Empty(FileCategoryEngine.ResolveRemovableRoots(HostOs.Windows, @"C:\", log, "m", cands, Array.Empty<(string, string)>()));
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("2 mount point(s) NOT entered") && e.Detail.Contains(@"D:"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("2 mount point(s) not entered") && e.Detail.Contains(@"D:"));
         Assert.Equal(new[] { @"D:\" }, FileCategoryEngine.ResolveRemovableRoots(HostOs.Windows, @"D:\evidence", null, "m", cands, Array.Empty<(string, string)>()));
     }
 

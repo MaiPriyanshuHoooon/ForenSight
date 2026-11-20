@@ -161,7 +161,7 @@ public sealed class ContentExtractionHardeningTests
         }, CancellationToken.None);
 
         Assert.Contains("INSIDE-SCOPE", Assert.Single(facts).Fields["text_content"]);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("WAS NOT CONTENT-EXTRACTED", StringComparison.Ordinal)
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("was not CONTENT-EXTRACTED", StringComparison.Ordinal)
                                                    && e.Detail.Contains(chosen, StringComparison.Ordinal));
     }
 
@@ -285,7 +285,7 @@ public sealed class ContentExtractionHardeningTests
         // Short-circuited BEFORE ever reaching the "sidecar not provisioned" check — proves the
         // budget gate runs first, not just that OCR happened to fail for an unrelated reason.
         Assert.DoesNotContain(context.Footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("OCR SKIPPED") && e.Detail.Contains("aggregate per-top-level-file OCR budget"));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("OCR skipped") && e.Detail.Contains("aggregate per-top-level-file OCR budget"));
     }
 
     [Fact]
@@ -375,7 +375,7 @@ public sealed class ContentExtractionHardeningTests
             var footprint = new FootprintLog();
             ContentExtractionModule.PurgeScratchDir(scratchDir, footprint, "test");
 
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("FAILED to purge") && e.Detail.Contains(scratchDir));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("failed to purge") && e.Detail.Contains(scratchDir));
             Assert.True(Directory.Exists(scratchDir), "the directory should still exist — the delete genuinely failed");
         }
         finally

@@ -21,7 +21,7 @@ internal static class JsonHelpers
             : null;
 
     public const int DefaultMaxFieldLength = 512;
-    public const string RedactedMarker = "[REDACTED — value matched private-key/seed/extended-key shape]";
+    public const string RedactedMarker = "[redacted — value matched private-key/seed/extended-key shape]";
 
     // Round-2 audit finding: Cap bounded VOLUME, not SHAPE — a raw private key/xprv/mnemonic is
     // shorter than the cap meant to contain it, so it passed through untouched. Round-3: the

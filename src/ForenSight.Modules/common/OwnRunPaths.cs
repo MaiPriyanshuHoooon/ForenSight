@@ -59,8 +59,8 @@ internal sealed class OwnRunPaths
         footprint.Record(FootprintKind.Other, moduleId,
             $"{label}: did not enter {_outputSkips:N0} director(ies) at or inside this run's own --output folder " +
             $"('{string.Join("' / '", _outputRoots)}'), which includes this run's .forensight-scratch working copies. " +
-            "It is written by THIS tool during THIS run — a sibling module's " +
-            "RAM image, carved files or working copies — so it is the tool reading itself back, not evidence. " +
+            "It is written by ForenSight during this run — a sibling module's " +
+            "RAM image, carved files or working copies — so it is ForenSight reading itself back, not evidence. " +
             "Directories were pruned whole, so their contents were never enumerated or opened.");
     }
 

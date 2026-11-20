@@ -39,7 +39,7 @@ internal static class OuiLookup
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Live/IoC: OUI table '{Path.GetFileName(path)}' exceeds the {MaxBytes / (1024 * 1024)}MB " +
-                    "cap — NOT loaded; manufacturer field omitted for all devices.");
+                    "cap — not loaded; manufacturer field omitted for all devices.");
                 return map;
             }
 

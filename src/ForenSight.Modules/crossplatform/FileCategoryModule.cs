@@ -84,7 +84,7 @@ public sealed class FileCategoryModule : ICollectorModule
                 "File Categories: a known-good hashset is present but NO known-bad set is loaded, so no file " +
                 "was hashed this run — known-good sets never promote a file to a full-content read on their own " +
                 "(they suppress already-computed hashes). Known-good suppression therefore had nothing to act " +
-                "on: this run's zero suppressions mean 'nothing was hashed', NOT 'nothing matched'. Load a " +
+                "on: this run's zero suppressions mean 'nothing was hashed', not 'nothing matched'. Load a " +
                 "known-bad set alongside it to enable collection-time hashing.");
         }
 
@@ -142,9 +142,9 @@ public sealed class FileCategoryModule : ICollectorModule
             // matched nothing. Known-malware matching on scene is the running-process check (Live System).
             if (knownBad.HasSizelessSet && !context.LabMode)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    "File Categories: size-less known-bad hashset(s) were NOT used to hash category-matched files — " +
+                    "File Categories: size-less known-bad hashset(s) were not used to hash category-matched files — " +
                     "Live Triage. That pass opens every matched file for a full read; it runs in Lab Mode. Running " +
-                    "processes and persistence targets ARE still hashed and matched (Live System). A size-PREFILTERED " +
+                    "processes and persistence targets are still hashed and matched (Live System). A size-prefiltered " +
                     "set above is unaffected, since it opens only files whose exact size is in the set.");
             else if (knownBad.HasSizelessSet)
             {
@@ -165,10 +165,10 @@ public sealed class FileCategoryModule : ICollectorModule
                 if (!context.HashAllOptIn && highValue.Count > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
                         $"File Hash: the high-value directory sweep contributed {highValue.Count:N0} candidate(s) for " +
-                        "the SIZE-PREFILTERED pass, but they were deliberately NOT handed to the size-less pass. A " +
+                        "the SIZE-PREFILTERED pass, but they were not handed to the size-less pass. A " +
                         "size-less hashset cannot prefilter, so doing so would open every one of them — measured at " +
-                        "6.12 GB on a real host. Those files were therefore NOT hashed against the size-less set(s) " +
-                        "and a non-match for them is NOT a clearance. Re-run with --lab --hash-all to include them.");
+                        "6.12 GB on a real host. Those files were therefore not hashed against the size-less set(s) " +
+                        "and a non-match for them is not a clearance. Re-run with --lab --hash-all to include them.");
 
                 context.Footprint.Record(FootprintKind.Other, Id,
                     "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +
@@ -183,8 +183,8 @@ public sealed class FileCategoryModule : ICollectorModule
         // "installed" into "used, and here is what for". Layered like the two stages above —
         // additive only, and individually contained, so one malformed store cannot lose the walk.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "File Categories: the post-walk intelligence stage opens a small, fixed set of application CONFIG and " +
-            "STATE files (torrc and Tor's state file, torrent resume stores, VeraCrypt/TrueCrypt history, " +
+            "File Categories: the post-walk intelligence stage opens a small, fixed set of application config and " +
+            "state files (torrc and Tor's state file, torrent resume stores, VeraCrypt/TrueCrypt history, " +
             "BleachBit/CCleaner config, OpenVPN/WireGuard profiles, Steam loginusers.vdf, cloud-client account " +
             "config, and hypervisor inventories). These are ordinary read-only opens, so on a filesystem that " +
             "records access times they advance atime on those specific files — the same posture already disclosed " +
@@ -219,7 +219,7 @@ public sealed class FileCategoryModule : ICollectorModule
         {
             context.Footprint.Record(FootprintKind.Other, Id,
                 "Wallet deep parse (wallet-file internals + browser-extension wallet LevelDB, e.g. " +
-                "MetaMask) is LAB MODE ONLY (full structural parsing is beyond Live Triage's on-scene " +
+                "MetaMask) is LAB MODE only (full structural parsing is beyond Live Triage's on-scene " +
                 "budget) — skipped for this run. Re-run with --lab to parse wallet file internals and " +
                 "scan Chromium wallet-extension storage.");
             return Array.Empty<Fact>();
@@ -252,7 +252,7 @@ public sealed class FileCategoryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Wallet deep parse: stage aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category fact is unaffected.");
+                $"Wallet deep parse: stage aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category artefact is unaffected.");
             return Array.Empty<Fact>();
         }
         finally

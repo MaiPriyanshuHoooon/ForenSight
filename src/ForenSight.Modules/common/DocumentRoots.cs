@@ -187,17 +187,17 @@ internal static class DocumentRoots
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: the whole of --target '{home}' was walked, but the user document root(s) " +
-                $"under it were enumerated FIRST — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
+                $"under it were enumerated first — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
                 "nothing is excluded, nothing is capped and no file is read twice. The picture folders lead, so a " +
                 "photo held in both Pictures and a synced cloud folder is filed under Pictures, and the results an " +
-                "examiner reads first are the ones most likely to matter.");
+                "examiner reads first are the ones most probably to matter.");
             return;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Content Extraction: --target '{home}' is a user HOME directory, so the sweep was scoped to the " +
             $"{roots.Count} high-value document root(s) that exist on this host — {string.Join(", ", roots)}. " +
-            "EVERYTHING ELSE UNDER THE HOME WAS NOT CONTENT-EXTRACTED, including ~/Library (caches, application " +
+            "everything else under the HOME was not CONTENT-EXTRACTED, including ~/Library (caches, application " +
             "support, containers) and any project/source tree outside those roots. This is a deliberate scope, " +
             "not a failure: a whole-home walk is dominated by application data that holds no user documents. " +
             "To content-extract a directory outside this list, point --target at it directly and the whole of " +

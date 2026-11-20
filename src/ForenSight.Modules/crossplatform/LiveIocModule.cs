@@ -43,8 +43,8 @@ public sealed class LiveIocModule : ICollectorModule
         // live-response doctrine, disclosed once per run rather than per fact.
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Live/IoC: snapshot timestamp = {DateTimeOffset.UtcNow:O}. Process/socket/ARP/persistence " +
-            "state below is a POINT-IN-TIME read of a running system — it is NOT reproducible by design " +
-            "(live-response doctrine), unlike this tool's on-disk artifact reads.");
+            "state below is a POINT-IN-TIME read of a running system — it is not reproducible by design " +
+            "(live-response doctrine), unlike ForenSight's on-disk artefact reads.");
 
         // WHOSE running system, though. Live/IoC can only ever read the machine executing this
         // process; there is no live state on a mounted volume or a disk image. When --target names
@@ -55,11 +55,11 @@ public sealed class LiveIocModule : ICollectorModule
         if (IsTargetSeparateMedia(context.TargetPath))
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Live/IoC: ⚠ --target ('{context.TargetPath}') is NOT the machine this process is running on. " +
+                $"Live/IoC: ⚠ --target ('{context.TargetPath}') is not the machine this process is running on. " +
                 "Live state cannot be read from mounted media or an image, so every process, network " +
-                "connection, ARP entry and persistence item in this module describes the EXAMINER'S " +
-                "WORKSTATION, not the target. They are NOT evidence about the target and must not be " +
-                "reported as such. Only this tool's on-disk artifact modules actually read the target.");
+                "connection, ARP entry and persistence item in this module describes the examiner's " +
+                "workstation, not the target. They are not evidence about the target and must not be " +
+                "reported as such. Only ForenSight's on-disk artefact modules actually read the target.");
         }
 
         var facts = await CollectSnapshotAsync(context, cancellationToken);

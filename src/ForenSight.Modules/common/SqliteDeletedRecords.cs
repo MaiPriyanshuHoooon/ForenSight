@@ -250,7 +250,7 @@ internal static class SqliteDeletedRecords
 
         if (notReached.Count > 0)
             failures.Add($"the {maxRecords:N0}-record scan cap was reached while decoding the rollback journal and WAL, " +
-                         $"so these sources were NOT scanned at all and their zero counts are not measurements: " +
+                         $"so these sources were not scanned at all and their zero counts are not measurements: " +
                          $"{string.Join("; ", notReached)}");
 
         var freeSpaceFailure = failures.Count > 0 ? string.Join(" | ", failures) : null;
@@ -332,7 +332,7 @@ internal static class SqliteDeletedRecords
             var buffer = new byte[pageSize];
             long budgetPages = Math.Min(pageCount, maxPages);
             if (budgetPages < pageCount)
-                pageBudgetNote = $"scanned {budgetPages:N0} of {pageCount:N0} pages for freeblocks and page gaps (budget reached) — deleted records in the remaining pages were NOT examined";
+                pageBudgetNote = $"scanned {budgetPages:N0} of {pageCount:N0} pages for freeblocks and page gaps (budget reached) — deleted records in the remaining pages were not examined";
 
             for (long pgno = 1; pgno <= budgetPages; pgno++)
             {
@@ -483,7 +483,7 @@ internal static class SqliteDeletedRecords
         if (bytes.Length < 32)
             return new WalMeasurement(true, size, 0, 0,
                 "the -wal file shrank between the size sample and the read (a live browser checkpoint-truncated it); " +
-                "no frames were measured and this is NOT a zero-recovery result");
+                "no frames were measured and this is not a zero-recovery result");
 
         long magic = ReadUInt32BE(bytes, 0);
         if (magic != 0x377f0682 && magic != 0x377f0683)
@@ -907,7 +907,7 @@ internal static class SqliteDeletedRecords
             ["profile"] = profile,
             ["read_failed"] = "true",
             ["statement"] = $"Deleted-record recovery could not be completed for this profile: {reason}. " +
-                             "This store was NOT examined. This is an unresolved read failure and must not be read as " +
+                             "This store was not examined. This is an unresolved read failure and must not be read as " +
                              "evidence that no deleted browsing history exists. It is recorded here rather than omitted " +
                              "from the report.",
         };
@@ -933,7 +933,7 @@ internal static class SqliteDeletedRecords
             outcome.Freelist == EmptyFreelist && outcome.Journal == EmptyJournal && outcome.Wal == EmptyWal)
         {
             fields["read_failed"] = "true";
-            fields["statement"] = $"This store could not be read: {totalFailure}. It was NOT examined, " +
+            fields["statement"] = $"This store could not be read: {totalFailure}. It was not examined, " +
                                    "and this must not be read as a zero-recovery result — it is an unresolved read " +
                                    "failure, not evidence that no deleted data exists. It is recorded here rather " +
                                    "than omitted from the report.";
@@ -944,7 +944,7 @@ internal static class SqliteDeletedRecords
         if (freelist.NotScanned)
         {
             fields["deleted_data_erased_by_browser"] = "unknown";
-            fields["freelist_statement"] = "This profile's free space was NOT examined because the result limit for the " +
+            fields["freelist_statement"] = "This profile's free space was not examined since the result limit for the " +
                                             "profile was reached first. No conclusion about deleted rows may be drawn from " +
                                             "its absence. Recorded here rather than omitted from the report.";
         }
@@ -1010,7 +1010,7 @@ internal static class SqliteDeletedRecords
                                           "during the scan can appear as a deletion. Re-run against a powered-down or " +
                                           "imaged machine when a single record's status is decisive.";
         fields["rows_matched_note"] = "The counts above are candidate records matching this browser's history format; " +
-                                       $"{suppressedAsStillLive} were excluded because the record is still present in the browser's " +
+                                       $"{suppressedAsStillLive} were excluded since the record is still present in the browser's " +
                                        "current data and is therefore not a deletion.";
         fields["journal_page_numbers_out_of_range"] = outcome.Journal.PageNumbersOutOfRange.ToString();
         fields["undecodable_cells"] = outcome.UndecodableCells.ToString();

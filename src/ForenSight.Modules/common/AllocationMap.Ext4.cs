@@ -172,7 +172,7 @@ internal static partial class AllocationMap
         if (builder.Overflowed)
             return FreeSpace.Unrecognised($"ext4: over {MaxExtents:N0} free extents — too fragmented to map");
         if (extents.Count == 0)
-            return FreeSpace.Unrecognised("ext4: the volume reports NO free clusters at all");
+            return FreeSpace.Unrecognised("ext4: the volume reports no free clusters at all");
 
         var label = $"ext4 ({groupCount:N0} groups, {clusterBytes:N0}-byte clusters; {uninitGroups:N0} " +
             $"uninitialised group(s) and {widenedGroups:N0} group(s) whose on-disk bitmap disagreed with its " +

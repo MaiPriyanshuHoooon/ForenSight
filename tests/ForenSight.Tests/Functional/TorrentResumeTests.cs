@@ -148,6 +148,6 @@ public sealed class TorrentResumeTests
         var (facts, footprint) = Run(_ => { });
         Assert.Empty(facts);
         var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("no torrent-client resume store", StringComparison.Ordinal));
-        Assert.Contains("NOT 'nothing was downloaded or shared'", entry.Detail);
+        Assert.Contains("not 'nothing was downloaded or shared'", entry.Detail);
     }
 }

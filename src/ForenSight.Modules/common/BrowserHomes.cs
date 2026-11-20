@@ -161,7 +161,7 @@ internal sealed class BrowserDenials
     {
         lock (_items) _items.Add((browser, user, path, $"{ex.GetType().Name}: {ex.Message}"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{browser} ('{user}'): ACCESS DENIED reading '{path}' — {ex.GetType().Name}: {ex.Message}. Not 'no browsing': the data was blocked.");
+            $"{browser} ('{user}'): access denied reading '{path}' — {ex.GetType().Name}: {ex.Message}. Not 'no browsing': the data was blocked.");
     }
 
     public IEnumerable<Fact> ToFacts(string moduleId, CollectionContext context)

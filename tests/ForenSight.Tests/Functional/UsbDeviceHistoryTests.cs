@@ -387,7 +387,7 @@ public sealed class UsbDeviceHistoryTests
         Assert.False(far.HasValue("possibly_same_device"));
         Assert.False(far.HasValue("physical_device"));
         Assert.False(rows["7&3a2b1c&0"].Fields.HasValue("possibly_same_device")); // no VID/PID/capacity at all
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("possibly_same_device, a LEAD only"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("possibly_same_device, a lead only"));
     }
 
     [Fact]

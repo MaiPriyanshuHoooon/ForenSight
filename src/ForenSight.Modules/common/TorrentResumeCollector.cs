@@ -70,8 +70,8 @@ internal static class TorrentResumeCollector
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{SubArtifact}: '{directory}' holds {entries.Length:N0} entries, above the {MaxEntriesPerStore:N0} " +
-                    "per-store cap — the first entries were parsed and the remainder was NOT read. The torrent list " +
-                    "below is therefore INCOMPLETE for this client.");
+                    "per-store cap — the first entries were parsed and the remainder was not read. The torrent list " +
+                    "below is therefore incomplete for this client.");
                 entries = entries.Take(MaxEntriesPerStore).ToArray();
             }
 
@@ -82,12 +82,12 @@ internal static class TorrentResumeCollector
         // Scope disclosure: an empty result must be readable as "no store existed" rather than
         // "no torrents", which are opposite findings.
         context.Footprint.Record(FootprintKind.Other, moduleId, searched.Count == 0
-            ? $"{SubArtifact}: no torrent-client resume store exists at any known location for this host, so NO torrent " +
-              "activity could be read. This is 'no store was found', NOT 'nothing was downloaded or shared' — a client " +
-              "whose store was deleted, or one storing its state elsewhere, is indistinguishable from a clean machine here."
+            ? $"{SubArtifact}: no torrent-client resume store exists at any known location for this host, so no torrent " +
+              "activity could be read. This is 'no store was found', not 'nothing was downloaded or shared' — a client " +
+              "whose store was deleted, or one storing its state elsewhere, is indistinguishable from a machine with no torrent client here."
             : $"{SubArtifact}: read {facts.Count} torrent record(s) from {searched.Count} resume store(s) — " +
               string.Join(", ", searched) + ". Resume metadata only: no downloaded file body was opened, and the " +
-              "recorded save paths were NOT walked to confirm the content is still present on disk.");
+              "recorded save paths were not walked to confirm the content is still present on disk.");
 
         return facts;
     }

@@ -207,7 +207,7 @@ public sealed class CarvingModuleTests
         // elevated run to observe (see the class doc's manual command). Both branches must still name the
         // CONTAINER-device fix, since that is true regardless of privilege.
         Assert.Contains("re-run elevated", detail);
-        Assert.Contains("CONTAINER device instead", detail);
+        Assert.Contains("container device instead", detail);
         Assert.DoesNotContain("EVEN AS ROOT", detail);
     }
 
@@ -244,7 +244,7 @@ public sealed class CarvingModuleTests
         Assert.Empty(Carved(facts));
         Assert.Empty(Directory.GetFiles(Path.Combine(output.Path, "carved")));
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 cluster-aligned header(s) found → 0 validated"));
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats NOT carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats not carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
     }
 
     // ---- fail-open (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §1.6): an unreadable allocation map must ----
@@ -282,10 +282,10 @@ public sealed class CarvingModuleTests
         var fact = Assert.Single(Carved(facts));
         Assert.Equal(Convert.ToHexString(SHA256.HashData(jpeg)).ToLowerInvariant(), fact.Fields["sha256"]);
 
-        var scopeLine = Assert.Single(ctxFreeOnly.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
-        Assert.Contains("SCOPE: FULL surface", scopeLine);
+        var scopeLine = Assert.Single(ctxFreeOnly.Footprint.Snapshot(), e => e.Detail.Contains("scope:")).Detail;
+        Assert.Contains("scope: full surface", scopeLine);
         Assert.Contains("--carve-unallocated asks for free space only, but the allocation map", scopeLine);
-        Assert.Contains("NOT be read", scopeLine);
+        Assert.Contains("not be read", scopeLine);
         Assert.Contains("Nothing was skipped", scopeLine);
         Assert.DoesNotContain("SCOPE: free space ONLY", scopeLine);
     }
@@ -330,8 +330,8 @@ public sealed class CarvingModuleTests
         Assert.Equal(beforeStat.CtimeEpoch, afterStat.CtimeEpoch);
 
         // The map genuinely narrowed the scope (this is NOT the fail-open path).
-        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
-        Assert.Contains("SCOPE: free space ONLY", scopeLine);
+        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("scope:")).Detail;
+        Assert.Contains("scope: free space only", scopeLine);
         Assert.Contains("FAT16", scopeLine);
 
         // Found the planted object, and carved output goes ONLY to --output/carved/ — nothing else was
@@ -355,8 +355,8 @@ public sealed class CarvingModuleTests
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
         Assert.Empty(Carved(facts));
-        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
-        Assert.Contains("SCOPE: free space ONLY (--carve-unallocated)", scopeLine);
+        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("scope:")).Detail;
+        Assert.Contains("scope: free space only (--carve-unallocated)", scopeLine);
     }
 
     [Fact]
@@ -372,8 +372,8 @@ public sealed class CarvingModuleTests
             output.Path, labMode: true, new ProgressBroadcaster(), footprint,
             CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, carveWholeDisk: true);
 
-        var scopeLine = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
-        Assert.Contains("SCOPE: full surface (--carve-whole-disk)", scopeLine);
+        var scopeLine = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("scope:")).Detail;
+        Assert.Contains("scope: full surface (--carve-whole-disk)", scopeLine);
         var carved = Directory.GetFiles(Path.Combine(output.Path, "carved"));
         Assert.Contains(carved, f => File.ReadAllBytes(f).AsSpan().SequenceEqual(jpeg));
     }

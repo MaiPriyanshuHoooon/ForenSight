@@ -91,7 +91,7 @@ internal static class PrefetchCollector
             // C:\Windows\Prefetch's default ACL denies listing to non-Administrators — this is the
             // expected shape of "not elevated", not a bug.
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: listing '{prefetchDir}' failed ({ex.GetType().Name}) — likely unelevated; " +
+                $"{Sub}: listing '{prefetchDir}' failed ({ex.GetType().Name}) — probably unelevated; " +
                 "the directory's default ACL restricts listing to Administrators/SYSTEM. Skipped.");
             return Array.Empty<Fact>();
         }

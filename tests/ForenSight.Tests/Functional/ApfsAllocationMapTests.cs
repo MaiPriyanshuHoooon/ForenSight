@@ -421,7 +421,7 @@ public sealed class ApfsAllocationMapTests
         Assert.True(map.Recognised, map.Reason);
         Assert.NotNull(map.Caveat);
         Assert.Contains("every volume in this container", map.Caveat);
-        Assert.Contains("CANNOT recover plaintext", map.Caveat);
+        Assert.Contains("cannot recover plaintext", map.Caveat);
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public sealed class ApfsAllocationMapTests
         Assert.True(map.Recognised, map.Reason);
         Assert.NotNull(map.Caveat);
         Assert.Contains("are encrypted", map.Caveat);
-        Assert.Contains("pooled at CONTAINER level", map.Caveat);
+        Assert.Contains("pooled at container level", map.Caveat);
     }
 
     [Fact]

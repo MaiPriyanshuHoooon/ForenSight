@@ -511,7 +511,7 @@ internal static partial class AllocationMap
             Add(extents, runStart, clusters, dataStart, bytesPerCluster, hardEnd);
 
         if (extents.Count == 0)
-            return FreeSpace.Unrecognised($"{label}: the volume reports NO free clusters at all");
+            return FreeSpace.Unrecognised($"{label}: the volume reports no free clusters at all");
         return new FreeSpace(true, label, extents, bytesPerCluster);
     }
 

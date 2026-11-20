@@ -157,25 +157,25 @@ internal static class LnkJumpListCollector
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{LnkSub}: the target IS this machine's own boot volume, so each parsed LNK's " +
-                "'target_status' WAS probed against this live filesystem with File.GetAttributes — a " +
+                $"{LnkSub}: the target is this machine's own boot volume, so each parsed LNK's " +
+                "'target_status' was probed against this live filesystem with File.GetAttributes — a " +
                 "real metadata read of a path chosen by seized-media content, which may update that " +
                 "path's last-access time depending on OS/mount policy. A LNK target path is " +
-                "attacker-controllable, so probing is deliberately restricted to LOCAL FIXED/REMOVABLE " +
+                "attacker-controllable, so probing is restricted to local fixed/removable " +
                 "drive-letter paths: UNC ('\\\\server\\share'), mapped network drives, and non-rooted " +
-                "paths are NEVER probed, because opening them would make this machine transmit to a " +
+                "paths are never probed, since opening them would make this machine transmit to a " +
                 "destination named by the evidence (an SMB/WebDAV connect, and on Windows an NTLM " +
                 $"credential exchange). Probing also stops after {MaxTargetProbes} probes or " +
                 $"{TargetProbeTotalBudget.TotalMinutes:0} minutes in this run, whichever comes first. " +
                 "Every LNK that was not probed for any of these reasons carries " +
-                "target_status='undeterminable' with the reason in 'target_status_note' — it is NEVER " +
+                "target_status='undeterminable' with the reason in 'target_status_note' — it is never " +
                 "reported as 'missing'.");
             return;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{LnkSub}: 'target_status' was NOT PROBED for any LNK in this run. The only existence " +
-            "check available is HOST-ROOTED (it tests this EXAMINER process's own live filesystem view " +
+            $"{LnkSub}: 'target_status' was not probed for any LNK in this run. The only existence " +
+            "check available is HOST-ROOTED (it tests this examiner process's own live filesystem view " +
             "via File.GetAttributes) and the requested target " +
             $"('{context.TargetPath}') is not this machine's own boot volume — there is no raw " +
             "target-volume existence-probe capability for an arbitrary path. Every LNK therefore " +
@@ -291,7 +291,7 @@ internal static class LnkJumpListCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{AutoDestSub}: '{Path.GetFileName(file)}' CFB parse exceeded the {deadline.TotalSeconds:0}s " +
-            "wall-clock time budget — likely a crafted/hostile OLE2 directory red-black-tree cycle " +
+            "wall-clock time budget — probably a crafted/hostile OLE2 directory red-black-tree cycle " +
             "(OpenMcdf 2.3.0's documented unmitigable infinite-loop DoS shape, GHSA-jxpf-xq2m-q525/" +
             "GHSA-5qwm-7pvp-w988 — the loop never throws, so try/catch cannot help). Abandoned and " +
             "skipped; other JumpList containers unaffected. The abandoned parse may continue running " +
@@ -466,24 +466,24 @@ internal static class LnkJumpListCollector
     {
         // No LinkInfo target to probe — say so instead of leaving target_status blank.
         if (targetPath is null)
-            return "NOT PROBED. No target path was recoverable from this LNK: its LinkInfo structure " +
+            return "not probed. No target path was recoverable from this LNK: its LinkInfo structure " +
                    "is absent or unreadable. Real shortcuts routinely carry the target only in the " +
                    "LinkTargetIDList's shell items or in an ExtraData block (e.g. the " +
                    "EnvironmentVariableDataBlock a UNC/unresolvable target is stored in), neither of " +
                    "which this bounded parser decodes — see LnkParser's scope note. Absence of a " +
-                   "target path here is a parser-scope limit, NOT evidence that the shortcut had no " +
+                   "target path here is a parser-scope limit, not evidence that the shortcut had no " +
                    "target, so no exists/missing verdict is asserted.";
 
         if (!WindowsHiveAccess.IsTargetHostBootVolume(
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
-            return "NOT PROBED. The only existence check available here is host-rooted (it tests this " +
-                   "EXAMINER process's own live filesystem), and the requested target is not this " +
+            return "not probed. The only existence check available here is host-rooted (it tests this " +
+                   "examiner process's own live filesystem), and the requested target is not this " +
                    "machine's own boot volume — so a probe result would describe the examiner's " +
                    "machine, not the evidence. Reported as undeterminable rather than fabricating an " +
                    "'exists'/'missing' verdict about a volume that was never asked.";
 
         if (!IsProbeableLocalPath(targetPath))
-            return "NOT PROBED. This target path is a UNC/network share, a mapped network drive, or " +
+            return "not probed. This target path is a UNC/network share, a mapped network drive, or " +
                    "not a rooted local drive-letter path. A LNK's target path is seized-media content " +
                    "and therefore attacker-controllable: probing it would have made this machine open " +
                    "a connection to a destination named by the evidence (an SMB/WebDAV connect, and on " +
@@ -491,7 +491,7 @@ internal static class LnkJumpListCollector
                    "and no verdict is asserted — reported as undeterminable, never as 'missing'.";
 
         if (!budget.TryConsume())
-            return $"NOT PROBED. The per-scan existence-probe budget ({MaxTargetProbes} probes or " +
+            return $"not probed. The per-scan existence-probe budget ({MaxTargetProbes} probes or " +
                    $"{TargetProbeTotalBudget.TotalMinutes:0} minutes, whichever comes first) was " +
                    "already spent by earlier LNKs in this run — the cap exists so a planted folder of " +
                    "LNKs pointing at unreachable paths cannot stall the scan. Reported as " +
@@ -527,7 +527,7 @@ internal static class LnkJumpListCollector
                 TargetLiveness.Undeterminable =>
                     "Existence could not be determined (permission error, unreachable network path, " +
                     $"removed volume, or the {TargetProbeDeadline.TotalSeconds:0}s probe timed out) — " +
-                    "NOT reported as deleted; under-reporting is preferred to fabricating a deletion.",
+                    "not reported as deleted; under-reporting is preferred to fabricating a deletion.",
                 null => notProbedReason,
                 _ => null,
             },

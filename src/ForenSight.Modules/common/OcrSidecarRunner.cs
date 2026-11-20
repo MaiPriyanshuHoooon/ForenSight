@@ -209,7 +209,7 @@ internal static class OcrSidecarRunner
             $"{viaStdin} fed the downscaled PNG on stdin, {viaFile} via a scratch PNG file) + {full} full-resolution spawn(s) " +
             $"({Secs(fullTicks):0.0}s summed, avg {(full == 0 ? 0 : Secs(fullTicks) / full):0.0}s) with OMP_THREAD_LIMIT=1; " +
             $"{reused} image(s) reused an identical file's OCR text instead of spawning{(reused > MaxListedReuses ? $" (only the first {MaxListedReuses} are listed individually above)" : "")}, from {hashed} image(s) SHA-256-hashed before OCR ({Secs(hashTicks):0.0}s summed). " +
-            "Summed child wall-clock exceeds elapsed scan time because spawns run in parallel; each spawn's own wall time is inflated by CPU contention between them.");
+            "Summed child wall-clock exceeds elapsed scan time since spawns run in parallel; each spawn's own wall time is inflated by CPU contention between them.");
     }
 
     /// <summary>OCRs one standalone raster image (PNG/JPG/TIFF/BMP) via the sidecar tesseract CLI.
@@ -276,7 +276,7 @@ internal static class OcrSidecarRunner
         if (!File.Exists(binary) || !Directory.Exists(tessdata))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: OCR SKIPPED for '{imagePath}' — the vendored tesseract acquirer " +
+                $"Content Extraction: OCR skipped for '{imagePath}' — the vendored tesseract acquirer " +
                 $"('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar. Lab-side " +
                 "provisioning, out of this build's scope — an absent OCR sidecar is a normal shape, " +
                 "not a failure; no transcription was fabricated.");
@@ -321,11 +321,11 @@ internal static class OcrSidecarRunner
             if (attempted && screen.HasValue && !screen.Value.Text.Any(char.IsLetterOrDigit))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: OCR of '{imagePath}' was SCREENED OUT — a {ScreeningLongEdge}px " +
+                    $"Content Extraction: OCR of '{imagePath}' was screened out — a {ScreeningLongEdge}px " +
                     $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
                     "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
-                    "same canvas as a document, and yields nothing. DISCLOSED CEILING: an image whose ONLY " +
-                    "text is too small to survive the downscale is screened out here and its text is NOT " +
+                    "same canvas as a document, and yields nothing. Disclosed ceiling: an image whose only " +
+                    "text is too small to survive the downscale is screened out here and its text is not " +
                     "recovered. Any single recognised character is enough to send an image to the full pass.");
                 return new OcrResult(null, null, false, null);
             }
@@ -351,9 +351,9 @@ internal static class OcrSidecarRunner
             if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: OCR of '{imagePath}' returned output that is NOT the requested TSV " +
+                    $"Content Extraction: OCR of '{imagePath}' returned output that is not the requested TSV " +
                     "format — the sidecar tesseract build does not honour '-c tessedit_create_tsv=1'. This is a " +
-                    "provisioning/compatibility fault, NOT an image with no text; no transcription was recorded " +
+                    "provisioning/compatibility fault, not an image with no text; no transcription was recorded " +
                     $"rather than a silently empty one. First bytes: '{Truncate(stdout.TrimStart(), 120)}'.");
                 return new OcrResult(null, null, false, "tesseract did not emit TSV output (sidecar binary incompatible)");
             }
@@ -490,7 +490,7 @@ internal static class OcrSidecarRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: image-only/scanned PDF '{pdfPath}' has no extractable text layer, but the " +
                 $"vendored tesseract ('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar " +
-                "— OCR SKIPPED, disclosed honestly (no fabricated transcription). Provision it with " +
+                "— OCR skipped, disclosed honestly (no fabricated transcription). Provision it with " +
                 "tools/provision-sidecar.py --only ocr.");
             return new OcrResult(null, null, false, "tesseract/tessdata not provisioned on sidecar");
         }
@@ -498,7 +498,7 @@ internal static class OcrSidecarRunner
         if (knownPageCount > MaxOcrPagesPerPdf)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{pdfPath}' has {knownPageCount} pages — OCR bounded to the first " +
-                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages NOT OCR'd this run.");
+                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages not OCR'd this run.");
 
         // §6 Q8 "OCR per-file time budget" — AGGREGATE across every page of THIS file, not just
         // OcrTimeBudget per individual tesseract spawn: a 20-page scanned PDF spawning tesseract
@@ -590,7 +590,7 @@ internal static class OcrSidecarRunner
             truncated = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
-                $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) NOT OCR'd this run.");
+                $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) not OCR'd this run.");
         }
 
         var (capped, capTruncated) = ContentExtraction.CapText(sb.ToString());
@@ -612,7 +612,7 @@ internal static class OcrSidecarRunner
         if (imagesUndecodable > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{pdfPath}' — {imagesUndecodable} of {imagesFound} embedded page image(s) " +
-                "could not be decoded by the managed PdfPig image path and were NOT OCR'd; the transcription " +
+                "could not be decoded by the managed PdfPig image path and were not OCR'd; the transcription " +
                 "below covers only the decodable remainder.");
 
         return new OcrResult(capped, confidences.Count > 0 ? confidences.Average() : null, truncated || capTruncated, null);
@@ -660,7 +660,7 @@ internal static class OcrSidecarRunner
         var languages = OcrLanguages(context);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Content Extraction: OCR language set = '{languages}' (from the .traineddata files present in " +
-            $"'{tessdata}'). Add languages by dropping more .traineddata there. Text in a script NOT covered " +
+            $"'{tessdata}'). Add languages by dropping more .traineddata there. Text in a script not covered " +
             "by this set is transcribed unreliably or not at all — a bilingual identity document read with " +
             "eng only yields garbled output, so treat any hit from such a file accordingly.");
     }

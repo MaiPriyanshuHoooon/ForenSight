@@ -35,13 +35,13 @@ internal static class ZipEntryScanner
             if (CountCentralDirectoryRecords(stream, centralDirectoryOffset.Value) is null)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"Archive scan: '{Sanitize(path)}' — NOT opened, entry names NOT listed. Its central directory " +
+                    $"Archive scan: '{Sanitize(path)}' — not opened, entry names not listed. Its central directory " +
                     $"holds more than the {MaxDeclaredEntries:N0}-record hard ceiling. .NET's ZipArchive " +
-                    "materialises EVERY central-directory record before any per-entry cap can apply, so an " +
+                    "materialises every central-directory record before any per-entry cap can apply, so an " +
                     "archive packed with millions of minimal records would allocate gigabytes and can be " +
                     "planted on seized media for exactly that effect; the record count is therefore walked " +
                     "first, without allocating, and an archive over the ceiling is skipped whole. This is a " +
-                    "SKIPPED READ, not a finding that the archive is empty.");
+                    "skipped read, not a finding that the archive is empty.");
                 return null;
             }
 
@@ -105,7 +105,7 @@ internal static class ZipEntryScanner
                 ["nested_archive_count"] = nestedArchives.Count.ToString(),
                 ["nested_contents_examined"] = nestedArchives.Count > 0 ? "False" : null,
                 ["nested_note"] = nestedArchives.Count > 0
-                    ? "This archive contains further archive(s). Their entry names were NOT enumerated — nesting is " +
+                    ? "This archive contains further archive(s). Their entry names were not enumerated — nesting is " +
                       "not descended — so no keyword or filename evidence inside them appears anywhere in this report."
                     : null,
             });

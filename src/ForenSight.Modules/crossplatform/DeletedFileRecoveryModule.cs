@@ -98,7 +98,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             catch (Exception ex)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Deleted-file recovery: {tier} tier aborted on a malformed/hostile artifact " +
+                    $"Deleted-file recovery: {tier} tier aborted on a malformed/hostile artefact " +
                     $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
             }
         }
@@ -126,16 +126,16 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Deleted-file recovery: APFS snapshots tier aborted on a malformed/hostile artifact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
+                $"Deleted-file recovery: APFS snapshots tier aborted on a malformed/hostile artefact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
         }
 
         if (context.DeletedScopeRoots.Count > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Deleted-file recovery: filtered by the operator (--deleted-scope) to files originally under " +
                 $"{string.Join(", ", context.DeletedScopeRoots)}. {outOfScope} recovered deleted file(s) whose original " +
-                "location lay elsewhere were NOT reported — recovery still read the whole volume; this is a reporting " +
+                "location lay elsewhere were not reported — recovery still read the whole volume; this is a reporting " +
                 $"filter, and those files exist in the evidence. {unknownLocation} file(s) with no recorded original " +
-                "location were kept, because they cannot be shown to be outside the chosen folders.");
+                "location were kept, since they cannot be shown to be outside the chosen folders.");
 
         if (context.HideUnknownLocationDeleted)
             context.Footprint.Record(FootprintKind.Other, Id,

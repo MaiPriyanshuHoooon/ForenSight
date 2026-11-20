@@ -255,7 +255,7 @@ public sealed class FileCategoryModuleTests
         foreach (var path in facts.Select(f => f.Fields.GetValueOrDefault("path")).Where(p => !string.IsNullOrEmpty(p)).Select(p => p!))
         {
             Assert.True(Path.IsPathFullyQualified(path), $"catalog walk produced a relative path: '{path}'");
-            Assert.False(path.StartsWith(cwd, StringComparison.Ordinal), $"catalog walk crawled its own working directory: '{path}'");
+            Assert.False(path.StartsWith(cwd, StringComparison.Ordinal), $"catalogue walk crawled its own working directory: '{path}'");
         }
 
         // The upfront Stage-1/Stage-2 disclosure must still fire regardless of hit count — it is
@@ -275,8 +275,8 @@ public sealed class FileCategoryModuleTests
         await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
 
         var scope = Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("File Categories scope:", StringComparison.Ordinal));
-        Assert.Contains("root(s) resolved from the catalog", scope.Detail);
-        Assert.Contains("is NOT itself walked by this", scope.Detail);
+        Assert.Contains("root(s) resolved from the catalogue", scope.Detail);
+        Assert.Contains("is not itself walked by this", scope.Detail);
         Assert.Contains(context.TargetPath, scope.Detail);
     }
 

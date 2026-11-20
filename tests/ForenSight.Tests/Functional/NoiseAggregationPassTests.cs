@@ -245,7 +245,7 @@ public sealed class NoiseAggregationPassTests
         var fact = UsnJrnlCollector.BurstToFact("windows.artifacts.lab", burst);
         Assert.Null(fact.Fields["path"]);
         Assert.Equal("1092", fact.Fields["parent_record_number"]);   // 0x4242 rendered as hex string
-        Assert.Contains("UNRESOLVED", fact.Fields["path_status"]!);
+        Assert.Contains("unresolved", fact.Fields["path_status"]!);
     }
 
     /// <summary>The half of the original objection that still stands: the unlocated rows must NOT be

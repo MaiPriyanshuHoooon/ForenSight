@@ -126,7 +126,7 @@ public sealed class ContentIdentityTests
         var facts = await new ContentExtractionModule().CollectAsync(context, CancellationToken.None);
         Assert.DoesNotContain(facts, ContentExtraction.IsCopyFact);
         Assert.Equal(2, facts.Count(f => f.Fields.GetValueOrDefault("extraction_error") is { Length: > 0 }));   // each read its own body
-        Assert.Contains("1 read in full instead (first copy did not extract cleanly: 1)", Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("content identity")).Detail);
+        Assert.Contains("1 read in full instead (first copy did not extract without error: 1)", Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("content identity")).Detail);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class ContentIdentityTests
 
     [Theory]
     [InlineData(null, "p", "p", "unreadable at copy time")]
-    [InlineData("p", "p", null, "first copy did not extract cleanly")]
+    [InlineData("p", "p", null, "first copy did not extract without error")]
     [InlineData("q", "p", "q", "copy changed since the identity pass")]
     [InlineData("p", "p", "q", "first copy's emitted digest differs")]
     [InlineData("p", "p", "p", null)]
@@ -215,7 +215,7 @@ public sealed class ContentIdentityTests
     {
         var outcome = ContentExtractionModule.LeaderOutcome.Of("/x/a.txt", Array.Empty<Fact>(), Array.Empty<Fact>());
         Assert.Equal(ContentExtractionModule.LeaderOutcomeKind.Transient, outcome.Kind);
-        Assert.Equal("first copy did not extract cleanly", ContentExtractionModule.CopyFallbackReason("p", "p", outcome));
+        Assert.Equal("first copy did not extract without error", ContentExtractionModule.CopyFallbackReason("p", "p", outcome));
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public sealed class ContentIdentityTests
         var footprint = new FootprintLog();
         var kept = ContentExtractionModule.ReadableCandidates(new List<string> { fifo, doc }, footprint, "crossplatform.contentextraction", workers: 2);
         Assert.Equal(new[] { doc }, kept);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 1 candidate(s) not read because they are not regular files", StringComparison.Ordinal));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 1 candidate(s) not read since they are not regular files", StringComparison.Ordinal));
         if (OperatingSystem.IsMacOS())
             Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Content Extraction: 0 cloud-only (dataless) file(s) not read", StringComparison.Ordinal));
     }

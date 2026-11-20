@@ -29,9 +29,9 @@ internal static class ExternalIpProbe
         if (!context.ExternalIpOptIn)
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: NOT sought — the external-IP lookup is opt-in (--external-ip) and was " +
+                $"{subArtifact}: not sought — the external-IP lookup is opt-in (--external-ip) and was " +
                 "not enabled for this run. No outbound request was made and no packet left this host. " +
-                "The absence of an external IP in this report is a deliberate choice, NOT a finding " +
+                "The absence of an external IP in this report is a deliberate choice, not a finding " +
                 "that the target has no internet connectivity.");
             return null;
         }
@@ -48,7 +48,7 @@ internal static class ExternalIpProbe
         {
             var ip = await http.GetStringAsync("https://api.ipify.org", ct);
             context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"{subArtifact}: GET https://api.ipify.org succeeded.");
+                $"{subArtifact}: get https://api.ipify.org succeeded.");
             return ip.Trim();
         }
         catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)

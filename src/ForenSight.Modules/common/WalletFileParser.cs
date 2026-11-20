@@ -29,7 +29,7 @@ internal static class WalletFileParser
         // still say it looked, so the report can tell "searched, nothing there" from "never ran".
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Wallet deep parse (Lab Mode): {walletFacts.Count} wallet-category file(s) from the walk " +
-            "to open. Reads PUBLIC structural fields only (addresses, labels, KDF parameter names, " +
+            "to open. Reads public structural fields only (addresses, labels, KDF parameter names, " +
             "record counts) — never a seed phrase, xprv/tprv, raw private key, or vault ciphertext. " +
             "Read-only, FileShare.ReadWrite|Delete handle so a running wallet app is never blocked; " +
             "atime is preserved under the default relatime/noatime mount policy most macOS/Linux " +
@@ -204,7 +204,7 @@ internal static class WalletFileParser
 
         if (labelsTruncated)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not emitted as Facts.");
+                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not emitted as Artefacts.");
 
         var facts = new List<Fact>
         {
@@ -251,7 +251,7 @@ internal static class WalletFileParser
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Wallet deep parse: '{path}' is a legacy Berkeley DB wallet.dat — record counts below " +
             "are a bounded byte-pattern heuristic over the raw page data (marker-string occurrence " +
-            "counting), NOT a real B-tree page walk; no address/label extraction is attempted for " +
+            "counting), not a real B-tree page walk; no address/label extraction is attempted for " +
             "this backend in v1.");
 
         int Count(string marker) => CountMarker(data, marker);

@@ -43,7 +43,7 @@ public sealed class ContentScanVolumeBoundaryTests
 
         Assert.Contains("/Users/x-doc.txt", results);
         var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("volume boundary")).Detail;
-        Assert.Contains("4 mount point(s) NOT entered", line);
+        Assert.Contains("4 mount point(s) not entered", line);
         Assert.Contains("/Volumes/exFAT (exfat)", line);
         Assert.Contains("/Volumes/Sample (apfs)", line);
         Assert.Contains("/System/Volumes/Data/home (autofs)", line);
@@ -88,7 +88,7 @@ public sealed class ContentScanVolumeBoundaryTests
 
         Assert.Contains("/home/alice-notes.txt", results);
         var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("volume boundary")).Detail;
-        Assert.Contains("5 mount point(s) NOT entered", line);
+        Assert.Contains("5 mount point(s) not entered", line);
         Assert.Contains("3 mount point(s) entered", line);
         Assert.Contains("/home (ext4)", line);
     }

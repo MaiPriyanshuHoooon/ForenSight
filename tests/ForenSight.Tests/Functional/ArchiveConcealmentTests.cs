@@ -73,7 +73,7 @@ public sealed class ArchiveConcealmentTests
         Assert.Equal("2", fact.Fields["nested_archive_count"]);
         Assert.Equal("False", fact.Fields["nested_contents_examined"]);
         // Nesting is not descended, so the report must not imply those names were checked.
-        Assert.Contains("NOT enumerated", fact.Fields["nested_note"]!);
+        Assert.Contains("not enumerated", fact.Fields["nested_note"]!);
     }
 
     [Fact]

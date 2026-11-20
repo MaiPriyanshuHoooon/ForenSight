@@ -158,8 +158,8 @@ internal static class PageHibernationFilesCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: 'PagingFiles' registry value not found/empty/unreadable — falling back to a " +
-                $"boot-volume guess ('{bootDrive}:\\pagefile.sys'). This location is NOT registry-" +
-                "confirmed; the guess is disclosed as such in the fact itself.");
+                $"boot-volume guess ('{bootDrive}:\\pagefile.sys'). This location is not registry-" +
+                "confirmed; the guess is disclosed as such in the artefact itself.");
             candidates.Add(new CandidateFile("pagefile.sys", $@"{bootDrive}:\pagefile.sys", bootDrive,
                 ConfiguredViaRegistry: false, BootVolumeAnchored: true));
         }
@@ -227,7 +227,7 @@ internal static class PageHibernationFilesCollector
     private const long NearZeroHiberfilBytes = 1024 * 1024;
 
     private const string PagefileNote =
-        "Contains paged-out virtual memory content from ANY process that ran on this host — chat text, " +
+        "Contains paged-out virtual memory content from any process that ran on this host — chat text, " +
         "decrypted document buffers, credentials, URLs. Raw and uncompressed on disk. Content is not " +
         "read at this tier; see the Lab-Mode export (--recover-memory-swap-files) for the raw bytes.";
 
@@ -241,8 +241,7 @@ internal static class PageHibernationFilesCollector
         "(--recover-memory-swap-files) for the still-compressed raw bytes.";
 
     private const string MemoryEvidenceRelevance =
-        "If live RAM acquisition is unavailable on this host (e.g. Gateway #7's Windows acquirer is " +
-        "blocklisted), this file may be the only obtainable memory evidence on this host.";
+        "If live RAM acquisition is unavailable on this host, this file may be the only memory evidence obtainable.";
 
     /// <param name="resolutionOverride">Test-only seam, same purpose as
     /// <see cref="PageHibernationExportCollector.Collect"/>'s identical parameter: skips
@@ -261,8 +260,8 @@ internal static class PageHibernationFilesCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). pagefile.sys/hiberfil.sys/swapfile.sys are locked " +
-                "while Windows runs and have NO legitimate standard-API fallback (it would either fail " +
-                "or mutate atime), so the presence of all three is UNKNOWN this run, not absent — no " +
+                "while Windows runs and have no legitimate standard-API fallback (it would either fail " +
+                "or mutate atime), so the presence of all three is unknown this run, not absent — no " +
                 "fact is fabricated.");
             return Array.Empty<Fact>();
         }
@@ -291,7 +290,7 @@ internal static class PageHibernationFilesCollector
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"{Sub}: skipped — this volume's $MFT index is unavailable (see the raw-volume reader's " +
                         "own disclosed reason above, e.g. a damaged table). Presence of all three files is " +
-                        "UNKNOWN this run, not absent — no fact is fabricated.");
+                        "unknown this run, not absent — no artefact is fabricated.");
                     return Array.Empty<Fact>();
                 }
             }
@@ -365,7 +364,7 @@ internal static class PageHibernationFilesCollector
         if (sizeBytesOnScannedVolume is { } size && size >= NearZeroHiberfilBytes)
             return null; // enabled AND a plausibly-real file is present — expected state
         return "HibernateEnabled=1 in the registry, but hiberfil.sys is absent or under 1 MB — this can " +
-               "indicate the file was recently cleared (powercfg /h off then /h on, or manual deletion), " +
+               "show the file was recently cleared (powercfg /h off then /h on, or manual deletion), " +
                "removing memory evidence.";
     }
 }

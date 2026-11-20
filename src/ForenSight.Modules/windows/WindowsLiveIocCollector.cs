@@ -77,7 +77,7 @@ internal static class WindowsLiveIocCollector
 
         if (context.ScreenshotOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: --screenshot flag accepted but Windows desktop-capture is NOT implemented " +
+                "Live/IoC: --screenshot flag accepted but Windows desktop-capture is not implemented " +
                 "in v1 (specifies the macOS `screencapture` path only) — no image written.");
 
         return facts;
@@ -332,11 +332,11 @@ internal static class WindowsLiveIocCollector
         if (context.ModuleIdsInRun.Contains(ScheduledTaskOwnerModule))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: scheduled tasks are NOT collected here this run — '{ScheduledTaskOwnerModule}' is also " +
+                $"Live/IoC: scheduled tasks are not collected here this run — '{ScheduledTaskOwnerModule}' is also " +
                 "in this scan and reports the same tasks from the task XML itself, with the author, registration " +
                 "date, description, enabled state, trigger summary, command, arguments and working directory that " +
                 "this schtasks pass cannot see. On the measured host both surfaces returned an identical set of " +
-                "236 tasks. Look under its 'Scheduled Tasks' artifact. Run this module WITHOUT " +
+                "236 tasks. Look under its 'Scheduled Tasks' artefact. Run this module without " +
                 $"'{ScheduledTaskOwnerModule}' and the schtasks surface is collected here instead — nothing is " +
                 "lost, only de-duplicated.");
             return Array.Empty<Fact>();
@@ -347,7 +347,7 @@ internal static class WindowsLiveIocCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Live/IoC: schtasks.exe not found at the trusted System32 path — scheduled-task surface skipped " +
-                "(no PATH/CWD fallback, H1 discipline).");
+                "(no path/CWD fallback, H1 discipline).");
             return Array.Empty<Fact>();
         }
 
@@ -410,7 +410,7 @@ internal static class WindowsLiveIocCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Live/IoC: {headerRows:N0} repeated CSV header row(s) in schtasks output were skipped. " +
                 "schtasks emits a header per task folder, not once per run; each one previously became a " +
-                $"scheduled-task fact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
+                $"scheduled-task artefact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
         return facts;
     }
 
@@ -423,7 +423,7 @@ internal static class WindowsLiveIocCollector
         if (!File.Exists(NetshPath))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: netsh.exe not found at the trusted System32 path — Wi-Fi visible-network surface skipped (no PATH/CWD fallback, H1 discipline).");
+                "Live/IoC: netsh.exe not found at the trusted System32 path — Wi-Fi visible-network surface skipped (no path or working-directory fallback).");
             return Array.Empty<Fact>();
         }
 
@@ -467,18 +467,18 @@ internal static class WindowsLiveIocCollector
 
         if (facts.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'netsh wlan show networks mode=bssid' succeeded but ZERO network rows could be " +
-                "parsed from its output. This is degraded/unknown, NOT a finding of 'no networks in range'. " +
-                "The parser matches the ENGLISH netsh field labels ('SSID n :', 'BSSID n :'), so a " +
+                "Live/IoC: 'netsh wlan show networks mode=bssid' succeeded but zero network rows could be " +
+                "parsed from its output. This is degraded/unknown, not a finding of 'no networks in range'. " +
+                "The parser matches the english netsh field labels ('SSID n :', 'BSSID n :'), so a " +
                 "localized (non-English) Windows install produces exactly this outcome even when networks " +
-                "are visible. Do not read the absence of this sub-artifact as evidence.");
+                "are visible. Do not read the absence of this artefact type as evidence.");
         else
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: visible Wi-Fi networks read from the WLAN AutoConfig service's CACHED " +
+                "Live/IoC: visible Wi-Fi networks read from the WLAN AutoConfig service's cached " +
                 "visible-network list ('netsh wlan show networks mode=bssid'). This reads the list the " +
-                "OS already held; ForenSight did not request a scan. The list MAY BE STALE and an empty " +
-                "or short list is NOT evidence that no networks were in range. Field labels other than " +
-                "SSID/BSSID (authentication, encryption, channel, radio type) are parsed from ENGLISH " +
+                "OS already held; ForenSight did not request a scan. The list may be stale and an empty " +
+                "or short list is not evidence that no networks were in range. Field labels other than " +
+                "SSID/BSSID (authentication, encryption, channel, radio type) are parsed from english " +
                 "netsh output and may be absent on a localized Windows install.");
         return facts;
     }
@@ -488,7 +488,7 @@ internal static class WindowsLiveIocCollector
         if (!File.Exists(NetshPath))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: netsh.exe not found at the trusted System32 path — Firewall surface skipped (no PATH/CWD fallback, H1 discipline).");
+                "Live/IoC: netsh.exe not found at the trusted System32 path — Firewall surface skipped (no path or working-directory fallback).");
             return Array.Empty<Fact>();
         }
 
@@ -527,11 +527,11 @@ internal static class WindowsLiveIocCollector
 
         if (facts.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'netsh advfirewall show allprofiles' succeeded but ZERO profile blocks could be " +
-                "parsed from its output — firewall state degraded/unknown, NOT recorded as absent. The " +
-                "parser matches the ENGLISH netsh labels ('<name> Profile Settings:', 'State', 'Firewall " +
+                "Live/IoC: 'netsh advfirewall show allprofiles' succeeded but zero profile blocks could be " +
+                "parsed from its output — firewall state degraded/unknown, not recorded as absent. The " +
+                "parser matches the english netsh labels ('<name> Profile Settings:', 'State', 'Firewall " +
                 "Policy'), so a localized (non-English) Windows install produces exactly this outcome even " +
-                "when all three profiles are configured. Do not read the absence of this sub-artifact as " +
+                "when all three profiles are configured. Do not read the absence of this artefact type as " +
                 "evidence that no firewall is enabled.");
         return facts;
     }

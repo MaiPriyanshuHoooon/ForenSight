@@ -190,7 +190,7 @@ public sealed class MountBoundary
         static string List(List<(string Mount, string FsType)> l) => string.Join(", ", l.Select(m => $"{m.Mount} ({m.FsType})"));
         footprint.Record(FootprintKind.Other, moduleId,
             $"{label}: volume boundary for --target '{targetPath}' (on mount '{_targetMount}'). " +
-            $"{_skipped.Count:N0} mount point(s) NOT entered, because each is a different volume the operator did not select: " +
+            $"{_skipped.Count:N0} mount point(s) not entered, since each is a different volume the operator did not select: " +
             $"{(_skipped.Count == 0 ? "none" : List(_skipped))}. Pruned whole — nothing under them was enumerated or opened; " +
             "point --target at one of them to scan it. " +
             $"{_crossed.Count:N0} mount point(s) entered as part of the host's own system volume group: " +

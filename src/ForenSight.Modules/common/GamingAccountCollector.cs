@@ -63,7 +63,7 @@ internal static class GamingAccountCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, read == 0
             ? $"{SubArtifact}: no Steam loginusers.vdf was found at any known location for this host, so no gaming " +
-              "account identifier could be recovered. That is 'no login config present', NOT 'no gaming account was " +
+              "account identifier could be recovered. That is 'no login config present', not 'no gaming account was " +
               "used' — an account signed in through a browser, a console, or another machine leaves nothing here."
             : $"{SubArtifact}: recovered {facts.Count} account identifier(s) from {read} Steam login config(s). " +
               "Account metadata only — no chat log, friends list or game content was read. A SteamID64 is the " +

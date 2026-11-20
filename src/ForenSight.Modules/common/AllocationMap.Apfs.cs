@@ -30,7 +30,7 @@ internal static partial class AllocationMap
         // against the (unrelated) bytes at the block-size offset below.
         if (boot.AsSpan(0x20, 4).SequenceEqual("APSB"u8))
             return FreeSpace.Unrecognised(
-                "APFS: this is an APFS VOLUME node (APSB at the container-superblock location), not the " +
+                "APFS: this is an APFS volume node (APSB at the container-superblock location), not the " +
                 "container; free space exists only at container level. Re-run against the container " +
                 "device (e.g. /dev/rdiskN, not /dev/rdiskNsM) to use the allocation map.");
 
@@ -288,7 +288,7 @@ internal static partial class AllocationMap
         if (builder.Overflowed)
             return FreeSpace.Unrecognised($"APFS: over {MaxExtents:N0} free extents — too fragmented to map", caveat); // A14
         if (extents.Count == 0)
-            return FreeSpace.Unrecognised("APFS: the container reports NO free blocks at all", caveat); // A14
+            return FreeSpace.Unrecognised("APFS: the container reports no free blocks at all", caveat); // A14
 
         // The derived map must not claim any of the container's own fixed metadata as free — block 0,
         // the checkpoint rings, or the internal pool. A hit here means the map contradicts the container
@@ -343,28 +343,28 @@ internal static partial class AllocationMap
         if (unresolved > 0)
             parts.Add($"APFS: the encryption state of {unresolved} volume(s) could not be read (their " +
                       "superblocks are not reachable through a single-leaf container object map), so " +
-                      "whether this container's free space holds plaintext is UNKNOWN — not established as plaintext.");
+                      "whether this container's free space holds plaintext is unknown — not established as plaintext.");
 
         int resolved = encryptedNames.Count + plainNames.Count;
         if (resolved > 0 && plainNames.Count == 0)
             parts.Add($"APFS: every volume in this container ({resolved}: {string.Join(", ", encryptedNames)}) " +
                       "is encrypted (APFS_FS_UNENCRYPTED clear on all). Deleted data in its free space was " +
-                      "written as ciphertext, and signature carving CANNOT recover plaintext from it — with or " +
+                      "written as ciphertext, and signature carving cannot recover plaintext from it — with or " +
                       "without the password; ForenSight does not decrypt raw blocks. On Apple Silicon and T2 " +
-                      "Macs this holds even with FileVault OFF, because the Data volume is always encrypted at " +
+                      "Macs this holds even with FileVault off, since the Data volume is always encrypted at " +
                       "rest. The carve runs as requested; expect few or no validated objects, which here means " +
                       "\"unreadable\", not \"nothing was deleted\". Logical acquisition of the unlocked, mounted " +
                       "volume is the route to this machine's content.");
         else if (encryptedNames.Count > 0 && plainNames.Count > 0)
             parts.Add($"APFS: {encryptedNames.Count} of {resolved} volume(s) in this container are encrypted " +
                       $"({string.Join(", ", encryptedNames)}); {string.Join(", ", plainNames)} are not. Free " +
-                      "space is pooled at CONTAINER level and APFS records no owner for a freed block, so any " +
+                      "space is pooled at container level and APFS records no owner for a freed block, so any " +
                       "region carved here may be ciphertext left by an encrypted volume. A carved object that " +
                       "validates came from an unencrypted volume; unvalidated noise on this surface is expected, not a carving fault.");
 
         if (totalSnapshots > 0 || unresolved > 0)
             parts.Add($"Blocks held only by APFS snapshots ({(unresolved > 0 ? "unknown" : totalSnapshots.ToString())} " +
-                      "snapshot(s) across this container's volumes) are ALLOCATED and were not scanned in " +
+                      "snapshot(s) across this container's volumes) are allocated and were not scanned in " +
                       "free-space-only mode; deleted-file recovery's snapshot-vs-live diff covers them with names and timestamps.");
 
         return parts.Count == 0 ? null : string.Join(" ", parts);

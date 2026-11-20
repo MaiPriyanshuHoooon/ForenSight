@@ -463,7 +463,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Equal("Chrome", fields["browser_family"]);
         Assert.Equal("Default", fields["profile"]);
         Assert.Equal("true", fields["read_failed"]);
-        Assert.Contains("NOT examined", fields["statement"]);
+        Assert.Contains("not examined", fields["statement"]);
         Assert.Contains("must not be read as evidence that no deleted browsing history exists", fields["statement"]);
     }
 
@@ -496,7 +496,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
 
         var fields = SqliteDeletedRecords.BuildMeasuredDisclosureFields("Chrome", "Default", outcome, EmptyMatches());
         Assert.Equal("unknown", fields["deleted_data_erased_by_browser"]);
-        Assert.Contains("NOT examined", fields["freelist_statement"]);
+        Assert.Contains("not examined", fields["freelist_statement"]);
         Assert.DoesNotContain("freelist_leaf_pages", fields.Keys);
     }
 

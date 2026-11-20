@@ -64,7 +64,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         if (!context.CaptureRamOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "RAM: capture NOT run — --capture-ram was not set. RAM acquisition is opt-in only: it is " +
+                "RAM: capture not run — --capture-ram was not set. RAM acquisition is opt-in only: it is " +
                 "slow (multi-GB), loads a kernel driver/module on Windows/Linux, and needs a capacity-checked " +
                 "external destination, so it never runs in the default fast pass.");
 
@@ -103,9 +103,9 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private static Task<string> ProbeAcquirerAsync(CollectionContext context, CancellationToken ct) =>
         context.HostOs == HostOs.MacOS
             ? Task.FromResult(
-                "RAM: acquirer probe — n/a by design: no macOS RAM acquirer exists in the approved gateways. SIP + " +
-                "Secure Boot + kext deprecation leave no user-loadable memory driver on Apple Silicon, so none ships, " +
-                "none is expected, and macOS delivers the logical volatile-state collection instead.")
+                "RAM: acquirer probe — n/a by design: no macOS RAM acquirer is provided. System Integrity Protection, " +
+                "Secure Boot and kext deprecation leave no user-loadable memory driver on Apple Silicon. " +
+                "The logical volatile-state collection runs instead.")
             : MemoryAcquirerRunner.ProbeAcquirerAsync(
                 context.HostOs == HostOs.Windows ? WindowsSpec() : LinuxSpec(),
                 context.SidecarBaseDirectory, ct);
@@ -115,10 +115,10 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private async Task<IReadOnlyList<Fact>> CollectMacOsAsync(CollectionContext context, DateTimeOffset start, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: macOS physical RAM image NOT supported on Apple Silicon — SIP + Secure Boot + kext deprecation " +
+            "RAM: macOS physical RAM image not supported on Apple Silicon — SIP + Secure Boot + kext deprecation " +
             "leave no user-loadable memory driver (OSXPmem is dead). This matches industry (Volexity Surge, " +
-            "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported fact + " +
-            "the logical volatile-state collection; NO kext attempted, NO fake image (LOCKED).");
+            "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported artefact + " +
+            "the logical volatile-state collection; no kext attempted, no fake image (locked).");
 
         var unsupported = new AcquireOutcome(HostOs.MacOS,
             Mechanism: "none — a physical memory image is not supported on this hardware and operating system",
@@ -135,8 +135,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private async Task<AcquireOutcome> AcquireLinuxAsync(CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Linux uses AVML (userspace /proc/kcore→/dev/crash→/dev/mem, NO kernel module — the cleanest " +
-            "full-memory footprint). The LiME .ko module-load path is a DISCLOSED opt-in fallback for when AVML " +
+            "RAM: Linux uses AVML (userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module — the cleanest " +
+            "full-memory Scan Activity Log). The LiME .ko module-load path is a disclosed opt-in fallback for when AVML " +
             "reports all sources restricted — it is never silently attempted, and it is not built in this round " +
             "(per-kernel-build burden). No LiME module was loaded.");
 
@@ -198,33 +198,33 @@ public sealed class RamAcquisitionModule : ICollectorModule
         // Disclosed on EVERY Windows run, not once per build — loading kernel code into a seized host is
         // the single least-reversible thing ForenSight does, so it is stated every time it happens.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Windows uses ForenRam, ForenSight's OWN kernel-mode driver — not a third-party " +
-            "acquirer. It makes NO network connection of any kind, emits no telemetry and writes no vendor " +
-            "metadata file. What it DOES do to the target is affirmative and disclosed: the loader unpacks the " +
+            "RAM: Windows uses ForenRam, ForenSight's own kernel-mode driver — not a third-party " +
+            "acquirer. It makes no network connection of any kind, emits no telemetry and writes no vendor " +
+            "metadata file. What it does do to the target is affirmative and disclosed: the loader unpacks the " +
             "signed .sys it carries as a resource into its own off-target working directory, registers it as a " +
-            "kernel service, starts it, captures, then stops the service, DEREGISTERS it and deletes the unpacked " +
+            "kernel service, starts it, captures, then stops the service, deregisters it and deletes the unpacked " +
             "driver. A registered-but-stopped service would be permanent residue, so deregistration is not " +
             "optional. Physical memory is read with MmCopyMemory(MM_COPY_MEMORY_PHYSICAL), the documented kernel " +
             "API for the job; every request is validated to lie wholly inside one range from " +
-            "MmGetPhysicalMemoryRanges, so no MMIO or firmware-reserved hole is ever mapped. The image is RAW " +
-            "with FILE OFFSET EQUAL TO PHYSICAL ADDRESS and holes zero-filled — the layout Volatility and " +
-            "Rekall's raw layer expect — which means the image is as large as the HIGHEST physical address, not " +
+            "MmGetPhysicalMemoryRanges, so no MMIO or firmware-reserved hole is ever mapped. The image is raw " +
+            "with FILE offset equal to physical address and holes zero-filled — the layout Volatility and " +
+            "Rekall's raw layer expect — which means the image is as large as the highest physical address, not " +
             "as large as installed RAM. On hosts whose RAM does not start at 0 (ARM64 starts at 2 GiB) the image " +
-            "is therefore LARGER than the pre-flight capacity estimate, so the acquirer re-checks free space " +
+            "is therefore larger than the pre-flight capacity estimate, so the acquirer re-checks free space " +
             "itself against the true image size and refuses before writing a byte rather than failing mid-capture. " +
             "FAT destinations are refused outright: a 4 GiB file cap would truncate the capture into a short " +
             "image that still looks valid. The same is true on x64 for a different reason — RAM starts at 0 " +
             "there, but the firmware's MMIO hole below 4 GiB pushes the top of RAM above the installed size: " +
             "an 8 GB host typically yields an image of about 11 GB. " +
-            "UNAVOIDABLE TRACES, disclosed rather than pretended away: (1) registering the kernel service " +
+            "unavoidable traces, disclosed rather than pretended away: (1) registering the kernel service " +
             "writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\forenram. `sc delete` unlinks the key but the " +
             "cells remain recoverable in the SYSTEM hive and its .LOG1/.LOG2 transaction logs indefinitely, " +
             "and the hive's last-written timestamp advances — the SYSTEM hive is itself evidence, so this is " +
-            "a permanent, forensically-recoverable modification to it, and an opposing examiner WILL find " +
+            "a permanent, forensically-recoverable modification to it, and an opposing examiner will find " +
             "'forenram' there; (2) merely executing the acquirer creates a Prefetch entry " +
             "(C:\\Windows\\Prefetch\\FORENRAM*.pf) on the target; (3) the driver load emits kernel image-load " +
             "ETW, a Microsoft-Windows-CodeIntegrity/Operational record, Sysmon Event 6 where present, and " +
-            "will be seen — and likely alerted on — by any installed EDR, creating records on the target; " +
+            "will be seen — and probably alerted on — by any installed EDR, creating records on the target; " +
             "(4) a failed service start logs System Event ID 7000. None of these can be avoided by any tool " +
             "that loads a driver to read physical memory, ForenSight's or anyone else's.");
 
@@ -329,8 +329,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
     private static string FootprintDisclosure(AcquireOutcome o) => o.Degraded
         ? $"DEGRADED — {o.DegradedReason}"
-        : "Memory image written to external media only; its SHA-256 and MD5 cover the complete image byte-for-byte as written to that file (how they were computed is in the Integrity line and the footprint log); " +
+        : "Memory image written to external media only; its SHA-256 and MD5 cover the complete image byte-for-byte as written to that file (how they were computed is in the Integrity line and the Scan Activity Log); " +
           (o.DriverOrModuleLoaded
-              ? "kernel code was loaded on the target and its service removed after capture. The residual traces this leaves are listed in the Scan Integrity footprint log."
+              ? "kernel code was loaded on the target and its service removed after capture. The residual traces this leaves are listed in the Scan Integrity Scan Activity Log."
               : "no kernel module loaded.");
 }

@@ -98,8 +98,8 @@ internal static class BtrfsDeletedCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"btrfs recovery: opening RAW block device '{device}' (read-only). Raw reads bypass the FS layer — " +
-            "they do NOT update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
+            $"btrfs recovery: opening raw block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            "they do not update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
         try
@@ -243,10 +243,10 @@ internal static class BtrfsDeletedCollector
             "not reported (this is exactly the class of check that caught the ext4 tier's 0xFF-fill bug: a wrong " +
             "fsid or an implausible item count means garbage/unrelated bytes, not a leaf). Of " +
             $"{historical.Count} historically-present inode(s) found by either route, {stillLiveSkipped} still " +
-            "exist in the CURRENT tree (same objectid reused or never actually removed) and were correctly NOT " +
+            "exist in the current tree (same objectid reused or never actually removed) and were correctly not " +
             $"reported as deleted — reporting those would repeat the ext4 tier's inode-reuse path bug. " +
             $"{structurallyInvalid} candidate slot(s) matched the key/type shape but failed mode/size/timestamp/" +
-            "name validation and were REJECTED, not reported.");
+            "name validation and were rejected, not reported.");
 
         int emitted = 0;
         foreach (var (ino, hist) in historical)
@@ -261,12 +261,9 @@ internal static class BtrfsDeletedCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"btrfs recovery: {emitted} deleted inode(s) reported this run (capped at {FactCap}). Content " +
-            "recovery is attempted per-extent by translating its disk_bytenr through the CURRENT chunk map only " +
-            "— an extent whose chunk has since been reclaimed (btrfs frees empty block groups; a discard-enabled " +
-            "mount TRIMs that space too) will not resolve and is disclosed as content-unresolvable rather than " +
-            "guessed at. Inline (format-2-equivalent small-file) extents carry their content bytes directly in " +
-            "the captured item and are disclosed as present, not extracted here — extraction is Gateway #12 " +
-            "carving's job, not a collector's.");
+            "recovery translates each extent's disk_bytenr through the current chunk map only. " +
+            "An extent whose chunk has been reclaimed is reported as content-unresolvable. " +
+            "Inline small-file extents are reported as present and are not extracted here; file carving extracts them.");
     }
 
     private static void HarvestItem(BtrfsKey key, ReadOnlySpan<byte> data, Dictionary<ulong, BtrfsHistoricalInode> historical,
@@ -312,7 +309,7 @@ internal static class BtrfsDeletedCollector
         if (chain.Complete && LinuxDeletedCollector.HasImpossibleIntermediate("", chain.Parts))
             return (null, "rejected_impossible",
                 "assembled path collides with a live filesystem entry that is not a directory where one was " +
-                "required — structurally impossible (likely objectid reuse); not reported as a path");
+                "required — structurally impossible (probably objectid reuse); not reported as a path");
         if (chain.Complete)
             return ("/" + string.Join('/', chain.Parts), "complete_journal",
                 "source: btrfs INODE_REF parent chain to the subvolume root (objectid 256)");

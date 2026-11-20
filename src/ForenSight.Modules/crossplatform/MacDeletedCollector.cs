@@ -67,11 +67,11 @@ internal static class MacDeletedCollector
         var openDevice = ToCharacterDevice(device);
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"APFS recovery: opening RAW device '{openDevice}' (read-only, the character/unbuffered device — " +
+            $"APFS recovery: opening raw device '{openDevice}' (read-only, the character/unbuffered device — " +
             "avoids the buffered block device's EBUSY-while-mounted failure). Raw reads bypass the FS layer — " +
             "no atime/mtime/ctime mutation. No write is ever issued.");
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "APFS recovery CEILING (disclosed, not faked): if this volume is FileVault-encrypted, its metadata " +
+            "APFS recovery ceiling (disclosed, not faked): if this volume is FileVault-encrypted, its metadata " +
             "is unreadable without the key — recovery returns nothing rather than pretending. APFS deleted-file " +
             "recovery is snapshot-based; this round surfaces the volume's snapshots (recoverable prior states).");
 
@@ -91,7 +91,7 @@ internal static class MacDeletedCollector
             // ciphertext surfaces downstream instead, in SurfaceRecoveryState's own parse-failure path.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"APFS recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — the device could " +
-                "not be opened for a raw read. This is NOT the FileVault case (a successful open of encrypted " +
+                "not be opened for a raw read. This is not the FileVault case (a successful open of encrypted " +
                 "metadata reads as ciphertext, it does not fail to open). Other tiers unaffected.");
         }
 
@@ -113,7 +113,7 @@ internal static class MacDeletedCollector
         if (!context.RecoverFileVaultSnapshotsOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "APFS FileVault snapshot mount-and-diff: NOT run — --recover-filevault-snapshots was not set.");
+                "APFS FileVault snapshot mount-and-diff: not run — --recover-filevault-snapshots was not set.");
             return facts;
         }
 
@@ -129,15 +129,13 @@ internal static class MacDeletedCollector
         var skipDiff = rawRecovered > 0;
         if (skipDiff)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: snapshot-vs-live DIFF SKIPPED — the raw tier " +
-                $"already recovered {rawRecovered} deleted file(s) (LOCKED ordering unchanged). The mount " +
-                "STILL RUNS, one snapshot only, for the QuickLook thumbnail-cache tier (see gateway §15.4 " +
-                "point 2 — it is not made redundant by the raw tier's success).");
+                $"APFS FileVault snapshot mount-and-diff: snapshot comparison skipped. The raw tier " +
+                $"already recovered {rawRecovered} deleted file(s). One snapshot is still mounted for the QuickLook thumbnail-cache tier.");
 
         if (resolved.MountPoint is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "APFS FileVault snapshot mount-and-diff: SKIPPED — no live mount point is known for this target " +
+                "APFS FileVault snapshot mount-and-diff: skipped — no live mount point is known for this target " +
                 "(a raw device/image path, not a folder/mountpoint), so there is nothing to mount a snapshot of.");
             return facts;
         }
@@ -150,10 +148,8 @@ internal static class MacDeletedCollector
             string.Equals(targetContainer, outputContainer, StringComparison.OrdinalIgnoreCase))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: REFUSED — --output ('{context.OutputDirectory}') resolves " +
-                $"to the SAME APFS container ('{outputContainer}') as --target. The gateway approval for this tier " +
-                "is premised on the mountpoint living under --output on separate/external media, never a directory " +
-                "created on the target itself. Point --output elsewhere and re-run.");
+                $"APFS FileVault snapshot mount-and-diff: refused. --output ('{context.OutputDirectory}') is on the " +
+                $"same APFS container ('{outputContainer}') as --target. Point --output at separate media and re-run.");
             return facts;
         }
 
@@ -161,8 +157,8 @@ internal static class MacDeletedCollector
         if (locked == true)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: SKIPPED — volume '{resolved.VolumeName ?? resolved.MountPoint}' " +
-                "is FileVault LOCKED. Cannot recover without the key.");
+                $"APFS FileVault snapshot mount-and-diff: skipped — volume '{resolved.VolumeName ?? resolved.MountPoint}' " +
+                "is FileVault locked. Cannot recover without the key.");
             return facts;
         }
 
@@ -171,9 +167,7 @@ internal static class MacDeletedCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"APFS FileVault snapshot mount-and-diff: volume '{resolved.VolumeName ?? resolved.MountPoint}' is " +
-                "unlocked but has NO local Time Machine snapshots — no mount-and-diff recovery surface (including " +
-                "the QuickLook thumbnail-cache tier, which inherits this same snapshot dependency in full — " +
-                "gateway §15.4 point 2).");
+                "unlocked but has no local Time Machine snapshots. No snapshot recovery is possible, including the QuickLook thumbnail-cache tier.");
             return facts;
         }
 
@@ -191,9 +185,9 @@ internal static class MacDeletedCollector
         if (fda == false)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "APFS FileVault snapshot mount-and-diff: SKIPPED — Full Disk Access is NOT granted to this " +
-                "process. Snapshot mounting REQUIRES it (verified on real hardware: without it the mount " +
-                "fails EPERM even as root with SIP on). This is a FIXABLE OPERATOR CONDITION, not a 'no " +
+                "APFS FileVault snapshot mount-and-diff: skipped — Full Disk Access is not granted to this " +
+                "process. Snapshot mounting requires it (verified on real hardware: without it the mount " +
+                "fails EPERM even as root with SIP on). This is a fixable operator condition, not a 'no " +
                 "evidence found' result: grant Full Disk Access in System Settings > Privacy & Security > " +
                 "Full Disk Access to this binary (or to the terminal running it, since a terminal-launched " +
                 "process inherits the terminal's grant), then re-run.");
@@ -220,9 +214,9 @@ internal static class MacDeletedCollector
             {
                 anyTruncated = true;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: TOTAL time budget ({SnapshotWalkBudget.TotalMinutes:0} " +
-                    $"min, across ALL snapshots) exhausted before snapshot '{snap}' could be examined — remaining " +
-                    "snapshots SKIPPED; partial results from earlier ones kept.");
+                    $"APFS FileVault snapshot mount-and-diff: total time budget ({SnapshotWalkBudget.TotalMinutes:0} " +
+                    $"min, across all snapshots) exhausted before snapshot '{snap}' could be examined — remaining " +
+                    "snapshots skipped; partial results from earlier ones kept.");
                 break;
             }
             var runQuickLookHere = quickLookPending;
@@ -242,10 +236,10 @@ internal static class MacDeletedCollector
 
         // F11: an investigator quotes this line — a truncated/partial run must say so, not read like
         // a clean, complete "0 found" result.
-        var partialNote = anyTruncated ? " — PARTIAL (time-budget truncated; more deleted files may exist)" : "";
+        var partialNote = anyTruncated ? " — partial (time-budget truncated; more deleted files may exist)" : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"APFS FileVault snapshot mount-and-diff: unlocked, ran against {examinedSnapshots} of {snapshots.Count} " +
-            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} fact(s) " +
+            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} artefact(s) " +
             $"recovered (deleted-file diff{(skipDiff ? " SKIPPED, raw tier already succeeded" : "")} + QuickLook " +
             $"thumbnail cache; genuine plaintext, read through the OS's own already-unwrapped decryption path)" +
             $"{partialNote}.");
@@ -310,12 +304,12 @@ internal static class MacDeletedCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "APFS recovery: container parsed but the volume superblock was not resolvable (multi-level " +
-                "container omap, or FileVault-encrypted) — emitting container-level facts only.");
+                "container omap, or FileVault-encrypted) — emitting container-level artefacts only.");
             facts.Add(new Fact(moduleId, SubVolume, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["container"] = "APFS", ["block_size"] = c.BlockSize.ToString(), ["next_xid"] = c.NextXid.ToString(),
-                    ["note"] = "Volume superblock not resolvable in this pass (see footprint).",
+                    ["note"] = "Volume superblock not resolvable in this pass (see Scan Activity Log).",
                 }));
             return;
         }
@@ -350,9 +344,9 @@ internal static class MacDeletedCollector
         if (live.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "APFS recovery: snapshot-vs-live diff REFUSED — the LIVE FS-tree walk resolved 0 paths (a " +
+                "APFS recovery: snapshot-vs-live diff refused — the live FS-tree walk resolved 0 paths (a " +
                 "multi-level B-tree root this round cannot descend, not an empty volume). Diffing against an " +
-                "empty live set would report every snapshot entry as a deleted file. No deleted-file facts are " +
+                "empty live set would report every snapshot entry as a deleted file. No deleted-file artefacts are " +
                 "emitted from the raw tier; this is a disclosed under-report, never a fabricated recovery.");
             return;
         }
@@ -376,10 +370,10 @@ internal static class MacDeletedCollector
             $"APFS recovery: {snaps.Count} snapshot(s), {deleted.Count} deleted file(s) recovered by snapshot-vs-live " +
             $"diff (live tree resolved {live.Count} path(s), cross-snapshot deduplicated)." +
             (unresolvedPaths > 0
-                ? $" {unresolvedPaths} snapshot entr(ies) were SKIPPED because their parent chain did not resolve to the volume root — their paths are not comparable across trees, so reporting them as deleted would be a guess."
+                ? $" {unresolvedPaths} snapshot entr(ies) were skipped since their parent chain did not resolve to the volume root — their paths are not comparable across trees, so reporting them as deleted would be a guess."
                 : "") +
-            " NOTE (disclosed): the FS/omap B-tree walk resolves single-LEAF trees (validated against a real " +
-            "hdiutil APFS image); multi-LEVEL B-tree descent for large volumes is the next refinement — a large " +
+            " note (disclosed): the FS/omap B-tree walk resolves single-leaf trees (validated against a real " +
+            "hdiutil APFS image); multi-level B-tree descent for large volumes is the next refinement — a large " +
             "volume may under-report until then.");
     }
 
@@ -826,7 +820,7 @@ internal static class MacDeletedCollector
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"APFS recovery: {role} '{target}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
                         $"/dev/{di.ContainerRef}, volume '{di.VolumeName}' mounted at '{validMp}'" +
-                        (sub is null ? $" ({role} IS the volume root)." : $", {role} subtree '{sub}'."));
+                        (sub is null ? $" ({role} is the volume root)." : $", {role} subtree '{sub}'."));
                     return new ResolvedTarget($"/dev/{di.ContainerRef}", validMp, di.VolumeName, sub, dev, di.PhysicalStore, di.IsDiskImage);
                 }
             }
@@ -1143,7 +1137,7 @@ internal static class MacDeletedCollector
             if (exit != 0)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: mount of snapshot '{snapshotName}' FAILED (exit {exit}" +
+                    $"APFS FileVault snapshot mount-and-diff: mount of snapshot '{snapshotName}' failed (exit {exit}" +
                     (stderr.Length > 0 ? $", stderr: '{Truncate(stderr)}'" : "") + ") — " + ExplainMountFailure(stderr));
                 return (facts, truncated);
             }
@@ -1152,11 +1146,11 @@ internal static class MacDeletedCollector
             // recovery command UP FRONT (MemoryAcquirerRunner's pattern for its own irreversible step),
             // since a report generated after a clean run would never mention the risk window at all.
             context.Footprint.Record(FootprintKind.TargetMount, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: MOUNTED snapshot '{snapshotName}' of '{mountPoint}' READ-ONLY " +
+                $"APFS FileVault snapshot mount-and-diff: mounted snapshot '{snapshotName}' of '{mountPoint}' READ-ONLY " +
                 $"at '{mountDir}' (mount_apfs -o ro,nobrowse -s). Transient, in-kernel mount-table entry only — zero " +
                 "bytes written to the target's persistent disk; unmounted before this module returns. Read-only is " +
                 "KERNEL-ENFORCED (verified on real hardware: a write attempt returns EROFS), not merely this code's " +
-                $"discipline. RESIDUE ON KILL: a SIGKILL or power loss before cleanup LEAVES THIS MOUNT on the " +
+                $"discipline. Residue on kill: a SIGKILL or power loss before cleanup leaves this mount on the " +
                 $"target — operator recovery: run 'umount {mountDir}' (or 'diskutil unmount force {mountDir}').");
 
             // QuickLook first (docs/gateways/deleted-file-recovery-quicklook-thumbnails.md §15.4 point
@@ -1171,7 +1165,7 @@ internal static class MacDeletedCollector
             if (!runDiff)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: snapshot-vs-live diff walk SKIPPED for snapshot " +
+                    $"APFS FileVault snapshot mount-and-diff: snapshot-vs-live diff walk skipped for snapshot " +
                     $"'{snapshotName}' (raw tier already recovered deleted files) — this mount was used for the " +
                     "QuickLook thumbnail-cache tier only.");
             }
@@ -1186,8 +1180,8 @@ internal static class MacDeletedCollector
                 var walkRoot = targetSubPath is null ? mountDir : Path.Combine(mountDir, targetSubPath);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     targetSubPath is null
-                        ? $"APFS FileVault snapshot mount-and-diff: SCOPE — walking the ENTIRE snapshot ('{mountDir}'), because --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
-                        : $"APFS FileVault snapshot mount-and-diff: SCOPE — walking ONLY '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files OUTSIDE this subtree are NOT examined and are not reported either way.");
+                        ? $"APFS FileVault snapshot mount-and-diff: scope — walking the entire snapshot ('{mountDir}'), since --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
+                        : $"APFS FileVault snapshot mount-and-diff: scope — walking only '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files outside this subtree are not examined and are not reported either way.");
 
                 var result = WalkAndDiffSnapshot(moduleId, mountDir, mountPoint, walkRoot, snapshotName, walkBudget, reportedPaths, ct);
                 facts.AddRange(result.Facts);
@@ -1195,12 +1189,12 @@ internal static class MacDeletedCollector
                 if (result.Undeterminable > 0)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' — {result.Undeterminable} live-path " +
-                        "check(s) were UNDETERMINABLE (permission/path-length/symlink-loop/IO ambiguity, not proven " +
-                        "absence) and were SKIPPED, not reported as deleted.");
+                        "check(s) were undeterminable (permission/path-length/symlink-loop/IO ambiguity, not proven " +
+                        "absence) and were skipped, not reported as deleted.");
                 if (truncated)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk TRUNCATED after " +
-                        $"{walkBudget.TotalMinutes:0.0} min ({result.Examined} entries examined) — PARTIAL results kept " +
+                        $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk truncated after " +
+                        $"{walkBudget.TotalMinutes:0.0} min ({result.Examined} entries examined) — partial results kept " +
                         $"({facts.Count} found so far); more deleted files may exist beyond this point.");
             }
         }
@@ -1222,10 +1216,10 @@ internal static class MacDeletedCollector
                 umountOk = uexit == 0;
                 context.Footprint.Record(FootprintKind.TargetMount, moduleId,
                     umountOk
-                        ? $"APFS FileVault snapshot mount-and-diff: UNMOUNTED '{mountDir}' (snapshot '{snapshotName}') — mount-table entry gone; zero bytes written to target disk."
-                        : $"APFS FileVault snapshot mount-and-diff: umount of '{mountDir}' FAILED (exit {uexit}" +
-                          (uerr.Length > 0 ? $", stderr: '{Truncate(uerr)}'" : "") + $") — '{mountDir}' is LEFT " +
-                          $"MOUNTED on the target; this tool will NOT recursively delete a directory that may " +
+                        ? $"APFS FileVault snapshot mount-and-diff: unmounted '{mountDir}' (snapshot '{snapshotName}') — mount-table entry gone; zero bytes written to target disk."
+                        : $"APFS FileVault snapshot mount-and-diff: umount of '{mountDir}' failed (exit {uexit}" +
+                          (uerr.Length > 0 ? $", stderr: '{Truncate(uerr)}'" : "") + $") — '{mountDir}' is left " +
+                          $"mounted on the target; ForenSight will not recursively delete a directory that may " +
                           $"still be a live mount. Operator recovery: run 'umount {mountDir}' (or 'diskutil " +
                           $"unmount force {mountDir}'), then remove the emptied directory.");
             }
@@ -1242,19 +1236,19 @@ internal static class MacDeletedCollector
     {
         if (stderr.Contains("not permitted", StringComparison.OrdinalIgnoreCase))
             return "the OS denied permission. On real hardware this is Full Disk Access not being granted to this " +
-                   "process (SIP does NOT block this mount — verified). Grant Full Disk Access in System Settings > " +
-                   "Privacy & Security to this binary, or to the terminal running it, then re-run. FIXABLE OPERATOR " +
-                   "CONDITION — this is NOT a 'no deleted files found' result.";
+                   "process (SIP does not block this mount — verified). Grant Full Disk Access in System Settings > " +
+                   "Privacy & Security to this binary, or to the terminal running it, then re-run. Fixable operator " +
+                   "condition — this is not a 'no deleted files found' result.";
         if (stderr.Contains("busy", StringComparison.OrdinalIgnoreCase))
             return "the volume is already mounted/in use (Resource busy). This usually means the resolved volume is " +
-                   "the live root rather than the data volume holding the target. NOT a permissions problem and NOT " +
+                   "the live root rather than the data volume holding the target. Not a permissions problem and not " +
                    "a 'nothing was deleted' result.";
         if (stderr.Contains("No such file", StringComparison.OrdinalIgnoreCase) || stderr.Contains("not found", StringComparison.OrdinalIgnoreCase))
             return "the snapshot no longer exists — macOS purges local snapshots (typically ~24h, sooner under disk " +
                    "pressure) and one may have been purged between listing and mounting. No evidence conclusion follows.";
         return "cause not determinable from the OS error above. Candidates: Full Disk Access not granted, or the " +
                "snapshot was purged between listing and mounting. Stated as uncertain rather than guessed — this is " +
-               "NOT a 'no deleted files found' result.";
+               "not a 'no deleted files found' result.";
     }
 
     // F5: non-recursive — the caller only ever calls this once mountDir is empty by construction

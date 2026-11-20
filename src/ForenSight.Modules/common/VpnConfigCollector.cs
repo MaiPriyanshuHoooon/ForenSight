@@ -92,12 +92,12 @@ internal static class VpnConfigCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, searched.Count == 0
             ? $"{SubArtifact}: no OpenVPN/WireGuard configuration directory exists at any known location for this " +
-              "host, so no VPN endpoint could be read. That is 'no config directory present', NOT 'no VPN was used' — " +
+              "host, so no VPN endpoint could be read. That is 'no config directory present', not 'no VPN was used' — " +
               "a commercial client that stores its servers in an application database rather than a config file, or a " +
               "browser-based proxy, leaves nothing at these paths."
             : $"{SubArtifact}: parsed VPN configuration from {searched.Count} director(ies) — {string.Join(", ", searched)}. " +
               $"Endpoint and provider metadata only: {secretsSkipped} secret field(s) (PrivateKey/PresharedKey/inline " +
-              "credentials) were RECOGNISED AND DELIBERATELY NOT READ — this module records where a VPN pointed, never " +
+              "credentials) were recognised and not read — this module records where a VPN pointed, never " +
               "the key material that would let anyone impersonate it.");
 
         return facts;

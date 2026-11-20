@@ -70,7 +70,7 @@ public sealed class CarvingModule : ICollectorModule
         if (!context.CarveUnallocatedOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: available but NOT run — neither --carve-unallocated (free space) nor --carve-whole-disk " +
+                "Carving: available but not run — neither --carve-unallocated (free space) nor --carve-whole-disk " +
                 "was set. Opt-in only (slow, heavy).");
             return Array.Empty<Fact>();
         }
@@ -85,14 +85,14 @@ public sealed class CarvingModule : ICollectorModule
             // added rather than substituted.
             bool isMacVolumeNode = opened is not null && context.HostOs == HostOs.MacOS && IsMacVolumeNode(opened);
             var openFailure = isMacVolumeNode && Environment.IsPrivilegedProcess
-                ? $" — it resolved to raw device '{opened}', but opening that device failed. On macOS a MOUNTED " +
-                  "APFS VOLUME node refuses raw reads EVEN AS ROOT (verified on real hardware) — this is not a " +
-                  "privilege problem, and re-running elevated will not fix it. Point --target at the CONTAINER " +
+                ? $" — it resolved to raw device '{opened}', but opening that device failed. On macOS a mounted " +
+                  "APFS volume node refuses raw reads even as root (verified on real hardware) — this is not a " +
+                  "privilege problem, and re-running elevated will not fix it. Point --target at the container " +
                   "device instead (e.g. /dev/rdiskN, without the partition suffix). Skipped."
                 : isMacVolumeNode
                     ? $" — it resolved to raw device '{opened}', but opening that device failed. A raw device " +
                       "read needs an elevated process; re-run elevated. Note: on a mounted APFS volume node this " +
-                      "fails even elevated — point --target at the CONTAINER device instead (e.g. /dev/rdiskN, " +
+                      "fails even elevated — point --target at the container device instead (e.g. /dev/rdiskN, " +
                       "without the partition suffix). Skipped."
                     : opened is null
                         ? " — it is neither a disk image/file, a raw device, nor a path whose holding volume could be " +
@@ -130,20 +130,20 @@ public sealed class CarvingModule : ICollectorModule
             ". Sliding-window scan; every candidate is accepted only after a full structural decode, so objects " +
             "spanning window boundaries are validated whole. " +
             (scanExtents is not null
-                ? $"SCOPE: free space ONLY (--carve-unallocated) — allocation map read as {freeSpace!.Reason}, " +
+                ? $"scope: free space only (--carve-unallocated) — allocation map read as {freeSpace!.Reason}, " +
                   $"{scanExtents.Count:N0} free extent(s) totalling {freeSpace.TotalBytes:N0} bytes " +
                   $"({(length > 0 ? 100.0 * freeSpace.TotalBytes / length : 0):F1}% of the surface). Allocated " +
-                  "clusters, file slack and volume slack were NOT scanned; an object spanning two free extents " +
+                  "clusters, file slack and volume slack were not scanned; an object spanning two free extents " +
                   "recovers only its first fragment. Use --carve-whole-disk to scan allocated space too."
                 : !context.CarveWholeDisk
-                    ? $"SCOPE: FULL surface — --carve-unallocated asks for free space only, but the allocation map " +
-                      $"could NOT be read ({freeSpace!.Reason}), so the carve fell back to scanning the whole disk " +
+                    ? $"scope: full surface — --carve-unallocated asks for free space only, but the allocation map " +
+                      $"could not be read ({freeSpace!.Reason}), so the carve fell back to scanning the whole disk " +
                       "rather than guessing at a subset. Nothing was skipped; allocated files will be re-found too."
-                    : "SCOPE: full surface (--carve-whole-disk) — allocated clusters, file slack and volume slack " +
+                    : "scope: full surface (--carve-whole-disk) — allocated clusters, file slack and volume slack " +
                       "were scanned as well as free space.") +
             $" The volume's allocation map was read either way, for its cluster size ({(freeSpace.ClusterBytes > 0 ? $"{freeSpace.ClusterBytes:N0} bytes" : "unavailable — a 4,096-byte default is assumed")}), " +
             "which is the step size fragment reassembly searches on. Carved bodies + SHA-256/MD5 written " +
-            "ONLY to --output/carved/, never the target.");
+            "only to --output/carved/, never the target.");
 
         // Rule 1: REFUSE before any directory exists. Only a raw device can be overwritten by writes to --output.
         if (elevatedRaw || GuardOverride is not null)
@@ -152,8 +152,8 @@ public sealed class CarvingModule : ICollectorModule
             if (guard.Refuse)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Carving REFUSED: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
-                    "space being recovered, and 30% of a measured Linux carve was the tool re-finding its own output. " +
+                    $"Carving refused: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
+                    "space being recovered, and 30% of a measured Linux carve was ForenSight re-finding its own output. " +
                     "Re-run with --output on other media (e.g. the ForenSight USB). Nothing was carved and no carved/ folder was created.");
                 var refused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
                 {
@@ -173,8 +173,8 @@ public sealed class CarvingModule : ICollectorModule
         if (CarvedDirIsLinkOrFile(carvedDir))
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving REFUSED: '{carvedDir}' already exists as a symbolic link, junction or non-directory, so carved bodies would be written wherever it points. " +
-                "Remove it or choose a clean --output. Nothing was carved and nothing was written.");
+                $"Carving refused: '{carvedDir}' already exists as a symbolic link, junction or non-directory, so carved bodies would be written wherever it points. " +
+                "Remove it or choose an empty --output. Nothing was carved and nothing was written.");
             var linkRefused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
                 ["surface_verdict"] = "refused — carved/ is a link",
@@ -190,7 +190,7 @@ public sealed class CarvingModule : ICollectorModule
         matcher.DiscloseMemoryFootprint(context.Footprint, Id);
         if (!matcher.HasAnySets)
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: no known-good or known-bad hashset on the sidecar — known-file filtering was NOT applied; " +
+                "Carving: no known-good or known-bad hashset on the sidecar — known-file filtering was not applied; " +
                 "OS/application files re-found in free space are not removed by hash.");
 
         var rows = new List<Dictionary<string, string?>>();                    // buffered: dedupe must update the first row
@@ -329,7 +329,7 @@ public sealed class CarvingModule : ICollectorModule
                 if (written < hit.Length)
                     context.Footprint.Record(FootprintKind.Other, Id,
                         $"Carving: object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
-                        "readable before the surface ended. The carved body is INCOMPLETE and its hashes cover only " +
+                        "readable before the surface ended. The carved body is incomplete and its hashes cover only " +
                         "the bytes actually recovered.");
 
                 var row = new Dictionary<string, string?>
@@ -417,7 +417,7 @@ public sealed class CarvingModule : ICollectorModule
                 : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
         if (stopReason is not null)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving STOPPED: {stopReason} — the {rows.Count:N0} object(s) already kept are listed, any partial body was deleted, and the rest of the surface was NOT carved." +
+                $"Carving stopped: {stopReason} — the {rows.Count:N0} object(s) already kept are listed, any partial body was deleted, and the rest of the surface was not carved." +
                 (writeFailure is not null ? " Free space on --output (or a read error on the surface) is the usual cause; re-run with more room." : ""));
         if (stats.ValidatorFailures > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
@@ -474,29 +474,29 @@ public sealed class CarvingModule : ICollectorModule
         summary.Add(surfaceRow);
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"{FootprintLabel}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
+            $"{FootprintLabel}: headers are probed only at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
             "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false)." +
             (extentMode && strideBytes != SignatureCarver.SectorBytes ? " Free extents whose length is not a whole number of clusters (and unpartitioned gaps) are probed at 512-byte steps instead. " : " ") +
-            "Formats NOT carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
+            "Formats not carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
 
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Carving: {rows.Count:N0} object(s) kept and written to '{carvedDir}'" +
             (reassembled > 0
-                ? $", of which {reassembled} were REASSEMBLED from non-adjacent fragments (bifragment carve). " +
+                ? $", of which {reassembled} were reassembled from non-adjacent fragments (bifragment carve). " +
                   "Every reassembly was confirmed by the format's own CRC-32 before being emitted."
                 : ". No object required reassembly.") +
-            " Formats carrying no checksum able to CONFIRM a join (everything except PNG) are NEVER stitched — for those a fragmented file still recovers only its " +
+            " Formats carrying no checksum able to confirm a join (everything except PNG) are never stitched — for those a fragmented file still recovers only its " +
             "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
-            $" SURFACE SWEPT: {coverage}." +
-            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} kept objects / {MaxTotalBytes:N0} kept bytes)." : "") +
+            $" surface swept: {coverage}." +
+            (cappedOut ? $" run stopped at A cap ({MaxFiles:N0} kept objects / {MaxTotalBytes:N0} kept bytes)." : "") +
             (stats.StoppedAsEncrypted
-                ? " The sweep stopped EARLY on purpose: the surface read as ciphertext (see the encrypted-surface line above)."
+                ? " The sweep stopped early on purpose: the surface read as ciphertext (see the encrypted-surface line above)."
                 : !sweptToEnd && !cappedOut
-                    ? " THE SCAN DID NOT REACH THE END OF THE SURFACE — everything past the swept offset above " +
-                      "was NOT looked at, and absence of a result beyond it means NOTHING. Re-run against the " +
+                    ? " the scan did not reach the end of the surface — everything past the swept offset above " +
+                      "was not looked at, and absence of a result beyond it means nothing. Re-run against the " +
                       "unscanned remainder, or narrow the surface, before treating this carve as complete."
                     : cappedOut
-                        ? " THE SCAN STOPPED AT THE CAP — everything past the swept offset above was NOT looked at."
+                        ? " the scan stopped at the cap — everything past the swept offset above was not looked at."
                         : ""));
 
         double Sec(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
@@ -518,9 +518,9 @@ public sealed class CarvingModule : ICollectorModule
                 $"{ads.AbandonedChunkCount:N0} chunk read(s) entirely (refused even a single {ads.BlockSize:N0}-byte " +
                 "block)." +
                 (ads.AbandonedChunkCount > 0
-                    ? $" An abandoned chunk ends the surface EARLY at that offset, mid-disk — not necessarily at " +
-                      $"the device's true end — and is exactly the failure mode SURFACE SWEPT above would " +
-                      $"otherwise look identical to a clean scan for. Last I/O failure: \"{ads.LastReadFailureReason}\"."
+                    ? $" An abandoned chunk ends the surface early at that offset, mid-disk — not necessarily at " +
+                      $"the device's true end — and is exactly the failure mode the surface swept figure above would " +
+                      $"otherwise hide: the scan would look complete. Last I/O failure: \"{ads.LastReadFailureReason}\"."
                     : ""));
 
         // One publish at the end: dedupe updates the first row, so a row is final only once the sweep is over.
@@ -728,7 +728,7 @@ public sealed class CarvingModule : ICollectorModule
         if (path is null || !raw) return null;
         var guard = await CarveGuard.CheckAsync("crossplatform.carving", context, path, ct);
         return guard.Refuse
-            ? $"Carving REFUSED before anything was written: {guard.Reason}. --output must be on other media than the carve surface " +
+            ? $"Carving refused before anything was written: {guard.Reason}. --output must be on other media than the carve surface " +
               "(e.g. the ForenSight USB); writing to the evidence device would overwrite the free space being recovered."
             : null;
     }
@@ -783,8 +783,8 @@ public sealed class CarvingModule : ICollectorModule
                 file.Dispose();
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Carving: '{path}' opened but would not serve a block-aligned read at offset 0 at any block " +
-                    "size from 512 to 4,096 bytes — the device is not readable. This is a FAILURE to read the " +
-                    "surface, NOT a finding that the surface holds nothing.");
+                    "size from 512 to 4,096 bytes — the device is not readable. This is a failure to read the " +
+                    "surface, not a finding that the surface holds nothing.");
                 return (null, 0, true, path, "not reported by the device");
             }
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -814,7 +814,7 @@ public sealed class CarvingModule : ICollectorModule
         string tail = kept == 0
             ? "The absence of recovered pictures here is expected, not a scan failure."
             : $"Most of the free space is zeroed; the {kept:N0} recovered object(s) came from the non-zero remainder.";
-        return $"Carving: {shown} of the free space reads as zeros. On an SSD this is consistent with TRIM (deleted blocks are erased and read back " +
+        return $"Carving: {shown} of the free space reads as zeros. On an SSD this matches TRIM (deleted blocks are erased and read back " +
                "as zeros) or with a wiped volume. Deleted files whose blocks were zeroed cannot be recovered by any carving tool. " + tail;
     }
 
@@ -869,7 +869,7 @@ public sealed class CarvingModule : ICollectorModule
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Carving: --target '{context.TargetPath}' is a mount point or a path on a mounted volume, not an " +
                 $"image file — resolved to raw device '{device}', asked of the OS rather than parsed off the path. " +
-                "The WHOLE device is the carve surface: carving is signature-based and has no notion of a subtree, " +
+                "The whole device is the carve surface: carving is signature-based and has no notion of a subtree, " +
                 "so pointing at a folder carves its entire volume, not that folder.");
         return device;
     }

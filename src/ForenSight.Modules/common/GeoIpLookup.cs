@@ -49,8 +49,8 @@ internal static class GeoIpLookup
             if (!info.Exists)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: no GeoIP/ASN table on the tool media ('{path}') — remote endpoints are reported " +
-                    "as raw addresses with no country, ASN or network-owner attribution. This tool does NOT " +
+                    $"Live/IoC: no GeoIP/ASN table on ForenSight media ('{path}') — remote endpoints are reported " +
+                    "as raw addresses with no country, ASN or network-owner attribution. ForenSight does not " +
                     "fall back to an online GeoIP service: that would be an outbound request from the seized " +
                     "machine. A blank location column means 'not looked up', never 'unknown location'.");
                 return table;
@@ -58,7 +58,7 @@ internal static class GeoIpLookup
             if (info.Length > MaxBytes)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: GeoIP table '{Path.GetFileName(path)}' exceeds the {MaxBytes / (1024 * 1024)}MB cap — NOT loaded.");
+                    $"Live/IoC: GeoIP table '{Path.GetFileName(path)}' exceeds the {MaxBytes / (1024 * 1024)}MB cap — not loaded.");
                 return table;
             }
 

@@ -42,7 +42,7 @@ internal static class BrowserWalletExtensions
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Browser Wallet Extensions: searched {profiles.Count} Chromium profile(s) across " +
             $"{WalletExtensionIds.Count} known wallet-extension id(s) (Local Extension Settings + " +
-            "IndexedDB). Stores are opened read-only (FileShare.ReadWrite|Delete, the LevelDB LOCK " +
+            "IndexedDB). Stores are opened read-only (FileShare.ReadWrite|Delete, the LevelDB lock " +
             "file is never created/opened) via a hand-rolled reader; atime is preserved under the " +
             "default relatime/noatime mount policy most macOS/Linux volumes use, with a possible " +
             "touch on a strictatime-mounted volume or on Windows without NtfsDisableLastAccessUpdate " +

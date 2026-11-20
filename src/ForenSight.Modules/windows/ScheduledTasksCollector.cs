@@ -65,7 +65,7 @@ internal static class ScheduledTasksCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: listing '{root}' failed ({ex.GetType().Name}) — likely unelevated; some task " +
+                $"{Sub}: listing '{root}' failed ({ex.GetType().Name}) — probably unelevated; some task " +
                 "definitions restrict listing to Administrators/SYSTEM. Skipped.");
             return Array.Empty<Fact>();
         }

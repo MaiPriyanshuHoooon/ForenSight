@@ -41,7 +41,7 @@ public sealed class FirefoxLocalProfileScopeTests
 
         Assert.Equal(1, stamped);
         Assert.Equal(NoiseClassifier.ClassSystemNoise, fact.Fields[NoiseClassifier.NoiseClassField]);
-        Assert.Contains("Firefox LOCAL profile", fact.Fields[NoiseClassifier.NoiseReasonField]);
+        Assert.Contains("Firefox local profile", fact.Fields[NoiseClassifier.NoiseReasonField]);
     }
 
     [Fact]

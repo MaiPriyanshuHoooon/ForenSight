@@ -51,7 +51,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Contains("self-integrity refusal", outcome.DegradedReason);
         Assert.False(outcome.DriverOrModuleLoaded);
         Assert.Null(outcome.DestinationPath);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("REFUSED") && e.Detail.Contains("self-integrity"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("refused") && e.Detail.Contains("self-integrity"));
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
 
@@ -75,7 +75,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
         // §6 Q1: physical capture discloses its elevation requirement up front, before any work.
         Assert.Contains(footprint.Snapshot(), e =>
-            e.Kind == FootprintKind.Elevation && e.Detail.Contains("REQUIRES elevation"));
+            e.Kind == FootprintKind.Elevation && e.Detail.Contains("requires elevation"));
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Equal($"{outcome.Md5}  {name}\n", await File.ReadAllTextAsync(outcome.DestinationPath + ".md5"));
 
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE")); // LoadsKernelCode disclosure
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("loads kernel code")); // LoadsKernelCode disclosure
         // M1 chain-of-custody: the extracted acquirer's own SHA-256 is footprint-logged before spawn.
         var acquirerSha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(
             Path.Combine(sidecar.Path, SidecarRelPath.Replace('/', Path.DirectorySeparatorChar))))).ToLowerInvariant();
@@ -144,7 +144,7 @@ public sealed class MemoryAcquirerRunnerTests
 
         Assert.Contains("run failed", outcome.DegradedReason);
         if (!Environment.IsPrivilegedProcess)
-            Assert.Contains("likely missing elevation", outcome.DegradedReason);
+            Assert.Contains("probably missing elevation", outcome.DegradedReason);
 
         // Whether the gate refused pre-flight or the acquirer ran and failed, the try/finally
         // purge must leave --output with NOTHING orphaned — no extracted binary, no scratch dir,
@@ -200,7 +200,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Null(outcome.Sha256);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("loads kernel code"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("HARD-REFUSED"));
     }
 
@@ -281,7 +281,7 @@ public sealed class MemoryAcquirerRunnerTests
         var outcome = MemoryAcquirerRunner.BuildMinidumpOutcome("WinPmem driver blocked by HVCI/VBS", dumps);
 
         Assert.True(outcome.Degraded);
-        Assert.Equal("Windows process minidump (PARTIAL — not full physical RAM)", outcome.Mechanism);
+        Assert.Equal("Windows process minidump (partial — not full physical RAM)", outcome.Mechanism);
         Assert.False(outcome.DriverOrModuleLoaded);
         Assert.StartsWith("full physical RAM capture unavailable:", outcome.DegradedReason);
         Assert.Contains("WinPmem driver blocked by HVCI/VBS", outcome.DegradedReason);
@@ -393,7 +393,7 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Equal((sha, md5), (o.Sha256, o.Md5));
         Assert.Equal($"{sha}  fixture-memory.raw\n", File.ReadAllText(o.DestinationPath + ".sha256"));
         Assert.Equal($"{md5}  fixture-memory.raw\n", File.ReadAllText(o.DestinationPath + ".md5"));
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed IN-STREAM") && e.Detail.Contains("NOT re-read from disk"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed IN-STREAM") && e.Detail.Contains("not re-read from disk"));
         Assert.Contains(log.Snapshot(), e => e.Detail.Contains("acquirer timing") && e.Detail.Contains("write_busy=2.0s"));
     }
 
@@ -414,7 +414,7 @@ public sealed class MemoryAcquirerRunnerTests
         if (OperatingSystem.IsWindows()) return;
         var (o, log, _) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes={E2eImage.Length + 1}'");
         Assert.Equal(Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant(), o.Sha256);
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("re-read to hash it because") && e.Detail.Contains("covers"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("re-read to hash it since") && e.Detail.Contains("covers"));
     }
 
     [Fact]
@@ -423,7 +423,7 @@ public sealed class MemoryAcquirerRunnerTests
         if (OperatingSystem.IsWindows()) return;
         var (o, log, _) = await RunWindowsSpecAsync(ImageSh, $"echo 'forenram: hash sha256={Sha} md5={Md5} bytes={E2eImage.Length}'", HostOs.Linux);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(E2eImage)).ToLowerInvariant(), o.Sha256);
-        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed over the PERSISTED file") && !e.Detail.Contains("IN-STREAM") && !e.Detail.Contains("re-read to hash"));
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("hashed over the persisted file") && !e.Detail.Contains("IN-STREAM") && !e.Detail.Contains("re-read to hash"));
     }
 
     [Fact]

@@ -141,6 +141,6 @@ public sealed class CloudSyncCollectorTests
         Assert.Empty(facts);
         var entry = Assert.Single(footprint.Snapshot(),
             e => e.Detail.Contains("no cloud-client account configuration", StringComparison.Ordinal));
-        Assert.Contains("NOT 'no cloud storage in use'", entry.Detail);
+        Assert.Contains("not 'no cloud storage in use'", entry.Detail);
     }
 }

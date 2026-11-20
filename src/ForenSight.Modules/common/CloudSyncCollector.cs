@@ -54,7 +54,7 @@ internal static class CloudSyncCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId, accounts == 0
             ? $"{AccountSubArtifact}: no cloud-client account configuration was found in any resolved home. That is " +
-              "'no client config present', NOT 'no cloud storage in use' — web-only access leaves nothing on the " +
+              "'no client config present', not 'no cloud storage in use' — web-only access leaves nothing on the " +
               "endpoint at all, and a signed-out client can leave its folder behind with the identity removed."
             : $"{AccountSubArtifact}: recovered {accounts} cloud account identifier(s) from client configuration " +
               "files. Config metadata only — no synced file body was opened. These identifiers are what a " +
@@ -288,8 +288,8 @@ internal static class CloudSyncCollector
         if (roots.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{PlaceholderSubArtifact}: no cloud-sync folder exists under '{home}', so NO placeholder census was " +
-                "run. That is 'there was nothing to examine', NOT 'the synced content is present on this disk'.");
+                $"{PlaceholderSubArtifact}: no cloud-sync folder exists under '{home}', so no placeholder census was " +
+                "run. That is 'there was nothing to examine', not 'the synced content is present on this disk'.");
             yield break;
         }
 
@@ -297,10 +297,10 @@ internal static class CloudSyncCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{PlaceholderSubArtifact}: {roots.Count} cloud root(s) exist, but cloud-only placeholder detection is " +
-                $"NOT IMPLEMENTED on {(OperatingSystem.IsLinux() ? "Linux" : "this OS")} — there is no kernel flag " +
+                $"not implemented on {(OperatingSystem.IsLinux() ? "Linux" : "this OS")} — there is no kernel flag " +
                 "equivalent to macOS SF_DATALESS or the Windows recall attributes. Every file below is therefore " +
-                "counted as present, which may be WRONG: this scan cannot tell whether the synced content is on this " +
-                "disk. A zero cloud-only count here means 'not detectable', NOT 'all content present'.");
+                "counted as present, which may be wrong: this scan cannot tell whether the synced content is on this " +
+                "disk. A zero cloud-only count here means 'not detectable', not 'all content present'.");
         }
 
         foreach (var root in roots)
@@ -365,19 +365,19 @@ internal static class CloudSyncCollector
                     ["cloud_only_bytes"] = placeholderBytes.ToString(),
                     ["sample_truncated"] = truncated.ToString(),
                     ["detection"] = OperatingSystem.IsMacOS() ? "SF_DATALESS st_flags bit + .icloud stubs"
-                        : OperatingSystem.IsWindows() ? "FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS / RECALL_ON_OPEN / OFFLINE"
+                        : OperatingSystem.IsWindows() ? "FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS / RECALL_ON_OPEN / offline"
                         : "not supported on this OS",
                 });
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{PlaceholderSubArtifact}: '{root}' — {placeholders:N0} of {sampled:N0} sampled file(s) are CLOUD-ONLY " +
                 $"({placeholderBytes:N0} bytes of content not present on this disk)" +
-                (detectionAvailable ? "" : " — BUT placeholder detection is unavailable on this OS, so this count is " +
+                (detectionAvailable ? "" : " — but placeholder detection is unavailable on this OS, so this count is " +
                     "structurally zero and says nothing about whether the content is actually here") +
                 (truncated ? $", and sampling stopped at the {MaxSampledPerRoot:N0}-file cap so the real total is higher" : "") +
-                ". A disk image of this machine captures the placeholder, NOT the file content — that content exists only " +
+                ". A disk image of this machine captures the placeholder, not the file content — that content exists only " +
                 "at the provider and needs separate legal process. Presence was read from file metadata alone; no " +
-                "placeholder was opened, because opening one would ask the OS to download it.");
+                "placeholder was opened, since opening one would ask the OS to download it.");
         }
     }
 

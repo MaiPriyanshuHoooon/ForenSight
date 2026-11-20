@@ -96,7 +96,7 @@ internal static class ContentSanitizer
             if (entropy >= MinEncryptedEntropyBitsPerChar)
             {
                 reason = $"one unbroken {text.Length}-character run at {entropy:F2} bits/character of entropy with no word structure — " +
-                         "consistent with ciphertext, a key blob or an obfuscated payload rather than readable text";
+                         "matching ciphertext, a key blob or an obfuscated payload rather than readable text";
                 return ContentClass.EncryptedBlob;
             }
         }

@@ -778,7 +778,7 @@ public sealed class WindowsArtifactsPageHibernationTests
         var facts = PageHibernationFilesCollector.Collect("windows.artifacts", ctx, raw: null, CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("UNKNOWN", StringComparison.Ordinal));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("unknown", StringComparison.Ordinal));
     }
 
     [Fact]

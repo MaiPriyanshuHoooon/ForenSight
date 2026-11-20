@@ -53,19 +53,19 @@ internal static class FileCategoryCatalog
             var overrideLength = new FileInfo(overridePath).Length;
             if (overrideLength > MaxOverrideBytes)
                 throw new IOException(
-                    $"'{overridePath}' is {overrideLength:N0} bytes, exceeding the {MaxOverrideBytes / (1024 * 1024)}MB size cap for a catalog override — not read.");
+                    $"'{overridePath}' is {overrideLength:N0} bytes, exceeding the {MaxOverrideBytes / (1024 * 1024)}MB size cap for a catalogue override — not read.");
 
             var externalJson = File.ReadAllText(overridePath);
             var externalRules = ParseCatalog(externalJson);
             rules.AddRange(externalRules);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: Lab Mode external catalog override merged {externalRules.Count} rule(s) from '{overridePath}'.");
+                $"File Categories: Lab Mode external catalogue override merged {externalRules.Count} rule(s) from '{overridePath}'.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"File Categories: Lab Mode catalog override at '{overridePath}' failed to load — " +
-                $"{ex.GetType().Name}: {ex.Message}. Falling back to the embedded catalog only.");
+                $"File Categories: Lab Mode catalogue override at '{overridePath}' failed to load — " +
+                $"{ex.GetType().Name}: {ex.Message}. Falling back to the embedded catalogue only.");
         }
 
         return rules;
@@ -75,7 +75,7 @@ internal static class FileCategoryCatalog
     {
         var assembly = typeof(FileCategoryCatalog).Assembly;
         using var stream = assembly.GetManifestResourceStream(EmbeddedResourceName)
-            ?? throw new InvalidOperationException($"Embedded catalog '{EmbeddedResourceName}' not found.");
+            ?? throw new InvalidOperationException($"Embedded catalogue '{EmbeddedResourceName}' not found.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

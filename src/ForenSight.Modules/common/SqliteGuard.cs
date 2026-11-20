@@ -116,7 +116,7 @@ internal static class SqliteGuard
                 ? SQLitePCL.raw.SQLITE_DENY : SQLitePCL.raw.SQLITE_OK,
             null);
         using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA trusted_schema = OFF;";
+        pragma.CommandText = "PRAGMA trusted_schema = off;";
         pragma.ExecuteNonQuery();
         return views.ToList();
     }

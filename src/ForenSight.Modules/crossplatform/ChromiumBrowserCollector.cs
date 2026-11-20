@@ -72,7 +72,7 @@ internal static class ChromiumBrowserCollector
             }
             BrowserHomes.StampUser(facts, factsBefore, user);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Browser timing: {browser} profile '{System.IO.Path.GetFileName(profileDir)}' (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} fact(s).");
+                $"Browser timing: {browser} profile '{System.IO.Path.GetFileName(profileDir)}' (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}) took {profileTimer.Elapsed.TotalSeconds:0.0}s for {facts.Count - factsBefore:N0} artefact(s).");
         }
 
         facts.AddRange(denials.ToFacts(moduleId, context));
@@ -263,7 +263,7 @@ internal static class ChromiumBrowserCollector
             {
                 facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
                     SqliteDeletedRecords.BuildUnexaminedDisclosureFields(browser, System.IO.Path.GetFileName(profileDir),
-                        $"'{System.IO.Path.GetFileName(historyPath)}' could not be opened (see the footprint log for the acquisition failure)")));
+                        $"'{System.IO.Path.GetFileName(historyPath)}' could not be opened (see the Scan Activity Log for the acquisition failure)")));
             }
         }
 
@@ -1076,7 +1076,7 @@ internal static class ChromiumBrowserCollector
                     $"{unreadableKeys} further items carried no readable web address and could not be attributed to " +
                     "a site. " +
                     (sampled
-                        ? $"Examination STOPPED at {RowCap} items — this profile holds more, so every count here is a " +
+                        ? $"Examination stopped at {RowCap} items — this profile holds more, so every count here is a " +
                           "sample, not a total. "
                         : "") +
                     (domains.Count >= CacheDomainCap
@@ -1213,8 +1213,8 @@ internal static class ChromiumBrowserCollector
                     : null,
                 ["typed_text"] = pair.Value.TypedText.Count > 0 ? string.Join(", ", pair.Value.TypedText.Take(20)) : null,
                 ["recovered_from"] = string.Join(", ", pair.Value.Sources),
-                ["statement"] = "This site is recorded elsewhere in the browser's own data but does NOT appear " +
-                                "in its browsing history, which is consistent with the history having been cleared " +
+                ["statement"] = "This site is recorded elsewhere in the browser's own data but does not appear " +
+                                "in its browsing history, which matches the history having been cleared " +
                                 "while this record was left behind. It is not proof of deletion on its own — a site " +
                                 "can also be recorded here without ever having had a history entry. Recorded rather " +
                                 "than omitted from the report.",
@@ -1327,7 +1327,7 @@ internal static class ChromiumBrowserCollector
                     ["rowid"] = cell.RowIdKnown
                         ? cell.RowId.ToString()
                         : cell.RowId > 0
-                            ? $"{cell.RowId} (INFERRED — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
+                            ? $"{cell.RowId} (inferred — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
                             : "unknown — the freeblock header overwrote this record's rowid varint; deduped on content, not on rowid",
                 }));
         }

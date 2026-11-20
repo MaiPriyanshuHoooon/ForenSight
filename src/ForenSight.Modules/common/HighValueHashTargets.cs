@@ -95,13 +95,13 @@ internal static class HighValueHashTargets
         boundary.Disclose(context.Footprint, moduleId, "File Hash", context.TargetPath);
         context.Footprint.Record(FootprintKind.Other, moduleId, searched.Count == 0
             ? "File Hash: no high-value directory (Downloads, Desktop, mounted removable media) resolved on this host, " +
-              "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalog's categories was NOT hashed " +
+              "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalogue's categories was not hashed " +
               "and therefore could not be matched against any loaded hashset."
             : $"File Hash: high-value directory sweep covered {searched.Count} root(s) — {string.Join(", ", searched)} — " +
-              $"contributing {candidates.Count:N0} hash candidate(s) beyond the catalog's own matches (depth " +
+              $"contributing {candidates.Count:N0} hash candidate(s) beyond the catalogue's own matches (depth " +
               $"{(wide ? WideMaxRecursionDepth : MaxRecursionDepth)}, {perRootCap:N0} files per root)." +
               (truncated.Count > 0
-                  ? $" THE FOLLOWING ROOT(S) HIT THAT CAP AND WERE ONLY PARTIALLY COVERED: {string.Join(", ", truncated)} — " +
+                  ? $" the following root(S) hit that cap and were only partially covered: {string.Join(", ", truncated)} — " +
                     "files past the cap were NOT hashed, so a non-match for this run is not a clearance for them."
                   : " No root hit the cap.") +
               " Only candidates whose size appears in a loaded known-bad set are actually opened.");
@@ -237,14 +237,14 @@ internal static class HighValueHashTargets
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"File Hash: Lab Mode --hash-all widened the hash sweep from the high-value directories to EVERY " +
-            $"readable file, at full depth, on {scopeText}. This pipeline applies NO path exclusions by design — " +
-            "stock system directories are included, because that is where a planted binary blends in best. Only " +
+            $"readable file, at full depth, on {scopeText}. This pipeline applies no path exclusions by design — " +
+            "stock system directories are included, since that is where a planted binary blends in best. Only " +
             "pseudo-filesystems, mounted volume re-entry points and this scan's own output folder are skipped, none " +
             "of which are files on the target. Expect this pass to dominate the scan." +
             (omitted.Length > 0
-                ? $" THE FOLLOWING FIXED VOLUME(S) WERE DELIBERATELY NOT SWEPT: {string.Join(", ", omitted)} — no " +
-                  "file on them was hashed or matched against any hashset, so this run says NOTHING about them. " +
-                  "That is a scope decision, not a clean result."
+                ? $" the following fixed volume(S) were not swept: {string.Join(", ", omitted)} — no " +
+                  "file on them was hashed or matched against any hashset, so this run says nothing about them. " +
+                  "That is a scope decision, not a result of no matches."
                 : string.Empty));
     }
 

@@ -98,7 +98,7 @@ public sealed class BrowserArtifactsModuleTests
             Assert.Contains("Safari", blocked);
             Assert.Equal(blocked.Count, blocked.Distinct().Count()); // one row per browser per home
             Assert.All(facts.Where(f => f.SubArtifact == "Collection Blocked"), f => Assert.Contains("Full Disk Access", f.Fields["fix"]));
-            Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("ACCESS DENIED"));
+            Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("access denied"));
         }
         finally
         {
@@ -147,7 +147,7 @@ public sealed class BrowserArtifactsModuleTests
         {
             // Linux: with no scratch copy the store is refused, never reopened by name (only macOS can read the vetted descriptor via /dev/fd).
             Assert.DoesNotContain(facts, f => f.SubArtifact == "Browsing History");
-            Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("NOT read") && e.Detail.Contains("by name is refused"));
+            Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("not read") && e.Detail.Contains("by name is refused"));
             return;
         }
         var sibling = facts.Where(f => f.SubArtifact == "Browsing History" && f.Fields["profile"] == "Profile 1").ToList();

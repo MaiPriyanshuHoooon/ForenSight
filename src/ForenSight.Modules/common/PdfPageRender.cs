@@ -88,7 +88,7 @@ public static class PdfPageRender
             if (refused.Count > 0)
             {
                 footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId,
-                    $"PDF page render REFUSED — {string.Join(", ", refused)} not cleared by the Ed25519-signed acquirer manifest. The helper was NOT " +
+                    $"PDF page render refused — {string.Join(", ", refused)} not cleared by the Ed25519-signed acquirer manifest. The helper was not " +
                     $"executed; {requests.Count:N0} PDF file/value pair(s) keep the text-snippet card.");
                 return All(ThumbnailStage.PdfHelperUntrusted);
             }
@@ -120,14 +120,14 @@ public static class PdfPageRender
         {
             try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId,
-                Directory.Exists(work) ? $"PDF page render: work folder '{work}' could NOT be purged — remove it by hand." : $"PDF page render: work folder '{work}' purged.");
+                Directory.Exists(work) ? $"PDF page render: work folder '{work}' could not be purged — remove it by hand." : $"PDF page render: work folder '{work}' purged.");
         }
     }
 
     /// <summary>The OS records that running the helper leaves on the HOST, named with the exact executed path (mirrors RamAcquisitionModule's trace disclosure).</summary>
     internal static string ExecutionTraces(string helper, int runs)
     {
-        var head = $"PDF page render: the helper was executed {runs:N0} time(s) from '{helper}'. UNAVOIDABLE TRACES of running any executable, disclosed rather than pretended away: ";
+        var head = $"PDF page render: the helper was executed {runs:N0} time(s) from '{helper}'. Unavoidable traces of running any executable, disclosed rather than pretended away: ";
         if (OperatingSystem.IsWindows())
             return head + $"(1) a Prefetch entry C:\\Windows\\Prefetch\\PDF-RENDER.EXE-<path hash>.pf naming '{helper}' (where Prefetch is enabled); " +
                    $"(2) an Amcache.hve InventoryApplicationFile entry and (3) a Shimcache (AppCompatCache) entry for '{helper}', the latter written to the SYSTEM hive at shutdown; " +

@@ -62,10 +62,10 @@ public static class RawRouteVerification
             {
                 (null, null) => "NEITHER",
                 (not null, null) => "RAW-ONLY (locked to the file API — the raw route is the only evidence route)",
-                (null, not null) => "API-ONLY (the raw route refused — see the footprint line naming this file)",
+                (null, not null) => "API-ONLY (the raw route refused — see the Scan Activity Log entry naming this file)",
                 _ when viaRaw.AsSpan().SequenceEqual(viaApi) => "MATCH",
                 _ when !stable => "CHANGED-DURING-READ (the file was written between the two routes — not comparable)",
-                _ => $"DIFFER (first at byte {FirstDifference(viaRaw, viaApi):N0}; raw {viaRaw.Length:N0} vs api {viaApi.Length:N0} bytes)" +
+                _ => $"differ (first at byte {FirstDifference(viaRaw, viaApi):N0}; raw {viaRaw.Length:N0} vs api {viaApi.Length:N0} bytes)" +
                      $" raw:{Peek(viaRaw, FirstDifference(viaRaw, viaApi))} api:{Peek(viaApi, FirstDifference(viaRaw, viaApi))}",
             };
             // The layout is what turns "these bytes differ" into "this compression unit decoded

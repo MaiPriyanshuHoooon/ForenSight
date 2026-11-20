@@ -94,7 +94,7 @@ internal static class BinaryPlist
         public object? ReadObject(int objectIndex, int depth)
         {
             if (--_remainingVisits < 0)
-                throw new InvalidDataException("bplist parse exceeded its object-visit budget (likely a hostile, widely self-referential object graph).");
+                throw new InvalidDataException("bplist parse exceeded its object-visit budget (probably a hostile, widely self-referential object graph).");
             if (depth > MaxDepth)
                 throw new InvalidDataException("bplist object graph too deep.");
             if (objectIndex < 0 || objectIndex >= offsetTable.Length)

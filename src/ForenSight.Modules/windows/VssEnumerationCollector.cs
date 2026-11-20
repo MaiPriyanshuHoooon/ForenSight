@@ -52,7 +52,7 @@ internal static class VssEnumerationCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
-                "reason above, e.g. not elevated). The VSS catalog sits in a SYSTEM-only ACL'd directory " +
+                "reason above, e.g. not elevated). The VSS catalogue sits in a SYSTEM-only ACL'd directory " +
                 "with no legitimate standard-file-API route, so there is no fallback to attempt.");
             return Array.Empty<Fact>();
         }
@@ -74,7 +74,7 @@ internal static class VssEnumerationCollector
             // degrade-and-retry.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{catalogPath}' could not be read off the raw volume this run — skipped. No " +
-                "standard-API fallback exists for this artifact (the directory is ACL-restricted to " +
+                "standard-API fallback exists for this artefact (the directory is ACL-restricted to " +
                 "SYSTEM even when elevated).");
             return Array.Empty<Fact>();
         }
@@ -89,8 +89,8 @@ internal static class VssEnumerationCollector
             // host instead of failing silently.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: '{catalogPath}' ({bytes.Length:N0} bytes) did not parse — {result.Reason}. Zero " +
-                "facts emitted; never a fabricated entry. Diagnostic — first " +
-                $"{result.DiagnosticHexDump!.Length / 2} byte(s) of the catalog as hex, for offset " +
+                "artefacts emitted; never a fabricated entry. Diagnostic — first " +
+                $"{result.DiagnosticHexDump!.Length / 2} byte(s) of the catalogue as hex, for offset " +
                 $"correction against a real host: {result.DiagnosticHexDump}");
 
             // WIDENED diagnostic (2026-09-08 real-host round: block 0 came back all zero, so the GUID
@@ -101,7 +101,7 @@ internal static class VssEnumerationCollector
             // scan, and the $MFT record's own $DATA attribute shape (resident/non-resident, Sparse/
             // Compressed/Encrypted flags, data-run list with sparse runs marked, declared ActualSize).
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub} — WIDENED diagnostic: block headers: {VssCatalogParser.DescribeBlockHeaders(bytes)}. " +
+                $"{Sub} — widened diagnostic: block headers: {VssCatalogParser.DescribeBlockHeaders(bytes)}. " +
                 $"Non-zero census: {VssCatalogParser.DescribeNonZeroCensus(bytes)}. " +
                 $"Whole-buffer GUID scan: {VssCatalogParser.DescribeIdentifierGuidOffsets(bytes)}. " +
                 $"$DATA attribute (via WindowsRawVolumeReader.ExplainCompression, the same $MFT record " +
@@ -114,7 +114,7 @@ internal static class VssEnumerationCollector
 
         if (result.CorruptEntriesSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {result.CorruptEntriesSkipped:N0} catalog entry slot(s) failed to decode " +
+                $"{Sub}: {result.CorruptEntriesSkipped:N0} catalogue entry slot(s) failed to decode " +
                 "plausibly and were skipped — every entry parsed before and after each one is kept.");
 
         var nowUtc = DateTimeOffset.UtcNow;
@@ -134,13 +134,13 @@ internal static class VssEnumerationCollector
                     ["content_recovery_note"] =
                         $"No Volume Shadow Copies were found on {originatingVolume} as of this scan. This " +
                         "can mean either that Volume Shadow Copy Service / System Restore was never " +
-                        "enabled on this volume, OR that shadow copies existed and were deleted (e.g. " +
-                        "'vssadmin delete shadows'). This fact does not distinguish between the two — " +
+                        "enabled on this volume, or that shadow copies existed and were deleted (e.g. " +
+                        "'vssadmin delete shadows'). This artefact does not distinguish between the two — " +
                         "that judgment belongs to analysis, not collection.",
                 }));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{catalogPath}' parsed cleanly and holds zero shadow-copy entries on {originatingVolume}.");
+                $"{Sub}: '{catalogPath}' parsed without error and holds zero shadow-copy entries on {originatingVolume}.");
 
             context.Progress.ReportItems(facts.Count);
             return facts;
@@ -156,15 +156,13 @@ internal static class VssEnumerationCollector
                     ["originating_volume"] = originatingVolume,
                     ["age_at_scan_time"] = AgeDescription(e.CreatedUtc, nowUtc),
                     ["content_recovery_note"] =
-                        "This fact confirms the shadow copy's EXISTENCE only, from catalog metadata. " +
-                        "Recovering historical file content from inside it (mounting the snapshot or " +
-                        "reading its block-map store) is not performed by this collector — deferred to a " +
-                        "future round (docs/gateways/filesystem-system-artifacts-vss-amendment.md §Q3).",
+                        "Records that the shadow copy exists, from catalogue metadata. " +
+                        "File content inside the shadow copy is not recovered.",
                 }));
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{Sub}: '{catalogPath}' read via the RAW volume route (no atime touch, bypasses the SYSTEM " +
+            $"{Sub}: '{catalogPath}' read via the raw volume route (no atime touch, bypasses the SYSTEM " +
             $"ACL) — {result.Entries.Count:N0} shadow-copy entry(ies) found on {originatingVolume}. " +
             "Reconcile against 'vssadmin list shadows' run on the live host.");
 

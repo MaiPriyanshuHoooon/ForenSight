@@ -107,7 +107,7 @@ internal static class BrowserSqliteAcquisition
                     // Disclosed only once the copy actually opened, so a store SQLite rejects gets one "skipped" line, not a copy line too.
                     footprint.Record(FootprintKind.Other, moduleId, wal is not null
                         ? $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal pair ({main.Length + wal.Length:N0} bytes) " +
-                          "through the vetted handles into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                          "through the vetted handles into ephemeral scratch and opened the copy read-write so SQLite checkpoints the WAL " +
                           "there (it rebuilds the -shm itself); the on-target path was only ever read, never opened read-write."
                         : $"{subArtifact}: '{Path.GetFileName(dbPath)}' ({main.Length:N0} bytes) byte-copied through the vetted handle into ephemeral scratch; " +
                           "the copy was read immutable and deleted when its connection closed — SQLite never opened the target path.");
@@ -123,19 +123,19 @@ internal static class BrowserSqliteAcquisition
             }
 
             // No copy (no scratch, over the cap, scratch full — all attacker-forceable): the target path is never reopened BY NAME, since a file swapped in after the vetting would reach SQLite.
-            var missing = wal is not null ? " Rows (or whole tables, which then read as 'no such table') still pending in its WAL are NOT included." : "";
+            var missing = wal is not null ? " Rows (or whole tables, which then read as 'no such table') still pending in its WAL are not included." : "";
             if (!OperatingSystem.IsMacOS())
             {
                 // Linux /proc/self/fd/N is a symlink SQLite resolves back to the path name, and Windows has no equivalent, so the store is refused rather than reopened.
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{subArtifact}: '{Path.GetFileName(dbPath)}' NOT read — {copyRefusal}, and opening it in place by name is refused because a file swapped onto that " +
+                    $"{subArtifact}: '{Path.GetFileName(dbPath)}' not read — {copyRefusal}, and opening it in place by name is refused since a file swapped onto that " +
                     "path after it was vetted (FIFO, symlink) could reach SQLite. A sparse store over the copy cap or a full scratch volume can force this; free scratch space and re-run to read it.");
                 return null;
             }
 
             // macOS: /dev/fd/N reopens the vetted descriptor itself (verified: a FIFO swapped onto the path afterwards is never seen); immutable=1 takes no locks and creates nothing.
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' read immutable through its already-vetted descriptor (/dev/fd) instead of a scratch copy because {copyRefusal}.{missing}");
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' read immutable through its already-vetted descriptor (/dev/fd) instead of a scratch copy since {copyRefusal}.{missing}");
             if (wal is null)
                 DiscloseJournal(journalPath, dbPath, moduleId, subArtifact, footprint);
             var roConn = new SqliteConnection(SqliteGuard.ImmutableConnectionString($"/dev/fd/{main.SafeFileHandle.DangerousGetHandle()}"));
@@ -238,7 +238,7 @@ internal static class BrowserSqliteAcquisition
         var views = SqliteGuard.Apply(conn, ct, budget);
         if (views.Count > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that sub-artifact is skipped (disclosed per sub-artifact).");
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that artefact type is skipped (disclosed per artefact type).");
     }
 
     // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.
