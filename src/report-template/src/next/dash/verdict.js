@@ -40,12 +40,18 @@ const findingBtn = (ctx, id) => el("button", { class: "btn", style: "margin:4px 
 
 // polls for a table row holding the text after a page change, then lands on it
 function landRow(text) { let n = 0; const iv = setInterval(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes(text)); if (row) { clearInterval(iv); landOn(row); } else if (++n > 25) clearInterval(iv); }, 200); }
+/** Opens an artefact from a panel: the panel closes and the artefact's Back reopens it at the same place. */
+const openFrom = (ctx, f) => { const back = sheet.save(); sheet.close(true); ctx.app.openRecord(f, { title: f.SubArtifact, onBack: back }); };
+/** What opening one cited value does (its artefact, or its page with the row landed on), or null when it cannot be opened. */
+function citedGo(ctx, g, text) {
+  const f = ctx.findFact(g.module, g.sub, text), page = !f && ctx.app.index?.get(g.module)?.has(g.sub);
+  if (f) return () => openFrom(ctx, f);
+  return page ? () => { sheet.close(true); ctx.app.go(subRoute(g.module, g.sub)); landRow(text); } : null;
+}
 /** One cited value as a full-width row; a link when the artefact (or its page) can be opened. */
 function citedRow(ctx, g, text) {
-  const f = ctx.findFact(g.module, g.sub, text), page = !f && ctx.app.index?.get(g.module)?.has(g.sub);
-  const cls = "cited-row", body = cleanText(text);
-  if (!f && !page) return el("div", { class: cls }, body);
-  return el("button", { type: "button", class: `${cls} link-row`, title: "Open this artefact", onClick: () => { sheet.close(true); if (f) ctx.app.openRecord(f, { title: f.SubArtifact }); else { ctx.app.go(subRoute(g.module, g.sub)); landRow(text); } } }, body);
+  const go = citedGo(ctx, g, text), cls = "cited-row", body = cleanText(text);
+  return go ? el("button", { type: "button", class: `${cls} link-row`, title: "Open this artefact", onClick: go }, body) : el("div", { class: cls }, body);
 }
 /** Example Artefacts (grouped by module and artefact type, each value once) and Sources (the artefact types they come from). */
 function citedBlocks(ctx, ind) {
@@ -56,11 +62,12 @@ function citedBlocks(ctx, ind) {
     ...(subs.length ? [h4("Sources"), el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, subs.map((s) => el("span", { class: "chip" }, dup.get(s.sub) > 1 ? `${displayName(s.sub)} (${moduleLabel(s.module)})` : displayName(s.sub))))] : [])];
 }
 
-/** The view behind one reason or one criterion: area, points, linked findings, grouped artefacts, sources. */
-function indicatorView(ctx, ind, { area, pts, t = (x) => x }) {
+/** The view behind one reason or one criterion: the item itself, an Open Artefact link, linked findings, and the artefacts it was found in. */
+function indicatorView(ctx, ind, { t = (x) => x } = {}) {
   const ids = (ind?.finding_ids ?? []).slice(0, 10), more = (ind?.finding_ids ?? []).length - ids.length;
+  const first = groupCited(ind?.cited).groups.flatMap((g) => g.items.map((x) => citedGo(ctx, g, x))).find(Boolean);
   return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
-    kvRows([["Assessment Area", area], ["Points", pts], ["Artefacts Behind It", ind.rows]]),
+    first ? el("button", { type: "button", class: "btn primary", onClick: first }, "Open Artefact") : null,
     ...(ids.length ? [h4("Correlated Findings"), el("div", {}, ids.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
     ...citedBlocks(ctx, ind)] };
 }
@@ -73,7 +80,7 @@ function criteriaRows(ctx, l, t = (x) => x) {
   const row = (a, b) => el("div", { class: "inset-row", style: "display:flex;justify-content:space-between;gap:16px" }, [el("span", { class: "c-2" }, a), b ? el("b", { class: "num w6" }, b) : null]);
   if (l.state === "unassessed") return el("div", { class: "inset t-subhead" }, row(t(`Not assessed${note ? `: ${note}` : ""}`)));
   const rows = l.indicators.length ? l.indicators.map((x) => { const d = detailOf(ctx, x.id, x.finding_ids, x.rows);
-    return el("button", { type: "button", class: "inset-row crit-row", onClick: () => sheet.push(indicatorView(ctx, x, { area: l.name, pts: underName(x), t })) }, [el("span", { style: "min-width:0" }, [el("span", { class: "c-2", style: "display:block" }, t(headingOf(ctx, x.id, x.label, x.finding_ids))), d ? el("span", { class: "c-3 t-footnote", style: "display:block;word-break:break-word" }, d) : null]), el("b", { class: "num w6" }, underName(x))]); }) : [row("No indicators found", "0")];
+    return el("button", { type: "button", class: "inset-row crit-row", onClick: () => sheet.push(indicatorView(ctx, x, { t })) }, [el("span", { style: "min-width:0" }, [el("span", { class: "c-2", style: "display:block" }, t(headingOf(ctx, x.id, x.label, x.finding_ids))), d ? el("span", { class: "c-3 t-footnote", style: "display:block;word-break:break-word" }, d) : null]), el("b", { class: "num w6" }, underName(x))]); }) : [row("No indicators found", "0")];
   if (l.raw > l.score) rows.push(row("Capped", `Raw ${l.raw}, capped at 20`));
   if (l.state === "partial") rows.push(row(t(`Partly assessed${note ? `: ${note}` : ""}`)));
   return el("div", { class: "inset t-subhead" }, rows);
@@ -88,13 +95,13 @@ function lensSheet(ctx, l) {
 export function reasonItems(ctx) {
   const { app, V, facts } = ctx, out = [];
   for (const f of facts) {
-    if (f.Severity === "CriticalFde") out.push({ tier: "critical", heading: "Full-Disk Encryption Active", detail: [fieldOf(f, ["os_provider"]) || "Encryption", fieldOf(f, ["volume"])].filter(Boolean).join(" on "), open: () => { sheet.close(true); app.openRecord(f, { title: f.SubArtifact }); } });
-    else if (f.Severity === "CriticalIoc") { const a = fieldOf(f, ["remote_address"]), p = fieldOf(f, ["process_name"]); out.push({ tier: "critical", heading: cleanText(f.SubArtifact), detail: a ? `${a}${p ? ` (${p})` : ""}` : cleanText(fieldOf(f, ["process_name", "path", "matchedValue", "signature"]).replace(/^.*[\\/]/, "")), open: () => { sheet.close(true); app.openRecord(f, { title: f.SubArtifact }); } }); }
+    if (f.Severity === "CriticalFde") out.push({ tier: "critical", heading: "Full-Disk Encryption Active", detail: [fieldOf(f, ["os_provider"]) || "Encryption", fieldOf(f, ["volume"])].filter(Boolean).join(" on "), open: () => { const back = sheet.save(); sheet.close(true); app.openRecord(f, { title: f.SubArtifact, onBack: back }); } });
+    else if (f.Severity === "CriticalIoc") { const a = fieldOf(f, ["remote_address"]), p = fieldOf(f, ["process_name"]); out.push({ tier: "critical", heading: cleanText(f.SubArtifact), detail: a ? `${a}${p ? ` (${p})` : ""}` : cleanText(fieldOf(f, ["process_name", "path", "matchedValue", "signature"]).replace(/^.*[\\/]/, "")), open: () => { const back = sheet.save(); sheet.close(true); app.openRecord(f, { title: f.SubArtifact, onBack: back }); } }); }
   }
   const ranked = V.reasons.map((r, i) => [r, i]).sort((a, b) => b[0].pts - a[0].pts || a[1] - b[1]);
   for (const [r] of ranked) {
     const p = indOf(V, r.reason_id), ind = p?.x ?? { id: r.reason_id, label: r.heading, finding_ids: r.finding_ids, rows: null, cited: [] };
-    out.push({ tier: r.class === "H" ? "critical" : r.class === "A" ? "high" : "medium", heading: headingOf(ctx, r.reason_id, r.heading, r.finding_ids), detail: detailOf(ctx, r.reason_id, r.finding_ids, ind.rows), pts: r.pts, view: (t) => indicatorView(ctx, { ...ind, finding_ids: ind.finding_ids?.length ? ind.finding_ids : r.finding_ids }, { area: p?.l.name ?? "", pts: `+${r.pts}`, t }), open: () => sheet.open(indicatorView(ctx, ind, { area: p?.l.name ?? "", pts: `+${r.pts}` })) });
+    out.push({ tier: r.class === "H" ? "critical" : r.class === "A" ? "high" : "medium", heading: headingOf(ctx, r.reason_id, r.heading, r.finding_ids), detail: detailOf(ctx, r.reason_id, r.finding_ids, ind.rows), pts: r.pts, view: (t) => indicatorView(ctx, { ...ind, finding_ids: ind.finding_ids?.length ? ind.finding_ids : r.finding_ids }, { t }), open: () => sheet.open(indicatorView(ctx, ind)) });
   }
   return out;
 }

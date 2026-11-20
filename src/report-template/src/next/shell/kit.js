@@ -103,7 +103,14 @@ function push(spec) {
   cur.stack.push(spec); paint(); cur.s.querySelector("[data-back]")?.focus({ preventScroll: true });
   return cur.s;
 }
-export const sheet = { open, push, close, back: pop, depth: () => cur?.stack.length ?? 0 };
+/** Snapshot of the open sheet (its views and the scroll of the top one); the returned function reopens it, or undefined when no sheet is open. Used as a drawer's onBack. */
+function save() {
+  if (!cur) return undefined;
+  const { stack, onClose } = cur; stack.at(-1).scroll = cur.s.querySelector(".sheet-body").scrollTop;
+  const keep = stack.map((v) => ({ ...v }));
+  return () => { const [first, ...rest] = keep; open({ ...first, onClose }); cur.stack = [{ ...first }, ...rest.map((v) => ({ ...v }))]; paint(); };
+}
+export const sheet = { open, push, close, back: pop, save, depth: () => cur?.stack.length ?? 0 };
 document.addEventListener("keydown", (e) => {
   if (!cur) return;
   if (e.key === "Escape") { e.preventDefault(); close(); }
