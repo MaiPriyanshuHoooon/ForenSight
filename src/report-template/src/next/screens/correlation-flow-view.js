@@ -1,5 +1,5 @@
 // Flow strip for one finding: module -> step -> the chain of items the steps connect. Drawn at 100%, never scaled down; it pans by drag or scroll.
-import { S, SEV, tipShow, tipHide, el } from "./evkit.js";
+import { S, SEV, tipShow, tipHide, el, seg } from "./evkit.js";
 import { ICON_PATHS, itemRows, stepRows, timeOrder, NO_TIME } from "../../modules/correlation-flow.js";
 import { leaf, ellipsize, shortWhen } from "../../modules/correlation-ui.js";
 import { reduced } from "./graph-calm.js";
@@ -107,7 +107,7 @@ export function drawFlow(f, ctx) {
     ng.prepend(S("path", { d: `M${x} ${Y + r + 6}V${bandY - 14}`, stroke: "var(--tint)", "stroke-opacity": 0.22, "stroke-width": 1, "stroke-dasharray": "2 3" }));
     const hit = S("circle", { cx: x, cy: Y, r: r + 4, fill: "transparent", "data-hit": "" });
     const full = f.chain[i].id;
-    hit.addEventListener("pointermove", (e) => { wide(false); tipShow(e, leaf(full), itemRows(ctx.findings, full), col); });
+    hit.addEventListener("pointermove", (e) => { wide(false); tipShow(e, leaf(full), itemRows(ctx.findings, full, ctx.moduleName), col); });
     hit.addEventListener("pointerleave", tipHide);
     ng.appendChild(hit);
     // the label wraps in its own column; the whole value is in the hover
@@ -127,14 +127,54 @@ export function drawFlow(f, ctx) {
 /** The step hover card is wide, so each row reads on one line. */
 const wide = (on) => document.querySelector(".ev-tip")?.classList.toggle("wide", on);
 
-/** The strip in a pannable box (drag with the hand cursor, or scroll). Returns { node, draw() }. */
+/** One finding as a graph: its items on a ring in step order (an account in the middle), linked in that order. Drawn at 100%; pans like the strip. */
+export function drawGraph(f, ctx) {
+  FAM = getComputedStyle(document.body).fontFamily;
+  const k = f.chain.length, R = Math.max(210, k * 40), RY = R * 0.72, LW = 150, W = 2 * R + LW + 80, H = 2 * RY + 150, cx = W / 2, cy = H / 2, col = SEV[f.tier], r = 17;
+  const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Graph: ${ctx.title ?? f.title}` });
+  svg.dataset.w = W; svg.dataset.h = H;
+  const pos = f.chain.map((_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, k); return k === 1 ? [cx, cy] : [cx + R * Math.cos(a), cy + RY * Math.sin(a)]; });
+  const accts = [...new Set(f.steps.map((s) => s.account).filter(Boolean))].slice(0, 3), apos = accts.map((_, i) => [cx, cy + (i - (accts.length - 1) / 2) * 56]);
+  if (k >= 3) accts.forEach((a, ai) => f.steps.forEach((s) => { if (s.account === a) svg.appendChild(S("path", { d: `M${apos[ai][0]} ${apos[ai][1]}L${pos[s.node][0]} ${pos[s.node][1]}`, stroke: "var(--tint)", "stroke-opacity": 0.16, "stroke-width": 1, "stroke-dasharray": "3 4" })); }));
+  const labels = S("g");
+  for (let i = 0; i < k - 1; i++) {
+    const verb = f.chain[i + 1].verb, [x1, y1] = pos[i], [x2, y2] = pos[i + 1], len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, sx = x1 + ux * (r + 3), sy = y1 + uy * (r + 3), ex = x2 - ux * (r + 5), ey = y2 - uy * (r + 5);
+    svg.append(S("path", { d: `M${sx} ${sy}L${ex} ${ey}`, stroke: "var(--tint)", "stroke-width": 2, "stroke-opacity": 0.7, "stroke-dasharray": f.steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null }),
+      S("path", { d: `M${ex - ux * 7 - uy * 4} ${ey - uy * 7 + ux * 4}L${ex} ${ey}L${ex - ux * 7 + uy * 4} ${ey - uy * 7 - ux * 4}`, fill: "none", stroke: "var(--tint)", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    if (!verb) continue;
+    const lines = wrap(verb, 130, 10.5, 2), mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - ((lines.length - 1) * 6), t = S("text", { x: mx, y: my, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle", stroke: "var(--canvas)", "stroke-width": 4, "paint-order": "stroke" });
+    lines.forEach((l, li) => t.appendChild(S("tspan", { x: mx, dy: li ? 12 : 0 }, l)));
+    t.appendChild(S("title", {}, verb)); labels.appendChild(t);
+  }
+  const node = (x, y, kind, label, full, rows, onClick) => {
+    const g = S("g");
+    g.append(S("circle", { cx: x, cy: y, r: r + 6, fill: col, opacity: 0.08 }), S("circle", { cx: x, cy: y, r, fill: "var(--canvas)", stroke: col, "stroke-width": 2.4 }));
+    icon(g, kind, x, y, col);
+    const lines = wrap(label, LW, 11, 3), lt = S("text", { x, y: y + r + 16, fill: "var(--label-1)", "text-anchor": "middle", "font-size": 11, stroke: "var(--canvas)", "stroke-width": 4, "paint-order": "stroke" });
+    lines.forEach((l, li) => lt.appendChild(S("tspan", { x, dy: li ? 13 : 0 }, l)));
+    lt.appendChild(S("title", {}, full)); g.appendChild(lt);
+    const hit = S("circle", { cx: x, cy: y, r: r + 4, fill: "transparent", "data-hit": "", tabindex: "0", role: "button", "aria-label": `${label}. Open artefact` });
+    hit.addEventListener("pointermove", (e) => { wide(false); tipShow(e, label, rows, col); });
+    hit.addEventListener("pointerleave", tipHide);
+    if (onClick) { hit.addEventListener("click", onClick); hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }); }
+    g.appendChild(hit); svg.appendChild(g);
+  };
+  svg.appendChild(labels);
+  f.chain.forEach((c, i) => node(pos[i][0], pos[i][1], c.kind, leaf(c.id), c.id, itemRows([f], c.id, ctx.moduleName), () => ctx.openStep(f, f.steps.find((s) => s.node === i))));
+  if (k >= 3) accts.forEach((a, i) => node(apos[i][0], apos[i][1], "account", a, a, [["Type", "Account"]]));
+  return svg;
+}
+
+/** The strip or the graph of one finding in a pannable box (drag with the hand cursor, or scroll). Returns { node, draw() }. */
 export function flowCard(f, ctx) {
-  const wrapEl = el("div", { class: "gv-flowwrap fstrip", tabindex: "0", "aria-label": "Flow strip. Drag to pan." });
-  let pan = null;
+  const wrapEl = el("div", { class: "gv-flowwrap fstrip", tabindex: "0", "aria-label": "Drag to pan." });
+  let pan = null, mode = "strip";
   wrapEl.addEventListener("pointerdown", (e) => { if (e.button !== 0 || e.target.closest?.("[data-hit]")) return; pan = { x: e.clientX, y: e.clientY, l: wrapEl.scrollLeft, t: wrapEl.scrollTop }; wrapEl.setPointerCapture?.(e.pointerId); wrapEl.classList.add("ev-panning"); });
   wrapEl.addEventListener("pointermove", (e) => { if (pan) { wrapEl.scrollLeft = pan.l - (e.clientX - pan.x); wrapEl.scrollTop = pan.t - (e.clientY - pan.y); } });
   const end = () => { pan = null; wrapEl.classList.remove("ev-panning"); };
   wrapEl.addEventListener("pointerup", end); wrapEl.addEventListener("pointercancel", end);
-  const node = el("div", { class: "fstrip-box no-print" }, [el("h4", { class: "sheet-h" }, "How the Steps Connect"), wrapEl]);
-  return { node, draw() { wrapEl.replaceChildren(drawFlow(f, ctx)); } };
+  const draw = () => { tipHide(); wrapEl.replaceChildren((mode === "graph" ? drawGraph : drawFlow)(f, ctx)); wrapEl.scrollTo(0, 0); };
+  const sw = seg([{ key: "strip", label: "Flow Strip" }, { key: "graph", label: "Graph" }], mode, (k) => { mode = k; draw(); }, "View");
+  const node = el("div", { class: "fstrip-box no-print" }, [el("div", { class: "fstrip-head" }, [el("h4", { class: "sheet-h" }, "How the Steps Connect"), sw.node]), wrapEl]);
+  return { node, draw };
 }
