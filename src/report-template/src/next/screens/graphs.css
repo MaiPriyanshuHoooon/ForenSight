@@ -53,7 +53,6 @@
 .csteps li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: baseline; padding: var(--s2) var(--s2); border-top: 1px solid var(--hairline); }
 .csteps li:first-child { border-top: 0; }
 .csteps li:hover { background: var(--fill-2); }
-.csteps li.sig .cs-name { color: var(--sev-high); }
 .csteps .cs-n { color: var(--label-3); text-align: right; }
 .csteps .cs-name, .csteps .cs-item, .csteps .cs-src { overflow-wrap: anywhere; text-align: left; }
 .csteps .cs-time { white-space: nowrap; text-align: right; }
