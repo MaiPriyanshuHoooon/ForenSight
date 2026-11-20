@@ -259,7 +259,7 @@ internal static class IosWifi
             }).ToList();
 
         var line = $"iPhone Wi-Fi networks: {facts.Count:N0} network(s) — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record(s) ({privateOnly:N0} naming no other list). " +
-                   "The Wi-Fi password is not in these lists (it is in the keychain). " + string.Join("; ", notes.Concat(gaps.Select(g => "SCHEMA NOT RECOGNISED — " + g))) + ".";
+                   "The Wi-Fi password is not in these lists (it is in the keychain). " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ".";
         return (facts, line);
     }
 

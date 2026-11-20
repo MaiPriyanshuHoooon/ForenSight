@@ -19,10 +19,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
     public const string ModuleId = "mobile.android";
 
     /// <summary>What has been verified on real hardware (Gateway #26 §8), stated with its limits.</summary>
-    internal const string VerificationNote = "Android Phone: VERIFIED ON HARDWARE on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-30; " +
+    internal const string VerificationNote = "Android Phone: verified on hardware on one Samsung Galaxy M21 (SM-M215F), Android 12 (2026-10-30; " +
         "device identity, SMS, MMS, Call Log, Contacts, Calendar, apps, App Usage, Media, Accounts, paired Bluetooth and takeover access checked " +
-        "against the phone's own providers and dumpsys, docs/MOBILE-DEVICE-PROGRESS.md). Other makers and Android versions have not been verified " +
-        "yet; treat an empty or partial result from them with that in mind.";
+        "against the phone's own providers and dumpsys). Other makers and Android versions have not been verified; " +
+        "results from them may be empty or partial.";
 
     public string Id => ModuleId;
     public string DisplayName => "Android Phone";
@@ -51,12 +51,12 @@ public sealed class AndroidPhoneModule : ICollectorModule
             return Array.Empty<Fact>();
         }
         Disclose(context, VerificationNote);
-        Disclose(context, "Changes made to this phone (Gateway #26 §8, disclosed by design): USB debugging was enabled by the operator; this " +
-            "computer's ADB public key is stored on the phone. When the Collector app runs, installing it WRITES to the phone: its APK and " +
+        Disclose(context, "Changes made to this phone: USB debugging was enabled by the operator; this " +
+            "computer's ADB public key is stored on the phone. When the Collector app runs, installing it writes to the phone: its APK and " +
             "compiled code under /data/app and /data/dalvik-cache (or the app's oat folder), the package manager's records (packages.xml / " +
             "package-restrictions), the runtime-permission grants (-g) and the usage-stats app-op; uninstalling it at the end removes the " +
             "package but the package manager and system logs keep a record of both the install and the removal, and freed storage is not " +
-            "wiped. The collected DATA is never written to the phone: it streams over USB straight into this case folder.");
+            "wiped. The collected data is never written to the phone: it streams over USB straight into this case folder.");
 
         var adb = AdbClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);
         if (adb is null)
@@ -114,8 +114,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var airplane = AdbSystemCollectors.AirplaneOn(await TryShellAsync(context, adb, cancellationToken, "settings", "get", "global", "airplane_mode_on"));
         deviceFields["airplane_mode"] = airplane is { } a ? PhoneFacts.Bool(a) : null;
         if (airplane == false)
-            Disclose(context, "Android Phone: WARNING — airplane mode is OFF. The phone can receive messages, calls and remote-wipe commands " +
-                "while it is being examined (Gateway #26 §8 recommends airplane mode; this is a warning, not a refusal).");
+            Disclose(context, "Android Phone: warning — airplane mode is off. The phone can receive messages, calls and remote-wipe commands " +
+                "while it is being examined (airplane mode is recommended; this is a warning, not a refusal).");
 
         var selection = context.PhoneCategories;
         bool Wanted(string artifact) => PhoneDataCategories.Selected(selection, CategoryOf(artifact));
@@ -130,7 +130,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         AgentStreamParser? agent = null;
         var appNeeded = selection is not { Count: 0 }; // every Android category has an artifact the app streams
         if (!appNeeded)
-            Disclose(context, "Android Phone: the Collector app was NOT installed — no selected category needs it, so the install/uninstall changes listed above did not happen.");
+            Disclose(context, "Android Phone: the Collector app was not installed — no selected category needs it, so the install/uninstall changes listed above did not happen.");
         else
         {
             progress.SetActivity("Android: running the Collector app");
@@ -143,7 +143,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
         }
         if (session.ApkSha256 is { } apkSha)
-            evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — NOT installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
+            evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — not installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
         if (session.StreamSha256 is { } streamSha && session.StreamPath is { } streamPath)
             evidence.Add("Collector app stream (adb forward, loopback)", "raw bytes the Collector app sent, saved exactly as received", streamSha, session.StreamBytes, evidence.StoredAs(streamPath), "every artifact the Collector app delivered");
         if (agent is null && appNeeded)
@@ -204,9 +204,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 provenance.Add($"{artifact}: {agent.Done[artifact]:N0} via the Collector app");
             else if (facts.Count(f => ArtifactOf(f) == artifact) is var partial and > 0)
                 provenance.Add($"{artifact}: PARTIAL — {partial:N0} row(s) arrived before the Collector app stopped; {name} has no ADB fallback, " +
-                    "so the list is INCOMPLETE" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
+                    "so the list is incomplete" + (agent?.Errors.GetValueOrDefault(artifact) is { } perr ? $" (the app reported: {perr})" : ""));
             else
-                provenance.Add($"{artifact}: NOT COLLECTED — {name} can only be read by the Collector app" +
+                provenance.Add($"{artifact}: Not collected: {name} can only be read by the Collector app" +
                     (agent?.Errors.GetValueOrDefault(artifact) is { } err ? $", which reported: {err}" : ", which did not run"));
         }
         facts.AddRange(fallback.Facts);
@@ -246,7 +246,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         Disclose(context, "Android Phone: what was collected and how — " + string.Join("; ", provenance) +
             $". {named:N0} message/call row(s) were given a contact name from the phone's address book.");
         Disclose(context, "Android Phone coverage note: WhatsApp, Telegram, Instagram and Signal chat databases, browser history and every " +
-            "other app's private files are NOT readable at the logical level — Android's app sandbox blocks every non-root reader, the " +
+            "other app's private files are not readable at the logical level — Android's app sandbox blocks every non-root reader, the " +
             "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
         progress.ReportItems(facts.Count);
         return facts;
@@ -271,7 +271,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         deviceFields["profile_owner"] = profileOwner;
         if (deviceOwner is null)
             Disclose(context, "Android Phone: 'dumpsys device_policy' was refused or unreadable, so device-owner / work-profile (MDM) status is unknown. " +
-                "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that HAS an owner.");
+                "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that has an owner.");
     }
 
     /// <summary>Saved Wi-Fi networks (OS Artifacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
@@ -297,12 +297,12 @@ public sealed class AndroidPhoneModule : ICollectorModule
         if (dump is not null && !r.DumpSection)
             Disclose(context, "Android Wi-Fi Networks: the 'WifiConfigManager - Configured networks Begin/End' markers were missing or appeared more than once in 'dumpsys wifi', so no dumpsys row was read (a nearby access point's name can imitate a marker).");
         if (r.DumpOnly > 0)
-            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were NOT recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
+            Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network(s) were not in the 'cmd wifi list-networks' answer and were not recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
         if (r.Unrecognised is { } sample)
             Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
-        Disclose(context, "Android Wi-Fi Networks: UNVERIFIED ON HARDWARE — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
+        Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
             "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; AOSP prints no creation time. " +
-            "Output is untrusted text: a SAVED network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
+            "Output is untrusted text: a saved network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
     }
 
     private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,
@@ -356,7 +356,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                     if (exit != 0)
                         return "the phone refused this provider to the adb shell user";
                     if (reader.Ambiguous)
-                        return "NOT COLLECTED — adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
+                        return "Not collected: adb's row numbering broke sequence, which means a stored value (an SMS body, a name) " +
                                "contains a line that imitates a new row. The output cannot be split without risking a fabricated row, " +
                                "so none of it was used. This artifact needs the Collector app";
                     foreach (var line in AdbFallback.ToAgentLines(artifact, rows))
@@ -442,11 +442,11 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
             kept.Add(f);
         }
-        Disclose(context, $"Android Phone noise rules (Gateway #26 §7): Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
+        Disclose(context, $"Android Phone system-activity exclusions: Installed Applications — {appsDropped:N0} of {appsTotal:N0} package(s) removed " +
             "as preinstalled system packages with no launcher entry (libraries, services, overlays: nothing a person opens); user-installed apps and " +
             $"launchable preinstalled apps are all kept. App Usage — {usageDropped:N0} of {usageTotal:N0} foreground slice(s) removed as the " +
-            "firmware's own home screen, System UI or keyboard coming to the front between real app switches (named packages that the phone " +
-            "also reports as SYSTEM; an installed app is never removed for its name). Messages, calls and contacts are never filtered." +
+            "firmware's own home screen, System ui or keyboard coming to the front between real app switches (named packages that the phone " +
+            "also reports as system; an installed app is never removed for its name). Messages, calls and contacts are never filtered." +
             (ownRows > 0 ? $" {ownRows:N0} row(s) about ForenSight's own Collector app ({CollectorSession.Package}), present only because this scan installed it, were removed." : ""));
         return kept;
     }
@@ -458,7 +458,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 string.Join("; ", agent.Errors.Select(e => $"{e.Key}: {e.Value}")) + ". Those artifacts take the ADB fallback where one exists.");
         if (agent.MalformedLines > 0 || agent.UnknownTypes.Count > 0)
             Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line(s) and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
-                $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into facts; they remain in the saved raw stream.");
+                $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into artefacts; they remain in the saved raw stream.");
     }
 
     private async Task<(int ExitCode, string StdOut, string StdErr)?> TryAsync(CollectionContext context, string step,

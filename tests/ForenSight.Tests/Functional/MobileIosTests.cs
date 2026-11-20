@@ -169,8 +169,8 @@ public sealed class MobileIosTests
             await new IosPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
             var log = string.Join("\n", footprint.Snapshot().Select(e => e.Detail));
             Assert.Equal(3, fake.Calls.Count(c => c.Contains("encryption off")));
-            Assert.Contains("turned OFF again", log);
-            Assert.DoesNotContain("STILL SET", log);
+            Assert.Contains("turned off again", log);
+            Assert.DoesNotContain("still set", log);
             Assert.Contains("ERROR: Device disconnected", log);                       // was: "did not complete (exit 255): ."
             Assert.DoesNotContain("5% (1 MB", log);                                    // progress lines are not the reason
         }
@@ -208,7 +208,7 @@ public sealed class MobileIosTests
         Assert.Contains(fake.Calls, c => c.Contains("encryption on " + password));
         Assert.Contains(fake.Calls, c => c.Contains("encryption off " + password));
         Assert.Contains(fake.Calls, c => c.StartsWith("idevicecrashreport -u " + Udid + " -k -e"));
-        Assert.Contains("turned OFF again", log);
+        Assert.Contains("turned off again", log);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("encryption on <redacted>"));
     }
 
@@ -226,7 +226,7 @@ public sealed class MobileIosTests
         };
         var facts = await new IosPhoneModule().CollectAsync(context, CancellationToken.None);
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Messages");
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("PASSWORD REQUIRED"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("password required"));
         Assert.DoesNotContain(fake.Calls, c => c.Contains("encryption on"));
         Assert.DoesNotContain(fake.Calls, c => c.Contains("backup --full"));
     }

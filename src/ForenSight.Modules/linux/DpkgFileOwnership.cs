@@ -45,10 +45,7 @@ internal static class DpkgFileOwnership
         if (!Directory.Exists(InfoDir))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{InfoDir}' does not exist — this is not a dpkg-based distribution, so " +
-                "package ownership could NOT be tested and NOTHING was excluded on that basis. Every " +
-                "record is reported. A filter that cannot prove a file is distribution-shipped must never " +
-                "drop it.");
+                $"{subArtifact}: '{InfoDir}' does not exist, so this is not a dpkg-based distribution. Package ownership could not be tested and nothing was excluded on that basis; every record is reported.");
             return DpkgIndex.Unavailable;
         }
 
@@ -90,8 +87,7 @@ internal static class DpkgFileOwnership
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{subArtifact}: listing '{dir}/{pattern}' failed ({ex.GetType().Name}) — package-ownership " +
-                "filtering is INCOMPLETE for this run and nothing was excluded on the strength of a partial index.");
+                $"{subArtifact}: listing '{dir}/{pattern}' failed ({ex.GetType().Name}). Package-ownership filtering is incomplete for this run and nothing was excluded on the strength of a partial index.");
             return Array.Empty<string>();
         }
     }

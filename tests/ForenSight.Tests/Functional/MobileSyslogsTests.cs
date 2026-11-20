@@ -444,10 +444,10 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         var (facts, log, _, _) = Parse(SyntheticZip(edit: d => d.Replace("DUMP OF SERVICE adb:", "DUMP OF SERVICE CRITICAL adb:").Replace("DUMP OF SERVICE appops:", "DUMP OF SERVICE HIGH appops:")), dir.Path);
         Assert.Equal(2, Sub(facts, "Trusted ADB Keys").Count);
         Assert.NotEmpty(Sub(facts, "Permission Use"));
-        Assert.DoesNotContain("NOT found in the main text", log);
+        Assert.DoesNotContain("not found in the main text", log);
 
         var (_, log2, _, _) = Parse(SyntheticZip(edit: d => d.Replace("DUMP OF SERVICE appops:", "DUMP OF SERVICE appopsX:")), dir.Path + "b");
-        Assert.Contains("NOT found in the main text", log2);
+        Assert.Contains("not found in the main text", log2);
         Assert.Contains("service:appops", log2);
     }
 
@@ -457,7 +457,7 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         using var dir = new TempDirectory();
         var (facts, log, _, _) = Parse(SyntheticZip(edit: d => d.Replace("Access: [", "Acc: [").Replace("Reject: [", "Rej: [")), dir.Path);
         Assert.Empty(Sub(facts, "Permission Use"));
-        Assert.Contains("WARNING: the appops section is present but no 'Access:' or 'Reject:' line matched", log);
+        Assert.Contains("warning: the appops section is present but no 'Access:' or 'Reject:' line matched", log);
     }
 
     [Fact]
@@ -532,12 +532,12 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         Assert.Contains("logcat buffer", manifest);
         Assert.Contains("bugreport zip", manifest);
         var notes = string.Join('\n', fp.Snapshot().Select(e => e.Detail));
-        Assert.Contains("VERIFIED ON HARDWARE on one Samsung Galaxy M21", notes);
+        Assert.Contains("verified on hardware on one Samsung Galaxy M21", notes);
         Assert.DoesNotContain("UNVERIFIED", notes);
         Assert.Contains("Other makers and Android versions have not been verified", notes);
         Assert.Contains("the buffer is not cleared", notes);
         Assert.DoesNotContain("read minutes earlier", notes);
-        Assert.Contains("writes the bugreport zip on the PHONE", notes);
+        Assert.Contains("writes the bugreport zip on the phone", notes);
         Assert.DoesNotContain("opt-in", notes, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -618,9 +618,9 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
         var facts = await new AndroidSyslogsModule().CollectAsync(Ctx(fake, Path.Combine(dir.Path, "out"), fp), CancellationToken.None);
         Assert.Empty(facts);
         var manifest = File.ReadAllText(Path.Combine(dir.Path, "out", "phone", AndroidSyslogsModule.ManifestFile));
-        Assert.Contains("INCOMPLETE", manifest);
+        Assert.Contains("incomplete", manifest);
         Assert.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes("half a zip"))).ToLowerInvariant(), manifest);
-        Assert.Contains("may be INCOMPLETE and was hashed but NOT parsed", string.Join('\n', fp.Snapshot().Select(e => e.Detail)));
+        Assert.Contains("may be incomplete and was hashed but not parsed", string.Join('\n', fp.Snapshot().Select(e => e.Detail)));
     }
 
     [Fact]

@@ -215,13 +215,8 @@ internal static class MacPersistenceCollector
                 }
 
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: login items read from '{btmPath}' — {recoveredCount} item target(s) recovered by " +
-                    "decoding the Apple bookmark blob embedded in each entry; the decoded target paths are exact. " +
-                    "The NSKeyedArchiver wrapper itself is not unpacked, so what is NOT available is which named " +
-                    "entry each bookmark belongs to and whether that entry is currently enabled or disabled. Read a " +
-                    "LoginItem row as \"this item is registered to launch at login\", not as proof it is presently " +
-                    "active (ponytail: add a keyed-archiver unpacker if that association becomes evidentially " +
-                    "load-bearing).");
+                    $"{Sub}: login items read from '{btmPath}'; {recoveredCount} item target(s) recovered from the Apple bookmark data in each entry. " +
+"The entry name and its enabled state are not available, so a LoginItem row shows an item registered to launch at login, not that it is currently active.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -232,9 +227,7 @@ internal static class MacPersistenceCollector
         else
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: login items store not present at the expected modern-macOS path ('{btmPath}') — " +
-                "not present on this host, or a pre-10.13 legacy layout (not attempted; the legacy " +
-                "LSSharedFileList login-items plist has no fixed, documented single-file location to check).");
+                $"{Sub}: login items store not present at '{btmPath}'. The host has no store at this location or uses a layout older than macOS 10.13, which is not read.");
         }
         return facts;
     }
@@ -302,7 +295,7 @@ internal static class MacPersistenceCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: '{tabsDir}' unreadable ({ex.GetType().Name}, likely unprivileged) — cron surface skipped.");
+                $"{Sub}: '{tabsDir}' unreadable ({ex.GetType().Name}, may be unprivileged) — cron surface skipped.");
             return Array.Empty<Fact>();
         }
 

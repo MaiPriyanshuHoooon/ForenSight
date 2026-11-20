@@ -18,9 +18,9 @@ public sealed class IosPhoneModule : ICollectorModule
     public const string TemporaryPasswordFile = "ios-temporary-backup-password.txt";
 
     /// <summary>What has been verified on real hardware (Gateway #27 §8), stated with its limits.</summary>
-    internal const string VerificationNote = "iPhone: VERIFIED ON HARDWARE on one iPhone 15 Pro, iOS 26.3.1 (2026-10-29; device identity, apps, " +
-        "encrypted backup, Messages, Call Log, Contacts, Safari history and crash reports checked against the phone, " +
-        "docs/MOBILE-DEVICE-PROGRESS.md). Other iPhone models and iOS versions have not been verified yet.";
+    internal const string VerificationNote = "iPhone: verified on hardware on one iPhone 15 Pro, iOS 26.3.1 (2026-10-29; device identity, apps, " +
+        "encrypted backup, Messages, Call Log, Contacts, Safari history and crash reports checked against the phone). " +
+        "Other iPhone models and iOS versions have not been verified.";
 
     public string Id => ModuleId;
     public string DisplayName => "iPhone";
@@ -115,13 +115,13 @@ public sealed class IosPhoneModule : ICollectorModule
         if (!needBackup)
         {
             posture[BackupStatus] = BackupNotNeeded;
-            Disclose(context, "iPhone: NO BACKUP TAKEN — the operator selected no data category, so only the Device row was collected; " +
+            Disclose(context, "iPhone: no backup taken — the operator selected no data category, so only the Device row was collected; " +
                 "backup encryption was never turned on and nothing on the phone was changed by a backup.");
         }
         else
         {
             if (context.PhoneCategories is { } picked && picked.Count < PhoneDataCategories.For(TargetKind.IosDevice).Count)
-                Disclose(context, "iPhone: the encrypted backup kept in the case folder still holds EVERY category, not only the selected ones — selection limits what is parsed into the report, not what the backup file contains (check the warrant's scope before sharing the folder).");
+                Disclose(context, "iPhone: the encrypted backup kept in the case folder still holds every category, not only the selected ones — selection limits what is parsed into the report, not what the backup file contains (check the warrant's scope before sharing the folder).");
             try
             {
                 var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
@@ -131,10 +131,10 @@ public sealed class IosPhoneModule : ICollectorModule
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 Disclose(context, $"iPhone: the backup step failed — {ex.GetType().Name}: {ex.Message}. Messages, calls, contacts and Safari history were not collected.");
-                posture[BackupStatus] = $"NOT COLLECTED — the backup step failed ({ex.GetType().Name})";
+                posture[BackupStatus] = $"Not collected: the backup step failed ({ex.GetType().Name})";
             }
         }
-        posture.TryAdd(BackupStatus, "NOT COLLECTED — see the footprint log");
+        posture.TryAdd(BackupStatus, "Not collected: see the Scan Activity Log");
 
         // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
         if (!os)
@@ -142,7 +142,7 @@ public sealed class IosPhoneModule : ICollectorModule
         else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
-            posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "none of the known jailbreak apps found (installed-app list only; no backup was read)";
+            posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "No known jailbreak apps matched in the installed-app list (the backup was not read)";
             posture["mdm_profiles"] = "not reachable (needs the decrypted backup, which was not read)";
         }
         facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
@@ -165,7 +165,7 @@ public sealed class IosPhoneModule : ICollectorModule
         evidence.Write(context, Id, phoneFolder);
         Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory, backupNotSelected: !needBackup));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
-        Disclose(context, $"iPhone: {facts.Count:N0} fact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book.");
+        Disclose(context, $"iPhone: {facts.Count:N0} artefact(s); {named:N0} message/call row(s) were given a contact name from the iPhone's address book.");
         progress.ReportItems(facts.Count);
         return facts;
     }
@@ -208,7 +208,7 @@ public sealed class IosPhoneModule : ICollectorModule
         if (idevice.Tool("idevicebackup2") is null)
         {
             Disclose(context, "iPhone: " + MobileTools.Missing("idevicebackup2", MobileTools.LibimobiledeviceFolder) + " Messages, calls, contacts and Safari history were not collected.");
-            posture[BackupStatus] = "NOT COLLECTED — idevicebackup2 is missing from the sidecar";
+            posture[BackupStatus] = "Not collected: idevicebackup2 is missing from the sidecar";
             return new BackupParse(facts, inventory);
         }
 
@@ -217,8 +217,8 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             Disclose(context, $"iPhone: could not tell whether this iPhone already has a backup password ('ideviceinfo -q com.apple.mobile.backup " +
                 $"-k WillEncrypt' exited {weExit}: {MobileTools.Trim(weErr.Length > 0 ? weErr : willEncryptOut)}). No backup was taken, so " +
-                "messages, calls, contacts and Safari history were NOT collected; guessing \"no password\" could have set a temporary one over the owner's.");
-            posture[BackupStatus] = "NOT COLLECTED — could not tell whether the phone has a backup password";
+                "messages, calls, contacts and Safari history were not collected; guessing \"no password\" could have set a temporary one over the owner's.");
+            posture[BackupStatus] = "Not collected: could not tell whether the phone has a backup password";
             return new BackupParse(facts, inventory);
         }
         string password;
@@ -227,10 +227,10 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             if (context.IosBackupPassword?.Value is not { Length: > 0 } owner)
             {
-                Disclose(context, "iPhone: ENCRYPTED BACKUP, PASSWORD REQUIRED — this iPhone already protects its backups with the owner's " +
+                Disclose(context, "iPhone: encrypted backup, password required — this iPhone already protects its backups with the owner's " +
                     "password, which was not supplied (--ios-backup-password-file). No backup was taken, so messages, calls, contacts and " +
-                    "Safari history were NOT collected. Device identity, apps and crash reports were.");
-                posture[BackupStatus] = "NOT COLLECTED — the phone's backups need the owner's password (--ios-backup-password-file)";
+                    "Safari history were not collected. Device identity, apps and crash reports were.");
+                posture[BackupStatus] = "Not collected: the phone's backups need the owner's password (--ios-backup-password-file)";
                 return new BackupParse(facts, inventory);
             }
             password = owner;
@@ -257,7 +257,7 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, $"iPhone: a temporary backup password was generated and written to '{pwPath}' (readable by this user only) before " +
                     "it was set on the phone. It also decrypts the backup kept in this case folder. (The password is not repeated in this log.)");
                 Disclose(context, "iPhone: idevicebackup2 takes the backup password as a command-line argument, so while 'encryption on' and " +
-                    "'encryption off' run (seconds), other users signed in to THIS computer could read it in the process list. Use a " +
+                    "'encryption off' run (seconds), other users signed in to this computer could read it in the process list. Use a " +
                     "single-user examiner account.");
                 maybeOn = true;
                 var (onExit, onOut, onErr) = await idevice.RunAsync("idevicebackup2", "Backup", new[] { "encryption", "on", password }, ct,
@@ -267,10 +267,10 @@ public sealed class IosPhoneModule : ICollectorModule
                     onRefused = true;
                     Disclose(context, $"iPhone: turning on backup encryption failed (exit {onExit}): {MobileTools.Trim(onErr.Length > 0 ? onErr : onOut)}. " +
                         "An unencrypted backup lacks calls and Safari history, so no backup was taken. The phone may have asked for its passcode.");
-                    posture[BackupStatus] = "NOT COLLECTED — the phone refused to turn on backup encryption (passcode not entered?)";
+                    posture[BackupStatus] = "Not collected: the phone refused to turn on backup encryption (passcode not entered?)";
                     return new BackupParse(facts, inventory);
                 }
-                Disclose(context, "Changes made to this iPhone (Gateway #27 §8): backup encryption was turned ON with the temporary password; " +
+                Disclose(context, "Changes made to this iPhone: backup encryption was turned on with the temporary password; " +
                     "it is turned off again at the end of the scan. The phone's backup service logs both.");
             }
 
@@ -337,18 +337,18 @@ public sealed class IosPhoneModule : ICollectorModule
                 if (IsDiskFull(said))
                 {
                     var why = await DiskFullTextAsync(idevice, backupRoot, ct);
-                    Disclose(context, "iPhone: BACKUP REFUSED, NOT ENOUGH FREE SPACE — " + why);
-                    posture[BackupStatus] = "NOT COLLECTED — not enough free space on the output drive. " + why;
+                    Disclose(context, "iPhone: backup refused, not enough free space — " + why);
+                    posture[BackupStatus] = "Not collected: not enough free space on the output drive. " + why;
                 }
                 else
-                    posture[BackupStatus] = $"NOT COLLECTED — the backup did not complete (exit {bExit}); see the footprint log";
+                    posture[BackupStatus] = $"Not collected: the backup did not complete (exit {bExit}); see the Scan Activity Log";
                 return new BackupParse(facts, inventory);
             }
             Disclose(context, $"iPhone: encrypted backup written to '{backupDir}' (kept in the case folder; encrypted at rest).");
             var parsed = ParseBackup(context, backupDir, password, posture, installedIds, evidence, ct);
             facts.AddRange(parsed.Facts);
             inventory = parsed.Inventory;
-            posture[BackupStatus] = inventory is null ? "NOT COLLECTED — the backup was taken but could not be opened; see the footprint log" : "collected (encrypted backup)";
+            posture[BackupStatus] = inventory is null ? "Not collected: the backup was taken but could not be opened; see the Scan Activity Log" : "collected (encrypted backup)";
         }
         finally
         {
@@ -376,11 +376,11 @@ public sealed class IosPhoneModule : ICollectorModule
                 if (tries > 1)
                     Disclose(context, $"iPhone: 'encryption off' took {tries} attempt(s); the phone did not answer at first (it may have dropped off USB).");
                 Disclose(context, off is { ExitCode: 0 }
-                    ? "iPhone: backup encryption was turned OFF again; the temporary password is no longer set on the phone."
+                    ? "iPhone: backup encryption was turned off again; the temporary password is no longer set on the phone."
                     : onRefused
                         ? "iPhone: the phone refused 'encryption on', and 'encryption off' did not confirm either, so the temporary password is " +
-                          $"PROBABLY NOT set. If the phone's backups now ask for a password, it is the one recorded in '{pwPath}'."
-                        : $"iPhone: TEMPORARY BACKUP PASSWORD STILL SET — turning backup encryption off did not succeed. The phone still carries the " +
+                          $"not confirmed as set. If the phone's backups now ask for a password, it is the one recorded in '{pwPath}'."
+                        : $"iPhone: temporary backup password still set — turning backup encryption off did not succeed. The phone still carries the " +
                           $"temporary password recorded in '{pwPath}'; the owner or lab can remove it in " +
                           "Finder/iTunes (uncheck \"Encrypt local backup\") or with 'idevicebackup2 encryption off <password>'.");
             }
@@ -410,7 +410,7 @@ public sealed class IosPhoneModule : ICollectorModule
             return new BackupParse(facts, null);
         }
         Disclose(context, $"iPhone: backup opened ({(backup.Encrypted ? "encrypted; decrypted copies of the databases below exist only in this run's scratch folder and are deleted when the run ends — " +
-            "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "NOT encrypted")}).");
+            "deleted, not overwritten, so until the space is reused they may be recoverable from this computer's disk" : "not encrypted")}).");
 
         Dictionary<string, int>? domainFiles = null;
         try { domainFiles = backup.DomainFileCounts(); }
@@ -465,7 +465,7 @@ public sealed class IosPhoneModule : ICollectorModule
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                counts[i] = coverage[i] = $"{name}: FAILED — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe(false, parser.VerifiedOn)})" : "");
+                counts[i] = coverage[i] = $"{name}: failed — {ex.GetType().Name}: {ex.Message}" + (gap is { None: false } ? $" ({gap.Describe(false, parser.VerifiedOn)})" : "");
             }
         });
         clock.Stop();

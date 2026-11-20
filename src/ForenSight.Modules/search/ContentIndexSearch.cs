@@ -96,7 +96,7 @@ public sealed class ContentIndexSession : IDisposable
         if (!opened.Ok)
         {
             footprint.Record(FootprintKind.Other, "search.contentindex",
-                $"Index re-open REFUSED for '{indexPath}': {opened.RefusalReason}");
+                $"Index re-open refused for '{indexPath}': {opened.RefusalReason}");
             return new OpenResult(null, opened.RefusalReason, disclosures);
         }
 
@@ -105,8 +105,7 @@ public sealed class ContentIndexSession : IDisposable
         await File.WriteAllBytesAsync(scratch, opened.Plaintext!, ct);
         CryptographicOperations.ZeroMemory(opened.Plaintext!);
         footprint.Record(FootprintKind.Other, "search.contentindex",
-            $"Index decrypted to off-target ephemeral scratch '{scratch}' (read-only query; shredded on exit). " +
-            "The target/evidence drive is never touched.");
+            $"Index decrypted to scratch space away from the target '{scratch}' (read-only query; deleted on exit). The target drive is not touched.");
 
         SqliteConnection connection;
         Dictionary<string, string> stamp;
@@ -124,7 +123,7 @@ public sealed class ContentIndexSession : IDisposable
         {
             TryDelete(scratch);
             var reason = $"decrypted index is not a readable SQLite/FTS5 database ({ex.SqliteErrorCode}) — refusing.";
-            footprint.Record(FootprintKind.Other, "search.contentindex", $"Index re-open REFUSED: {reason}");
+            footprint.Record(FootprintKind.Other, "search.contentindex", $"Index re-open refused: {reason}");
             return new OpenResult(null, reason, disclosures);
         }
 

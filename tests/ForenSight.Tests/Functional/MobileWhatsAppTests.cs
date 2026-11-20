@@ -186,7 +186,7 @@ public sealed class MobileWhatsAppTests
     {
         var (facts, line) = Parse(("ChatStorage.sqlite", IosBackupFixture.SqliteBytes("CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY);")));
         Assert.Empty(Msgs(facts));
-        Assert.Contains("WhatsApp Messages (ChatStorage.sqlite): SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("WhatsApp Messages (ChatStorage.sqlite): Schema not recognised", line);
         Assert.Contains("ZWACHATSESSION", line);
     }
 

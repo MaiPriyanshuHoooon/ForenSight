@@ -166,12 +166,8 @@ internal static class LinuxRecentMountCollector
                 var kept = users.Where(f => IsHumanUser(f.Fields, range.Value, shells)).ToList();
                 if (kept.Count < users.Count)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{SubAccounts}: {users.Count - kept.Count:N0} of {users.Count:N0} /etc/passwd account(s) " +
-                        "were NOT reported -- system/service accounts: neither uid 0, nor within " +
-                        $"/etc/login.defs' UID_MIN..UID_MAX ({range.Value.UidMin}..{range.Value.UidMax}), nor a " +
-                        "home directory under /home, nor a shell listed in /etc/shells (the OS's own list of " +
-                        "valid login shells -- keeps a backdoor account created with a non-standard uid but a " +
-                        "real login shell).");
+                        $"{SubAccounts}: {users.Count - kept.Count:N0} of {users.Count:N0} /etc/passwd account(s) were not reported as system or service accounts: " +
+$"not uid 0, not within /etc/login.defs UID_MIN..UID_MAX ({range.Value.UidMin}..{range.Value.UidMax}), no home directory under /home, and no shell listed in /etc/shells.");
                 facts.AddRange(kept);
             }
         }
@@ -187,9 +183,8 @@ internal static class LinuxRecentMountCollector
                 var kept = groups.Where(f => IsHumanGroup(f.Fields, range.Value)).ToList();
                 if (kept.Count < groups.Count)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entrie(s) " +
-                        "were NOT reported -- system/service groups: no members AND outside /etc/login.defs' " +
-                        $"GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
+                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entrie(s) were not reported as system or service groups: " +
+$"no members and outside /etc/login.defs GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
                 facts.AddRange(kept);
             }
         }
@@ -304,10 +299,7 @@ internal static class LinuxRecentMountCollector
         var gvfsDir = Path.Combine(home, ".local", "share", "gvfs-metadata");
         if (Directory.Exists(gvfsDir))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Recent/Mount: '{gvfsDir}' is present but NOT parsed this round — GVFS metadata is a " +
-                "largely undocumented, obscure binary format with no comparable public spec to the other " +
-                "hand-rolled parsers in this suite; deferred, same posture took for.DS_Store " +
-                "(ponytail: revisit if evidentially load-bearing).");
+                $"Recent/Mount: '{gvfsDir}' is present and was not read; GVFS metadata is an undocumented binary format.");
     }
 
     private static List<string>? TryReadAllLines(string moduleId, CollectionContext context, string path, string sub)

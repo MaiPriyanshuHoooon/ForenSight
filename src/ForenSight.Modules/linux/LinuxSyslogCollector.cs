@@ -69,9 +69,7 @@ internal static class LinuxSyslogCollector
             && LinuxLogTargets.IsHighValueLogMessage(
                 f.Fields.GetValueOrDefault("process"), f.Fields.GetValueOrDefault("message") ?? f.Fields.GetValueOrDefault("raw_line"))).ToList();
         JournaldCollector.DiscloseDismissed(moduleId, context, Sub, all, kept, "process",
-            "The test is WHAT PRODUCED the line — the process name the line itself carries. A line this " +
-            "collector could not parse is KEPT rather than dismissed: with no producer name it cannot be " +
-            "shown to be noise, and refusing to judge is the honest outcome");
+            "The test is the producer of the line (the process name it carries). A line that cannot be parsed has no producer name and is kept");
         return kept;
     }
 

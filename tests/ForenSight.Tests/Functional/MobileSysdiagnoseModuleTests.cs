@@ -57,7 +57,7 @@ public sealed class MobileSysdiagnoseModuleTests
         var notes = string.Join('\n', fp.Snapshot().Select(e => e.Detail));
         Assert.Contains("pulled by this module", notes);
         Assert.DoesNotContain("reused the copy", notes);
-        Assert.Contains("UNVERIFIED ON HARDWARE as a standalone module", notes);
+        Assert.Contains("unverified on hardware as a standalone module", notes);
         Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", IosSysdiagnoseModule.ManifestFile)));
         Assert.False(File.Exists(Path.Combine(dir.Path, "out", "phone", PhoneEvidenceManifest.FileName)));   // the iPhone module's manifest is not overwritten
     }

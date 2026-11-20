@@ -258,7 +258,7 @@ public sealed class MobileSysdiagnoseTests
         Assert.Null(rows[0].Fields["bundle_id"]);
         var note = string.Join(' ', notes);
         Assert.Contains("PLProcessMonitorAgent_EventPoint_ProcessExit: not in this power log", note);
-        Assert.Contains("SCHEMA NOT RECOGNISED", note);
+        Assert.Contains("Schema not recognised", note);
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public sealed class MobileSysdiagnoseTests
         plain.Save(path);
         var facts = await c.Run();
         Assert.All(facts.Where(f => f.SubArtifact == "App Install History"), f => Assert.Contains("timestamp_local", f.Fields.Keys));
-        Assert.Contains("NOT UTC", c.Notes);
+        Assert.Contains("not UTC", c.Notes);
     }
 
     [Fact]

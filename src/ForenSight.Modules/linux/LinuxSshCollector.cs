@@ -54,10 +54,8 @@ internal static class LinuxSshCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: sshd session events (Accepted/Failed/session opened-closed) are captured under " +
-            "the shared auth.log/secure text log (see LinuxAuthCollector's 'Auth/Sudo Log' facts), not " +
-            "duplicated here. If this host has no separate sshd text log (systemd-only, journald-only " +
-            "distro), those events are not recovered this round — a live journald read is scope.");
+            $"{Sub}: sshd session events (Accepted, Failed, session opened and closed) are captured from the shared auth.log or secure text log (see the 'Auth/Sudo Log' artefacts of LinuxAuthCollector). " +
+"A host with no separate sshd text log (systemd-only or journald-only) does not have them recovered here.");
 
         return facts;
     }

@@ -97,19 +97,13 @@ internal static class QuickLookThumbnailCollector
         var dirs = FindCacheDirs(mountedRoot, out int deniedPaths);
         if (deniedPaths > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {deniedPaths} path(s) under '/private/var/folders' could NOT be listed — permission " +
-                "denied, not empty. Any account whose cache lives under a denied path is NOT covered by the " +
-                "counts below, and its absence here is NOT evidence that QuickLook was unused for that account.");
+                $"{Sub}: {deniedPaths} path(s) under '/private/var/folders' could not be listed (permission denied). " +
+"Accounts whose cache sits under a denied path are not covered by the counts below.");
         if (dirs.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId, deniedPaths > 0
-                ? $"{Sub}: no readable cache directory found under the mounted snapshot, AND {deniedPaths} " +
-                  "path(s) were denied. This result is INCONCLUSIVE — it does NOT establish that QuickLook was " +
-                  "never used on this volume."
-                : $"{Sub}: no cache directory found under the mounted snapshot at the bounded glob " +
-                  "'/private/var/folders/*/*/C/" + CacheRelativePath + "' for any local account, and every " +
-                  "candidate path was readable — QuickLook was never used, the cache was reset " +
-                  "(qlmanage -r cache), or no local-account cache exists on this volume. Empty, disclosed.");
+    ? $"{Sub}: no readable cache directory found under the mounted snapshot, and {deniedPaths} path(s) were denied. The result is inconclusive."
+    : $"{Sub}: no cache directory found under the mounted snapshot at '/private/var/folders/*/*/C/" + CacheRelativePath + "', and every candidate path was readable.");
             return Array.Empty<Fact>();
         }
 
@@ -120,9 +114,8 @@ internal static class QuickLookThumbnailCollector
             facts.AddRange(await ReadOneCacheAsync(moduleId, context, dir, mountPoint, scratchDir, ct));
         }
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read {dirs.Count} local-account cache(s) inside the mounted snapshot — {facts.Count} " +
-            "thumbnail record(s) recovered (metadata-only unless --lab; --lab additionally decodes bitmap " +
-            "bytes for source-file-gone rows only, per gateway §8).");
+            $"{Sub}: read {dirs.Count} local-account cache(s) inside the mounted snapshot; {facts.Count} thumbnail record(s) recovered " +
+"(metadata only unless --lab, which also decodes bitmap bytes for rows whose source file is gone).");
         return facts;
     }
 
@@ -144,8 +137,7 @@ internal static class QuickLookThumbnailCollector
         var cloudDb = Path.Combine(cacheDir, "cloudthumbnails.db");
         if (File.Exists(cloudDb))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{cloudDb}' (iCloud-synced thumbnails) present alongside index.sqlite — schema " +
-                "unresearched (gateway §15.4 point 5), deliberately NOT parsed this round.");
+                $"{Sub}: '{cloudDb}' (iCloud-synced thumbnails) is present beside index.sqlite and was not read.");
 
         // Mandatory reuse (task spec): the on-target path is never opened read-write; the WAL-copy-to-
         // scratch path is exercised whenever a live cache daemon left a non-empty -wal behind (§15.5 —
@@ -153,9 +145,7 @@ internal static class QuickLookThumbnailCollector
         // Gateway §13 requires naming every artifact opened, by path. Recorded here because the
         // immutable-open branch of BrowserSqliteAcquisition records nothing of its own.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: opening '{indexPath}' read-only. It lives inside a 'mount_apfs -o ro' snapshot mount, so " +
-            "this read canNOT update its atime — the kernel refuses writes to that mount. The thumbnailed " +
-            "source files themselves are never opened, so their timestamps are untouched.");
+            $"{Sub}: opened '{indexPath}' read-only inside a read-only snapshot mount, so its access time cannot change. The thumbnailed source files were not opened.");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(indexPath, scratchDir, moduleId, Sub, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>(); // OpenAsync already disclosed why
@@ -259,8 +249,7 @@ internal static class QuickLookThumbnailCollector
         if (filesCols.Count == 0 || thumbCols.Count == 0)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{cacheDir}' — neither 'basic_files' nor 'files', and/or 'thumbnails', was found (schema drift or a " +
-                "corrupt index.sqlite) — schema mismatch, this cache skipped per gateway §12.");
+                $"{Sub}: '{cacheDir}' has neither 'basic_files' nor 'files', or no 'thumbnails' table (schema mismatch or damaged index.sqlite). Cache skipped.");
             return rows;
         }
 
@@ -274,9 +263,8 @@ internal static class QuickLookThumbnailCollector
         if (fsIdCol is null || (pathCol is null && (folderCol is null || nameCol is null)))
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{cacheDir}' — 'files' table missing a resolvable identifier or path column " +
-                $"(columns seen: {string.Join(", ", filesCols)}) — schema mismatch, skipped per gateway §12 " +
-                "(exact column names are unverified per gateway §3).");
+                $"{Sub}: '{cacheDir}' - the 'files' table has no usable identifier or path column " +
+$"(columns seen: {string.Join(", ", filesCols)}). Schema mismatch; cache skipped.");
             return rows;
         }
 
@@ -286,8 +274,8 @@ internal static class QuickLookThumbnailCollector
         if (fkCol is null || offsetCol is null || lengthCol is null)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{cacheDir}' — 'thumbnails' table missing a resolvable join/offset/length column " +
-                $"(columns seen: {string.Join(", ", thumbCols)}) — schema mismatch, skipped per gateway §12.");
+                $"{Sub}: '{cacheDir}' - the 'thumbnails' table has no usable join, offset or length column " +
+$"(columns seen: {string.Join(", ", thumbCols)}). Schema mismatch; cache skipped.");
             return rows;
         }
         var widthCol = FindColumn(thumbCols, "width", "w");
@@ -320,9 +308,7 @@ internal static class QuickLookThumbnailCollector
             if (++rowsSeen > RowCap)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{cacheDir}' has MORE than the {RowCap:N0}-row cap this tier reads; the remaining " +
-                    "rows were NOT examined and are not reported either way. The counts below are a TRUNCATED " +
-                    "view of this cache, not its full contents.");
+                    $"{Sub}: '{cacheDir}' has more than the {RowCap:N0}-row limit this tier reads. The remaining rows were not examined, so the counts below cover part of this cache.");
                 break;
             }
             var srcPath = reader["src_path"] is DBNull ? null : reader["src_path"]?.ToString();
@@ -390,7 +376,7 @@ internal static class QuickLookThumbnailCollector
         if (sourcePath.StartsWith("/Volumes/", StringComparison.Ordinal))
             return ("volume-not-mounted",
                 "source path is under /Volumes/ (a non-boot volume) — liveness cannot be checked from " +
-                "within this single-volume snapshot mount; weaker signal per gateway §5/§14, not conflated " +
+                "within this single-volume snapshot mount; a weaker signal, kept apart " +
                 "with a same-volume deletion");
         var livePath = Path.Combine(mountPoint, sourcePath.TrimStart('/'));
         return MacDeletedCollector.CheckLiveness(livePath) switch
@@ -444,7 +430,7 @@ internal static class QuickLookThumbnailCollector
     internal static (string? Base64, string? Note) TryDecode(byte[] bytes, long? width, long? height)
     {
         if (width is not (> 0 and <= MaxThumbnailDimension) || height is not (> 0 and <= MaxThumbnailDimension))
-            return (null, "pixel dimensions not resolvable/out of bounds (gateway §3 schema [TK]) — decode skipped");
+            return (null, "pixel dimensions not resolvable or out of bounds — decode skipped");
         var w = (int)width.Value;
         var h = (int)height.Value;
         if ((long)w * h * 4 != bytes.Length)
@@ -455,7 +441,7 @@ internal static class QuickLookThumbnailCollector
             using var ms = new MemoryStream();
             image.SaveAsPng(ms);
             return (Convert.ToBase64String(ms.ToArray()),
-                "pixel format assumed BGRA32 (gateway §3 [TK], unconfirmed against a real host — RGBA is the cited alternative)");
+                "pixel format assumed BGRA32 (not confirmed on a real host; RGBA is the alternative)");
         }
         catch (Exception ex)
         {

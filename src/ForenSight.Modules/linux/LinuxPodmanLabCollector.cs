@@ -42,19 +42,14 @@ internal static class LinuxPodmanLabCollector
         var upperLayerIds = containers.Select(c => c.Layer).ToHashSet(StringComparer.Ordinal);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubLayerContent} / {SubImageBaseline}: the layer walk reports the container's own writable upper " +
-            "layer separately from the files its image shipped with. Both are walked and both are hashed against " +
-            "the known-bad sets — Gateway #21 makes the lower-layer walk this tier's whole delta over Live, and a " +
-            "poisoned base image is what it exists to find. They are split because they answer different questions: " +
-            $"'{SubLayerContent}' is what the container DID, '{SubImageBaseline}' is what the vendor shipped. On a " +
-            "measured host the image baseline was 91% of the rows and buried the container's own changes.");
+            $"{SubLayerContent} / {SubImageBaseline}: the layer walk reports the container's writable upper layer separately from the files its image shipped with. " +
+$"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is what the container changed; '{SubImageBaseline}' is what the image shipped.");
 
         // Logs are collected once, by the Live tier, under the same ruleset — see
         // LinuxDockerCollector.DiscloseLabLogsCoveredByLiveTier for why the second pass was removed.
         if (containers.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{LinuxPodmanCollector.SubLog}: not re-read by the Lab tier — collected once by the Live " +
-                "'Containers' module under the Gateway #21 amendment's security-indicator ruleset (2026-09-02).");
+                $"{LinuxPodmanCollector.SubLog}: not read again by the Lab tier; collected once by the Live 'Containers' module.");
 
         // L-PODMAN-SCAFFOLD: each container's own OCI spec names its bind-mount destinations
         // (/etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc, plus any
@@ -103,23 +98,15 @@ internal static class LinuxPodmanLabCollector
 
         if (scaffoldSuppressed > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer entrie(s) were NOT reported — each is a " +
-                "bind-mount scaffold destination named in the container's OWN OCI spec " +
-                "(overlay-containers/<id>/userdata/config.json, mounts[].destination — typically /etc/hosts, " +
-                "/etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc, plus any volume mount) or a " +
-                "directory that is an ANCESTOR of one. A real write to a bind-mounted path lands in the mounted " +
-                "file/device, never in this layer — this is runtime scaffolding, not something the container " +
-                "did. A container with no readable config.json has nothing suppressed by this rule.");
+                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer entrie(s) were not reported. Each is a bind-mount destination named in the container's own OCI spec " +
+"(overlay-containers/<id>/userdata/config.json, mounts[].destination: typically /etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc and volume mounts) or a parent directory of one. " +
+"A write to a bind-mounted path goes to the mounted file or device, not this layer. A container with no readable config.json has nothing excluded by this rule.");
 
         if (suppressedImageBaseline > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubImageBaseline}: {suppressedImageBaseline:N0} entrie(s) across layer(s) " +
-                $"{string.Join(", ", imageBaselineLayerIds)} were NOT reported as '{SubImageBaseline}' facts — " +
-                "overlayfs's lower (image) layer is mounted read-only to the running container by the kernel " +
-                "itself, so nothing short of rebuilding the image can write here; it is the vendor's own file " +
-                "tree, not the suspect's act. See the 'File Hash' disclosure below — as of L5-R3, the SAME test " +
-                "also removes these entries from hashing, so this stops re-typing the vendor's manifest into the " +
-                "exhibit AND stops re-hashing it once per storage root.");
+                $"{SubImageBaseline}: {suppressedImageBaseline:N0} entrie(s) across layer(s) {string.Join(", ", imageBaselineLayerIds)} were not reported as '{SubImageBaseline}' artefacts. " +
+"The kernel mounts an overlayfs lower (image) layer read-only to the running container, so it holds the vendor's own file tree. " +
+"The same test removes these entries from hashing (see 'File Hash' below).");
 
         var (volumeFacts, volumeCandidates, volumeEmptySkipped) = CollectVolumeContent(moduleId, storageRoot, context);
         facts.AddRange(volumeFacts);
@@ -132,17 +119,10 @@ internal static class LinuxPodmanLabCollector
         // above, now reused here rather than a new one invented. A further 60 (here + volumes) were
         // empty files, whose hash is the fixed empty-file constant and can never match a known-bad set.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entrie(s) and {fileHashSkippedEmpty:N0} " +
-            "empty file(s) (0 bytes) were HARD-EXCLUDED from hashing at collection and are NOT in facts.json. The " +
-            "lower-layer test is the SAME one 'Podman Image Baseline' applies (above): the entry sits in an " +
-            "overlayfs layer mounted read-only to the running container by the kernel, so it is the vendor's own " +
-            "file tree, never the suspect's act — repeatedly hashing it (once per storage root the container " +
-            "shares) inflated this sub-artifact to 92% vendor content on a measured host. TRADE-OFF, stated " +
-            "plainly: unlike the display-only exclusion above, this ALSO stops hashing that content, so a known-bad " +
-            "match inside a poisoned base image layer will no longer surface through this pass — verify base-image " +
-            "integrity independently (e.g. against its published digest) if that is in scope. A file in the " +
-            "container's OWN writable upper layer, or in a mounted volume, is still hashed and reported regardless " +
-            "of size.");
+            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entrie(s) and {fileHashSkippedEmpty:N0} empty file(s) (0 bytes) were excluded from hashing at collection and are not in facts.json. " +
+"The lower-layer test is the one 'Podman Image Baseline' applies: the entry sits in a read-only image layer. " +
+"A known-bad match inside a base image layer therefore does not surface in this pass; check the base image against its published digest if that is in scope. " +
+"Files in the container's writable upper layer or in a mounted volume are hashed and reported at any size.");
 
         facts.AddRange(HashCandidates(moduleId, candidates, context, ct));
         return facts;
@@ -292,7 +272,7 @@ internal static class LinuxPodmanLabCollector
                                  "on the real seeded whiteouts (elevated): System.IO.IOException 'No such " +
                                  "device or address' (errno ENXIO, HResult 6) — the overlayfs whiteout char " +
                                  "device (major/minor 0/0) has no registered driver to dispatch open() to. " +
-                                 "No lstat P/Invoke (Gateway #21 §7 Q3).",
+                                 "lstat is not used.",
             }));
             return default;
         }
@@ -392,8 +372,7 @@ internal static class LinuxPodmanLabCollector
         if (knownBad.Sizes.Count > 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers Lab: operator-loaded known-bad hashset(s) enabled layer/volume-content hashing — " +
-                $"{knownBad.Sizes.Count} distinct file size(s) in the MAG24 prefilter.");
+                $"Containers Lab: operator-loaded known-bad hashset(s) enabled layer and volume content hashing; {knownBad.Sizes.Count} distinct file size(s) in the size prefilter.");
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, candidates, knownBad.Sizes, context, ct));
         }
         if (knownBad.HasSizelessSet)
@@ -401,8 +380,7 @@ internal static class LinuxPodmanLabCollector
             var alreadyHashed = hashFacts.Select(f => f.Fields["path"]).ToHashSet(StringComparer.Ordinal);
             var remaining = candidates.Where(c => !alreadyHashed.Contains(c.Path));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Containers Lab: a size-less known-bad hashset was loaded — falling back to hashing every " +
-                "remaining layer/volume candidate, bounded by FileHashProvider's per-file size cap.");
+                "Containers Lab: a known-bad hashset without sizes was loaded, so every remaining layer and volume candidate is hashed, up to the per-file size limit.");
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, remaining, sizeIndex: null, context, ct));
         }
         return hashFacts;

@@ -274,7 +274,7 @@ internal static class ContainerLogRules
             return $"{sub}: container {containerId} — '{logPath}' ({fileBytes:N0} bytes on the target" +
                    (readTruncated ? $", of which only the newest {Scanned:N0} line(s) were read" : $", {Scanned:N0} line(s)") +
                    $"). {Kept:N0} line(s) collected: {byRule}. " +
-                   $"{NoIndicatorDropped:N0} line(s) matched NO security indicator and {NoiseDropped:N0} were static " +
+                   $"{NoIndicatorDropped:N0} line(s) matched no security indicator and {NoiseDropped:N0} were static " +
                    "operational chatter (liveness/health tokens, bare counter lines); neither is in facts.json." +
                    (CappedOut > 0
                        ? $" A further {CappedOut:N0} MATCHING line(s) exceeded the " +
@@ -282,7 +282,7 @@ internal static class ContainerLogRules
                          "this log's collected window is truncated at its start, not its end."
                        : string.Empty) +
                    " Container stdout/stderr is application output, not a record of an actor's action, so it is " +
-                   "collected only where a rule says the line evidences one (Gateway #21 amendment, 2026-09-02). " +
+                   "collected only where a rule says the line evidences one. " +
                    "The complete log is at the path above on the target; --all-container-logs collects it in full.";
         }
     }
@@ -367,18 +367,11 @@ internal static class ContainerLogRules
     public static void DiscloseRuleset(string moduleId, string sub, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: container log lines are collected under an ENUMERATED SECURITY-INDICATOR RULESET, which " +
-            "formally supersedes Gateway #21 §7 Q1 ('Lab = full logs') by operator decision 2026-09-02. A line " +
-            "is collected only if it matches one of these rules, and the rule that matched is recorded on the " +
-            "fact as 'matched_rule': " +
-            string.Join("; ", Describe().Select(r => $"{r.Name} — {r.Rationale}")) +
-            $". Collected lines are then capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
-            "THE LIMITATION, stated rather than implied: the keyword/PII/known-hash analyzers run over collected " +
-            "facts, so a log line no rule matched is not merely absent from the report — it was never offered to " +
-            "the matching engine, and nothing else in this tool reads the container storage root. Each fact's " +
-            "'source_file' and each log's 'Container Log Summary' name where the complete log sits on the target. " +
-            "Re-run with --all-container-logs for the unfiltered, uncapped read. Container identity, lifecycle, " +
-            "image, bind mounts, privilege/network posture, volumes, the writable upper layer and its whiteouts " +
-            "are NOT affected by any of this and are collected in full.");
+            $"{sub}: container log lines are collected under a fixed set of security-indicator rules. " +
+"A line is collected only when it matches a rule, and the rule is recorded on the artefact as 'matched_rule': " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
+$". Collected lines are capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
+"A line no rule matched is not in the report and is not seen by the keyword, pattern or hash analysers. " +
+"Each artefact's 'source_file' and each 'Container Log Summary' name where the complete log sits on the target. " +
+"--all-container-logs reads every line without a limit. Container identity, lifecycle, image, bind mounts, privilege and network settings, volumes, the writable upper layer and its whiteouts are collected in full.");
     }
 }

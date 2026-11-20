@@ -206,7 +206,7 @@ public sealed class AndroidWifiTests
                     Assert.Equal(new[] { "HomeNet", "Cafe Guest", "Work 5G" }, wifi.Select(f => f.Fields["ssid"]));
                     Assert.Equal(1, fake.Calls.Count(c => c.Contains("cmd wifi list-networks")));
                     Assert.Equal(1, fake.Calls.Count(c => c.Contains("dumpsys wifi")));
-                    Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Android Wi-Fi Networks: UNVERIFIED ON HARDWARE"));
+                    Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Android Wi-Fi Networks: unverified on hardware"));
                 }
                 else
                 {

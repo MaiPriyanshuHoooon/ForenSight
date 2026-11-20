@@ -63,12 +63,7 @@ internal static class MacOsMetricsCollector
     /// Same routing rule Windows and Linux follow — one module owns each artifact, no double-count.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (macOS): active network connections and the external-IP lookup are deliberately " +
-            "NOT collected here — 'Live System Artifacts & IoC Radar' already collects both, and a second " +
-            "copy would double-count in the report (the external-IP duplicate also meant TWO outbound " +
-            "requests per scan from one machine). Scheduled tasks / services are Windows-only in this " +
-            "module's §7 scope; macOS launchd persistence is collected by 'macOS Artifacts'. Their absence " +
-            "from this section is a routing decision, not a finding about the target.");
+            "OS Artifacts (macOS): active network connections and the external IP lookup are collected by 'Live System Artifacts & IoC Radar', and scheduled tasks and services by 'macOS Artifacts'. They are not repeated here.");
 
     // ---- USB / external-media history: persistent bookmark volumes + live hardware, joined on volume UUID ----
     private const int MaxVolumeHistoryEntries = 2_000;
@@ -181,32 +176,23 @@ internal static class MacOsMetricsCollector
         var storageDeviceFields = volumes.Any(v => v.Product is not null);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"USB Device History: {facts.Count} row(s) — {counts.Persistent} persistent external volume(s) from Finder " +
-            $"FavoriteVolumes bookmarks (one row per volume UUID, deduplicated across .sfl2/.sfl3/.sfl4 and users), " +
-            $"{joinedToPersistent} of them also attached now (joined on volume UUID via SPStorageDataType), " +
-            $"{attachedOnly} attached external volume(s) with no bookmark history, {unmatchedUsb} attached USB device(s) " +
-            $"with no mounted volume. Suppressed (counted, by the bookmark's own NSURL volume flags, never by name): " +
-            $"{counts.DiskImage} disk-image/installer volume(s) or file(s), {counts.Internal} internal volume(s), " +
-            $"{counts.Network} non-local volume(s) (network shares are reported under Mapped Network Drives), " +
-            $"{counts.NotVolume} bookmark(s) whose target is not a /Volumes mount point. " +
-            $"Device links: {rows.Count(r => r.F.ContainsKey("physical_device"))} attached row(s) carry physical_device (proven: joined to an ioreg USB device by whole disk, and only when that device reports a serial number); " +
-            $"{leads} detached row(s) carry possibly_same_device, a LEAD only: detached capacity <= the attached device's whole-disk size AND (capacity within 1% of that whole-disk size, or within 1% of one of its current volumes, " +
-            "or volume_created within 24 h of one of its current volumes). macOS keeps no serial for unplugged volumes, so a lead is never promoted to physical_device. " +
-            $"Times: {timeStats.Exact} attached row(s) have an exact attach time from the USB enumeration sessionID (ioreg mach ticks / hw.tbfrequency vs CLOCK_UPTIME_RAW, valid because kern.waketime shows no sleep since attach), " +
-            $"{timeStats.SleptFallback} attached row(s) had a sessionID but the Mac slept since attach so it is reported only as an upper bound in connect_times, " +
-            $"{timeStats.NoTime} attached row(s) have no exact time and so no last_connected (Finder's DateLastSeen and the fseventsd-uuid birth are not used for attached rows: neither is this attach's time); {historicalSeen} detached row(s) carry Finder's DateLastSeen as last_connected. " +
-            "First-connected, last-removed and per-mount times of detached devices are NOT stored by macOS outside the unified log (not collected, see Gateway #25) and FSEvents Mount/Unmount records on Volumes/<name>, which are collected by the Lab-tier FSEvents module (macos.artifacts.lab) and not joined here; no time is estimated. Volume fields are read from the " +
-            "bookmark's target table of contents only (id 0x1); the boot-volume table (0xF000) is never merged. " +
-            $"Live hardware: {usb.Count} USB device(s) read from " +
-            (ioregUsed ? $"ioreg IOUSBHostDevice (IOService plane, plist output; {skippedNonStorage} attached device(s) with no storage volume such as hubs/keyboards were not listed)"
-                       : "SPUSBDataType (ioreg returned nothing)") +
-            (usb.Count == 0 && volumes.Count > 0
-                ? "; neither source returned a USB node, so serial number, vendor ID and product ID are NOT available for attached drives" +
-                  (storageDeviceFields ? " (SPStorageDataType's drive name is used as product instead)" : "")
-                : "") +
-            ". macOS stores no first/last-connected time, serial number or vendor/product ID for a device that is no " +
-            "longer attached (USB attach events are NOT collected from the unified log; Gateway #25 collects only a curated set of user-intent events there), so " +
-            "those columns are omitted for historical rows rather than guessed.");
+            $"USB Device History: {facts.Count} row(s). {counts.Persistent} persistent external volume(s) from Finder FavoriteVolumes bookmarks (one row per volume UUID, merged across .sfl2/.sfl3/.sfl4 and users), " +
+$"{joinedToPersistent} of them attached now (joined on volume UUID via SPStorageDataType), " +
+$"{attachedOnly} attached external volume(s) with no bookmark history, {unmatchedUsb} attached USB device(s) with no mounted volume. " +
+$"Excluded as system activity (counted, by the bookmark's own NSURL volume flags, not by name): {counts.DiskImage} disk-image or installer volume(s) or file(s), {counts.Internal} internal volume(s), " +
+$"{counts.Network} non-local volume(s) (network shares are under Mapped Network Drives), {counts.NotVolume} bookmark(s) whose target is not a /Volumes mount point. " +
+$"Device links: {rows.Count(r => r.F.ContainsKey("physical_device"))} attached row(s) carry physical_device (joined to an ioreg USB device by whole disk, and only when that device reports a serial number); " +
+$"{leads} detached row(s) carry possibly_same_device, a lead only: detached capacity at most the attached device's whole-disk size and either capacity within 1% of that size or of one of its current volumes, or volume_created within 24 h of one of its current volumes. " +
+"macOS keeps no serial for unplugged volumes, so a lead is never promoted to physical_device. " +
+$"Times: {timeStats.Exact} attached row(s) have an exact attach time from the USB enumeration sessionID (ioreg mach ticks and hw.tbfrequency against CLOCK_UPTIME_RAW, valid when kern.waketime shows no sleep since attach); " +
+$"{timeStats.SleptFallback} attached row(s) had a sessionID but the Mac slept since attach, so the time is only an upper bound in connect_times; " +
+$"{timeStats.NoTime} attached row(s) have no exact time and no last_connected (Finder's DateLastSeen and the fseventsd-uuid birth are not used for attached rows); {historicalSeen} detached row(s) carry Finder's DateLastSeen as last_connected. " +
+"First-connected, last-removed and per-mount times of detached devices are not stored by macOS outside the unified log and are not collected; FSEvents Mount and Unmount records on Volumes/<name> are collected by the Lab-tier FSEvents module (macos.artifacts.lab) and are not joined here. No time is estimated. " +
+"Volume fields are read from the bookmark's target table of contents only (id 0x1); the boot-volume table (0xF000) is not merged. " +
+$"Live hardware: {usb.Count} USB device(s) read from " +
+(ioregUsed ? $"ioreg IOUSBHostDevice (IOService plane, plist output; {skippedNonStorage} attached device(s) with no storage volume, such as hubs and keyboards, were not listed)" : "SPUSBDataType (ioreg returned nothing)") +
+(usb.Count == 0 && volumes.Count > 0 ? "; neither source returned a USB node, so serial number, vendor ID and product ID are not available for attached drives" + (storageDeviceFields ? " (SPStorageDataType's drive name is used as product instead)" : "") : "") +
+". macOS stores no first or last connected time, serial number or vendor and product ID for a device that is no longer attached, so those columns are omitted for historical rows.");
         return facts;
     }
 
@@ -674,19 +660,17 @@ internal static class MacOsMetricsCollector
                     $"Sub-minute {s.Line} session — opened and closed inside the same minute, which is " +
                     "automated terminal/launchd churn rather than a human login. Summarised in the grouped " +
                     $"row for {s.Line} on {s.LoginLocal:yyyy-MM-dd}. Classified only: this record is unchanged " +
-                    "here behind the noise toggle, and present in facts.json in full.";
+                    "here and is in facts.json in full.";
             }
             facts.Add(new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric, fields));
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Recently Logged-On Users: parsed {sessions.Count} login record(s) from `last`" +
-            (unparsed > 0 ? $" ({unparsed} line(s) were in an unrecognised format and were emitted with the raw text only)" : "") +
-            (truncated ? $"; output was capped at {MaxLoginRecords} record(s) and older records were NOT read" : "; the full retained history was read") +
-            $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) were classified as system noise and " +
-            "summarised by a grouped row; none were removed. `last` prints no year, so each record's year is " +
-            "inferred by walking the newest-first output backwards from the scan clock — a gap longer than " +
-            "12 months between two consecutive records would date the older one a year late.");
+            $"Recently Logged-On Users: read {sessions.Count} login record(s) from `last`" +
+(unparsed > 0 ? $" ({unparsed} line(s) in an unrecognised format kept as raw text)" : "") +
+(truncated ? $"; output was limited to {MaxLoginRecords} record(s) and older records were not read" : "; the full retained history was read") +
+$". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are summarised by a grouped row; none were removed. " +
+"`last` prints no year, so each year is inferred by walking the newest-first output back from the scan clock; a gap of more than 12 months between two records dates the older one a year late.");
 
         return facts;
     }
@@ -723,8 +707,7 @@ internal static class MacOsMetricsCollector
                 ["raw_entry"] =
                     $"{sample.User} opened {members.Count} sub-minute {sample.Line} sessions between " +
                     $"{first.LoginLocal:HH:mm} and {lastOne.LoginLocal:HH:mm} on {first.LoginLocal:yyyy-MM-dd} " +
-                    "(host local time). The individual records are in this table behind the system-noise " +
-                    "toggle, and in facts.json in full.",
+                    "(host local time). The individual records are in this table and in facts.json in full.",
             });
     }
 
@@ -868,9 +851,7 @@ internal static class MacOsMetricsCollector
     private static async Task<IReadOnlyList<Fact>> CollectInstalledApplicationsAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Installed Applications: `system_profiler SPApplicationsDataType` walks /Applications " +
-            "reading each bundle's Info.plist and validating its code signature — may update file " +
-            "atime and generate Unified Log entries.");
+            "Installed Applications: `system_profiler SPApplicationsDataType` reads each bundle's Info.plist and checks its code signature in /Applications; this may update file access times and add Unified Log entries.");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/sbin/system_profiler", new[] { "SPApplicationsDataType", "-json" },
             moduleId, "Installed Applications", context.Footprint, ct, InstalledAppsTimeout);
@@ -902,13 +883,9 @@ internal static class MacOsMetricsCollector
             }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {facts.Count} record(s) reported, {dropped} suppressed. Suppressed = " +
-            "OS/vendor plumbing bundles under /System, /Library, /usr and /private (CoreServices helpers, " +
-            "framework-embedded agents, Xcode-bundled tools) plus bundles whose Info.plist yielded no " +
-            "version string (uninstaller stubs and cloud-placeholder copies that system_profiler could not " +
-            "read, which otherwise appear as duplicate empty rows beside the real install). Only bundles " +
-            "under /Applications, a user's ~/Applications, or a download folder are reported. This is a " +
-            "REPORTING filter, not a collection limit — the suppressed bundles were enumerated and counted.");
+            $"Installed Applications: {facts.Count} record(s) reported, {dropped} excluded as system activity. " +
+"Excluded: bundles under /System, /Library, /usr and /private (helpers, embedded agents, Xcode tools) and bundles with no version string (uninstaller stubs and cloud placeholders). " +
+"Only bundles under /Applications, a user's ~/Applications or a download folder are reported.");
 
         return facts;
     }
@@ -1003,12 +980,10 @@ internal static class MacOsMetricsCollector
 
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Networks: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}. " +
-            $"{preferred.Count} network(s) from `networksetup -listpreferredwirelessnetworks`, " +
-            $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total " +
-            "(matched between the two sources ignoring case and surrounding whitespace, so one network cannot " +
-            "occupy two rows; the name shown is the store's byte-exact spelling wherever it has one, which " +
-            "preserves an SSID that genuinely begins or ends with a space).");
+            $"Saved Wi-Fi Networks: privilege at time of attempt {(elevated ? "elevated (root)" : "unprivileged")}. " +
+$"{preferred.Count} network(s) from `networksetup -listpreferredwirelessnetworks`, " +
+$"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total " +
+"(the two sources are matched ignoring case and surrounding spaces; the store's exact spelling is shown where it has one).");
 
         var passwords = ReadWifiPasswords(moduleId, context, ssids, elevated);
 
@@ -1107,36 +1082,21 @@ internal static class MacOsMetricsCollector
             var history = MacWifiKnownNetworks.Read();
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 history.Count > 0
-                    ? $"Saved Wi-Fi Networks: read connection history for {history.Count} network(s) from {path} " +
-                      "(read-only, no child process). Supplies last connected, whether the system auto-joined " +
-                      "or the user chose it, the security type, and the networks seen alongside each one. " +
-                      $"Every key present in this host's store: {string.Join(", ", MacWifiKnownNetworks.LastSeenKeys)}. " +
-                      "That inventory is listed so the two limits below are checkable against the real schema rather " +
-                      "than taken on trust. LIMIT 1 — 'first_seen_utc' (the normalized cross-OS column) is the " +
-                      "EARLIEST evidence this Mac holds of the network: the earlier of AddedAt (when its record was " +
-                      "created here) and the earliest join the store still retains. The min is deliberate — for a " +
-                      "network synced from another Apple device ('how it was added' = Cloud Sync) AddedAt is the sync " +
-                      "time and can post-date that device's joins by up to 3.1 years, so AddedAt alone would print a " +
-                      "first-seen LATER than last_connected; taking the min keeps the column <= 'last_connected_utc'. " +
-                      "It is named 'seen' not 'connected' because AddedAt is a record event, not a join, and macOS " +
-                      "does NOT retain a provable first CONNECTION (the store keeps only the most recent system-join " +
-                      "and user-join, shown as 'auto_joined_utc'/'user_joined_utc', the later being " +
-                      "'last_connected_utc'). LIMIT 2 — there " +
-                      "is no CONNECTION COUNT: 'channel_observations' is how many channel sightings the OS recorded, " +
-                      "which tracks activity loosely but is NOT a number of joins. KNOWN LIMIT: " +
-                      "current macOS does NOT retain the access point's BSSID/hardware address in this store, so the " +
-                      "'bssid' column is empty unless an older entry still carries one — it is never synthesised. The " +
-                      "'networks seen alongside' column is the location signal that IS available: it names the other " +
-                      "networks in range at the same place."
-                    : $"Saved Wi-Fi Networks: {path} exists but yielded no entries — connection-history columns are empty.");
+    ? $"Saved Wi-Fi Networks: read connection history for {history.Count} network(s) from {path} (read-only). " +
+      "It records the last connection, whether the system or the user joined, the security type and the networks seen alongside. " +
+      $"Keys present in this store: {string.Join(", ", MacWifiKnownNetworks.LastSeenKeys)}. " +
+      "'first_seen_utc' is the earlier of the record's creation time and the earliest join the store keeps; it is not a first connection. " +
+      "The store holds only the latest system join and user join ('auto_joined_utc', 'user_joined_utc'), so there is no connection count: 'channel_observations' counts channel sightings. " +
+      "Current macOS does not keep the access point's BSSID here, so 'bssid' is empty unless an older entry carries one. " +
+      "'networks seen alongside' lists the other networks in range at the same place."
+    : $"Saved Wi-Fi Networks: {path} exists but yielded no entries; connection-history columns are empty.");
             return history;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi Networks: could NOT read {path} — {ex.GetType().Name}. The store is root-readable only, " +
-                "so an unprivileged scan lands here. Connection-history columns (first/last connected, auto-join, " +
-                "security type, collocated networks) are EMPTY for that reason, not because the machine has no history.");
+                $"Saved Wi-Fi Networks: could not read {path} ({ex.GetType().Name}). The store is readable only by root, so connection-history columns " +
+"(first and last connected, auto-join, security type, nearby networks) are empty for this scan.");
             return new Dictionary<string, MacWifiKnownNetworks.WifiHistory>();
         }
     }
@@ -1165,19 +1125,16 @@ internal static class MacOsMetricsCollector
         if (!context.WifiPasswordsOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi passwords: NOT attempted — --wifi-passwords was not supplied. The read is opt-in " +
-                "because it decrypts the System keychain, a store of secret material. The 'password' column is " +
-                "empty for that reason, not because these networks are open. Everything else about each network " +
-                "— name, security type, first/last connected, auto-join — is collected without the flag.");
+                "Saved Wi-Fi passwords: not attempted: --wifi-passwords was not supplied. The read decrypts the System keychain, so it is opt-in. " +
+"The 'password' column is empty; all other network columns are collected.");
             return passwords;
         }
 
         if (!elevated)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi passwords: requested via --wifi-passwords but NOT attempted — reading " +
-                $"{SystemKeyPath} (the System keychain's master key) requires root and this scan is unprivileged. " +
-                "The 'password' column is empty for that reason, not because the networks are open.");
+                "Saved Wi-Fi passwords: requested with --wifi-passwords but not attempted. " +
+$"Reading {SystemKeyPath} (the System keychain's master key) needs root and this scan is unprivileged. The 'password' column is empty.");
             return passwords;
         }
 
@@ -1196,14 +1153,10 @@ internal static class MacOsMetricsCollector
             var present = File.Exists(missing);
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
                 $"Saved Wi-Fi passwords: {missing} " +
-                (present
-                    ? "EXISTS but is unreadable even under root. On Apple Silicon + FileVault this is expected — the " +
-                      "keychain master key is sealed in the Secure Enclave and never handed to userspace, so the " +
-                      "System keychain cannot be decrypted offline on this hardware. Wi-Fi PSKs are unavailable here " +
-                      "by OS design, not because the networks are open. (On Intel Macs / FileVault-off this path reads " +
-                      "SystemKey and recovers the keys.)"
-                    : "is missing — a fixed OS location, so its absence is itself a finding, not a silent skip.") +
-                " The 'password' column is empty for that reason.");
+(present
+    ? "exists but is unreadable even as root. On Apple Silicon with FileVault the keychain master key is sealed in the Secure Enclave, so Wi-Fi keys cannot be recovered offline there. (Intel Macs without FileVault read SystemKey and recover the keys.)"
+    : "is missing from a fixed OS location.") +
+" The 'password' column is empty.");
             return passwords;
         }
 
@@ -1227,14 +1180,10 @@ internal static class MacOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi passwords: decrypted the System keychain in-process from two read-only reads " +
-            $"({SystemKeychainPath} + {SystemKeyPath}) — NO authorization dialogs and no per-scan cap, unlike the " +
-            $"old per-item `security` shell-out. Found {wifiItems} AirPort network-password item(s) across " +
-            $"{ssids.Count} saved network(s); recovered {decrypted} cleartext key(s). Only AirPort items were " +
-            "decrypted (gateway scope); certificates, private keys and other application passwords in the store " +
-            "were parsed past and never decrypted. Keys are shown in cleartext on screen and MASKED in the " +
-            "CSV/JSON exports. UNVERIFIED: behaviour on Apple Silicon with FileVault enabled — SystemKey is " +
-            "expected to be present and sufficient there but this has not been confirmed on such a host.");
+            $"Saved Wi-Fi passwords: decrypted the System keychain in-process from two read-only reads ({SystemKeychainPath} and {SystemKeyPath}), with no authorisation dialogs. " +
+$"Found {wifiItems} AirPort network-password item(s) across {ssids.Count} saved network(s); recovered {decrypted} cleartext key(s). " +
+"Only AirPort items were decrypted. Keys show in cleartext on screen and are masked in the CSV and JSON exports. " +
+"Behaviour on Apple Silicon with FileVault enabled is unverified.");
         return passwords;
     }
 

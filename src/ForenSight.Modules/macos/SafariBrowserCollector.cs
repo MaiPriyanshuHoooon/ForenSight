@@ -36,7 +36,7 @@ internal static class SafariBrowserCollector
     private const string SubDeletedHistory = "Deleted History (Recovered)";
     private const string FdaGuidance =
         "Safari data is protected by macOS Full Disk Access (TCC). Grant this application Full " +
-        "Disk Access in System Settings > Privacy & Security > Full Disk Access, then re-run the scan.";
+        "Disk Access in System Settings > Privacy & Security > Full Disk Access, then run the scan again.";
 
     // Sub-artifacts publish live; BrowserArtifactsModule stamps each batch on the way to the store (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, string scratchDir, CollectionContext context, CancellationToken ct,
@@ -133,7 +133,7 @@ internal static class SafariBrowserCollector
                 facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
                     SqliteDeletedRecords.BuildUnexaminedDisclosureFields("Safari", "History.db",
                         "'History.db' could not be opened — on macOS this is usually a Full Disk Access (TCC) denial; " +
-                        "see the footprint log for the acquisition failure")));
+                        "see the Scan Activity Log for the acquisition failure")));
             }
         }
 
@@ -741,7 +741,7 @@ internal static class SafariBrowserCollector
                 ["disclosure"] =
                     $"{total} entries across {domains.Count} domains recovered from Safari's CFURL cache index " +
                     "for Safari. NOTE: this index typically holds Safari's OWN configuration downloads rather than " +
-                    "the user's page traffic, so a short domain list here is normal and is NOT evidence of little " +
+                    "the user's page traffic, so a short domain list here is normal and is not evidence of little " +
                     $"browsing. Safari's main page cache holds a further {blobCount} stored items whose web addresses " +
                     "Safari does not record alongside them, so no site can be attributed to those. This limitation is " +
                     "recorded rather than omitted from the report. Document, image and media counts are based on the " +
@@ -817,7 +817,7 @@ internal static class SafariBrowserCollector
         {
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubDeletedHistory}: the recovery pass over 'History.db' failed — {ex.GetType().Name}: {ex.Message}. " +
-                "Disclosed in the report as an unexamined store.");
+                "Listed in the report as an unexamined store.");
             return new List<Fact>
             {
                 new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
@@ -906,7 +906,7 @@ internal static class SafariBrowserCollector
                         ? "The web address for this visit was also deleted and could not be recovered."
                         : cell.RowIdKnown
                             ? null
-                            : "This web address was NOT recovered with the record itself — it was matched to the " +
+                            : "This web address was not recovered with the record itself — it was matched to the " +
                               "browser's current data using a recovered reference. If that reference was misread, " +
                               "this address may belong to an unrelated visit. Treat it as uncertain.",
                 }));

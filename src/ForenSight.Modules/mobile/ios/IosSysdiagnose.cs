@@ -22,7 +22,7 @@ internal static class IosSysdiagnose
 
     internal const string NoneFound = "no sysdiagnose on the phone — ask the user to press both volume buttons and the side button together for 1 second " +
         "(the phone buzzes), wait about 10 minutes, then scan again. Shutdown delays, running processes, app install history, activation history, " +
-        "process activity and the unified log were NOT checked.";
+        "process activity and the unified log were not checked.";
 
     private static readonly Regex NameTime = new(@"sysdiagnose_(?<y>\d{4})\.(?<mo>\d\d)\.(?<d>\d\d)_(?<h>\d\d)-(?<mi>\d\d)-(?<s>\d\d)(?<o>[+-]\d{4})?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -257,7 +257,7 @@ internal static class IosSysdiagnose
             return (fromHead, $"UTC{Fmt(fromHead)} (from the spindump header at capture)");
         if (a.Offset is { } fromName)
             return (fromName, $"UTC{Fmt(fromName)} (from the archive name at capture)");
-        return (null, "unknown (no zone in the archive): local phone times are reported as timestamp_local and are NOT UTC, so they are not ordered against other evidence");
+        return (null, "unknown (no zone in the archive): local phone times are reported as timestamp_local and are not UTC, so they are not ordered against other evidence");
     }
 
     private static string Fmt(TimeSpan o) => (o < TimeSpan.Zero ? "-" : "+") + o.Duration().ToString(@"hh\:mm");
@@ -340,7 +340,7 @@ internal static class IosSysdiagnose
             try { run(); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                D($"{name}: FAILED — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
+                D($"{name}: failed — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
             }
         }
 
@@ -363,7 +363,7 @@ internal static class IosSysdiagnose
             ps = IosParsers.RunningProcesses(moduleId, texts[0].Lines, texts[0].File);
             facts.AddRange(ps.Rows);
             D($"{PhoneFacts.RunningProcesses}: found at {texts[0].File}; {ps.Lines:N0} process line(s) at capture, every one emitted with a path_class ({string.Join(", ", ps.ByClass.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}"))}); " +
-              $"{ps.Malformed:N0} line(s) not understood. Stock rows are removed later by the noise classifier unless an indicator hit rescues them; jailbreak components are never stock.");
+              $"{ps.Malformed:N0} line(s) not understood. Stock rows are excluded later as system activity unless an indicator match keeps them; jailbreak components are never stock.");
         });
 
         // 3. App Install History
@@ -401,7 +401,7 @@ internal static class IosSysdiagnose
                 var rows = IosParsers.ProcessActivity(moduleId, log.Path, log.Rel, ps?.StockNames ?? new HashSet<string>(), ps?.AllNames ?? new HashSet<string>(), notes, ct, out var distinct, out var removed);
                 facts.AddRange(rows);
                 D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process(es) → {rows.Count:N0} row(s) emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
-                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); the noise classifier drops those unless an indicator hit rescues them. This drop is decided by process NAME: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
+                  $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); those rows are excluded later as system activity unless an indicator match keeps them. This drop is decided by process name: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
             }
         });
 
@@ -416,7 +416,7 @@ internal static class IosSysdiagnose
         else
         {
             D($"{PhoneFacts.UnifiedLogEvents}: found at {bundle.LogArchiveRel}; extracted {bundle.LogArchiveFiles:N0} files ({Mb(bundle.LogArchiveBytes)}) to phone/sysdiagnose/{stem}/{bundle.LogArchiveRel} " +
-              "in the case folder, because 'log show --archive' needs a directory. Those files are covered by the archive's SHA-256, not hashed one by one.");
+              "in the case folder; 'log show --archive' needs a directory. Those files are covered by the archive's SHA-256, not hashed one by one.");
             try
             {
                 var rows = await IosUnifiedLog.RunAsync(moduleId, bundle.LogArchiveDir, bundle.LogArchiveRel, footprint, Math.Max(1, workers), ct, logBinary);
@@ -426,7 +426,7 @@ internal static class IosSysdiagnose
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                D($"{PhoneFacts.UnifiedLogEvents}: FAILED — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
+                D($"{PhoneFacts.UnifiedLogEvents}: failed — {ex.GetType().Name}: {ex.Message}. That sub-artifact is incomplete, not empty.");
             }
         }
         return facts;

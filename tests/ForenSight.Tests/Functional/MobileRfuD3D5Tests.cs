@@ -59,7 +59,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("com.apple.Preferences", acct.Fields["owning_app"]);
         Assert.StartsWith("2025-", acct.Fields["created_utc"]);
         Assert.Contains("Accounts (Accounts3.sqlite): 3 [3 of 6 account row(s) removed", line);
-        Assert.DoesNotContain("SCHEMA NOT RECOGNISED", line);
+        Assert.DoesNotContain("Schema not recognised", line);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal(("Plan", "iCloud"), (note.Fields["title"], note.Fields["account"]));
         Assert.StartsWith("2025-", note.Fields["created_utc"]);
         Assert.StartsWith("2025-", note.Fields["modified_utc"]);
-        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("Schema not recognised", line);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class MobileRfuD3D5Tests
             CREATE TABLE ZICCLOUDSYNCINGOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER);
             """);
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Notes");
-        Assert.Contains("Notes (NoteStore.sqlite): FAILED", line);
+        Assert.Contains("Notes (NoteStore.sqlite): failed", line);
         Assert.Contains("no ICNote entity", line);
     }
 
@@ -406,7 +406,7 @@ public sealed class MobileRfuD3D5Tests
     {
         var (facts, line) = Photos("CREATE TABLE ZSOMETHING (Z_PK INTEGER PRIMARY KEY);");
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Photos");
-        Assert.Contains("Photos (Photos.sqlite)", line); Assert.Contains("SCHEMA NOT RECOGNISED", line); Assert.Contains("ZASSET", line);
+        Assert.Contains("Photos (Photos.sqlite)", line); Assert.Contains("Schema not recognised", line); Assert.Contains("ZASSET", line);
     }
 
     [Theory]

@@ -43,11 +43,8 @@ internal static class LinuxDockerCollector
         if (!EnumerateContainerDirs(moduleId, dockerRoot, context).Any())
             return;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubLog}: not re-read by the Lab tier. Since the Gateway #21 amendment (2026-09-02) container " +
-            "logs are collected once, by the Live 'Containers' module, under the security-indicator ruleset — " +
-            "the Lab tier's former 'full log parse' was Q1, which that amendment superseded, and repeating it " +
-            "here produced a second identical 'Container Log Summary' for every container. If this scan " +
-            "selected only the Lab module, re-run including 'linux.containers' to collect log lines.");
+            $"{SubLog}: not read again by the Lab tier. Container logs are collected once, by the Live 'Containers' module. " +
+"A scan that selected only the Lab module must also include 'linux.containers' to collect log lines.");
     }
 
     private static IEnumerable<string> EnumerateContainerDirs(string moduleId, string dockerRoot, CollectionContext context)
@@ -292,9 +289,7 @@ internal static class LinuxDockerCollector
 
         // §5.3 hard no: existence/mode/mtime only via stat() — this socket is NEVER opened/connected to.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubSocket}: checked presence of '{sockPath}' via stat() only — never opened or connected to " +
-            "(Gateway #21 §5.3: a live daemon call would be an unbounded write-by-proxy on the evidence host " +
-            "and requires trusting attacker-controlled code on a compromised target).");
+            $"{SubSocket}: checked presence of '{sockPath}' with stat() only; the socket was not opened or connected to, because a live daemon call would write to the evidence host.");
 
         return new Fact(moduleId, SubSocket, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
@@ -336,15 +331,9 @@ internal static class LinuxDockerCollector
     private static void DiscloseLayerCeiling(string moduleId, string dockerRoot, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Docker layer ceiling: '{dockerRoot}' is containerd-backed (storage driver 'overlayfs', no " +
-            "'image/overlay2/layerdb' present) — image and layer metadata live in containerd's " +
-            "'/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db', a Go BoltDB B+tree this build does " +
-            "not parse (Gateway #21 §10.1/§10.3). Container IDENTITY (name, image ref/digest, state, exit " +
-            "code, mounts, env key names) is collected in full from config.v2.json/hostconfig.json. Layer " +
-            "CONTENTS — the writable layer's dropped files — are NOT reachable through this module on this " +
-            "host. '/var/lib/docker/rootfs/overlayfs/<id>' is the live MERGED mount for a running container " +
-            "and is never walked (Gateway #21 §5.4 forbids walking merged/). This is a disclosed v1 ceiling, " +
-            "not a silent empty: a Docker host must not read as 'no dropped files' when the truth is 'we " +
-            "could not look'.");
+            $"Docker layer limit: '{dockerRoot}' is containerd-backed (storage driver 'overlayfs', no 'image/overlay2/layerdb'). " +
+"Image and layer metadata sit in '/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db', a BoltDB file that is not parsed. " +
+"Container identity (name, image reference and digest, state, exit code, mounts, environment key names) is collected in full from config.v2.json and hostconfig.json. " +
+"Layer contents, including files dropped in the writable layer, are not reachable on this host; the merged mount '/var/lib/docker/rootfs/overlayfs/<id>' of a running container is not walked.");
     }
 }

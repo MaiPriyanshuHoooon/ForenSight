@@ -62,7 +62,7 @@ internal static class AdbSystemCollectors
         if (P("ro.build.tags") is { } tags && tags.Contains("test-keys", StringComparison.Ordinal)) signs.Add("build signed with test-keys");
         if (P("ro.boot.verifiedbootstate") == "orange") signs.Add("bootloader unlocked (verified boot state orange)");
         if (signs.Count == 0)
-            return packages is null ? "none found in system properties (the app list was not collected)" : "none found";
+            return packages is null ? "No root indicators matched in system properties (the app list was not collected)" : "No root indicators matched";
         return string.Join("\n", signs);
     }
 
@@ -102,7 +102,7 @@ internal static class AdbSystemCollectors
             else if (t == "isOrganizationOwnedDevice=true") orgOwned = true;
         }
         Flush();
-        const string None = "none found in dump (parser unverified on hardware)";   // an unparsed block reads the same as an absent one
+        const string None = "No owner entries matched in the dump (parser not verified on hardware)";   // an unparsed block reads the same as an absent one
         return (owners.Count == 0 ? None : string.Join("; ", owners), profiles.Count == 0 ? None : string.Join("; ", profiles));
     }
 

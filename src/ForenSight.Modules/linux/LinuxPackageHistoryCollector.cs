@@ -74,10 +74,8 @@ internal static class LinuxPackageHistoryCollector
         // fully preserved; only the "status <state> <pkg>" lines bracketing each one are dropped.
         var kept = all.Where(f => LinuxLogTargets.IsHighValuePackageLine(f.Fields.GetValueOrDefault("raw_line"))).ToList();
         JournaldCollector.DiscloseDismissed(moduleId, context, sub, all, kept, "tool",
-            "The test is the ACTION THE LINE RECORDS — its own action verb. dpkg writes several " +
-            "'status <state> <pkg>' lines and a 'trigproc' line around every real operation, and each is " +
-            "implied by the install/upgrade/remove/purge line it brackets, so what was installed, " +
-            "upgraded, removed or purged is preserved in full");
+            "The test is the action the line records (its action verb). The 'status <state> <pkg>' and 'trigproc' lines around each operation " +
+            "follow from the install, upgrade, remove or purge line they bracket, so every install, upgrade, removal and purge is kept");
         return kept;
     }
 
@@ -91,11 +89,7 @@ internal static class LinuxPackageHistoryCollector
             var legacyBdb = new[] { "/var/lib/rpm/Packages", "/var/lib/rpm/Packages.db" }.FirstOrDefault(File.Exists);
             if (legacyBdb is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubRpmDb}: found a legacy BerkeleyDB-format RPM database at '{legacyBdb}' (no " +
-                    "'rpmdb.sqlite' present — pre-Fedora 33/RHEL 9 layout). BerkeleyDB's hash-file format is a " +
-                    "materially different, harder parse than the sqlite backend's header-blob records — not " +
-                    "hand-rolled this round (ponytail: add a BDB hash-file reader if a real BDB-backend target " +
-                    "needs this artifact); skipped cleanly, no error.");
+                    $"{SubRpmDb}: found a legacy BerkeleyDB-format RPM database at '{legacyBdb}' (no 'rpmdb.sqlite'; layout older than Fedora 33 or rhel 9). It is not parsed and was skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -110,8 +104,7 @@ internal static class LinuxPackageHistoryCollector
         catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}) — " +
-                "unexpected schema (future RPM version?) or a hostile/corrupt db file. Skipped.");
+                $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}). The schema is unexpected or the file is damaged. Skipped.");
             return Array.Empty<Fact>();
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)

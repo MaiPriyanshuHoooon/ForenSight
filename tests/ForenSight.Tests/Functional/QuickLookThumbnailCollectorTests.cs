@@ -166,7 +166,7 @@ public sealed class QuickLookThumbnailCollectorTests
         var rows = await QuickLookThumbnailCollector.QueryRowsAsync(readConn, cacheDir.Path, "/irrelevant", footprint, ModuleId, CancellationToken.None);
 
         Assert.Empty(rows);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("schema mismatch"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("chema mismatch"));
     }
 
     // ---- TryDecode: raw headerless BGRA32 buffer -> bounded PNG, never throws -----------------------
@@ -314,7 +314,7 @@ public sealed class QuickLookThumbnailCollectorTests
         Assert.Equal("false", deleted.Fields["source_still_exists"]);
         Assert.NotNull(deleted.Fields["thumbnail_base64"]); // source-gone row: Lab Mode decodes it
 
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("cloudthumbnails.db") && e.Detail.Contains("NOT parsed"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("cloudthumbnails.db") && e.Detail.Contains("was not read"));
     }
 
     private static async Task Exec(SqliteConnection conn, string sql)

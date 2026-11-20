@@ -19,7 +19,7 @@ internal sealed record SchemaGap(IReadOnlyList<string> MissingTables, IReadOnlyL
     public bool None => MissingTables.Count == 0 && MissingColumns.Count == 0;
 
     /// <param name="parsed">Whether the database was read despite the gap: a missing column then only empties its field; otherwise the read failed.</param>
-    public string Describe(bool parsed, string verifiedOn) => "SCHEMA NOT RECOGNISED — " + string.Join("; ", new[]
+    public string Describe(bool parsed, string verifiedOn) => "Schema not recognised: " + string.Join("; ", new[]
     {
         MissingTables.Count > 0 ? "table(s) missing: " + string.Join(", ", MissingTables) + " (not parsed)" : null,
         MissingColumns.Count > 0 ? "column(s) missing: " + string.Join(", ", MissingColumns) + (parsed ? " (those fields are empty)" : " (the read failed)") : null,

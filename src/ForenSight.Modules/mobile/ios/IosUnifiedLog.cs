@@ -186,7 +186,7 @@ internal static class IosUnifiedLog
                 if (r.ExitCode != 0)
                     notes[pass][i] = $" 'log show'{where} exited {r.ExitCode} — parsing whatever it emitted.";
             }
-            catch (TimeoutException) { notes[pass][i] = $" TRUNCATED BY TIMEOUT{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
+            catch (TimeoutException) { notes[pass][i] = $" Stopped by timeout{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             {
                 notes[pass][i] = $" 'log show'{where} could not run ({ex.GetType().Name}) — keeping the rows read before the failure.";
@@ -204,7 +204,7 @@ internal static class IosUnifiedLog
             var acc = merged[pass] = Merge(accs[pass]);
             footprint.Record(FootprintKind.Other, moduleId,
                 $"Sysdiagnose unified log pass '{pass.Name}' ({pass.EventClass}): {acc.Rows:N0} matched row(s) → {acc.ByKey.Count:N0} distinct event(s) in {took[pass].TotalSeconds:0.0} s" +
-                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Kept because {pass.Why}. Predicate: {pass.Predicate}");
+                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Kept as: {pass.Why}. Predicate: {pass.Predicate}");
         }
 
         var facts = new List<Fact>();
