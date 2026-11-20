@@ -2,17 +2,18 @@
 import { moduleLabel } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide, tipBind } from "./evkit.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
-import { buildChain, timeOrder, verbOf, stepRows, NO_TIME } from "../../modules/correlation-flow.js";
+import { buildChain, verbOf, stepRows, NO_TIME } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
 import { parseRules } from "../../modules/correlation-summary.js";
 import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount } from "../../modules/correlation-ui.js";
-import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, matchStepTitle, mergedTitle, readable, stepName } from "../../modules/correlation-display.js";
+import { GROUP_TITLE, groupTitle, describe, accountsOf, sortMerge, tierCounts, matchStepTitle, mergedTitle, readable, stepName } from "../../modules/correlation-display.js";
 import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { flowCard } from "./correlation-flow-view.js";
+import { groupActs, mechanism, listMechs, rangeText } from "../../modules/correlation-acts.js";
 
 const POSTURE_RULE = "COR-POSTURE-01";
 const SHOW = 3;
@@ -100,27 +101,42 @@ function build(host, app, facts, routeId) {
   const critKind = (f) => (f.fact.Severity === "CriticalFde" ? "fde" : f.fact.Severity === "CriticalIoc" ? "ioc" : null);
   const fieldOf = (k, v) => el("span", { class: "cor-field" }, [el("span", { class: "c-3" }, `${k} `), v]);
   const stepsFound = (f) => { const m = /^(\d+) of (\d+) steps/.exec(f.completeness); return m ? `${m[1]} of ${m[2]} steps found` : f.rule === POSTURE_RULE ? plural(f.steps.length, "signal") : plural(f.steps.length, "step"); };
+  const actsOf = (f) => (f.acts ??= groupActs(f.steps, stepName));
+  const detailOf = (f, s, posture) => {
+    const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
+    const showAcct = s.account && s.account !== "-" && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
+    return [item, ...[showAcct ? `Account: ${s.account}` : null, isQuiet(s) ? "Outside usual active hours" : null].filter(Boolean).map((t, k) => el("span", { class: "c-3" }, `${item || k ? "  · " : ""}${t}`))];
+  };
+  // one row per distinct act; a repeated act expands to every occurrence, each with its own time and source
   function stepsList(f) {
-    return el("ol", { class: "csteps" }, timeOrder(f.steps).map((s, i) => {
-      const posture = f.rule === POSTURE_RULE, title = stepTitle(f, s), isMatch = f.d.match?.step === s, merged = !posture && mergedTitle(s) != null;
-      const showAcct = s.account && s.account !== "-" && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
-      const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
-      const li = el("li", { class: s.signal && !isMatch ? "sig" : "" }, [
+    const posture = f.rule === POSTURE_RULE;
+    return el("ol", { class: "csteps" }, actsOf(f).map((a, i) => {
+      const one = a.steps.length === 1, s = a.steps[0], title = one ? stepTitle(f, s) : `${a.name}${a.n > 1 ? ` ×${a.n}` : ""}`;
+      const merged = one && !posture && mergedTitle(s) != null;
+      const subs = one ? null : el("ol", { class: "csub", hidden: "" }, a.steps.map((o) => el("li", {}, [
+        el("span", { class: "t-subhead c-3 num cs-time" }, when0(o)),
+        el("span", { class: "t-subhead c-2 cs-item" }, [f.d.match && a.match ? stepTitle(f, o) : mechanism(o.sub_artifact), ...(o.item && o.item !== "-" && !a.match ? [el("span", { class: "c-3" }, `  · ${o.item}`)] : [])]),
+        el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, o), "aria-label": `Open artefact for ${title}` }, `${moduleName(o.module)} › ${o.sub_artifact}`)])));
+      const toggle = one ? null : el("button", { type: "button", class: "link t-footnote cs-src", "aria-expanded": "false", onClick: (e) => { const on = subs.hidden; subs.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); e.currentTarget.textContent = on ? "Hide Occurrences" : `Show ${a.steps.length} Occurrences`; } }, `Show ${a.steps.length} Occurrences`);
+      const li = el("li", { "data-act": a.key }, [
         el("span", { class: "cs-n num" }, String(i + 1)),
         merged ? el("button", { type: "button", class: "link t-body w6 cs-name", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6 cs-name" }, title),
-        el("span", { class: "t-subhead c-2 cs-item" }, [item, ...[showAcct ? `Account: ${s.account}` : null, isQuiet(s) ? "Outside usual active hours" : null].filter(Boolean).map((t, k) => el("span", { class: "c-3" }, `${item || k ? "  · " : ""}${t}`))]),
-        el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`),
-        el("span", { class: "t-subhead c-3 num cs-time" }, when0(s))]);
+        el("span", { class: "t-subhead c-2 cs-item" }, one ? detailOf(f, s, posture) : listMechs(a.mechs)),
+        one ? el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`) : toggle,
+        el("span", { class: "t-subhead c-3 num cs-time" }, one ? when0(s) : a.first == null ? NO_TIME : rangeText(a.first, a.last)), subs]);
       // the link value, account and source sit in the hover, not on the row
-      tipBind(li, () => (document.querySelector(".ev-tip")?.classList.add("wide"), [`${i + 1}. ${title}`, stepRows(f, s, isQuiet(s), moduleName)]));
+      if (one) tipBind(li, () => (document.querySelector(".ev-tip")?.classList.add("wide"), [`${i + 1}. ${title}`, stepRows(f, s, isQuiet(s), moduleName)]));
+      li.showAll = () => { if (subs?.hidden) toggle.click(); };
       return li;
     }));
   }
+  // a strip box with several occurrences: its row opens in the list below
+  const focusAct = (f, a) => { const li = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`)?.closest(".fitem")?.querySelector(`.csteps [data-act="${CSS.escape(a.key)}"]`); if (li) { li.showAll(); landOn(li); } };
   const othersCard = (f) => (f.others.length ? el("div", { class: "card flat cor-others-card" }, [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))]) : null);
   function panelBody(f, withStrip) {
-    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title }) : null;
-    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, fieldOf("Accounts", f.who.join(", ") || "Not recorded")]);
-    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f)]);
+    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct }) : null;
+    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null].filter(Boolean));
+    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, el("h4", { class: "sheet-h" }, "Steps"), stepsList(f)]);
     return { node, strip };
   }
 
@@ -190,12 +206,11 @@ function build(host, app, facts, routeId) {
   }
   function row(f) {
     const [day, ...tm] = f.first ? shortWhen(Date.parse(f.first)).split(" ") : [];
-    const chain = f.d.posture ? null : chainParts(f).join(" → ");
+    const quiet = [f.d.path, f.who.length ? `Accounts: ${f.who.join(", ")}` : null].filter(Boolean).join("  ·  ");
     return el("button", { type: "button", class: "frow cor", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.d.title}, ${TIER_LABEL[f.tier]}. Show its steps.`, onClick: (e) => toggle(f, e.currentTarget) }, [
       el("span", { class: "ftime" }, f.first ? [tm.at(-1), el("small", {}, `${day} ${tm.slice(0, -1).join(" ")}`)] : el("small", { style: "display:block" }, NO_TIME)),
       el("span", { class: "fsev" }, pill(critKind(f) ? f.fact : f.tier)),
-      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle" }, f.d.title), f.d.sub ? el("span", { class: "fsub" }, f.d.sub) : null, chain ? el("span", { class: "fchain" }, el("b", {}, chain)) : null]),
-      el("span", { class: "fact" }, f.who.join(", ") || "Not recorded"),
+      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle" }, f.d.title), el("span", { class: "fsub" }, f.d.summary), quiet ? el("span", { class: "fchain" }, quiet) : null]),
       el("span", { class: "chev" }, ico("chev", 14))]);
   }
 

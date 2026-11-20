@@ -32,11 +32,11 @@
 .cor-stat:hover { background: var(--fill-2); }
 .cor-stat[aria-pressed="true"] { background: var(--tint-fill); }
 .cor-stat .l { display: flex; align-items: center; gap: var(--s2); }
-.frow.cor { grid-template-columns: 96px 78px minmax(0, 1fr) 160px 14px; }
+.frow.cor { grid-template-columns: 96px 78px minmax(0, 1fr) 14px; }
 .frow.cor .fsev { display: flex; align-items: flex-start; min-height: 20px; }
 .frow.cor .ftitle { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .frow.cor .fsub { display: block; margin-top: 2px; color: var(--label-2); font-size: var(--fs-subhead); line-height: 18px; overflow-wrap: anywhere; }
-.frow.cor .fchain { white-space: normal; overflow-wrap: anywhere; }
+.frow.cor .fchain { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
 .frow.cor .fact { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .frow.cor { grid-template-columns: auto auto minmax(0, 1fr) 14px; grid-template-areas: "sev time . chev" "title title title title" "fact fact fact fact"; } .frow.cor > .fsev { grid-area: sev; } .frow.cor > .ftime { grid-area: time; } .frow.cor > .ftxt { grid-area: title; } .frow.cor > .fact { grid-area: fact; text-align: left; white-space: normal; } }
 .fpanel { padding: 0 var(--s4); }
@@ -64,3 +64,8 @@
 .kv.col .v { text-align: left; color: var(--label-3); font-size: var(--fs-subhead); }
 .cor-others-card { margin: var(--s3) 0; padding: var(--s3) var(--s4); }
 .cor-others-card .sheet-h { margin: 0 0 var(--s2); }
+.csteps .csub { grid-column: 1 / -1; margin: var(--s2) 0 0 24px; padding: 0; list-style: none; display: grid; grid-template-columns: auto minmax(0, 2fr) minmax(0, 1.1fr); column-gap: var(--s3); }
+.csteps .csub li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; padding: var(--s1) 0; border-top: 1px solid var(--hairline); align-items: baseline; }
+.csteps .csub[hidden] { display: none; }
+.fstrip .gv-flowsvg { min-width: 0; }
+@media print { .csteps .csub[hidden] { display: grid; } .csteps button[aria-expanded] { display: none; } }
