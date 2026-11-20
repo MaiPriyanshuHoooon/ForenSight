@@ -121,7 +121,7 @@ internal static class CorrelationPosture
         var finding = new Fact(CorrelationTable.ModuleId, CorrelationTable.FindingSub, FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
-                ["title"] = $"Privacy and data-removal signals on this machine ({counted.Count})",
+                ["title"] = "Hidden or Anonymous Tools \u2014 " + string.Join(", ", counted.Take(4).Select(x => x.Label)) + (counted.Count > 4 ? $", +{counted.Count - 4}" : ""),
                 ["rule_id"] = RuleId,
                 ["finding_id"] = FindingId,
                 ["triage_group"] = Triage.Hiding.ToString(),
@@ -130,8 +130,8 @@ internal static class CorrelationPosture
                 ["sources"] = citedAll.Select(i => facts[i].SubArtifact).Distinct().Count().ToString(),
                 ["steps"] = steps,
                 ["evidence"] = string.Join("\n", counted.Select(x => $"{x.Label} (weight {x.Weight}) - {x.Sample}")),
-                ["other_explanations"] = "Each signal is common on its own (a privacy browser, a VPN, a torrent client, a wallet app). The weighted count only summarises them together.\n" +
-                                         "A module that did not run could not contribute signals; see the not examined list.",
+                ["other_explanations"] = "Each signal is common on its own (a privacy browser, a VPN, a torrent client, a wallet app).\n" +
+                                         "An artefact type that was not examined could not contribute signals; the not examined list names them.",
                 ["label"] = CorrelationTable.Label,
                 ["posture_score"] = score.ToString(),
                 ["posture_signals"] = counted.Count.ToString(),

@@ -1896,7 +1896,7 @@ internal sealed class CorrelationEngine
                 Completeness = $"{stages.Count} stages, {modules} sources" + (stepTotal > StepCap ? $"; {StepCap} of {stepTotal} artefacts shown" : ""),
                 Others = new[]
                 {
-                    "Software installers and updaters follow the same arrive, run and auto-start sequence.",
+                    "Software installers and updaters follow the same sequence of arriving, running and starting automatically.",
                     "Unrelated programs can share one file or hash (a bundled library, a copy of the same installer).",
                 },
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,   // a generic chain carries no per-link identity claim, so only a High+ constituent raises it
@@ -1918,7 +1918,7 @@ internal sealed class CorrelationEngine
         foreach (var ei in idx.Take(CorrCap))
         {
             var e = _events[ei];
-            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed" : "File present", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
+            f.Steps.Add(new StepRec { E = e, Name = e.Kind == ActKind.Deleted ? "File removed" : "Seen on disk", Link = LinkType.Record, JoinKey = "Path", JoinValue = e.Path, Last = e.Last });
         }
     }
 
@@ -1943,7 +1943,7 @@ internal sealed class CorrelationEngine
 
     private static string StepName(ActEvent e)
     {
-        if (CorrelationTable.StageOf(e.Kind) is not { } s) return "Flagged";
+        if (CorrelationTable.StageOf(e.Kind) is not { } s) return e.Kind switch { ActKind.FileSeen => "Seen on disk", ActKind.Flagged => "Matched an indicator", _ => CorrelationTable.KindLabel(e.Kind) };
         var p = CorrelationTable.StagePhrase(s);
         return char.ToUpperInvariant(p[0]) + p[1..];
     }
@@ -1991,7 +1991,7 @@ internal sealed class CorrelationEngine
                 Tie = evs[0].Tie, LeadFact = evs[0].Fact, First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,
                 Completeness = $"{evs.Count} signals, {triage} groups, {modules} modules" + (evs.Count > StepCap ? $"; {StepCap} of {evs.Count} signals shown" : ""),
-                Others = new[] { "Each signal can have its own ordinary explanation. They are listed together as they name the same file or hash." },
+                Others = new[] { "Each match can have its own ordinary explanation. They are shown together because they relate to the same file or hash." },
             };
             if (evs.Count > StepCap) _signalTrunc++;
             f.Steps.AddRange(Capped(evs).Select(e => new StepRec { E = e, Name = e.Signal!, Last = e.Last }));
@@ -2181,14 +2181,13 @@ internal sealed class CorrelationEngine
         var anchor = steps[0].E;
         string title;
         if (f.Kind == "playbook")
-            title = $"{f.Name}: {(f.UsesTarget && anchor.Target is not null ? Leaf(anchor.Target) : ItemText(anchor, facts))} ({AccountName(anchor.Account)})";
+            title = $"{CorrelationTable.Meaning(f.RuleId, f.Name)} \u2014 {(f.UsesTarget && anchor.Target is not null ? Leaf(anchor.Target) : Leaf(ItemText(anchor, facts)))}";
         else if (f.Kind == "chain")
         {
             var item = Leaf(ItemText(TitleEvent(f), facts));
-            var shortName = CorrelationTable.ShortNames.FirstOrDefault(sn => sn.Set.Length == f.Stages.Count && sn.Set.All(f.Stages.Contains)).Name;
-            title = shortName is not null ? $"{shortName}: {item}" : $"Linked activity: {item} \u2014 {string.Join(" \u2192 ", f.Stages.Select(CorrelationTable.StagePhrase))}";
+            title = $"{(f.Stages.Contains(Stage.Persisted) ? "Persistence" : "Program Activity")} \u2014 {item}";
         }
-        else title = $"Several signals on {Leaf(ItemText(TitleEvent(f), facts))}";
+        else title = $"Several Matches on One Item \u2014 {Leaf(ItemText(TitleEvent(f), facts))}";
 
         var basis = f.Kind == "chain" ? steps.Where(s => !s.E.Proj.Corroborating).ToList() : steps;   // a listed file-system row never changes a chain's accounts or time span
         var accounts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);

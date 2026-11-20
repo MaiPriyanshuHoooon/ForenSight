@@ -224,6 +224,40 @@ internal static class CorrelationTable
         (new[] { Stage.Ran, Stage.Hid }, "Data removal activity"),
     };
 
+    /// <summary>The plain heading each rule's finding title carries before the object; a rule not listed uses its own name.</summary>
+    public static string Meaning(string ruleId, string name) => ruleId switch
+    {
+        "COR-SVCUSER-01" or "COR-TASKUSER-01" => "Persistence",
+        "COR-ROOTCRON-01" => "Persistence With Root Access",
+        "COR-DROPPER-01" => "Downloaded Program Ran",
+        "COR-DLRUN-01" => "Download Command Then Program Ran",
+        "COR-SHELLDLRUN-01" => "Shell Download Then Program Ran",
+        "COR-GATEKEEPER-01" => "Downloaded Program Opened",
+        "COR-DOCPROG-01" => "Document Launched a Program",
+        "COR-RAT-01" => "Remote Access Tool Ran",
+        "COR-REMOTERUN-01" => "Remote Access Then New Program",
+        "COR-C2ORIGIN-01" => "Connection to a Listed Address",
+        "COR-PWGUESS-01" or "COR-ACCTREVIVE-01" => "Account Takeover Pattern",
+        "COR-EXPLICITCRED-01" => "Sign-in With Another Account's Credentials",
+        "COR-ACCTABUSE-01" => "New Administrator Account",
+        "COR-SSHKEY-01" => "SSH Key Added and Used",
+        "COR-COVER-01" or "COR-BROWSERWIPE-01" or "COR-VSSDEL-01" => "Deleted Evidence",
+        "COR-DLDEL-01" => "Downloaded Then Deleted",
+        "COR-ENCHIDE-01" => "Encrypted Container Use",
+        "COR-ANON-01" => "Anonymous Browsing Tool",
+        "COR-HIDDENVM-01" => "Virtual Machine With Disk Files",
+        "COR-FLAGIN-01" => "Matched File Downloaded",
+        "COR-FLAGOPEN-01" => "Matched File Opened",
+        "COR-CLOUDHIT-01" => "Matched File in Cloud Sync",
+        "COR-P2PSHARE-01" => "Matched File in File-Sharing Folder",
+        "COR-WALLET-01" => "Crypto Wallet in Use",
+        "COR-USBOUT-01" => "Files Copied to a USB Drive",
+        "COR-USBRUN-01" => "Program Ran From a USB Drive",
+        "COR-ARCHIVESTAGE-01" => "Archive Placed in Cloud Sync",
+        "COR-PH11-01" => "Media on a Hash List Sent On",
+        _ => name,
+    };
+
     /// <summary>The link strength a join slot gives: a SHA-1 or SID is an identity, a name is a value, no slot is side by side (account plus time), anything else is a record both rows name.</summary>
     public static LinkType LinkOf(JoinKind? on) => on switch
     {
@@ -255,7 +289,7 @@ internal static class CorrelationTable
 
     public static readonly Playbook[] Playbooks =
     {
-        new("COR-ACCTABUSE-01", "Account Abuse", Triage.Accounts,
+        new("COR-ACCTABUSE-01", "New Administrator Account", Triage.Accounts,
             new[]
             {
                 new Step("Account created", new[] { ActKind.AccountCreated }, HumanCreator),
@@ -266,13 +300,13 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "IT staff or a provisioning script creating a service account, adding it to Administrators and testing it.",
+                "IT staff or a provisioning script creating a service account, adding it to Administrators and signing in to test it.",
                 "The creating account may be a help-desk, installer or management-tool account.",
                 "A mistyped password on a new account also gives failed sign-ins before the first success.",
             },
             SharedKey: JoinKind.Sid),
 
-        new("COR-DROPPER-01", "Possible Malware Dropper", Triage.Execution,
+        new("COR-DROPPER-01", "Downloaded Program Ran", Triage.Execution,
             new[]
             {
                 new Step("Downloaded", new[] { ActKind.Downloaded }),
@@ -286,7 +320,7 @@ internal static class CorrelationTable
             new[]
             {
                 "A portable app or updater that copies itself into AppData and adds a Run entry.",
-                "A user copying a downloaded tool and adding it to startup.",
+                "A downloaded tool copied by the user and added to startup.",
             }),
 
         new("COR-RAT-01", "Remote-Control Tool Set Up", Triage.Internet,
@@ -301,21 +335,21 @@ internal static class CorrelationTable
             new[]
             {
                 "Remote support installed by the organisation.",
-                "Personal use to reach this machine from home.",
+                "Remote access to this machine by its owner from another location.",
             }),
 
         new("COR-DLRUN-01", "Script Downloaded and Run", Triage.Internet,
             new[]
             {
                 new Step("Download command ran", new[] { ActKind.Executed, ActKind.Command, ActKind.Persisted }, e => e.Target is not null),
-                new Step("Command flagged", new[] { ActKind.Flagged }, null, JoinKind.Target, Optional: true, AllowUndated: true),
+                new Step("Command matched an indicator", new[] { ActKind.Flagged }, null, JoinKind.Target, Optional: true, AllowUndated: true),
                 new Step("Downloaded file ran", new[] { ActKind.Executed }, null, JoinKind.Path, FromTarget: true),
                 new Step("Set to start automatically", new[] { ActKind.Persisted }, null, JoinKind.Path, Optional: true, AllowUndated: true),
             },
             new[]
             {
                 "Software installers and admin scripts fetch components the same way.",
-                "A person fetching a tool by hand with the same command.",
+                "A tool fetched by hand with the same command.",
             }),
 
         new("COR-SVCUSER-01", "New Service From a User Folder", Triage.Execution,
@@ -377,7 +411,7 @@ internal static class CorrelationTable
             new[]
             {
                 new Step("Downloaded", new[] { ActKind.Downloaded }),
-                new Step("Flagged", new[] { ActKind.Flagged }, null, JoinKind.Path, Optional: true, AllowUndated: true),
+                new Step("Matched an indicator", new[] { ActKind.Flagged }, null, JoinKind.Path, Optional: true, AllowUndated: true),
                 new Step("Ran after download", new[] { ActKind.Executed }, null, JoinKind.Path, Optional: true),
                 new Step("Deleted", new[] { ActKind.Deleted }, e => !e.Proj.Corroborating, JoinKind.Path),
                 new Step("Deletion confirmed elsewhere", new[] { ActKind.Deleted }, e => e.Proj.Corroborating, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true),
@@ -415,7 +449,7 @@ internal static class CorrelationTable
             new[]
             {
                 "A remote-support or administrator session.",
-                "The same account may have had another session open; the time window does not show which session ran the program.",
+                "The same account may have had another session open at the time.",
             },
             Episodic: true,
             Note: "The session record has no logon ID, so a program is tied to the session by account and time only."),
@@ -430,7 +464,7 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Privacy-focused browsing, journalism or research.",
+                "Ordinary privacy-focused browsing, such as for journalism or research.",
                 "Tor Browser bundled with other software.",
             },
             Note: "Starts from a program run named in the anonymity list or run from a Tor Browser folder. One more step is needed: an installer download by the same profile within 7 days, a live process, or a listener on 127.0.0.1:9050 or 9150. The installer link is account plus time. Prefetch and Process Snapshot rows have no account and do not pair with the installer. Installers are recognised by file name and extension.",
@@ -438,24 +472,24 @@ internal static class CorrelationTable
             AnchorBy: e => TorFolder(e.Path) ?? e.Name ?? e.Path,
             AnchorAccount: true),
 
-        new("COR-FLAGOPEN-01", "Flagged File Opened", Triage.Matches,
+        new("COR-FLAGOPEN-01", "Match in Opened File", Triage.Matches,
             new[]
             {
-                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Matched file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("Opened or run", new[] { ActKind.Opened, ActKind.Executed }, null, JoinKind.Path, AllowUndated: true),
                 new Step("Arrival recorded", new[] { ActKind.Downloaded, ActKind.Opened }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.Removable) != 0, JoinKind.Path, Optional: true, AllowUndated: true, Unordered: true, From: 0),
             },
             new[]
             {
-                "An investigator, antivirus or backup program opened the file.",
-                "A file opened before it was flagged.",
+                "The file was opened by an investigator, an antivirus program or a backup program.",
+                "The file was opened before it matched an indicator.",
             },
             Note: "A personal-data match never starts this rule. A ShellBags folder entry matches its exact path only, not the files inside. The record does not show whether the file was opened before or after it was flagged."),
 
-        new("COR-FLAGIN-01", "Flagged File Arrived From Outside", Triage.Matches,
+        new("COR-FLAGIN-01", "Match in Downloaded File", Triage.Matches,
             new[]
             {
-                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Matched file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("Arrived", new[] { ActKind.Downloaded, ActKind.Opened }, e => e.Kind == ActKind.Downloaded || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
                 new Step("Removable device connected", new[] { ActKind.DeviceConnected }, null, JoinKind.Vol, Optional: true, AllowUndated: true, Unordered: true,
                     SkipNote: "device not identified; {removable}volume serial {vol}"),
@@ -463,14 +497,14 @@ internal static class CorrelationTable
             new[]
             {
                 "Received from a colleague or vendor.",
-                "A security researcher's sample set.",
+                "A security research sample set.",
             },
             Note: "A removable volume is recognised from the drive type the shell recorded; a drive reported as fixed is not recognised."),
 
-        new("COR-C2ORIGIN-01", "Live Connection to Flagged Address", Triage.Internet,
+        new("COR-C2ORIGIN-01", "Connection to an Address on an Indicator List", Triage.Internet,
             new[]
             {
-                new Step("Connected to flagged address", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
+                new Step("Connected to address on indicator list", new[] { ActKind.Flagged }, e => e.Proj.Tag == "c2" && e.Pid is not null && e.Pid != "0"),
                 new Step("Owning program found", new[] { ActKind.Executed }, e => e.Proj.Tag is "snapshot" or "docchild" && e.Path is not null && !IsSystemTree(e.Path), JoinKind.Pid, AllowUndated: true, Pair: OwnerIsImage),   // pid reuse: the connection's owner must be this image
                 new Step("Origin or start-up entry", new[] { ActKind.Downloaded, ActKind.Opened, ActKind.Persisted }, e => e.Kind != ActKind.Opened || (e.Traits & Traits.Removable) != 0, JoinKind.Path, AllowUndated: true),
             },
@@ -492,8 +526,8 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Copying own files to a personal backup drive.",
-                "The file may have been copied in from the removable volume; name and size do not show the direction.",
+                "Files copied to a personal backup drive.",
+                "The file may have been copied in from the removable volume, as its name and size do not show the direction.",
             },
             Note: "A copy is inferred from file name and size only; the direction cannot be told. Only drives the shell reports as removable are recognised. Files under 1 KB and program, system or housekeeping files (.exe .dll .sys .msi .msp .drv .ocx .cpl .scr .lnk .tmp .ini .inf .cat .mui) are not matched. When the target is the removable volume itself, its own File Activity Timeline row can fill step 1, so the copy may be one file. The device step needs a volume serial in USB history, which is empty on Windows 11.",
             AnchorBy: e => e.NameSize + "|" + e.Vol,
@@ -561,10 +595,10 @@ internal static class CorrelationTable
             Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire as no macOS module emits authorized_keys.",
             AnchorAccount: true),
 
-        new("COR-P2PSHARE-01", "Flagged File in File-Sharing Folder", Triage.Removable,
+        new("COR-P2PSHARE-01", "Match in File-Sharing Folder", Triage.Removable,
             new[]
             {
-                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Matched file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("File or folder shared by file-sharing program", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "torrent", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
             },
             new[]
@@ -574,10 +608,10 @@ internal static class CorrelationTable
             },
             Note: "The flagged file is, or sits inside, the file or folder named by an uploading torrent under its save location. A torrent that never uploaded, and files beside it, do not link. A renamed content folder, or a multi-file torrent without its own subfolder, cannot link."),
 
-        new("COR-CLOUDHIT-01", "Flagged File in Cloud-Sync Folder", Triage.Removable,
+        new("COR-CLOUDHIT-01", "Match in Cloud-Sync Folder", Triage.Removable,
             new[]
             {
-                new Step("Flagged file", new[] { ActKind.Flagged }, FlaggedFile),
+                new Step("Matched file", new[] { ActKind.Flagged }, FlaggedFile),
                 new Step("Cloud-sync folder", new[] { ActKind.FileSeen }, e => e.Proj.Tag == "cloudroot", JoinKind.Path, AllowUndated: true, PathRel: PathRel.FolderOfPrev),
             },
             new[]
@@ -647,7 +681,7 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Personal cryptocurrency use.",
+                "Ordinary personal cryptocurrency use.",
             },
             Note: "A wallet with no parsed seed phrase or extended public key does not count. A watchlist match has no file path, so it links by the address the wallet file lists.",
             AnchorBy: e => e.Name ?? e.Path,
@@ -772,30 +806,30 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Paying a friend, a relative or a delivery or service person the owner phoned.",
+                "A payment to a friend, a relative or a delivery or service person the owner phoned.",
             },
             Note: "The payee named in a debit message (a 10-digit mobile number, an exact UPI ID or a checksum-valid wallet address) equals an earlier contact's number, or a UPI ID or wallet that contact sent in a message. High when that person is not in Contacts (Contacts must have been collected). Call length and app are shown as detail and not scored. An OTP message is never a payment.",
             Rate: s => (s[0]!.Value.Traits & (Traits.Saved | Traits.NoContacts)) == 0 ? Severity.High : Severity.Medium,
             Checked: (1, "debit messages naming a payee number", "name an earlier contact", null)),
 
-        new("COR-PH11-01", "Flagged Media Sent On", Triage.Matches,
+        new("COR-PH11-01", "Media on a Hash List Sent On", Triage.Matches,
             new[]
             {
                 new Step("Attachment matched hash list", new[] { ActKind.Flagged }, e => e.Proj.Tag == "mediahash" && e.Token is not null && e.Name is not null),
                 new Step("Same file sent to another person", new[] { ActKind.Communicated }, e => MsgKey(e, "msgmedia", Traits.Outgoing), JoinKind.Code,
                     Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks >= a.Ticks && b.Name is { } n && !string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase) && (b.Traits & Traits.OwnNumber) == 0),
             },
-            new[] { "Sent to police, a parent or a platform as a report." },
+            new[] { "Media forwarded to police, a parent or a platform as a report." },
             Note: "Links by the attachment's SHA-256 (the first attachment of a message with several). The recipient must differ from the person the flagged copy came from or went to. Needs a hash list from the operator.",
             Rate: _ => Severity.High,
             Checked: (0, "flagged message attachments", "were forwarded to another contact", null)),
 
         AppFamily("COR-PH7-01", "Anonymity App Installed, Then Used", Triage.Hiding, Family.Anonymity, "anonymity",
-            "Privacy use, such as a VPN or Tor for news or travel.",
+            "Ordinary privacy use, such as a VPN or Tor for news or travel.",
             "Installed then used, linked by package. The list holds Tor, Orbot and Onion Browser names, not general VPN apps. An install with no usage, and every iPhone install, is an unlinked signal."),
 
         AppFamily("COR-PH8-01", "Crypto Wallet App Installed, Then Used", Triage.Crypto, Family.Crypto, "crypto-wallet",
-            "Personal cryptocurrency use.",
+            "Ordinary personal cryptocurrency use.",
             "Installed then used, linked by package. An app being present says nothing about holdings. An install with no usage, and every iPhone install, is an unlinked signal."),
 
         new("COR-PH17-01", "App Used, No Install Record", Triage.Hiding,
@@ -812,18 +846,18 @@ internal static class CorrelationTable
                 new Step("Messaging-app code received", new[] { ActKind.Communicated }, e => MsgKey(e, "msgcode", Traits.Incoming) && e.Name is not null && (e.Traits & Traits.AlphaSender) == 0),
                 new Step("Account registered to that number", new[] { ActKind.Communicated }, e => e.Proj.Tag == "acct", JoinKind.Name, AllowUndated: true),
             },
-            new[] { "Setting up a relative's WhatsApp or Telegram." },
+            new[] { "A relative's WhatsApp or Telegram account set up on this phone." },
             Note: "Android only (no iPhone account list). Not yet seen on a real phone. Assumes the messaging app's account name is the phone number. A number that is one of this phone's own is left out. The account row has no time, so the link is the number only.",
             AnchorFinal: e => (e.Traits & Traits.OwnNumber) == 0,
             Rate: _ => Severity.High,
             Checked: (0, "messaging-app codes received from a person", "match an account on this phone", "Accounts")),
 
         AppFamily("COR-PH23-01", "Wipe Tool Installed, Then Used", Triage.Hiding, Family.AntiForensic, "wipe-tool",
-            "Freeing storage or selling the phone.",
+            "Storage freed, or the phone prepared for sale.",
             "Secure-delete and file-shredder apps. Installed then used, linked by package. An install with no usage, and every iPhone install, is an unlinked signal."),
 
         AppFamily("COR-PH9-01", "Hidden-Vault App Installed, Then Used", Triage.Hiding, Family.Vault, "hidden-vault",
-            "Keeping personal photos private.",
+            "Personal photos stored privately.",
             "Calculator-vault and photo-hider apps. Installed then used, linked by package. An install with no usage, and every iPhone install, is an unlinked signal."),
     };
 
