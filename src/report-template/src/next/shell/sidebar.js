@@ -4,6 +4,7 @@ import { icon } from "./icons.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
 import { CORRELATION_MODULE } from "../../modules/correlation.js";
 import { displayName } from "./names.js";
+import { listFindings } from "../../modules/correlation-display.js";
 
 const TIER_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 const worstTier = (b) => (b.critical ? "critical" : b.high ? "high" : b.medium ? "medium" : null);
@@ -64,6 +65,11 @@ export function buildSidebar(app) {
     nav,
     el("div", { class: "sb-foot" }, [link("#/integrity", "Scan Integrity", "shield")]),
   ]);
+  // the sidebar shows the page's own count: the single-signals listing is not a finding, and a finding reported twice is one row
+  if (corr) app.subFacts?.(CORRELATION_MODULE, "Correlated Finding").then((fs) => {
+    const n = listFindings(fs).length, pip = aside.querySelector('[data-route="#/correlation"] .pip');
+    if (pip?.lastChild) pip.lastChild.textContent = fmtN(n);
+  }).catch(() => {});
   /** Marks the active route and opens the group holding it. */
   const setActive = (route) => {
     // exactly one link is current: the exact route, else the nearest parent route

@@ -1,23 +1,21 @@
-// Correlation: findings grouped by what the person was doing; a row opens the finding sheet. Network graph and checks sit behind a toggle and a line.
-import { moduleLabel } from "../shell/names.js";
+// Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place. Rules sit in one panel opened from the cards.
+import { moduleLabel, displayName } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide } from "./evkit.js";
-import { parseFinding, checksLine, CORRELATION_MODULE } from "../../modules/correlation.js";
+import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
 import { buildChain, timeOrder, verbOf, NO_TIME } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
 import { parseRules, NOT_EVALUABLE } from "../../modules/correlation-summary.js";
 import { buildVerdict } from "../../modules/correlation-verdict.js";
-import { toLocal, hourOf, shortWhen, leaf, onAccount, ABSENT } from "../../modules/correlation-ui.js";
-import { fmtInstantUtc, fmtInstantZone, fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
+import { toLocal, hourOf, shortWhen, leaf, onAccount } from "../../modules/correlation-ui.js";
+import { GROUP_TITLE, groupTitle, describe, chainParts, accountsOf, sortMerge, tierCounts, ruleSections, matchStepTitle, mergedTitle, readable } from "../../modules/correlation-display.js";
+import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
-import { subRoute } from "../shell/sidebar.js";
-import { networkCard } from "./correlation-net.js";
+import { flowCard } from "./correlation-flow-view.js";
 
 const UNLINKED_RULE = "COR-UNLINKED-01";
-// real triage_group -> card title; a group missing here gets its own card under its own name
-const GROUP_TITLE = { Execution: "Programs and Persistence", Internet: "Internet and Downloads", Accounts: "Accounts and Sign-ins", Hiding: "Deleted or Cleared Items", Matches: "Flagged File Matches", Removable: "Removable Media and Cloud", Crypto: "Crypto Wallets and Addresses" };
-const groupTitle = (g) => GROUP_TITLE[g] ?? g;
+const POSTURE_RULE = "COR-POSTURE-01";
 const SHOW = 3;
 
 export function mount(host, app, opts = {}) {
@@ -31,7 +29,7 @@ export function mount(host, app, opts = {}) {
 function build(host, app, facts, routeId) {
   clear(host);
   const mine = facts.filter((f) => f.ModuleId === CORRELATION_MODULE);
-  const head = (lead, right) => el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Correlated Findings"), lead ? el("p", {}, lead) : null]), right ?? null]);
+  const head = () => el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "Correlated Findings")));
   if (mine.length === 0) {
     host.append(head(), emptyState("No correlated findings recorded.", "This report has no Correlation Coverage record."));
     return;
@@ -40,10 +38,12 @@ function build(host, app, facts, routeId) {
   // free text out of seized data: control characters are dropped for display only
   all.forEach((f) => { f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); }); });
   const unlinked = all.find((f) => f.rule === UNLINKED_RULE) ?? null;
-  const findings = all.filter((f) => f !== unlinked).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
+  const merged = sortMerge(all), findings = merged.list;
   findings.forEach((f, i) => { f.index = i; buildChain(f); });
   if (unlinked) buildChain(unlinked);
+  // an id the engine reported twice still resolves, to the one row kept
   const byId = new Map(findings.map((f) => [f.id, f]));
+  merged.alias.forEach((to, from) => byId.set(from, byId.get(to)));
   const activityFacts = mine.filter((f) => f.SubArtifact === "Activity Day");
   const coverage = mine.find((f) => f.SubArtifact === "Correlation Coverage") ?? null;
   const moduleName = moduleLabel;
@@ -54,8 +54,37 @@ function build(host, app, facts, routeId) {
   const isQuiet = (s) => !!(model.quiet && s.lt != null && model.quiet[hourOf(s.lt)]);
   const accounts = [...new Set(findings.flatMap((f) => [...f.accounts, ...f.steps.map((s) => s.account).filter(Boolean)]))].sort();
   const noFindings = findings.length === 0;
+  const rules = parseRules(coverage);
 
-  const state = { sel: null, sev: "all", groups: new Set(), acct: "all", open: new Set(), view: "findings", from: "", to: "", printNow: false };
+  // ---- records ----
+  // the artefact a step cites, as stored in the report (null when the step has none)
+  const realFact = (f, s) => {
+    const rows = (cited.get(f.id) ?? []).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact);
+    const best = rows.filter((c) => Object.values(c.Fields ?? {}).some((v) => v != null && s.item && String(v).includes(leaf(s.item))));
+    const pick = best.length ? best : rows;
+    return pick.length ? { fact: pick[0], siblings: pick.slice(0, 12) } : null;
+  };
+  const ruleName = (id) => rules.find((r) => r.rule_id === id)?.name;
+  findings.forEach((f) => { f.d = describe(f, ruleName, (g, s) => realFact(g, s)?.fact ?? null); f.who = accountsOf(f); });
+  const stepTitle = (f, s) => {
+    const m = f.d.match;
+    if (m && m.step === s) { const F = realFact(f, s)?.fact.Fields; return F ? matchStepTitle(m.kind, F) : `${m.kind} Match`; }
+    return mergedTitle(s) ?? s.step;
+  };
+  const stepFact = (f, s) => {
+    const real = realFact(f, s);
+    if (real) return real;
+    const link = s.link_type ? verbOf(s, f.steps[f.steps.indexOf(s) - 1]) : null;
+    const F = { "What happened": s.step, When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Flag: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
+    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f === unlinked ? null : f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "")) }, siblings: [] };
+  };
+  // an artefact opened from a step: Back returns to the finding, highlighted
+  const backToFinding = (f) => () => cx.showFinding(f.id);
+  const openStep = (f, s) => { const { fact, siblings } = stepFact(f, s); app.openRecord(fact, { title: stepTitle(f, s), siblings, onBack: backToFinding(f) }); };
+  // a merged step opens every artefact it stands for
+  const openMerged = (f, s) => { const rows = (cited.get(f.id) ?? []).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact); if (rows.length > 1) app.openRecord(rows[0], { title: stepTitle(f, s), siblings: rows.slice(0, 200), onBack: backToFinding(f) }); else openStep(f, s); };
+
+  const state = { sel: null, sev: "all", groups: new Set(), acct: "all", open: new Set(), from: "", to: "", printNow: false };
   const printing = () => state.printNow || !!document.documentElement.dataset.printMode;
   const acqDay = displayParts(Date.parse(app.meta.ScanStartUtc ?? "")).day;
   const dayOf = (s) => (s.ms == null ? acqDay : displayParts(s.ms).day);
@@ -68,104 +97,88 @@ function build(host, app, facts, routeId) {
   const filtersActive = () => state.sev !== "all" || state.groups.size > 0 || state.acct !== "all" || !!state.from || !!state.to;
   const clearFilters = () => { state.sev = "all"; state.groups.clear(); state.acct = "all"; state.from = state.to = ""; refilter(); };
 
-  // ---- records ----
-  const stepFact = (f, s) => {
-    const rows = (cited.get(f.id) ?? []).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact);
-    const best = rows.filter((c) => Object.values(c.Fields ?? {}).some((v) => v != null && s.item && String(v).includes(leaf(s.item))));
-    const real = (best.length ? best : rows)[0];
-    if (real) return { fact: real, siblings: (best.length ? best : rows).slice(0, 12) };
-    const F = { "What happened": s.step, When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Flag: s.signal, "Linked by": s.link_type ? `${verbOf(s, f.steps[f.steps.indexOf(s) - 1])}${s.join_value ? `: ${s.join_value}` : ""}` : null, "Time Basis": s.time_kind, "Correlated finding": f.title, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
-    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Classification: "ThreatAnomaly", Severity: f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "")) }, siblings: [] };
-  };
-  const openStep = (f, s) => { const { fact, siblings } = stepFact(f, s); app.openRecord(fact, { title: s.step, siblings }); };
-
-  // ---- finding sheet ----
-  const namesOf = (f) => timeOrder(f.steps).map((s) => s.step);
-  const rules = parseRules(coverage), ruleLabel = (f) => { const n = rules.find((r) => r.rule_id === f.rule)?.name; return n ? `${f.rule} ${n}` : f.rule; };
+  // ---- finding panel: flow strip, then the steps list ----
   const when0 = (s) => (s.act_utc ? fmtInstant(s.act_utc) : NO_TIME);
   const linkOf = (f, s) => { const i = f.steps.indexOf(s); return i > 0 && s.link_type ? verbOf(s, f.steps[i - 1]) : null; };
   const critKind = (f) => (f.fact.Severity === "CriticalFde" ? "fde" : f.fact.Severity === "CriticalIoc" ? "ioc" : null);
-  // the records whose finding_refs cite this finding, one button per source artifact (as main's "Cited records")
-  function citedBy(f) {
-    const rows = cited.get(f.id) ?? [];
-    if (!rows.length) return null;
-    const by = new Map();
-    for (const r of rows) { const k = `${r.ModuleId}|${r.SubArtifact}`; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
-    return [el("h3", { class: "sheet-h" }, `Cited by ${plural(rows.length, "artefact")}`),
-      el("div", { class: "inset t-subhead" }, [...by].map(([, rs]) => el("div", { class: "inset-row" }, el("button", { type: "button", class: "link", onClick: () => app.openRecord(rs[0], { title: rs[0].SubArtifact, siblings: rs.slice(0, 50) }) }, `${moduleName(rs[0].ModuleId)} › ${rs[0].SubArtifact} (${fmt(rs.length)})`))))];
+  const fieldOf = (k, v) => el("span", { class: "cor-field" }, [el("span", { class: "c-3" }, `${k} `), v]);
+  const stepsFound = (f) => { const m = /^(\d+) of (\d+) steps/.exec(f.completeness); return m ? `${m[1]} of ${m[2]} steps found` : f.rule === POSTURE_RULE ? plural(f.steps.length, "signal") : plural(f.steps.length, "step"); };
+  function stepsList(f) {
+    return el("ol", { class: "steps" }, timeOrder(f.steps).map((s) => {
+      const link = linkOf(f, s), posture = f.rule === POSTURE_RULE, title = stepTitle(f, s), isMatch = f.d.match?.step === s, merged = !posture && mergedTitle(s) != null;
+      const showAcct = s.account && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
+      const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
+      return el("li", { class: s.signal && !isMatch ? "sig" : "" }, [el("span", { class: "node" }), el("div", {}, [
+        el("div", { class: "step-top" }, [merged ? el("button", { type: "button", class: "link t-body w6", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6" }, title), el("span", { class: "t-subhead c-3 num" }, when0(s))]),
+        el("div", { class: "t-subhead c-2", style: "word-break:break-word" }, [item, isQuiet(s) ? "  · Outside usual active hours" : null]),
+        el("div", { class: "step-src t-footnote" }, [el("button", { type: "button", class: "link", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`), link ? el("span", { class: "c-3" }, `Link: ${link}`) : null, showAcct ? el("span", { class: "c-3" }, `Account: ${s.account}`) : null, s.signal && !isMatch && !posture ? el("span", { class: "chip chip-sm" }, s.signal) : null])])]);
+    }));
   }
-  // print: the sheet body inline, so an exhibit carries steps, evidence and other explanations
-  function printBody(f) {
-    return el("div", { class: "print-only", style: "padding:0 12px 12px" }, [
-      el("ol", {}, timeOrder(f.steps).map((s) => el("li", { class: "t-subhead" }, `${when0(s)}  ${s.step}${s.item && s.item !== "-" ? `: ${s.item}` : ""}${s.record_count > 1 ? ` (${s.record_count} artefacts merged)` : ""}  [${moduleName(s.module)} › ${s.sub_artifact}${linkOf(f, s) ? `; ${linkOf(f, s)}` : ""}]`))),
-      f.others.length ? el("div", { class: "t-subhead" }, [el("b", {}, "Other Explanations"), ...f.others.map((o) => el("div", {}, o))]) : null,
-      el("p", { class: "t-footnote c-3" }, `${ruleLabel(f)} · ${f.label}`)].filter(Boolean));
-  }
-  function openFinding(f) {
-    state.sel = f.id;
-    const top = f.steps.find((s) => app.index.get(s.module)?.has(s.sub_artifact)) ?? null;
-    const when = f.first ? `${fmtInstantUtc(f.first)}, ${fmtInstantZone(f.first)}` : NO_TIME;
-    sheet.open({ label: f.title, title: niceTitle(f), sub: `${when}. Account: ${f.accounts.join(", ") || "Not recorded"}`,
-      body: [
-        el("div", { class: "sheet-meta" }, [pill(critKind(f) ? f.fact : f.tier), el("span", { class: "t-footnote c-3" }, f.completeness)]),
-        el("h3", { class: "sheet-h" }, "Steps in Time Order"),
-        el("ol", { class: "steps" }, timeOrder(f.steps).map((s) => el("li", { class: s.signal ? "sig" : "" }, [el("span", { class: "node" }), el("div", {}, [
-          el("div", { class: "step-top" }, [el("b", { class: "t-body w6" }, s.step), el("span", { class: "t-subhead c-3 num" }, when0(s))]),
-          el("div", { class: "t-subhead c-2", style: "word-break:break-word" }, [s.item && s.item !== "-" ? s.item : null, s.record_count > 1 ? `  (${s.record_count} artefacts merged)` : null, isQuiet(s) ? "  · Outside usual active hours" : null]),
-          el("div", { class: "step-src t-footnote" }, [el("button", { type: "button", class: "link", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${s.step}` }, `${moduleName(s.module)} › ${s.sub_artifact}`), linkOf(f, s) ? el("span", { class: "c-3" }, `Link: ${linkOf(f, s)}`) : null, s.account && f.accounts.length > 1 ? el("span", { class: "c-3" }, `Account: ${s.account}`) : null, s.signal ? el("span", { class: "chip chip-sm" }, s.signal) : null])])]))),
-        f.others.length ? [el("h3", { class: "sheet-h" }, "Other Explanations"), el("div", { class: "inset t-subhead c-2" }, f.others.map((o) => el("div", { class: "inset-row" }, o)))] : null,
-        citedBy(f),
-        el("p", { class: "t-footnote c-3", style: "margin:var(--s6) 0 0" }, `${ruleLabel(f)} · ${f.label}${f.ruleSource ? ` · Rule source: HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}` : ""}`),
-      ].flat().filter(Boolean),
-      foot: [el("button", { type: "button", class: "btn grow", onClick: () => { sheet.close(true); app.go(`#/search/${encodeURIComponent(f.id)}`); } }, "Open in Search"),
-        el("button", { type: "button", class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/story/${encodeURIComponent(f.id)}`); } }, ["Show in Timeline", ico("chev", 14)]),
-        top ? el("button", { type: "button", class: "btn grow", onClick: () => { sheet.close(true); app.go(subRoute(top.module, top.sub_artifact)); } }, `Open ${top.sub_artifact}`) : null].filter(Boolean),
-      onClose: () => { state.sel = null; } });
+  function panelBody(f, withStrip) {
+    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title }) : null;
+    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, fieldOf("Accounts", f.who.join(", ") || "Not recorded")]);
+    const node = el("div", { class: "fpanel-body" }, [meta, strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f),
+      el("div", { class: "fpanel-foot no-print" }, [el("button", { type: "button", class: "btn primary", onClick: () => app.go(`#/story/${encodeURIComponent(f.id)}`) }, ["Show in Timeline", ico("chev", 14)]), el("span", { class: "t-footnote c-3" }, `Rule ${f.rule}${f.ruleSource ? ` · HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}` : ""}`)]),
+      el("p", { class: "t-footnote c-3 print-only" }, `Rule ${f.rule}`)]);
+    return { node, strip };
   }
 
   // ---- layout ----
-  const filtersHost = el("div", {}), mainHost = el("div", {}), allHost = el("div", {}), checksHost = el("div", {});
-  const headHost = el("div", {});
-  const renderHead = () => { clear(headHost); headHost.append(head(noFindings ? "No rule linked two or more artefacts." : `${plural(findings.length, "correlated finding")}. Select one to see its steps.`)); };
-  host.append(headHost, filtersHost, mainHost, allHost, checksHost);
-  const cx = { state, findings, byId, visible, moduleName, openStep, isQuiet, stepOn: (s) => (!state.from && !state.to) || dayOk(s), select: () => {}, showFinding: (id) => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(id)}"]`); if (r) { expand(byId.get(id), r); landOn(r); } } };
-  // one finding open at a time, in place under its row: flow strip first, graph on the switch
+  const cardsHost = el("div", {}), filtersHost = el("div", {}), mainHost = el("div", {});
+  host.append(head(), cardsHost, filtersHost, mainHost);
+  const cx = { showFinding: (id) => { const f = byId.get(id), r = f && mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); if (r) { if (openId !== f.id) expand(f, r); landOn(r.closest(".fitem")); } } };
+  // one finding open at a time, in place under its row
   let openId = null, openPanel = null;
   function collapse() { if (!openPanel) return; tipHide(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
   function expand(f, rowEl) {
-    collapse(); openId = f.id;
-    const one = { ...cx, state: { sel: f.id } }, card = networkCard(one, { single: true, id: f.id });
-    const node = el("div", { class: "fpanel" }, [card.node, el("div", { class: "fpanel-foot no-print" }, [el("button", { type: "button", class: "btn", onClick: () => openFinding(f) }, ["Open Details", ico("chev", 14)]), el("span", { class: "t-footnote c-3" }, "Esc closes this panel.")])]);
+    collapse(); openId = f.id; state.sel = f.id;
+    const body = panelBody(f, true), node = el("div", { class: "fpanel" }, body.node);
     rowEl.closest(".fitem").appendChild(node); rowEl.setAttribute("aria-expanded", "true");
-    openPanel = { node, row: rowEl, card }; requestAnimationFrame(() => card.show());
+    openPanel = { node, row: rowEl }; requestAnimationFrame(() => body.strip?.draw());
   }
   const toggle = (f, rowEl) => (openId === f.id ? collapse() : expand(f, rowEl));
   document.addEventListener("keydown", escClose); host._offEsc = () => document.removeEventListener("keydown", escClose);
-  function escClose(e) { if (e.key === "Escape" && openPanel && !e.defaultPrevented && !openPanel.node.querySelector(".ev-expanded")) { const r = openPanel.row; collapse(); r?.focus(); } }
-  function refilter() { if (openId && !visible(byId.get(openId))) collapse(); renderFilters(); renderMain(); }
+  function escClose(e) { if (e.key === "Escape" && openPanel && !e.defaultPrevented && !document.querySelector(".vw-sheet, .sheet")) { const r = openPanel.row; collapse(); r?.focus(); } }
+  function refilter() { if (openId && !visible(byId.get(openId))) collapse(); renderCards(); renderFilters(); renderMain(); }
+
+  // ---- stat cards: counts that filter or open the rules ----
+  const byRule = new Map();
+  findings.forEach((f) => byRule.set(f.rule, [...(byRule.get(f.rule) ?? []), f]));
+  const sections = ruleSections(rules, byRule, NOT_EVALUABLE, moduleName);
+  const unlinkedN = Number(coverage?.Fields?.unlinked_signals) || 0;
+  function renderCards() {
+    clear(cardsHost);
+    const tc = tierCounts(findings), cards = [];
+    const stat = (label, value, o = {}) => el("button", { type: "button", class: "card stat count-card cor-stat", "aria-pressed": o.pressed == null ? null : String(o.pressed), onClick: o.on }, [el("div", { class: "v" }, fmtN(value)), el("div", { class: "l" }, [o.dot ? el("i", { class: `sevdot ${o.dot}`, "aria-hidden": "true" }) : null, label])]);
+    if (!noFindings) cards.push(stat("Correlated Findings", findings.length, { on: clearFilters }));
+    for (const t of ["critical", "high", "medium", "low"]) if (tc[t]) cards.push(stat(TIER_LABEL[t], tc[t], { dot: t, pressed: state.sev === t, on: () => { state.sev = state.sev === t ? "all" : t; refilter(); } }));
+    if (coverage) {
+      cards.push(stat("Rules Checked", sections.matched.length + sections.none.length, { on: () => openRules("matched") }));
+      if (sections.not.length) cards.push(stat("Not Checked", sections.not.length, { on: () => openRules("not") }));
+      if (unlinked && unlinkedN) cards.push(stat("Single Signals", unlinkedN, { on: () => openRules("single") }));
+    }
+    cardsHost.appendChild(el("div", { class: "count-row cor-cards", style: `--n:${cards.length}` }, cards));
+  }
 
   // ---- filters ----
   const keep = (sel) => requestAnimationFrame(() => filtersHost.querySelector(sel)?.focus());
   function renderFilters() {
     clear(filtersHost);
     if (noFindings) return;
-    const shown = findings.filter(visible).length, base = findings.filter((f) => pass(f, "sev"));
-    const tiers = ["critical", "high", "medium", "low"].filter((t) => findings.some((f) => f.tier === t));
-    const segBtn = (k, label, n, dot) => el("button", { type: "button", "data-sev": k, "aria-pressed": String(state.sev === k), onClick: () => { state.sev = k; refilter(); keep(`[data-sev="${k}"]`); } }, [dot ? el("i", { class: `sevdot ${dot}`, "aria-hidden": "true" }) : null, `${label} `, el("span", { class: "n" }, fmt(n))]);
-    const sevSeg = el("div", { class: "seg", role: "group", "aria-label": "Severity" }, [segBtn("all", "All", base.length), ...tiers.map((t) => segBtn(t, TIER_LABEL[t], base.filter((f) => f.tier === t).length, t))]);
+    const shown = findings.filter(visible).length;
     const acct = el("button", { type: "button", class: "chip", "aria-haspopup": "menu", "aria-pressed": String(state.acct !== "all"), onClick: (e) => menu(e.currentTarget, [["Any account", () => { state.acct = "all"; refilter(); }, state.acct === "all"], ...accounts.map((a) => [a, () => { state.acct = a; refilter(); }, state.acct === a])]) }, [icon("user"), `Account: ${state.acct === "all" ? "any" : state.acct}`, icon("chevron")]);
     const groups = orderedGroups().filter((g) => findings.some((f) => f.group === g));
     const gchips = groups.map((g) => bindPick(el("button", { type: "button", class: "chip", "data-g": g, "aria-pressed": String(state.groups.has(g)) }, [groupTitle(g), el("span", { class: "n c-3" }, fmt(findings.filter((f) => pass(f, "groups") && f.group === g).length))]), state.groups, g, () => { refilter(); keep(`[data-g="${CSS.escape(g)}"]`); }));
     const dIn = (key, label) => el("input", { type: "date", class: "ev-input", "aria-label": label, title: label, value: state[key], min: allDays[0], max: allDays.at(-1), style: "width:auto;padding:4px 8px", onChange: (e) => { state[key] = e.target.value; refilter(); keep(`[aria-label="${label}"]`); } });
     const range = allDays.length ? el("span", { class: "flex gap2 no-print", style: "align-items:center" }, [dIn("from", "From date"), el("span", { class: "c-3 t-subhead" }, "to"), dIn("to", "To date")]) : null;
-    filtersHost.append(el("div", { class: "filters", style: "margin-bottom:var(--s3)" }, [sevSeg, accounts.length > 1 ? acct : null, range, filtersActive() ? el("button", { type: "button", class: "btn ghost", onClick: clearFilters }, "Clear Filters") : null, el("span", { style: "flex:1" }), el("span", { class: "t-subhead c-3 num", "aria-live": "polite" }, `Showing ${fmt(shown)} of ${fmt(findings.length)}, most severe first`)]),
+    filtersHost.append(el("div", { class: "filters", style: "margin:var(--s5) 0 var(--s3)" }, [accounts.length > 1 ? acct : null, range, filtersActive() ? el("button", { type: "button", class: "btn ghost", onClick: clearFilters }, "Clear Filters") : null, el("span", { style: "flex:1" }), filtersActive() ? el("span", { class: "t-subhead c-3 num", "aria-live": "polite" }, `Showing ${fmt(shown)} of ${fmt(findings.length)}`) : null]),
       el("div", { class: "filters" }, gchips));
   }
   const orderedGroups = () => [...Object.keys(GROUP_TITLE), ...new Set(findings.map((f) => f.group).filter((g) => g && !GROUP_TITLE[g]))];
 
-  // ---- cards ----
+  // ---- groups and rows ----
   function renderMain() {
-    const keep = openId; openPanel = null; openId = null; clear(mainHost);
+    const reopen = openId; openPanel = null; openId = null; clear(mainHost);
     if (noFindings) { mainHost.appendChild(verdictCard()); return; }
     const shown = findings.filter(visible);
     if (!shown.length) { mainHost.appendChild(el("div", { class: "card empty" }, ["No correlated findings match these filters. ", el("button", { class: "link", onClick: clearFilters }, "Clear Filters")])); return; }
@@ -174,29 +187,39 @@ function build(host, app, facts, routeId) {
       const list = shown.filter((f) => f.group === g);
       if (!list.length) continue;
       const more = !state.open.has(g) && list.length > SHOW && !filtersActive() && !printing();
-      const vis = more ? list.slice(0, SHOW) : list, hi = list.filter((x) => x.tier === "high" || x.tier === "critical").length;
+      const vis = more ? list.slice(0, SHOW) : list, tc = tierCounts(list);
       stack.appendChild(el("section", { class: "card gcard", "aria-label": groupTitle(g) }, [
-        el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, groupTitle(g)), el("span", { class: "c-3 t-subhead num" }, `${plural(list.length, "finding")}${hi ? `, ${hi} High or Critical` : ""}`)]),
-        el("div", {}, vis.map((f) => el("div", { class: "fitem" }, printing() ? [row(f), printBody(f)] : [row(f)]))),
+        el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, groupTitle(g)), el("span", { class: "c-3 t-subhead num" }, [plural(list.length, "finding"), tc.critical ? ` · ${tc.critical} Critical` : "", tc.high ? ` · ${tc.high} High` : ""].join(""))]),
+        el("div", {}, vis.map((f) => el("div", { class: "fitem" }, printing() ? [row(f), panelBody(f, false).node] : [row(f)]))),
         more ? el("div", { style: "padding:4px 12px" }, el("button", { type: "button", class: "btn ghost", onClick: () => { state.open.add(g); renderMain(); } }, [`Show ${list.length - SHOW} More`, ico("chevD", 14)])) : null]));
     }
     mainHost.appendChild(stack);
-    const again = keep && mainHost.querySelector(`[data-fid="${CSS.escape(keep)}"]`); if (again && !printing()) expand(byId.get(keep), again);
+    const again = reopen && mainHost.querySelector(`[data-fid="${CSS.escape(reopen)}"]`); if (again && !printing()) expand(byId.get(reopen), again);
   }
-  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const niceTitle = (f) => { let t = f.title.replace(/^Linked activity:\s*/i, "").replace(/\s*\(account not recorded\)\s*$/i, ""); for (const a of f.accounts) t = t.replace(new RegExp(`\\s*\\(${esc(a)}\\)\\s*$`, "i"), ""); return t || f.title; };
-  const acctText = (f) => (f.accounts.length ? f.accounts.slice(0, 2).join(", ") + (f.accounts.length > 2 ? ` +${f.accounts.length - 2}` : "") : "not recorded");
   function row(f) {
     const [day, ...tm] = f.first ? shortWhen(Date.parse(f.first)).split(" ") : [];
-    const ch = namesOf(f), chain = ch.length > 4 ? `${ch.slice(0, 4).join(" → ")} → +${ch.length - 4} more` : ch.join(" → ");
-    return el("button", { type: "button", class: "frow", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.title}, ${TIER_LABEL[f.tier]}. Show its steps.`, onClick: (e) => toggle(f, e.currentTarget) }, [
-      el("span", { class: "ftime" }, f.first ? [tm.at(-1), el("small", {}, `${day} ${tm.slice(0, -1).join(" ")}`)] : "No time"),
-      el("span", { class: "gly" }, el("i", { class: `sevdot ${f.tier}`, title: TIER_LABEL[f.tier] })),
-      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle", title: f.title }, niceTitle(f)), el("span", { class: "fchain", title: ch.join(" → ") }, [el("b", {}, chain)])]),
-      el("span", { class: "fact", title: f.accounts.join(", ") }, acctText(f)),
+    const chain = f.d.posture ? null : chainParts(f).join(" → ");
+    return el("button", { type: "button", class: "frow cor", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.d.title}, ${TIER_LABEL[f.tier]}. Show its steps.`, onClick: (e) => toggle(f, e.currentTarget) }, [
+      el("span", { class: "ftime" }, f.first ? [tm.at(-1), el("small", {}, `${day} ${tm.slice(0, -1).join(" ")}`)] : el("small", { style: "display:block" }, NO_TIME)),
+      el("span", { class: "fsev" }, pill(critKind(f) ? f.fact : f.tier)),
+      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle" }, f.d.title), f.d.sub ? el("span", { class: "fsub" }, f.d.sub) : null, chain ? el("span", { class: "fchain" }, el("b", {}, chain)) : null]),
+      el("span", { class: "fact" }, f.who.join(", ") || "Not recorded"),
       el("span", { class: "chev" }, ico("chev", 14))]);
   }
 
+  // ---- rules panel: Matched, No Match, Not Checked, Single Signals ----
+  function openRules(at) {
+    const kv = (k, v, onClick, cls = "") => el(onClick ? "button" : "div", { type: onClick ? "button" : null, class: `kv ${cls}`, onClick },[el("span", { class: "k" }, k), v == null ? null : el("span", { class: "v" }, v)]);
+    const sec = (key, title, n, rows) => { const h = el("h3", { class: "sheet-h", "data-sec": key }, `${title} (${fmt(n)})`); return rows.length ? [h, el("div", {}, rows)] : null; };
+    const jump = (fn) => () => { sheet.close(true); fn(); };
+    const single = unlinked ? unlinked.steps.map((s) => kv(s.item && s.item !== "-" ? s.item : s.step, s.step.includes(displayName(s.sub_artifact)) ? s.step : `${s.step} · ${displayName(s.sub_artifact)}`, jump(() => app.openRecord(stepFact(unlinked, s).fact, { title: s.step, siblings: [], onBack: () => openRules("single") })), "col")) : [];
+    sheet.open({ title: "Rules Checked", body: !coverage ? el("p", { class: "t-subhead c-2" }, "This report has no Correlation Coverage record.") : [
+      sec("matched", "Matched", sections.matched.length, sections.matched.map((r) => kv(r.name, fmt(r.n), r.first ? jump(() => cx.showFinding(r.first.id)) : null))),
+      sec("none", "No Match", sections.none.length, sections.none.map((r) => kv(r.name))),
+      sec("not", "Not Checked", sections.not.length, sections.not.map((r) => kv(r.name, r.reason))),
+      unlinked ? [sec("single", "Single Signals", unlinkedN, single), single.length < unlinkedN ? el("p", { class: "t-footnote c-3" }, `The first ${fmt(single.length)} of ${fmt(unlinkedN)} are listed.`) : null] : null].flat().filter(Boolean) });
+    setTimeout(() => landOn(document.querySelector(`.sheet [data-sec="${at}"]`)), 80);
+  }
 
   // ---- empty state: verdict ----
   function verdictCard() {
@@ -214,35 +237,13 @@ function build(host, app, facts, routeId) {
     ]);
   }
 
-  // ---- checks: one line that opens the full list ----
-  function renderChecks() {
-    clear(checksHost);
-    const F = coverage?.Fields ?? {}, rules = parseRules(coverage);
-    const kv = (k, v) => (ABSENT(v) ? null : el("div", { class: "kv" }, [el("span", { class: "k" }, k), el("span", { class: "v" }, String(v))]));
-    const open = () => sheet.open({ title: "Rules Checked", sub: coverage ? checksLine(coverage) : "No Correlation Coverage record", body: !coverage ? el("p", { class: "t-subhead c-2" }, "This report has no Correlation Coverage record.") : [
-      el("div", {}, [kv("Artefacts observed", F.facts_observed == null ? null : fmtN(Number(F.facts_observed))), kv("Dated artefacts counted", F.dated_acts_counted == null ? null : fmtN(Number(F.dated_acts_counted))), kv("Correlated findings", F.linked_findings), kv("Unlinked artefacts", F.unlinked_signals), kv("Latest dated artefact", F.reference_time_utc ? fmtInstantZone(F.reference_time_utc) : null)]),
-      el("h3", { class: "sheet-h" }, "Rules"),
-      el("div", {}, rules.map((r) => el("div", { class: "kv" }, [el("span", { class: "k" }, r.name), el("span", { class: "v", style: NOT_EVALUABLE.test(r.status) ? "color:var(--sev-medium)" : "" }, [`${r.found ?? 0} found`, el("small", {}, r.status)])]))),
-      unlinked ? [el("h3", { class: "sheet-h" }, unlinked.title), el("div", {}, unlinked.steps.slice(0, 60).map((s) => el("button", { type: "button", class: "kv", onClick: () => openStep(unlinked, s) }, [el("span", { class: "k" }, s.step), el("span", { class: "v" }, [s.item ?? "—", el("small", {}, `${s.sub_artifact} · ${s.act_utc ? fmtInstant(s.act_utc) : NO_TIME}`)])])))] : null].flat().filter(Boolean) });
-    checksHost.appendChild(el("div", { class: "footline" }, el("button", { type: "button", class: "link", style: "display:inline-flex;align-items:center;gap:6px", onClick: open }, [el("span", { title: checksLine(coverage) }, checksLine(coverage)), ico("chev", 12)])));
-  }
-
   // print: every finding with its steps inline, then restore the screen layout
   const pb = () => { state.printNow = true; collapse(); renderMain(); }, pa = () => { state.printNow = false; renderMain(); };
   host._offPrint?.(); window.addEventListener("beforeprint", pb); window.addEventListener("afterprint", pa);
   host._offPrint = () => { host._offEsc?.(); window.removeEventListener("beforeprint", pb); window.removeEventListener("afterprint", pa); };
-  // main's Graph tab, kept as a secondary card: every finding's chain in one network, built on first open
-  if (!noFindings) {
-    let all = null;
-    const t = el("button", { type: "button", class: "btn ghost", "aria-expanded": "false", onClick: () => {
-      if (!all) { const cxa = { ...cx, state: { sel: null }, select: (id) => { cxa.state.sel = id; all.refresh(); } }; all = networkCard(cxa, { graphOnly: true }); allHost.appendChild(all.node); all.show(); t.setAttribute("aria-expanded", "true"); t.firstChild.textContent = "Hide Graph"; return; }
-      const open = all.node.hidden; all.node.hidden = !open; t.setAttribute("aria-expanded", String(open)); t.firstChild.textContent = open ? "Hide Graph" : "Show All in One Graph"; if (open) all.show(); else all.hide();
-    } }, ["Show All in One Graph"]);
-    allHost.append(el("div", { class: "no-print", style: "margin-top:var(--s5)" }, t));
-  }
-  renderHead(); renderFilters(); renderMain(); renderChecks();
+  renderCards(); renderFilters(); renderMain();
   // a finding asked for as #/correlation/<id> (router args) or the older ?finding= form
   const want = routeId || new URLSearchParams(location.hash.split("?")[1] ?? "").get("finding");
   const w = want && byId.get(want);
-  if (w) requestAnimationFrame(() => { const r = mainHost.querySelector(`[data-fid="${CSS.escape(want)}"]`); if (r) { expand(w, r); landOn(r); } });
+  if (w) requestAnimationFrame(() => cx.showFinding(w.id));
 }

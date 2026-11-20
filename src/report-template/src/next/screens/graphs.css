@@ -28,3 +28,30 @@
 .fitem + .fitem { margin-top: 0; }
 .frow[aria-expanded="true"] { background: var(--fill-2); }
 .frow[aria-expanded="true"] .chev { transform: rotate(90deg); }
+
+/* Correlated Findings: stat cards, finding rows, the open panel (strip then steps) */
+.cor-cards { margin-bottom: var(--s2); }
+.cor-stat { text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background var(--t-fast) var(--ease); }
+.cor-stat:hover { background: var(--fill-2); }
+.cor-stat[aria-pressed="true"] { background: var(--tint-fill); }
+.cor-stat .l { display: flex; align-items: center; gap: var(--s2); }
+.frow.cor { grid-template-columns: 96px 78px minmax(0, 1fr) 160px 14px; }
+.frow.cor .fsev { display: flex; align-items: flex-start; min-height: 20px; }
+.frow.cor .ftitle { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.frow.cor .fsub { display: block; margin-top: 2px; color: var(--label-2); font-size: var(--fs-subhead); line-height: 18px; overflow-wrap: anywhere; }
+.frow.cor .fchain { white-space: normal; overflow-wrap: anywhere; }
+.frow.cor .fact { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .frow.cor { grid-template-columns: auto auto minmax(0, 1fr) 14px; grid-template-areas: "sev time . chev" "title title title title" "fact fact fact fact"; } .frow.cor > .fsev { grid-area: sev; } .frow.cor > .ftime { grid-area: time; } .frow.cor > .ftxt { grid-area: title; } .frow.cor > .fact { grid-area: fact; text-align: left; white-space: normal; } }
+.fpanel { padding: 0 var(--s4); }
+.fpanel-body { display: flex; flex-direction: column; gap: var(--s3); }
+.cor-meta { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: baseline; font-size: var(--fs-subhead); }
+.cor-field { color: var(--label-1); }
+.fstrip-box .sheet-h, .fpanel-body .sheet-h { margin: var(--s3) 0 var(--s2); }
+.fpanel .fstrip { height: auto; max-height: 560px; }
+.fpanel .steps { margin-top: var(--s2); }
+.fpanel-foot { margin-top: var(--s2); }
+.ev-tip.wide { max-width: min(96vw, 1200px); }
+.ev-tip.wide .tl b { white-space: nowrap; }
+.vw-back { align-self: flex-start; margin-bottom: var(--s2); }
+.kv.col { flex-direction: column; gap: 2px; align-items: flex-start; }
+.kv.col .v { text-align: left; color: var(--label-3); font-size: var(--fs-subhead); }
