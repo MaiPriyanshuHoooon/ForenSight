@@ -788,7 +788,7 @@ internal static class CorrelationTable
             new[] { "Sent to police, a parent or a platform as a report." },
             Note: "Links by the attachment's SHA-256 (the first attachment of a message with several). The recipient must differ from the person the flagged copy came from or went to. Needs a hash list from the operator.",
             Rate: _ => Severity.High,
-            Checked: (0, "flagged message attachments", "were sent on to someone else", null)),
+            Checked: (0, "flagged message attachments", "were forwarded to another contact", null)),
 
         AppFamily("COR-PH7-01", "Anonymity App Installed, Then Used", Triage.Hiding, Family.Anonymity, "anonymity",
             "Privacy use, such as a VPN or Tor for news or travel.",
