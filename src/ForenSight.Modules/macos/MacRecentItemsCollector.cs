@@ -110,7 +110,7 @@ internal static class MacRecentItemsCollector
                             ["source_file"] = file,
                             ["fidelity"] = "Path decoded from the entry's own Apple bookmark blob — exact. The " +
                                            "NSKeyedArchiver wrapper is not unpacked, so the per-entry access " +
-                                           "TIMESTAMP and the list's ordering are not recoverable here: this " +
+                                           "timestamp and the list's ordering are not recoverable here: this " +
                                            "records that the file was opened by this app, not when.",
                         }));
                 }
@@ -136,7 +136,7 @@ internal static class MacRecentItemsCollector
                             ["disk_image_backed"] = null,
                             ["backing_file"] = null,
                             ["source_file"] = file,
-                            ["fidelity"] = "REDUCED — no bookmark blob in this list decoded, so these values come " +
+                            ["fidelity"] = "Reduced: no bookmark blob in this list decoded, so these values come " +
                                            "from the archive's string table instead, with no per-entry association " +
                                            "(which value belongs to which recent item, or its timestamp, is not " +
                                            "resolvable at this fidelity).",
@@ -151,17 +151,12 @@ internal static class MacRecentItemsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {files.Count} shared-file-list file(s) read across every .sfl2/.sfl3/.sfl4 generation " +
-            $"(older generations are kept by macOS and hold entries the current list has dropped) — " +
-            $"{decoded} yielded exact target paths by decoding their embedded Apple bookmark blobs, " +
-            $"{fallback} fell back to filtered string-table recovery. Per-entry access timestamps require a " +
-            "full NSKeyedArchiver unpack and are not recovered.");
+            $"{Sub}: {files.Count} shared-file-list file(s) read across every .sfl2/.sfl3/.sfl4 generation (older generations hold entries the current list has dropped). " +
+$"{decoded} gave exact target paths from their embedded Apple bookmark data; {fallback} used filtered string-table recovery. " +
+"Per-entry access times are not recovered.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: 'com.apple.recentitems.plist' not attempted — verified not present at any single, " +
-            "documented location on a modern macOS host (see class doc). '.DS_Store' deferred entirely — " +
-            "Apple's buddy-allocator B-tree format is a bigger parser lift than this Live-tier pass " +
-            "justifies (ponytail, see class doc).");
+            $"{Sub}: 'com.apple.recentitems.plist' and '.DS_Store' are not read.");
 
         return facts;
     }

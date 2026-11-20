@@ -61,13 +61,13 @@ public static class SidecarStatus
         }
 
         if (missing.Count == 0)
-            return $"Reference data loaded from {baseDirectory} — all sets present.";
+            return $"Reference data loaded from {baseDirectory}. All sets present.";
 
         if (present.Count == 0)
-            return $"No reference data found in {baseDirectory}. This scan will run without " +
+            return $"No reference data found in {baseDirectory}. The scan runs without " +
                    $"{string.Join(", ", missing)}. Copy those folders next to the program to use them.";
 
-        return $"Reference data from {baseDirectory} — using {string.Join(", ", present)}. " +
-               $"MISSING: {string.Join(", ", missing)} — this scan will run without them.";
+        return $"Reference data from {baseDirectory}: using {string.Join(", ", present)}. " +
+               $"Missing: {string.Join(", ", missing)}. The scan runs without them.";
     }
 }

@@ -11,6 +11,10 @@ for (const group of thesaurus.groups ?? []) for (const term of group) GROUPS.set
  * empty-state suggestion chips are drawn from. */
 export const CONCEPTS = (thesaurus.groups ?? []).map((g) => g[0]);
 
+/** Display label for a suggestion chip; the term itself stays the match key. */
+const LABELS = { wifi: "Wi-Fi", usb: "USB", vpn: "VPN", logtampering: "Log Clearing", scheduledtask: "Scheduled Task", searchterm: "Search Term", powershell: "PowerShell", adult: "Adult Content" };
+export const conceptLabel = (c) => LABELS[c] ?? c.replace(/\b[a-z]/g, (m) => m.toUpperCase());
+
 /** The investigative-signal concepts, surfaced first in suggestions as "high-value". */
 export const HIGH_VALUE = new Set(["wallet", "password", "encryption", "remote", "vpn", "torrent", "deleted", "financial", "location", "usb", "cloud"]);
 

@@ -40,9 +40,7 @@ internal static class MacTccCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{Sub}: system TCC.db read attempted at privilege = " +
-            $"{(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} — a permission " +
-            "denial there is expected and handled cleanly (skip + disclose), not a crash.");
+            $"{Sub}: system TCC.db read at privilege {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}. A permission denial there is handled by skipping the database.");
         const string systemPath = "/Library/Application Support/com.apple.TCC/TCC.db";
         facts.AddRange(await ReadTccAsync(moduleId, scratchDir, systemPath, "system", context, ct));
 

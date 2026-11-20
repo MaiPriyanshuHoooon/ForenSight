@@ -53,8 +53,8 @@ public sealed class CorrelationVerdictFalsePositiveTests
         Assert.True(Has(VerdictAs(Me, decoy, userHit), "keyword"));
         var fp = new FootprintLog();
         var v = Assert.Single(RunAs(Me, fp, SelfProc(), decoy, userHit), f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
-        Assert.Contains("1 row(s) from ForenSight", v.Fields["not_examined"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 row(s) belonging to ForenSight's own run"));
+        Assert.Contains("artefact from the scan", v.Fields["not_examined"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("from the scan\u0027s own run") || e.Detail.Contains("artefact from the scan"));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class CorrelationVerdictFalsePositiveTests
     {
         var v = Verdict(Hit("Regex Hit", "/tmp/x/n.txt"), Hit("Regex Hit", "/Users/a/.claude/plugins/.trash/1/README.md"));
         Assert.False(Has(v, "keyword"));
-        Assert.Contains("2 content hit(s) outside user document folders not scored", v.Fields["not_examined"]);
+        Assert.Contains("2 content matches outside user document folders were not scored", v.Fields["not_examined"]);
     }
 
     [Theory]
@@ -118,7 +118,7 @@ public sealed class CorrelationVerdictFalsePositiveTests
     public void The_not_scored_disclosure_is_counted_per_reason()
     {
         var v = Verdict(Hit("Regex Hit", "/tmp/x/n.txt"), Hit("Regex Hit", "/Users/a/.claude/r.md"), Hit("Regex Hit", "/Users/a/Library/Application Support/A/n.txt"), Hit("Regex Hit", "/Users/a/Library/Caches/n.txt"));
-        Assert.Contains("4 content hit(s) outside user document folders not scored (app data: 2, system folder: 1, tool cache: 1).", v.Fields["not_examined"]);
+        Assert.Contains("4 content matches outside user document folders were not scored (app data: 2, system folder: 1, tool cache: 1).", v.Fields["not_examined"]);
     }
 
     [Fact]

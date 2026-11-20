@@ -80,7 +80,7 @@ public sealed class MobileRfuTests
         Assert.Contains("history_visits.title", line);
         Assert.Contains("(those fields are empty)", line);
         Assert.Contains("iPhone 15 Pro, iOS 26.3.1", line); // names the layout the parser was verified on
-        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("Schema not recognised", line);
         Assert.DoesNotContain("brand_new_column", line);
         Assert.Contains("Messages (sms.db): 2;", line); // the other databases are unaffected
     }
@@ -91,7 +91,7 @@ public sealed class MobileRfuTests
         var noTable = IosBackupFixture.SqliteBytes("CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);");
         var (facts, line) = ParseWith(("HomeDomain", "Library/CallHistoryDB/CallHistory.storedata", noTable),
             ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", System.Security.Cryptography.RandomNumberGenerator.GetBytes(4096)));
-        Assert.Contains("Call Log (CallHistory.storedata): SCHEMA NOT RECOGNISED — table(s) missing: ZCALLRECORD", line);
+        Assert.Contains("Call Log (CallHistory.storedata): Schema not recognised: table(s) missing: ZCALLRECORD", line);
         Assert.Contains("Contacts (AddressBook.sqlitedb): not an SQLite database (4,096 bytes)", line);
         Assert.DoesNotContain(facts, f => f.SubArtifact is "Call Log" or "Contacts");
         Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
@@ -234,8 +234,8 @@ public sealed class MobileRfuTests
             """);
         var (facts, line) = ParseWith(("HomeDomain", "Library/Safari/History.db", db));
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Browsing History");
-        Assert.Contains("Browsing History (Safari History.db): FAILED", line);
-        Assert.Contains("SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("Browsing History (Safari History.db): failed", line);
+        Assert.Contains("Schema not recognised", line);
         Assert.Contains("history_items.url", line);
         Assert.DoesNotContain("those fields are empty", line);
     }
@@ -260,7 +260,7 @@ public sealed class MobileRfuTests
         var (facts, line) = ParseWith(("HomeDomain", "Library/SMS/sms.db", db));
         var msg = Assert.Single(facts, f => f.SubArtifact == "Messages");
         Assert.Equal("hello", msg.Fields["body"]);
-        Assert.Contains("Messages (sms.db): 1 (SCHEMA NOT RECOGNISED", line);
+        Assert.Contains("Messages (sms.db): 1 (Schema not recognised", line);
         Assert.Contains("attachment.transfer_name", line);
     }
 
@@ -276,7 +276,7 @@ public sealed class MobileRfuTests
     public void A_valid_header_with_a_corrupt_body_is_a_failed_read_not_a_non_sqlite_file_and_loses_only_its_slot()
     {
         var (facts, line, _) = ParseAll(("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", CorruptBody()));
-        Assert.Contains("Contacts (AddressBook.sqlitedb): FAILED", line);
+        Assert.Contains("Contacts (AddressBook.sqlitedb): failed", line);
         Assert.DoesNotContain("not an SQLite database", line);
         Assert.Equal(2, facts.Count(f => f.SubArtifact == "Messages"));
     }
@@ -287,9 +287,9 @@ public sealed class MobileRfuTests
         var (_, _, inv) = ParseAll(("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", CorruptBody()),
             ("HomeDomain", "Library/Safari/History.db", IosBackupFixture.SqliteBytes("CREATE TABLE x (a);")));
         Assert.Equal("parsed — Messages (sms.db) (2 rows)", PhoneCoverage.Ios("com.apple.MobileSMS", inv));
-        Assert.Contains("FAILED", PhoneCoverage.Ios("com.apple.MobileAddressBook", inv));
+        Assert.Contains("failed", PhoneCoverage.Ios("com.apple.MobileAddressBook", inv));
         Assert.DoesNotContain("parsed —", PhoneCoverage.Ios("com.apple.MobileAddressBook", inv));
-        Assert.Contains("SCHEMA NOT RECOGNISED", PhoneCoverage.Ios("com.apple.mobilesafari", inv));
+        Assert.Contains("Schema not recognised", PhoneCoverage.Ios("com.apple.mobilesafari", inv));
     }
 
     [Fact]

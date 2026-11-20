@@ -50,8 +50,8 @@ export function sevPill(tierOrFact) {
   const tier = fact ? severityTier(fact) : tierOrFact;
   const cls = ["vw-sev", tier];
   let ico = null, text = LABEL[tier] ?? "Low";
-  if (fact?.Severity === "CriticalFde") { cls.push("fde"); ico = icon("lock", 12); text = "Critical · encryption"; }
-  else if (fact?.Severity === "CriticalIoc") { cls.push("ioc"); ico = icon("target", 12); text = "Critical · live indicator"; }
+  if (fact?.Severity === "CriticalFde") { cls.push("fde"); ico = icon("lock", 12); text = "Critical · Encryption"; }
+  else if (fact?.Severity === "CriticalIoc") { cls.push("ioc"); ico = icon("target", 12); text = "Critical · Live Indicator"; }
   return el("span", { class: cls.join(" ") }, [ico, text]);
 }
 /** Preview keys (Thumbnail*, snippetMatch*, matchRegion) are drawn as images/marks, never listed as fields or columns; exports keep them. */
@@ -105,9 +105,9 @@ export function btn(label, ico, onClick, cls = "") {
 export function vizTools({ zoomIn, zoomOut, reset, expandTarget }) {
   const mk = (ico, label, fn) => { const b = el("button", { type: "button", "aria-label": label, title: label }, [icon(ico)]); b.addEventListener("click", fn); return b; };
   const kids = [];
-  if (zoomIn) kids.push(mk("plus", "Zoom in", zoomIn));
-  if (zoomOut) kids.push(mk("minus", "Zoom out", zoomOut));
-  if (reset) kids.push(mk("reset", "Reset view", reset));
+  if (zoomIn) kids.push(mk("plus", "Zoom In", zoomIn));
+  if (zoomOut) kids.push(mk("minus", "Zoom Out", zoomOut));
+  if (reset) kids.push(mk("reset", "Reset View", reset));
   if (expandTarget) {
     let home = null, scrim = null;
     const esc = (e) => { if (e.key === "Escape") toggle(false); };
@@ -116,7 +116,7 @@ export function vizTools({ zoomIn, zoomOut, reset, expandTarget }) {
       expandTarget.classList.toggle("vw-expanded", on); // the card moves to body so no ancestor stacking context can put the scrim over it
       if (on) { home = document.createComment("viz"); expandTarget.replaceWith(home); scrim = el("div", { class: "vw-xscrim", onClick: () => toggle(false) }); document.body.append(scrim, expandTarget); document.addEventListener("keydown", esc); }
       else { scrim.remove(); home.replaceWith(expandTarget); home = scrim = null; document.removeEventListener("keydown", esc); }
-      b.replaceChildren(icon(on ? "close" : "expand")); b.setAttribute("aria-label", on ? "Close expanded view" : "Expand"); b.setAttribute("aria-pressed", String(on));
+      b.replaceChildren(icon(on ? "close" : "expand")); b.setAttribute("aria-label", on ? "Close Expanded View" : "Expand"); b.setAttribute("aria-pressed", String(on));
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     };
     const b = mk("expand", "Expand", () => toggle(!home));

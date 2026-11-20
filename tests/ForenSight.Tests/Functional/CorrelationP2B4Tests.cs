@@ -204,7 +204,7 @@ public sealed class CorrelationP2B4Tests
         var corr = Finding("analyzers.encryption", "Encrypted Container (corroborated by the container tool's own history)", Severity.High, ("path", Vault));
         var f = One(new[] { Bam(Sid, T(0), Vc), Hist(), corr }, "COR-ENCHIDE-01");
         Assert.Equal(Severity.High, f.Severity);
-        Assert.Contains("Container corroborated as encrypted", StepNames(f));
+        Assert.Contains("Container confirmed encrypted", StepNames(f));
     }
 
     [Fact]
@@ -409,7 +409,7 @@ public sealed class CorrelationP2B4Tests
         var facts = new[] { Dl(Dest, 0), Bam(Sid, T(5), Dest), mft };
         var all = Run(facts);
         Assert.Empty(Findings(all, "COR-DLDEL-01"));
-        Assert.Contains("a deletion that bypassed the Recycle Bin, and a download that never ran and carries no flag, are not evaluated", Rule(all, "COR-DLDEL-01").GetProperty("status").GetString());
+        Assert.Contains("A deletion that bypassed the Recycle Bin, and a download that never ran and has no flag, are not checked", Rule(all, "COR-DLDEL-01").GetProperty("status").GetString());
     }
 
     [Fact]
@@ -418,7 +418,7 @@ public sealed class CorrelationP2B4Tests
         var usn = Mod("windows.artifacts.lab", "NTFS $UsnJrnl", ("path", Dest), ("file_name", "tool.exe"), ("change_types", "FileDelete"), ("first_change_utc", T(21)), ("mft_entry_number", "42"), ("mft_sequence_number", "3"));
         var f = One(new[] { Dl(Dest, 0), Bam(Sid, T(5), Dest), Bin(Dest, 20), usn }, "COR-DLDEL-01");
         Assert.Equal(Severity.Medium, f.Severity);
-        Assert.Contains("Deletion corroborated", StepNames(f));
+        Assert.Contains("Deletion confirmed elsewhere", StepNames(f));
     }
 
     [Fact]
@@ -605,7 +605,7 @@ public sealed class CorrelationP2B4Tests
         Assert.Equal("2 of 3 steps (1 optional)", f.Fields["completeness"]);
         Assert.Equal(new[] { "value" }, Links(f));
         Assert.Equal("Account inside session", Steps(f)[1].GetProperty("join_key").GetString());
-        Assert.Contains("Program ran during the session", StepNames(f));
+        Assert.Contains("Program ran in session", StepNames(f));
         Assert.DoesNotContain("first run", f.Fields["evidence"], StringComparison.OrdinalIgnoreCase);
     }
 
@@ -613,7 +613,7 @@ public sealed class CorrelationP2B4Tests
     public void Remoterun_a_session_end_past_the_latest_dated_record_is_clamped_and_says_so()
     {
         var f = One(Remote(), "COR-REMOTERUN-01");
-        Assert.Contains("session end clamped to the latest dated record on this machine", f.Fields["evidence"]);
+        Assert.Contains("session end set to the latest dated artefact on this machine", f.Fields["evidence"]);
     }
 
     [Fact]
@@ -796,7 +796,7 @@ public sealed class CorrelationP2B4Tests
         var all = Run(new[] { Hist() });
         var unl = Findings(all).Single(f => f.Fields["rule_id"] == "COR-UNLINKED-01");
         var names = Steps(unl).Select(x => x.GetProperty("step").GetString()).ToList();
-        Assert.Equal(new[] { "Container tool's own history lists an encrypted volume" }, names);
+        Assert.Equal(new[] { "Container program history lists an encrypted volume" }, names);
     }
 
     // ---- N4: engine plumbing --------------------------------------------------------------------------
@@ -805,7 +805,7 @@ public sealed class CorrelationP2B4Tests
     public void Note_of_a_playbook_is_appended_to_its_status_only()
     {
         var all = Run(new[] { Dl(Dest, 0), Bin(Dest, 20) });
-        Assert.Contains("a deletion that bypassed the Recycle Bin, and a download that never ran and carries no flag, are not evaluated", Rule(all, "COR-DLDEL-01").GetProperty("status").GetString());
+        Assert.Contains("A deletion that bypassed the Recycle Bin, and a download that never ran and has no flag, are not checked", Rule(all, "COR-DLDEL-01").GetProperty("status").GetString());
         foreach (var id in B4Rules.Where(r => r != "COR-DLDEL-01")) Assert.DoesNotContain("Recycle Bin", Rule(all, id).GetProperty("status").GetString());
     }
 
@@ -827,9 +827,9 @@ public sealed class CorrelationP2B4Tests
                 if (pb.Steps[s].AllowUndated && CorrelationTable.LinkOfStep(pb.Steps[s]) is LinkType.Value) open.Add($"{pb.Id}/{pb.Steps[s].Name}");
         Assert.Equal(new[]
         {
-            "COR-BROWSERWIPE-01/Deleted history recovered from the same profile", "COR-COVER-01/Wiper configured", "COR-ENCHIDE-01/Container in the tool's own history",
-            "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-PH31-01/Account on this phone registered to that person's number", "COR-ROOTCRON-01/Jumped to root, the account the entry runs as", "COR-USBOUT-01/A file of the same name and size in a user folder",
-            "COR-WALLET-01/Address on a watchlist", "COR-WALLET-01/Program ran",
+            "COR-BROWSERWIPE-01/Deleted history recovered", "COR-COVER-01/Wiper settings found", "COR-ENCHIDE-01/Container in program history",
+            "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-PH31-01/Account registered to that number", "COR-ROOTCRON-01/Entry's account switched to root", "COR-USBOUT-01/Same-name file in user folder",
+            "COR-WALLET-01/Address on watchlist", "COR-WALLET-01/Program ran",
         }, open.OrderBy(x => x));   // B5 adds the name-and-size step; W2 adds the browser-profile, Gatekeeper and wallet steps
     }
 

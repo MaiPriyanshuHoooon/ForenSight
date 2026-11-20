@@ -1,8 +1,8 @@
-// The Triage Verdict hero (gateway triage-verdict.md section 6): gauge + five lens bars, the reasons, what to do now, and what was not examined.
-// Mounted only at the top of the Dashboard on computer scans. The fact is read as transport: it is not a correlation finding.
+// The Triage Assessment hero: gauge + five assessment-area bars, the reasons, what to do now, and what was not examined.
+// Mounted only at the top of the Dashboard on computer scans. The artefact is read as transport: it is not a correlated finding.
 import { parseJ, num } from "./insight-kit.js";
 
-const WORDS = { SEIZE: "SEIZE", REVIEW: "REVIEW ON SCENE", LOW: "LOW PRIORITY", UNKNOWN: "Unrecognised verdict" };
+const WORDS = { SEIZE: "SEIZE", REVIEW: "REVIEW ON SCENE", LOW: "LOW PRIORITY", UNKNOWN: "Unrecognised assessment" };
 
 export function parseVerdict(fact) {
   const F = fact.Fields ?? {};

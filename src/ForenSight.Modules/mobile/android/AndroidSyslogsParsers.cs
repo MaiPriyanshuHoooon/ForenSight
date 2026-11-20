@@ -19,7 +19,7 @@ internal static partial class AndroidSyslogsParsers
     /// <summary>The phone's clock: a named zone (persist.sys.timezone), else a fixed offset seen in a tombstone or ANR header, else unknown (times then stay local and are never called UTC).</summary>
     internal sealed record Clock(TimeZoneInfo? Zone, TimeSpan? Fixed, string Describe)
     {
-        public static readonly Clock Unknown = new(null, null, "unknown (the bugreport carries no zone): local phone times are reported as *_local and are NOT UTC, so they are not ordered against other evidence");
+        public static readonly Clock Unknown = new(null, null, "unknown (the bugreport carries no zone): local phone times are reported as *_local and are not UTC, so they are not ordered against other evidence");
         public bool Known => Zone is not null || Fixed is not null;
 
         /// <summary>The zone is resolved by the shared <see cref="AdbSystemCollectors.FindZone"/>; when this computer cannot resolve it (no ICU, e.g. Windows in invariant mode), the phone's own offset

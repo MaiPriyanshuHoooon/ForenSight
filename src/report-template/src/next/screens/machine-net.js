@@ -16,17 +16,17 @@ export function networkMap(E, flagOf, open) {
   const worst = (fs) => fs.map(flagOf).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0] ?? null;
   const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["PIDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Flag", worst(fs)?.text]];
   const st = { state: "all", flagged: false, q: "" };
-  const host = el("div", { class: "gv-host", role: "img", "aria-label": "Programs and the addresses they connect to. The tables below list the same connections." });
+  const host = el("div", { class: "gv-host", role: "img", "aria-label": "Programs and the addresses they connect to." });
   const count = el("span", { class: "ev-note c-3 t-subhead num", "aria-live": "polite" });
   const card = vizCard({
-    title: "Network map", sub: "Programs on the left, the addresses they talk to on the right. Blue dashes flow from the program to the remote end; a still dashed line means listening; edges in a severity colour are flagged. Drag a node and it stays; hover or click for details.",
+    title: "Network Map", sub: "Programs on the left, remote addresses on the right. A still dashed line means listening. Edges in a severity colour are flagged. Drag a node to move it; Reset Layout releases it. Ctrl or Cmd with the wheel zooms.",
     ctrl: [seg([{ key: "all", label: "All" }, { key: "conn", label: "Connected" }, { key: "listen", label: "Listening" }], "all", (k) => { st.state = k; build(); }, "Connection state").node,
-      chip("Flagged only", false, (on) => { st.flagged = on; build(); }),
-      el("input", { type: "search", class: "ev-select", placeholder: "Find a program or address", "aria-label": "Find a program or address", style: "margin-left:auto;width:240px", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(); } }), count],
-    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Re-layout", onClick: () => relayout() }, "Re-layout")],
+      chip("Flagged Only", false, (on) => { st.flagged = on; build(); }),
+      el("input", { type: "search", class: "ev-select", placeholder: "Search programs and addresses", "aria-label": "Search programs and addresses", style: "margin-left:auto;width:240px", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(); } }), count],
+    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Reset Layout", onClick: () => relayout() }, "Reset Layout")],
     onZoom: (f) => G?.zoom(G.zoom() * f, 250), onReset: () => fit(), onExpand: () => setTimeout(() => { size(); build(); }, 120),
   });
-  const empty = el("div", { class: "gv-empty", hidden: "" }, "No connection matches these filters.");
+  const empty = el("div", { class: "gv-empty", hidden: "" }, "No connections match these filters.");
   card.body.append(host, empty);
   card.body.style.overflow = "hidden";
   card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t}`]))]));

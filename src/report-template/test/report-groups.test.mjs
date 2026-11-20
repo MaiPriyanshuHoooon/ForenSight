@@ -11,7 +11,7 @@ const { parseFinding } = await import("../src/modules/correlation.js");
 const groups = (await import("../src/modules/report-groups.json", { with: { type: "json" } })).default;
 
 test("iPhone and Android sub-artifacts map to the agreed parents; sysdiagnose and unknown names stay with the collector", () => {
-  const want = { Device: "OS Artifacts", "Installed Applications": "OS Artifacts", "Crash Logs": "OS Artifacts", "Browsing History": "Browser Data", Messages: "Messages & Calls", "Call Log": "Messages & Calls",
+  const want = { Device: "OS Artefacts", "Installed Applications": "OS Artefacts", "Crash Logs": "OS Artefacts", "Browsing History": "Browser Data", Messages: "Messages & Calls", "Call Log": "Messages & Calls",
     "WhatsApp Messages": "WhatsApp", "WhatsApp Calls": "WhatsApp", "WhatsApp Group Events": "WhatsApp", "WhatsApp Group Summary": "WhatsApp", Photos: "Photos", Notes: "Notes" };
   for (const [sub, name] of Object.entries(want)) assert.equal(groups.parents[reportModuleOf("mobile.ios", sub)], name, sub);
   assert.equal(groups.parents[reportModuleOf("mobile.android", "Messages")], "Messages & Calls");
@@ -29,7 +29,7 @@ test("regroupShell files stats, truncations and the module list under the parent
   };
   const shell = { ScanMetadata: meta, Truncations: [{ ModuleId: "mobile.ios", SubArtifact: "Messages" }] };
   regroupShell(shell);
-  assert.deepEqual(meta.ModulesRun.map((m) => m.DisplayName), ["iPhone", "OS Artifacts", "Messages & Calls", "WhatsApp", "Sysdiagnose"]);
+  assert.deepEqual(meta.ModulesRun.map((m) => m.DisplayName), ["iPhone", "OS Artefacts", "Messages & Calls", "WhatsApp", "Sysdiagnose"]);
   assert.deepEqual(meta.SubArtifactStats.map((s) => s.ModuleId), ["mobile.ios/os", "mobile.ios/whatsapp", "mobile.ios/comms", "mobile.ios", "mobile.ios.sysdiagnose"]);
   assert.equal(shell.Truncations[0].ModuleId, "mobile.ios/comms");
   assert.equal(meta.ModulesRunCollectors.length, 2);

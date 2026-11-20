@@ -1,1021 +1,1058 @@
 {
   "APFS Recovery Volume": {
-    "summary": "A summary of the Mac's main storage volume, describing how much of it can be examined for deleted files.",
+    "summary": "A summary of the Mac's main storage volume and how much of it could be examined for deleted files.",
     "shows": [
-      "The volume name and how many files and folders it holds",
-      "Notes where part of the volume could not be read, such as encryption"
+      "Volume name",
+      "File and folder counts",
+      "Parts of the volume that could not be read, such as encrypted areas"
     ],
-    "matters": "Tells the investigator how far deleted-file recovery on this Mac can reach, and where its limits are."
+    "matters": "Establishes how far deleted-file recovery on this Mac reaches and where its limits are."
   },
   "APFS Snapshot (Deleted)": {
     "summary": "Files found in a saved point-in-time copy of the Mac's disk that no longer exist on the live system.",
     "shows": [
-      "The file's original location and name",
-      "Which saved snapshot it was found in",
-      "Its size and dates where available"
+      "Original file name and location",
+      "Snapshot the file was found in",
+      "File size and dates, where available"
     ],
-    "matters": "Can reveal files that were deleted after the snapshot was taken, including ones a user may have tried to remove."
+    "matters": "Shows files that were present at the time of a snapshot and are absent from the live disk."
   },
   "App Intents": {
-    "summary": "Messages the person sent, calls they placed and media or alarm actions they took on this Mac, as the system's intents service recorded them. Incoming messages and calls are not listed.",
+    "summary": "Messages sent, calls placed and media or alarm actions taken on this Mac, as recorded by the system's intents service. Incoming messages and calls are not listed.",
     "shows": [
-      "The app used (for example WhatsApp or Messages) and the kind of action",
-      "When a burst of the same action started and ended, and how many donations it holds",
-      "Every individual time, kept in the row; it does not hold message text or the other person"
+      "App and kind of action",
+      "Start and end of each burst of the same action, with its donation count",
+      "Every individual time; message text and the other party are not held"
     ],
-    "matters": "Shows when the person was communicating on this Mac, even when the app's own store is gone. Macs keep only about four weeks."
+    "matters": "Shows when messaging and calling actions took place on this Mac, even when the app's own store is gone. The Mac keeps about four weeks."
   },
   "App Usage": {
-    "summary": "Sittings: stretches when one application was in front. On a Mac, records of the same app less than five minutes apart, with the screen on throughout, are merged into one sitting (a phone lists its own sessions).",
+    "summary": "Periods when one application was in the foreground. On a Mac, records of the same app less than five minutes apart with the screen on are merged into one sitting.",
     "shows": [
-      "The application name, its identifier and its category",
-      "When the sitting started and ended, and the time actually in front (not the span)",
-      "How many focus records it merged, with every one kept in the raw record list",
-      "Whether it ran past local midnight, and how many seconds fell between 00:00 and 05:00"
+      "Application name, identifier and category",
+      "Sitting start and end, and time actually in the foreground",
+      "Number of focus records merged, each kept in the raw record list",
+      "Use past local midnight, and seconds between 00:00 and 05:00"
     ],
-    "matters": "Shows what the user was working in and when, including late-night use. Runs under 10 seconds are not listed but still count in totals and sit on the day row. macOS keeps about four weeks, so an earlier gap is not proof the Mac was unused."
+    "matters": "Shows which applications were in use and when, including late-night use. Runs under 10 seconds are not listed but count in totals. macOS keeps about four weeks, so an earlier gap does not show the Mac was unused."
   },
   "App Usage Day": {
-    "summary": "One row per local day: the seconds each app was in front, hour by hour, plus the day's first and last use.",
+    "summary": "One row per local day showing seconds of foreground use per app, hour by hour.",
     "shows": [
-      "Seconds per app for each of the 24 hours of the day",
-      "First and last use that day, and whether use ran past midnight",
-      "The number of screen sessions, and every brief activation (under 10 seconds) kept verbatim"
+      "Seconds per app for each hour of the day",
+      "First and last use of the day, and use past midnight",
+      "Screen session count and every activation under 10 seconds"
     ],
-    "matters": "Gives the day-by-day shape of use and keeps the very short activations that are not listed as sittings, so no raw record is lost."
+    "matters": "Gives the day-by-day pattern of use and keeps brief activations that are not listed as sittings."
   },
   "Archive Encryption": {
-    "summary": "Compressed archive files (such as ZIP) checked for whether they are password-protected.",
+    "summary": "Compressed archive files, such as ZIP, checked for password protection.",
     "shows": [
-      "The archive's location",
+      "Archive location",
       "Whether it is marked as encrypted"
     ],
-    "matters": "Password-protected archives may hold material the owner wanted to keep hidden and may need a password to open."
+    "matters": "Identifies archives that need a password to open."
   },
   "Audit Log (auditd)": {
-    "summary": "The Linux security audit log, which records logins, privileged actions and selected commands in detail.",
+    "summary": "The Linux security audit log, which records logins, privileged actions and selected commands.",
     "shows": [
-      "Who acted and from which session",
-      "What command or action ran",
-      "Whether it succeeded, and when"
+      "Account and session",
+      "Command or action run",
+      "Outcome and time"
     ],
-    "matters": "Gives a detailed trail of security-relevant actions, useful for reconstructing what a user or intruder did."
+    "matters": "Records security-relevant actions on the machine with the account that performed each."
   },
   "Auth / Logons (wtmpdb/lastlog2)": {
-    "summary": "The newer-style Linux login records, listing sessions that started and ended on this machine.",
+    "summary": "Login records kept by newer Linux systems, listing sessions that started and ended.",
     "shows": [
-      "The account that logged in",
-      "Where the login came from",
+      "Account that logged in",
+      "Source of the login",
       "Login and logout times"
     ],
-    "matters": "Shows who used the machine and when, including remote logins."
+    "matters": "Establishes which accounts logged in, from where and when, including remote logins."
   },
   "Auth/Sudo Log": {
     "summary": "The Linux log of sign-ins and of commands run with administrator rights (sudo).",
     "shows": [
-      "The account that signed in or elevated",
-      "The command run with administrator rights",
-      "When it happened and whether it succeeded"
+      "Account that signed in or elevated",
+      "Command run with administrator rights",
+      "Time and outcome"
     ],
-    "matters": "Administrator commands often show exactly what someone changed or installed on the machine."
+    "matters": "Records the commands run with administrator rights and the account that ran each."
   },
   "BitLocker Recovery Key": {
     "summary": "Recovery keys for Windows BitLocker disk encryption, read from the running system.",
     "shows": [
-      "The encrypted drive",
-      "The recovery key or protector details"
+      "Encrypted drive",
+      "Recovery key or protector details"
     ],
-    "matters": "Without the key, an encrypted drive may be unreadable once the machine is switched off."
+    "matters": "Provides the key needed to read a BitLocker drive once the machine is switched off."
   },
   "Browser Wallet Extensions": {
     "summary": "Cryptocurrency wallet add-ons installed in web browsers, such as MetaMask.",
     "shows": [
-      "The browser and profile",
-      "The wallet extension name",
+      "Browser and profile",
+      "Wallet extension name",
       "Where its data is stored"
     ],
-    "matters": "Suggests the user may hold or move cryptocurrency through the browser."
+    "matters": "Shows that a browser wallet is installed and where its data is held."
   },
   "Btrfs Backup Roots / Orphaned Leaves (Deleted)": {
     "summary": "Traces of deleted files recovered from older internal copies kept by the Linux Btrfs file system.",
     "shows": [
-      "The recovered file name and location",
-      "Which older copy it was found in"
+      "Recovered file name and location",
+      "Older copy it was found in"
     ],
-    "matters": "Can show files that existed on the disk before being deleted."
+    "matters": "Shows files that existed on the disk before they were deleted."
   },
   "C2 Endpoint Match": {
-    "summary": "A live network connection to an address on a supplied list of known attacker control servers.",
+    "summary": "A live network connection to an address on a supplied list of known command-and-control servers.",
     "shows": [
-      "The remote address and port",
-      "The local program that owns the connection",
-      "Which list entry matched"
+      "Remote address and port",
+      "Local program that owns the connection",
+      "List entry that matched",
+      "Whether the connection was established"
     ],
-    "matters": "Suggests the machine may be under remote control by an attacker right now."
+    "matters": "Records a connection from this machine to an address on the supplied list at scan time. An established connection is rated Critical; any other match is rated High."
   },
   "Carved File Naming": {
-    "summary": "Recovered file fragments matched back to their original file names using deleted-file records.",
+    "summary": "Recovered file fragments matched back to original file names using deleted-file records.",
     "shows": [
-      "The recovered item and where it sat on the disk",
-      "The original file name and folder, where it could be matched",
-      "Why a name could not be given, where it could not"
+      "Recovered item and its position on the disk",
+      "Original file name and folder, where matched",
+      "Reason no name could be given, where unmatched"
     ],
-    "matters": "A recovered picture or document is far more useful when you know what it was called and where it lived."
+    "matters": "Gives a recovered file its original name and folder where the deleted-file records allow."
   },
   "Deleted History (Recovered)": {
-    "summary": "Browser history entries that were deleted but recovered from leftover space inside the browser's database.",
+    "summary": "Browser history entries recovered from leftover space inside the browser's database.",
     "shows": [
-      "The web address and page title",
-      "The visit time, where recoverable",
-      "The browser and profile"
+      "Web address and page title",
+      "Visit time, where recoverable",
+      "Browser and profile"
     ],
-    "matters": "May reveal browsing the user tried to erase."
+    "matters": "Recovers browsing history entries that are no longer in the live history."
   },
   "Docker Container Log": {
     "summary": "Selected lines from the output logs of Docker containers (isolated software environments) on this machine.",
     "shows": [
-      "The container",
-      "The log line and when it was written"
+      "Container",
+      "Log line and time written"
     ],
-    "matters": "Can show what a container was doing, including activity by software an intruder deployed."
+    "matters": "Shows what a container was doing, as recorded in its own log."
   },
   "Docker Registry Credentials": {
-    "summary": "Saved sign-in details for online container image stores used by Docker.",
+    "summary": "Online container image registries that Docker is configured to sign in to.",
     "shows": [
-      "The registry address",
-      "The account the credentials belong to"
+      "Registry address",
+      "Source configuration file"
     ],
-    "matters": "Points to external accounts and services this machine was used to access."
+    "matters": "Identifies external registry accounts configured on this machine; credentials are not collected."
   },
   "Duplicate MAC Address": {
-    "summary": "One network device that appears to answer for several different network addresses.",
+    "summary": "One network device that answers for several different network addresses.",
     "shows": [
-      "The hardware address and manufacturer",
-      "The network addresses it claims"
+      "Hardware address and manufacturer",
+      "Network addresses it claims"
     ],
-    "matters": "This pattern can indicate network traffic interception, but routers and similar equipment also produce it."
+    "matters": "Records a hardware address seen with more than one network address; routers and similar equipment produce the same pattern."
   },
   "EFS Encrypted File": {
-    "summary": "Files encrypted with Windows' built-in per-file encryption.",
+    "summary": "Files encrypted with the per-file encryption built into Windows (EFS).",
     "shows": [
-      "The file's location",
-      "That Windows marks it as encrypted"
+      "File location",
+      "Windows encryption marker"
     ],
-    "matters": "These files may be unreadable once the user is logged out or the machine is off."
+    "matters": "Identifies files that can only be read with the owning account's keys."
   },
   "Last Login (lastlog)": {
     "summary": "The Linux record of each account's most recent login.",
     "shows": [
-      "The account",
-      "When it last logged in and from where"
+      "Account",
+      "Last login time and source"
     ],
-    "matters": "Quickly shows which accounts have been used recently."
+    "matters": "Shows which accounts logged in most recently."
   },
   "Mapped Network Drives": {
     "summary": "Network shares currently connected to the Mac.",
     "shows": [
-      "The share's network location",
+      "Network location of the share",
       "Where it appears on the Mac"
     ],
-    "matters": "Points to other machines or servers where relevant data may be stored."
+    "matters": "Identifies other machines or servers where related data can be held."
   },
   "Package History (dnf/yum)": {
     "summary": "The history of software installed, updated or removed on Red Hat-style Linux systems.",
     "shows": [
-      "The software package",
-      "Whether it was installed, updated or removed",
-      "When, and the command used"
+      "Software package",
+      "Install, update or removal",
+      "Time and command used"
     ],
-    "matters": "Shows what software was added to the machine and when, including tools an intruder may have brought in."
+    "matters": "Establishes what software was added or removed and when."
   },
   "Package History (dpkg/apt)": {
     "summary": "The history of software installed, updated or removed on Debian and Ubuntu Linux systems.",
     "shows": [
-      "The software package",
-      "Whether it was installed, updated or removed",
-      "When it happened"
+      "Software package",
+      "Install, update or removal",
+      "Time of the action"
     ],
-    "matters": "Shows what software was added to the machine and when, including tools an intruder may have brought in."
+    "matters": "Establishes what software was added or removed and when."
   },
   "Package History RPMDB": {
-    "summary": "The Linux software database listing installed packages and when each was installed.",
+    "summary": "The Linux software database listing installed packages and their install times.",
     "shows": [
-      "The software package and version",
-      "When it was installed"
+      "Software package and version",
+      "Install time"
     ],
-    "matters": "Helps date when software arrived on the machine."
+    "matters": "Dates when each package was installed."
   },
   "Page & Hibernation Files": {
-    "summary": "Windows files that hold copies of memory written to disk, either for overflow or when the machine sleeps.",
+    "summary": "Windows files that hold copies of memory written to disk, for overflow or when the machine sleeps.",
     "shows": [
       "Which of these files exist",
-      "Their size and dates"
+      "Size and dates"
     ],
-    "matters": "These files can contain fragments of what was in memory, such as passwords, chats or open documents."
+    "matters": "These files can contain fragments of memory, such as passwords, chats and open documents."
   },
   "Page & Hibernation Files — Export": {
-    "summary": "Copies of the Windows memory overflow and sleep files exported for later analysis, when requested.",
+    "summary": "Copies of the Windows memory overflow and sleep files, exported for later analysis when requested.",
     "shows": [
-      "Which file was exported and where the copy was saved",
-      "Its fingerprint (hash) for integrity",
-      "Why a file was skipped, if it was"
+      "File exported and where the copy was saved",
+      "Hash value for integrity",
+      "Reason a file was skipped, where it was"
     ],
-    "matters": "Preserves a copy of memory-related data that can be examined later in the lab."
+    "matters": "Preserves memory-related data for later examination in the lab."
   },
   "Persistence (rc.local)": {
-    "summary": "A Linux startup script that runs commands automatically every time the machine boots.",
+    "summary": "A Linux startup script that runs commands at every boot.",
     "shows": [
-      "The commands in the startup script",
-      "Where the script lives"
+      "Commands in the script",
+      "Script location"
     ],
-    "matters": "Attackers use startup scripts to keep their software running after a reboot."
+    "matters": "Lists the commands that run automatically at start-up."
   },
   "Podman Container Changes": {
-    "summary": "Files created or changed inside Podman containers (isolated software environments) after they started.",
+    "summary": "Files created or changed inside Podman containers after they started.",
     "shows": [
-      "The container and file location",
-      "File size, dates and fingerprint (hash)"
+      "Container and file location",
+      "File size",
+      "Modified time"
     ],
-    "matters": "Shows what was added or altered inside a container, separate from what came with it."
+    "matters": "Separates what was added or altered inside a container from what shipped with it."
   },
   "Podman Container Log": {
     "summary": "Selected lines from the output logs of Podman containers on this machine.",
     "shows": [
-      "The container",
-      "The log line and when it was written"
+      "Container",
+      "Log line and time written"
     ],
-    "matters": "Can show what a container was doing, including activity by software an intruder deployed."
+    "matters": "Shows what a container was doing, as recorded in its own log."
   },
   "Podman Deleted File (Whiteout)": {
-    "summary": "Files that were deleted from inside a Podman container.",
+    "summary": "Files deleted from inside a Podman container.",
     "shows": [
-      "The container",
-      "The location of the deleted file"
+      "Container",
+      "Location of the deleted file"
     ],
-    "matters": "Shows what was removed inside a container, which may indicate cleanup of activity."
+    "matters": "Records which files were removed inside a container."
   },
   "Podman Image Baseline": {
     "summary": "The files that came with a Podman container's original software image.",
     "shows": [
-      "The image and file location",
-      "File size and fingerprint (hash)"
+      "Image and file location",
+      "File size",
+      "Modified time"
     ],
-    "matters": "Provides the starting point to compare against, so changes made later stand out."
+    "matters": "Provides the starting state against which later changes are compared."
   },
   "Podman Upper Layer": {
     "summary": "A list of files written inside Podman containers since they were created.",
     "shows": [
-      "The container",
-      "The file location, size and dates"
+      "Container",
+      "File location, size and dates"
     ],
-    "matters": "Highlights what was placed or changed inside a container."
+    "matters": "Lists what was placed or changed inside a container."
   },
   "Podman Volume Content": {
-    "summary": "Files stored in Podman's persistent storage areas, which survive when containers are removed.",
+    "summary": "Files in Podman's persistent storage areas, which remain when containers are removed.",
     "shows": [
-      "The storage area and file location",
-      "File size, dates and fingerprint (hash)"
+      "Storage area and file location",
+      "File size",
+      "Modified time"
     ],
-    "matters": "Data kept here can outlive the container itself and may hold relevant files."
+    "matters": "Data held here can outlive the container that used it."
   },
   "Privacy Grant Risk": {
-    "summary": "Mac applications that were given powerful permissions, such as full disk access or screen recording.",
+    "summary": "Mac applications granted powerful permissions, such as full disk access or screen recording.",
     "shows": [
-      "The application",
-      "The permission granted",
-      "Why that permission is significant"
+      "Application",
+      "Permission granted",
+      "Reason the permission is significant"
     ],
-    "matters": "Powerful permissions let an application read private data or watch the user; unexpected ones deserve a closer look."
+    "matters": "Lists applications that can read private data or record the screen."
   },
   "Privacy Grants (TCC)": {
-    "summary": "The Mac's record of which applications were allowed to use the camera, microphone, files and other protected features.",
+    "summary": "The Mac's record of which applications are permitted to use the camera, microphone, files and other protected features.",
     "shows": [
-      "The application",
-      "The permission, and whether it was allowed or denied",
-      "When it was last changed"
+      "Application",
+      "Permission, and whether allowed or denied",
+      "Time of last change"
     ],
-    "matters": "Shows which software could see, hear or read private data on this Mac."
+    "matters": "Shows which software was permitted to access private data on this Mac."
   },
   "QuickLook Thumbnail Cache": {
-    "summary": "Small preview images the Mac made of files a user viewed in Finder.",
+    "summary": "Small preview images the Mac made of files viewed in Finder.",
     "shows": [
-      "The original file location",
-      "When the preview was made"
+      "Original file location",
+      "Last-viewed time",
+      "Whether the original file still exists"
     ],
-    "matters": "Previews can survive after the original file is deleted, suggesting the file once existed."
+    "matters": "A preview can remain after the original file is deleted, showing that the file existed."
   },
   "Recent Items (MRU)": {
     "summary": "The Mac's lists of recently opened files, folders, applications and servers.",
     "shows": [
-      "The item name and location",
-      "The application that opened it"
+      "Item name and location",
+      "Application that opened it"
     ],
-    "matters": "Shows what the user was recently working with."
+    "matters": "Shows which items were opened recently."
   },
   "Running Encryptor Process": {
-    "summary": "An encryption program running on the machine right now.",
+    "summary": "An encryption program running on the machine at scan time.",
     "shows": [
-      "The program name and identifier",
+      "Program name and identifier",
       "Where it runs from"
     ],
-    "matters": "Encrypted data may become unreadable if the machine is switched off, so this can affect what to do on scene."
+    "matters": "Establishes that encryption software was active, which affects how the machine is handled on scene."
   },
   "Spotlight Store": {
     "summary": "The Mac's search index, which records information about files on the computer.",
     "shows": [
-      "The file name and location",
-      "When it was created, changed or last opened",
-      "Who owns the file"
+      "File name and location",
+      "Created, changed and last-opened times",
+      "File owner"
     ],
-    "matters": "Can show files and activity the user was involved with, sometimes including files since deleted."
+    "matters": "Lists files and activity on the Mac, including some files since deleted."
   },
   "System Journal (journald)": {
-    "summary": "The main Linux system log, filtered to entries that relate to user and security activity.",
+    "summary": "The main Linux system log, limited to entries about user and security activity.",
     "shows": [
-      "The program that wrote the entry",
-      "The message and when it was written"
+      "Program that wrote the entry",
+      "Message and time written"
     ],
-    "matters": "Helps reconstruct events on the machine, such as logins, service changes and errors."
+    "matters": "Reconstructs events such as logins, service changes and errors."
   },
   "System Log (syslog/messages)": {
-    "summary": "Traditional Linux text logs, filtered to entries relevant to user and security activity.",
+    "summary": "Traditional Linux text logs, limited to entries about user and security activity.",
     "shows": [
-      "The program that wrote the entry",
-      "The message and when it was written"
+      "Program that wrote the entry",
+      "Message and time written"
     ],
-    "matters": "Helps reconstruct events on the machine, especially on older systems."
+    "matters": "Reconstructs events on the machine, especially on older systems."
   },
   "Unusual-Hours Activity": {
-    "summary": "Activity recorded at times of day that are unusual for this particular machine.",
+    "summary": "Application use at hours that fall outside this machine's usual quiet-hours baseline.",
     "shows": [
-      "What happened and when",
-      "How unusual that time is for this machine"
+      "Application and local hour of day",
+      "Session count and total time",
+      "Quiet hours for this machine"
     ],
-    "matters": "Activity outside normal hours may suggest a different person or an intrusion, though there can be ordinary explanations."
+    "matters": "Shows application use outside the hours this machine is normally in use."
   },
   "Volume Shadow Copies": {
-    "summary": "Windows' saved point-in-time copies of the disk.",
+    "summary": "Saved point-in-time copies of the disk kept by Windows.",
     "shows": [
-      "Each saved copy and when it was made",
-      "Which drive it belongs to"
+      "Each copy and its creation time",
+      "Drive it belongs to"
     ],
-    "matters": "Older copies can hold files or versions that have since been changed or deleted."
+    "matters": "Older copies can hold files or versions that have since changed or been deleted."
   },
   "Wallet Contents": {
     "summary": "Details read from cryptocurrency wallet files found on the machine.",
     "shows": [
-      "The wallet file and type",
+      "Wallet file and type",
       "Cryptocurrency addresses it contains"
     ],
-    "matters": "Addresses can be traced to link the user to cryptocurrency activity."
+    "matters": "The addresses can be traced to other cryptocurrency activity."
   },
   "XFS Log (Deleted)": {
     "summary": "Names of deleted files recovered from the internal log of the Linux XFS file system.",
     "shows": [
-      "The deleted file's name",
-      "Its folder, where known"
+      "Deleted file name",
+      "Folder, where known"
     ],
-    "matters": "Can show files that existed before being deleted."
+    "matters": "Shows files that existed before they were deleted."
   },
   "YARA Hit": {
-    "summary": "A file that matched a supplied pattern rule describing known malicious software or content of interest.",
+    "summary": "A file that matched a supplied YARA rule.",
     "shows": [
-      "The file location",
-      "The rule that matched"
+      "File location and SHA-256 hash",
+      "Rule that matched"
     ],
-    "matters": "Points to files that may be malware or match the investigation's search rules."
+    "matters": "Records which files matched the supplied rules."
   },
   "macOS FSEvents": {
     "summary": "The Mac's record of changes to files and folders, such as creation, renaming and deletion.",
     "shows": [
-      "The file or folder location",
-      "What kind of change happened",
-      "Roughly when it happened"
+      "File or folder location",
+      "Kind of change",
+      "Approximate time"
     ],
-    "matters": "Can show files that once existed, were renamed or were deleted, even if they are now gone."
+    "matters": "Shows files that existed, were renamed or were deleted, including files no longer present."
   },
   "Active Full-Disk Encryption": {
-    "summary": "A drive on this machine is protected by whole-disk encryption that is currently unlocked.",
+    "summary": "A drive on this machine protected by whole-disk encryption that is currently unlocked.",
     "shows": [
-      "The drive and encryption type",
-      "Its current locked or unlocked state"
+      "Drive and encryption type",
+      "Locked or unlocked state"
     ],
-    "matters": "If the machine is switched off, the drive may become unreadable; consider capturing data while it is running."
+    "matters": "The drive can become unreadable when the machine is switched off, so data can be captured while it is running."
   },
   "Encrypted Container (corroborated by the container tool's own history)": {
-    "summary": "A file that appears to be an encrypted container, also listed in the encryption tool's own history.",
+    "summary": "A file that appears to be an encrypted container and is also named in the encryption tool's own history.",
     "shows": [
-      "The container file location",
-      "The encryption tool history that names it"
+      "Container file location",
+      "Encryption tool history that names it"
     ],
-    "matters": "Strongly suggests the user created or opened a hidden encrypted store of data."
+    "matters": "Two sources record the same encrypted container."
   },
   "Potential Encrypted Container (heuristic — not confirmable)": {
-    "summary": "A file whose contents look random, which may indicate an encrypted container, though this cannot be confirmed.",
+    "summary": "A file whose contents look random, which can mean an encrypted container; this cannot be confirmed.",
     "shows": [
-      "The file location and size",
-      "Why it was flagged"
+      "File location and size",
+      "Reason it was flagged"
     ],
-    "matters": "May point to hidden encrypted data, but other file types can look the same."
+    "matters": "Lists files that could be encrypted data; other file types can look the same."
   },
   "Crypto Address Watchlist Hit": {
     "summary": "A cryptocurrency address found on the machine that matches a supplied watchlist.",
     "shows": [
-      "The address found",
+      "Address found",
       "Where it was found",
-      "Which watchlist entry matched"
+      "Watchlist entry that matched"
     ],
     "matters": "Links this machine to cryptocurrency addresses already of interest to the investigation."
   },
   "Phone Indicator Match": {
-    "summary": "A match between something on the phone and a known-spyware or stalkerware indicator list you supplied.",
+    "summary": "A match between something on the phone and a supplied list of known spyware or stalkerware indicators.",
     "shows": [
-      "Which malware or campaign the indicator belongs to, and which indicator file it came from",
-      "What matched (a program, app id, web address, file name or e-mail) and in which record",
-      "A program still running when the phone was captured is marked Critical; an older trace is High"
+      "Malware or campaign name",
+      "Indicator source file",
+      "Matched value (program, app ID, web address, file name or e-mail)",
+      "Record it appeared in"
     ],
-    "matters": "These lists name infrastructure and programs tied to known spyware. A match is a strong lead to confirm, not a verdict. No match means none of the supplied indicators were found, not that the phone is safe."
+    "matters": "Rated Critical when the program was running at capture and High for an older trace. A match is a lead to confirm; no match means none of the supplied indicators were found."
   },
   "Phone Indicator Heuristic": {
-    "summary": "A shutdown-log entry that points at a program in an unusual place, with no known indicator behind it.",
+    "summary": "A shutdown-log entry that names a program in an unusual location, with no known indicator behind it.",
     "shows": [
-      "The reboot record and why it was flagged"
+      "Reboot record",
+      "Reason it was flagged"
     ],
-    "matters": "Only a hint. Spyware has been seen blocking shutdown from odd paths, but updates and tools can too. It never rises above Medium without an indicator match."
+    "matters": "A lead only; updates and tools can also appear here. It is rated Medium at most and never higher without an indicator match."
   },
   "Phone Watchlist Hit": {
-    "summary": "A phone number, payment (UPI) id or device number (IMEI) from the investigator's watchlist found in a call, message, contact or device record.",
+    "summary": "A phone number, UPI payment ID or IMEI from the investigator's watchlist found in a call, message, contact or device record.",
     "shows": [
-      "Which watchlist entry matched and where it appeared",
-      "The message or call it came from, with direction and the other party"
+      "Watchlist entry that matched",
+      "Where it appeared",
+      "Message or call it came from",
+      "Direction and other party"
     ],
-    "matters": "Shows contact with a person or account already of interest. The other party may be a victim as well as a suspect, so read it with the conversation."
+    "matters": "Shows contact with a number or account already of interest. The other party can be a victim, so read the match with the conversation."
   },
   "Known Stalkerware Package": {
-    "summary": "An app installed on the phone whose package name is on the public stalkerware list supplied for this case.",
+    "summary": "An app installed on the phone whose package name is on the supplied stalkerware list.",
     "shows": [
-      "The app and the stalkerware family it matches",
-      "Where it was installed from and when"
+      "App and matching stalkerware family",
+      "Install source and time"
     ],
-    "matters": "Stalkerware secretly reports a phone's calls, messages and location to someone else. Its presence suggests the phone owner may be a victim of monitoring."
+    "matters": "Shows that an app on the stalkerware list is installed on the phone."
   },
   "Keyword Hit": {
-    "summary": "A supplied search word or phrase found in files or records on the machine.",
+    "summary": "A supplied word or phrase found in files or records on the machine.",
     "shows": [
-      "The keyword matched",
+      "Keyword matched",
       "Where it was found, with surrounding text"
     ],
-    "matters": "Quickly locates material connected to the investigation's terms."
+    "matters": "Locates material containing the investigation's search terms."
   },
   "PII Hit": {
     "summary": "Personal information found on the machine, such as card numbers, phone numbers or cryptocurrency addresses.",
     "shows": [
-      "The type of information found",
+      "Type of information",
       "Where it was found",
-      "Whether a built-in check confirmed it"
+      "Whether a built-in check validated it"
     ],
-    "matters": "May indicate stored financial or identity data, which can be relevant to fraud and theft cases."
+    "matters": "Locates stored financial or identity data."
   },
   "Regex Hit": {
-    "summary": "Text matching a supplied search pattern, found in files or records on the machine.",
+    "summary": "Text matching a supplied search pattern in files or records on the machine.",
     "shows": [
-      "The pattern and the matching text",
+      "Pattern and matching text",
       "Where it was found"
     ],
-    "matters": "Finds structured information of interest, such as reference numbers or account formats."
+    "matters": "Finds structured values such as reference numbers or account formats."
   },
   "Persistence Path Evasion": {
-    "summary": "An automatic-startup entry that launches a program from a temporary or shared folder.",
+    "summary": "An automatic start-up entry that launches a program from a temporary or shared folder.",
     "shows": [
-      "The startup entry and program it launches",
-      "Why the location is unusual"
+      "Start-up entry and the program it launches",
+      "Reason the location is unusual"
     ],
-    "matters": "Malicious software often hides in temporary folders and sets itself to start automatically."
+    "matters": "Lists start-up entries that run programs from folders not normally used for installed software."
   },
   "Suspicious Command Behaviour": {
-    "summary": "A startup entry or running program whose command line resembles known attacker techniques.",
+    "summary": "A start-up entry or running program whose command line matches known attack techniques.",
     "shows": [
-      "The command line",
-      "The suspicious behaviour detected"
+      "Command line",
+      "Technique matched"
     ],
-    "matters": "Suggests possible malicious activity, such as downloading tools or opening a remote connection."
+    "matters": "Records command lines that match patterns such as tool download or remote connection."
   },
   "Executable Download": {
-    "summary": "Programs, installers or scripts that a user downloaded onto the Mac.",
+    "summary": "Programs, installers or scripts downloaded onto the Mac.",
     "shows": [
-      "The file name and type",
-      "The website it came from",
-      "The application that downloaded it"
+      "File name and type",
+      "Website it came from",
+      "Application that downloaded it"
     ],
-    "matters": "Downloaded programs can be how unwanted or malicious software reached the machine."
+    "matters": "Shows which executable files reached the Mac from the internet and from where."
   },
   "Autofill (Metadata)": {
-    "summary": "Information the browser remembered from forms the user filled in.",
+    "summary": "Information the browser stored from web forms.",
     "shows": [
-      "The form field name",
-      "How often and when it was used"
+      "Form field name and category",
+      "Times used",
+      "First-used and last-used times"
     ],
-    "matters": "Can reveal names, addresses or search terms the user typed into websites."
+    "matters": "Shows which kinds of form fields were filled in and how many times; the entered values are not collected."
   },
   "Bookmarks": {
-    "summary": "Websites the user saved in their browser.",
+    "summary": "Websites saved in a browser.",
     "shows": [
-      "The bookmark title and web address",
-      "When it was added"
+      "Bookmark title and web address",
+      "Folder",
+      "Time added"
     ],
-    "matters": "Shows sites the user deliberately chose to return to."
+    "matters": "Lists the sites saved for later."
   },
   "Browsing History": {
     "summary": "Websites visited in each browser on the computer or phone.",
     "shows": [
-      "The web address and page title",
-      "When it was visited and how often",
-      "The browser and profile"
+      "Web address and page title",
+      "Visit time and count",
+      "Browser and profile"
     ],
-    "matters": "Shows what the user looked at online and when."
+    "matters": "Establishes which sites were visited and when."
   },
   "Cache (Metadata)": {
-    "summary": "Details of web content the browser saved temporarily while pages were viewed.",
+    "summary": "Counts and sizes of web content the browser saved temporarily, grouped by website.",
     "shows": [
-      "The web address the content came from",
-      "When it was saved"
+      "Website domain",
+      "Cached entries by kind (documents, images, media, archives)",
+      "Total size and most recent write time"
     ],
-    "matters": "Can show sites visited even when history has been cleared."
+    "matters": "Shows sites visited, including after the history was cleared; cached content itself is not collected."
   },
   "Cookies (Metadata)": {
-    "summary": "Small records websites store in the browser, such as sign-in status.",
+    "summary": "Small records that websites store in the browser, such as sign-in status.",
     "shows": [
-      "The website",
-      "When it was created and last used"
+      "Website host and cookie name",
+      "Created and expiry times",
+      "Secure and HTTP-only flags"
     ],
-    "matters": "Can show which websites and accounts the user interacted with."
+    "matters": "Shows which websites set cookies in the browser; cookie values are not collected."
   },
   "Downloads": {
     "summary": "Files downloaded through each browser.",
     "shows": [
-      "The file name and where it was saved",
-      "The web address it came from",
-      "When it was downloaded"
+      "File name and save location",
+      "Source web address",
+      "Start and end times",
+      "Bytes received"
     ],
-    "matters": "Shows what the user brought onto the machine from the internet."
+    "matters": "Establishes what was downloaded from the internet and when."
   },
   "Extensions": {
     "summary": "Add-ons installed in each browser.",
     "shows": [
-      "The add-on name",
-      "Whether it is enabled",
-      "The permissions it has"
+      "Add-on name and ID",
+      "Version",
+      "Enabled state",
+      "Web store origin"
     ],
-    "matters": "Add-ons can be used for privacy, cryptocurrency or spying, and some are malicious."
+    "matters": "Lists the add-ons installed in each browser, including wallet extensions."
   },
   "Open Tabs / Sessions": {
     "summary": "Browser tabs and windows that were open, or saved for restoring later.",
     "shows": [
-      "The web address and page title",
-      "The browser and window"
+      "Page title and web address",
+      "Window and tab position",
+      "Active-tab flag and last-accessed time"
     ],
-    "matters": "Shows what the user was looking at most recently."
+    "matters": "Shows the pages most recently open in the browser."
   },
   "Saved Logins (Metadata)": {
-    "summary": "Websites for which the browser saved a username and password; passwords are not shown.",
+    "summary": "Websites for which the browser saved a username and password. Passwords are not collected.",
     "shows": [
-      "The website",
-      "The username saved",
-      "When it was saved and last used"
+      "Website address",
+      "Saved username",
+      "Time saved"
     ],
-    "matters": "Identifies online accounts the user holds."
+    "matters": "Identifies online accounts held on this machine."
   },
   "Search Terms": {
-    "summary": "Words the user typed into search engines through the browser.",
+    "summary": "Words entered into search engines through the browser.",
     "shows": [
-      "The search words",
-      "The search engine",
-      "When the search was made"
+      "Search words",
+      "Search page address",
+      "Time of the search"
     ],
-    "matters": "Searches often reveal a person's intent and what they were looking for."
+    "matters": "Records what was searched for and when."
   },
   "Sites Missing From History": {
-    "summary": "Websites the browser still remembers elsewhere but which no longer appear in its history.",
+    "summary": "Websites the browser records elsewhere that no longer appear in its history.",
     "shows": [
-      "The website",
-      "Where the browser still remembers it"
+      "Website host",
+      "Page count",
+      "Last-seen time"
     ],
-    "matters": "Suggests history may have been deleted, though this is inferred from absence and is not certain."
+    "matters": "Shows that history entries are absent; this is inferred from the gap and is not confirmed."
   },
   "Top Sites": {
-    "summary": "The browser's list of the user's most visited websites.",
+    "summary": "The browser's list of most visited websites.",
     "shows": [
-      "The web address and title",
-      "Its position in the list"
+      "Web address and title",
+      "Position in the list",
+      "Visit and typed counts",
+      "Last-visit time"
     ],
-    "matters": "Shows the sites the user visits most."
+    "matters": "Lists the most-visited sites."
   },
   "Carving Summary": {
     "summary": "An overview of the search for deleted files recovered directly from raw disk space.",
     "shows": [
-      "How much was searched",
-      "How many items of each kind were recovered"
+      "Amount of disk searched",
+      "Items recovered per file type"
     ],
-    "matters": "Shows the scope and results of deleted-file recovery at a glance."
+    "matters": "Gives the scope and results of deleted-file recovery at a glance."
   },
   "Recovered Archives": {
     "summary": "Compressed archive files recovered from unused disk space.",
     "shows": [
-      "The recovered file and its type",
-      "Where on the disk it was found",
-      "Its size and fingerprint (hash)"
+      "Recovered file and type",
+      "Position on the disk",
+      "Size and hash value"
     ],
-    "matters": "May contain deleted files the user bundled together."
+    "matters": "Recovers archives that are no longer in the file system."
   },
   "Recovered Databases": {
     "summary": "Database files, such as app or chat stores, recovered from unused disk space.",
     "shows": [
-      "The recovered file and its type",
-      "Where on the disk it was found",
-      "Its size and fingerprint (hash)"
+      "Recovered file and type",
+      "Position on the disk",
+      "Size and hash value"
     ],
-    "matters": "Deleted app data, such as messages or history, may be inside."
+    "matters": "Recovers stored app data, such as messages or history, that is no longer in the file system."
   },
   "Recovered Documents": {
     "summary": "Documents such as PDFs and office files recovered from unused disk space.",
     "shows": [
-      "The recovered file and its type",
-      "Where on the disk it was found",
-      "Its size and fingerprint (hash)"
+      "Recovered file and type",
+      "Position on the disk",
+      "Size and hash value"
     ],
-    "matters": "May reveal documents the user deleted."
+    "matters": "Recovers documents that are no longer in the file system."
   },
   "Recovered Media": {
     "summary": "Audio and video files recovered from unused disk space.",
     "shows": [
-      "The recovered file and its type",
-      "Where on the disk it was found",
-      "Its size and fingerprint (hash)"
+      "Recovered file and type",
+      "Position on the disk",
+      "Size and hash value"
     ],
-    "matters": "May reveal recordings or videos the user deleted."
+    "matters": "Recovers recordings and videos that are no longer in the file system."
   },
   "Recovered Pictures": {
     "summary": "Images recovered from unused disk space.",
     "shows": [
-      "The recovered file and its type",
-      "Where on the disk it was found",
-      "Its size and fingerprint (hash)"
+      "Recovered file and type",
+      "Position on the disk",
+      "Size and hash value"
     ],
-    "matters": "May reveal photos or images the user deleted."
+    "matters": "Recovers images that are no longer in the file system."
   },
   "Document Content": {
-    "summary": "Text extracted from documents found on the machine so they can be searched.",
+    "summary": "Text extracted from documents found on the machine so it can be searched.",
     "shows": [
-      "The document location",
-      "The extracted text",
-      "The file's SHA-256, the same on every copy",
-      "For an identical copy, the first copy whose text stands for it"
+      "Document location",
+      "Extracted text",
+      "SHA-256 hash, identical across copies",
+      "First copy whose text represents an identical copy"
     ],
-    "matters": "Lets investigators search inside documents for names, terms and other information. A copy is listed at its own path but its text is read once, so two paths with the same SHA-256 hold byte-identical contents."
+    "matters": "Makes document text searchable. Each copy is listed at its own path but its text is read once; the same SHA-256 means identical contents."
   },
   "NTFS $MFT (Deleted)": {
-    "summary": "Deleted files listed in the Windows disk's master file index (Master File Table).",
+    "summary": "Deleted files listed in the Windows disk's Master File Table.",
     "shows": [
-      "The deleted file's name and folder",
-      "Its size and dates",
-      "Whether its contents may still be recoverable"
+      "Deleted file name and folder",
+      "Size and dates",
+      "Whether the contents can still be recovered"
     ],
-    "matters": "Shows files that were deleted, and often when they were created and changed."
+    "matters": "Shows which files were deleted and, in most cases, when they were created and changed."
   },
   "Recoverability Disclosure": {
-    "summary": "A note explaining what deleted data this part of the scan could and could not examine.",
+    "summary": "A note on what deleted data this part of the scan could and could not examine.",
     "shows": [
       "What was covered",
       "What was out of reach, and why"
     ],
-    "matters": "Helps the investigator judge whether an empty result means nothing was there or simply could not be checked."
+    "matters": "Shows whether an empty result means nothing was found or the data could not be checked."
   },
   "Recycle Bin": {
-    "summary": "Files currently in the Windows Recycle Bin.",
+    "summary": "Files moved to the Windows Recycle Bin, read from its $I index records.",
     "shows": [
-      "The file name and its original location",
-      "When it was deleted",
-      "Its size"
+      "Original file path",
+      "Deletion time",
+      "File size"
     ],
-    "matters": "Shows files the user chose to delete and when."
+    "matters": "Establishes which files were deleted through the Recycle Bin and when."
   },
   "Trash": {
-    "summary": "Files currently in the Mac or Linux Trash.",
+    "summary": "Files in the Mac or Linux Trash.",
     "shows": [
-      "The file name and its original location, where known",
-      "When it was deleted",
-      "Its size"
+      "File name and original location, where known",
+      "Deletion time, where recorded",
+      "File size"
     ],
-    "matters": "Shows files the user chose to delete and when."
+    "matters": "Establishes which files are in the Trash and, where recorded, when they were moved there."
   },
   "ext4 Journal (Deleted)": {
     "summary": "Names of deleted files recovered from the internal journal of the Linux ext4 file system.",
     "shows": [
-      "The deleted file's name and folder",
+      "Deleted file name and folder",
       "Approximate dates, where known"
     ],
-    "matters": "Can show files that existed before being deleted."
+    "matters": "Shows files that existed before they were deleted."
   },
   "FDE Volume State": {
     "summary": "Whether each drive is protected by whole-disk encryption, such as BitLocker, FileVault or LUKS.",
     "shows": [
-      "The drive",
-      "The encryption type",
-      "Whether it is currently locked or unlocked"
+      "Drive",
+      "Encryption type",
+      "Locked or unlocked state"
     ],
-    "matters": "Encrypted drives may be unreadable once the machine is off, which affects decisions on scene."
+    "matters": "Identifies drives that can become unreadable when the machine is switched off."
   },
   "Volume Header Signature": {
     "summary": "A check of the start of each drive for markers left by known encryption tools.",
     "shows": [
-      "The drive",
-      "The encryption marker detected, if any"
+      "Drive",
+      "Encryption marker found, if any"
     ],
-    "matters": "Can identify encrypted drives even when the operating system does not report them."
+    "matters": "Identifies encrypted drives the operating system does not report."
   },
   "Archive Contents": {
     "summary": "Lists of files stored inside compressed archives, such as ZIP files.",
     "shows": [
-      "The archive location",
-      "The names, sizes and dates of files inside"
+      "Archive location and format",
+      "Names, sizes and dates of the files inside",
+      "Double-extension and nested-archive flags"
     ],
-    "matters": "Shows what is packed inside an archive without opening it."
+    "matters": "Shows what an archive holds without opening it."
   },
   "Cloud-Sync": {
-    "summary": "Cloud storage applications and folders, such as Dropbox, OneDrive or Google Drive.",
+    "summary": "Cloud storage applications and folders, such as Dropbox, OneDrive, iCloud or Google Drive.",
     "shows": [
-      "The service",
-      "The local sync folder or account"
+      "Service",
+      "Local sync folder",
+      "Signed-in account identity"
     ],
-    "matters": "Relevant data may also be stored online and could be requested from the provider."
+    "matters": "Identifies online storage and the account identity that legal process can be addressed to."
   },
   "Crypto Wallet Apps": {
     "summary": "Cryptocurrency wallet applications installed on the machine.",
     "shows": [
-      "The wallet application",
-      "Where it is installed"
+      "Wallet application",
+      "Install location"
     ],
-    "matters": "Suggests the user may hold or transfer cryptocurrency."
+    "matters": "Shows that cryptocurrency wallet software is installed."
   },
   "Crypto Wallet Files": {
     "summary": "Files that appear to be cryptocurrency wallets or wallet backups.",
     "shows": [
-      "The file location",
-      "The wallet type"
+      "File location",
+      "Wallet type"
     ],
-    "matters": "Wallet files may give access to cryptocurrency funds."
+    "matters": "Identifies wallet files that can give access to cryptocurrency funds."
   },
   "Dark-Web Apps": {
-    "summary": "Software used to reach hidden parts of the internet, such as the Tor Browser.",
+    "summary": "Software used to reach anonymous network services, such as the Tor Browser.",
     "shows": [
-      "The application",
-      "Where it is installed"
+      "Application",
+      "Last-run time recorded by Tor",
+      "Bridge configuration"
     ],
-    "matters": "Suggests the user may have accessed anonymous or hidden websites."
+    "matters": "Shows that anonymity software is installed and when it last ran."
   },
   "Encryption & Anti-Forensics": {
-    "summary": "Encryption tools and software designed to wipe data or hide activity.",
+    "summary": "Encryption tools and software for wiping data or hiding activity.",
     "shows": [
-      "The tool name",
-      "Where it is installed"
+      "Tool name",
+      "Containers recorded as opened, present or absent on this host",
+      "Wiper settings, where recorded"
     ],
-    "matters": "May indicate attempts to hide or destroy evidence."
+    "matters": "Shows that encryption or data-wiping software is installed and which containers it recorded."
   },
   "File Hash": {
-    "summary": "Unique digital fingerprints (hashes) calculated for files of interest.",
+    "summary": "Hash values calculated for files of interest.",
     "shows": [
-      "The file location",
-      "Its fingerprint values",
-      "Its SHA-256: the same value on two paths means identical contents"
+      "File location",
+      "Hash values",
+      "SHA-256; the same value on two paths means identical contents"
     ],
-    "matters": "Fingerprints let files be matched against known lists and prove a file has not changed."
+    "matters": "Allows files to be matched against known lists and checked for change."
   },
   "Gaming Apps": {
     "summary": "Gaming applications and platforms installed on the machine.",
     "shows": [
-      "The application",
-      "Where it is installed"
+      "Application",
+      "SteamID64 and account name",
+      "Persona name",
+      "Last-login time"
     ],
-    "matters": "Gaming platforms often include chat features that can be used to communicate."
+    "matters": "Ties an account identifier to this machine."
   },
   "Messaging Apps": {
     "summary": "Chat and messaging applications installed on the machine.",
     "shows": [
-      "The application",
-      "Where it and its data are stored"
+      "Application",
+      "Whether a local store exists, and its size",
+      "Last-modified time",
+      "Encryption-at-rest state"
     ],
-    "matters": "Messaging apps may hold conversations relevant to the investigation."
+    "matters": "Shows whether an app's local store exists and is worth examining in the lab."
   },
   "P2P Apps": {
     "summary": "File-sharing software, such as torrent clients, installed on the machine.",
     "shows": [
-      "The application",
-      "Where it is installed"
+      "Application",
+      "Torrent names and info-hashes",
+      "Save path and completion time",
+      "Share ratio"
     ],
-    "matters": "File-sharing software can be used to download or distribute illegal material."
+    "matters": "Shows peer-to-peer software and the torrents it handled; share ratio compares bytes sent with bytes received."
   },
   "Potential Encrypted Container": {
-    "summary": "Files whose contents look random and may be encrypted containers.",
+    "summary": "Files whose contents look random, which can mean an encrypted container.",
     "shows": [
-      "The file location and size",
-      "Why it was flagged"
+      "File location and size",
+      "Reason it was flagged"
     ],
-    "matters": "May point to hidden encrypted data, though other file types can look the same."
+    "matters": "Lists files that could be encrypted data; other file types can look the same."
   },
   "VPN Apps": {
     "summary": "Virtual private network (VPN) software installed on the machine.",
     "shows": [
-      "The application",
-      "Where it or its settings are stored"
+      "Application",
+      "Configured endpoint and provider",
+      "Peer key and DNS settings"
     ],
-    "matters": "VPNs can hide a user's location and online activity."
+    "matters": "Identifies the VPN provider and endpoint that legal process can be addressed to; private keys are not collected."
   },
   "Virtual Machine Apps": {
     "summary": "Software for running a separate computer inside this one, such as VirtualBox or VMware.",
     "shows": [
-      "The application",
-      "Where it is installed"
+      "Application",
+      "Registered virtual machines",
+      "Whether each configuration path resolves"
     ],
-    "matters": "Activity inside a virtual computer may be hidden from the main system."
+    "matters": "Shows virtualisation software and its registered machines; a path that does not resolve points to storage that was not examined."
   },
   "Virtual Machine Disk Files": {
-    "summary": "Disk files belonging to virtual computers run inside this machine.",
+    "summary": "Disk files belonging to virtual computers on this machine.",
     "shows": [
-      "One row per virtual disk, at its main disk file",
-      "Every piece file a split disk is stored in, with their combined size and dates"
+      "Disk file, one row per virtual disk",
+      "Format and declared capacity",
+      "Pieces of a split disk, with combined size and dates"
     ],
-    "matters": "Each disk file is effectively another computer that may hold evidence of its own."
+    "matters": "Each virtual disk is a separate system that can hold its own evidence; its contents are not examined."
   },
   "Binary Integrity": {
-    "summary": "A check of whether running programs' files match what their name and location suggest.",
+    "summary": "A check of whether running programs' files match their name and location.",
     "shows": [
-      "The program and its file location",
-      "Any mismatch found"
+      "Program and file location",
+      "Mismatch found, if any"
     ],
-    "matters": "A program disguised as another file type, or running from an odd place, may be malicious."
+    "matters": "Identifies programs disguised as another file type or running from an unexpected location."
   },
   "Connected Devices (ARP)": {
-    "summary": "Other devices on the local network that this machine has recently communicated with.",
+    "summary": "Devices on the local network that this machine recently communicated with.",
     "shows": [
-      "The device's network address",
-      "Its hardware address and manufacturer"
+      "Network address",
+      "Hardware address and manufacturer"
     ],
-    "matters": "Points to other devices on scene, such as phones, other computers or storage."
+    "matters": "Identifies other devices on the network, such as phones, computers and storage."
   },
   "Firewall": {
-    "summary": "The machine's firewall settings, which control what network traffic is allowed.",
+    "summary": "The machine's firewall settings, which control permitted network traffic.",
     "shows": [
-      "Whether the firewall is on",
-      "Rules that allow or block traffic"
+      "Global firewall state",
+      "Stealth mode and block-all settings",
+      "Applications allowed through the firewall"
     ],
-    "matters": "A disabled firewall or unusual rule may indicate tampering."
+    "matters": "Shows the firewall settings in force at scan time."
   },
   "Network Connections": {
-    "summary": "Network connections open on the machine at the time of the scan.",
+    "summary": "Network connections open on the machine at scan time.",
     "shows": [
-      "The local and remote addresses",
-      "The program that owns the connection",
-      "The connection state"
+      "Local and remote addresses",
+      "Program that owns the connection",
+      "Connection state"
     ],
-    "matters": "Shows who the machine is communicating with right now, including possible attacker connections."
+    "matters": "Shows which remote addresses the machine was connected to at scan time."
   },
   "Persistence (Live Snapshot)": {
-    "summary": "Programs set to start automatically, as seen on the running system.",
+    "summary": "Programs set to start automatically, read from the running system.",
     "shows": [
-      "The startup entry name",
-      "The program it launches",
+      "Start-up entry name",
+      "Program it launches",
       "Where the entry is stored"
     ],
-    "matters": "Malicious software often sets itself to start automatically so it survives a reboot."
+    "matters": "Lists the programs that run automatically after a restart."
   },
   "Process Snapshot": {
-    "summary": "Programs running on the machine at the time of the scan.",
+    "summary": "Programs running on the machine at scan time.",
     "shows": [
-      "The program name and location",
-      "The user running it",
-      "Its command line and start time"
+      "Program name and location",
+      "User running it",
+      "Command line and start time"
     ],
-    "matters": "Shows what was active on the machine, including any suspicious programs."
+    "matters": "Shows what was running at scan time and under which account."
   },
   "Wi-Fi Networks (Visible)": {
-    "summary": "Wi-Fi networks within range of the machine at the time of the scan.",
+    "summary": "Wi-Fi networks in range, read from the system's cached scan list (Linux only).",
     "shows": [
-      "The network name",
-      "Signal strength and security type"
+      "Network name and hardware address",
+      "Channel and signal strength",
+      "Security type"
     ],
-    "matters": "Helps describe the location and nearby networks."
+    "matters": "Describes the surrounding networks at scan time."
   },
   "Hardware Footprint": {
-    "summary": "Details identifying the physical machine, such as its serial number and model.",
+    "summary": "Details identifying the physical machine, such as serial number and model.",
     "shows": [
       "Serial number, model and unique identifier",
       "Processor and memory"
     ],
-    "matters": "Uniquely identifies the device for the case record."
+    "matters": "Identifies the device for the case record."
   },
   "Installed Applications": {
     "summary": "Software installed on the computer or phone by the user, plus included applications a person can open.",
     "shows": [
-      "The application name and version",
-      "Where it is installed, or its package / bundle ID on a phone",
-      "When it was installed and who installed it (app store, sideloaded), where known",
-      "On a phone: what this scan could read of the app's own data (Data Coverage), so an empty chat list is not mistaken for an empty app"
+      "Application name and version",
+      "Install location, or package / bundle ID on a phone",
+      "Install time and source, where known",
+      "On a phone, readable app data (Data Coverage)"
     ],
-    "matters": "Shows what software was available to the user, including tools relevant to the case."
+    "matters": "Shows what software was available on the device. On a phone, Data Coverage separates an app with no data from an app that could not be read."
   },
   "OS Install Info": {
     "summary": "Details about the operating system and when it was installed.",
     "shows": [
-      "The operating system name and version",
-      "The installation date"
+      "Operating system name and version",
+      "Install date"
     ],
-    "matters": "A recent reinstall can indicate an attempt to wipe the machine."
+    "matters": "Dates the operating system installation, which shows a reinstall."
   },
   "Recently Logged-On Users": {
-    "summary": "Accounts that have signed in to the machine recently.",
+    "summary": "Accounts that signed in to the machine recently.",
     "shows": [
-      "The account name",
-      "When it last signed in"
+      "Account name",
+      "Last sign-in time"
     ],
-    "matters": "Shows who has been using the machine."
+    "matters": "Shows which accounts used the machine recently."
   },
   "Saved Wi-Fi Networks": {
-    "summary": "Wi-Fi networks the machine has connected to before and remembers.",
+    "summary": "Wi-Fi networks the machine has joined and remembers.",
     "shows": [
-      "The network name",
+      "Network name",
       "Security type",
-      "When it was last used, and on a Mac whether the owner chose the network or the computer reconnected on its own"
+      "Last-used time",
+      "On a Mac, whether the owner selected the network or it reconnected automatically"
     ],
-    "matters": "Can place the machine at homes, workplaces or other locations. A join the owner chose is treated as their act; an automatic reconnection is not."
+    "matters": "Places the machine on networks at homes, workplaces and other locations. A join selected by the owner counts as a user action; an automatic reconnection does not."
   },
   "USB Device History": {
-    "summary": "USB devices, such as memory sticks and phones, that have been plugged into the machine.",
+    "summary": "USB devices, such as memory sticks and phones, connected to the machine.",
     "shows": [
-      "The device make, model and serial number",
-      "When it was first and last connected"
+      "Device make, model and serial number",
+      "First and last connection times"
     ],
-    "matters": "Shows whether data could have been copied to or from external devices."
+    "matters": "Establishes which external devices were connected and when."
   },
   "User Accounts": {
     "summary": "The user accounts set up on the machine.",
     "shows": [
-      "The account name",
-      "Whether it has administrator rights",
-      "When it was created or last used"
+      "Account name",
+      "Administrator rights",
+      "Creation and last-use times"
     ],
-    "matters": "Identifies who could use the machine and with what level of control."
+    "matters": "Lists who can use the machine and at what level of control."
   },
   "Hardware Memory": {
-    "summary": "How much physical memory (RAM) the machine has.",
+    "summary": "The amount of physical memory (RAM) in the machine.",
     "shows": [
       "Total installed memory",
-      "The machine model, chip and processor cores"
+      "Machine model, chip and processor cores"
     ],
-    "matters": "Gives context for memory capture, such as how large a capture will be."
+    "matters": "Gives the size context for a memory capture."
   },
   "Memory Pressure": {
-    "summary": "How heavily the machine's memory was being used at the time of the scan.",
+    "summary": "How heavily the machine's memory was used at scan time.",
     "shows": [
       "Total memory",
-      "The percentage of memory free"
+      "Percentage of memory free"
     ],
-    "matters": "Gives context about the system's state when it was examined."
+    "matters": "Records the memory state when the scan ran."
   },
   "Memory Statistics": {
-    "summary": "Overall memory usage figures at the time of the scan.",
+    "summary": "Overall memory usage figures at scan time.",
     "shows": [
       "Memory in use, free and cached",
-      "Activity such as memory moved to disk"
+      "Memory moved to disk"
     ],
-    "matters": "Gives context about the system's state when it was examined."
+    "matters": "Records the memory state when the scan ran."
   },
   "Process Memory Footprint": {
     "summary": "How much memory each running program was using.",
     "shows": [
-      "The program",
-      "The amount of memory it used"
+      "Program",
+      "Memory used"
     ],
-    "matters": "Unusually large or unexpected programs can merit a closer look."
+    "matters": "Shows which programs held the most memory at scan time."
   },
   "Process Memory Map": {
     "summary": "A summary of how individual running programs use memory.",
     "shows": [
-      "The program identifier",
-      "Its total, resident and modified memory"
+      "Program identifier",
+      "Virtual, resident, dirty and swapped size"
     ],
-    "matters": "Gives detail on selected running programs for later analysis."
+    "matters": "Gives memory detail on selected programs for later analysis."
   },
   "RAM Capture Manifest": {
     "summary": "The record of a memory capture taken from the running machine.",
     "shows": [
-      "The capture method and file format",
+      "Capture method and file format",
       "Where the capture was saved",
-      "Its size and fingerprint (hash)"
+      "Size and hash value"
     ],
     "matters": "Documents the memory capture for the evidence record and allows its integrity to be checked."
   },
   "Swap Usage": {
-    "summary": "How much disk space the system was using as overflow memory.",
+    "summary": "How much disk space the system used as overflow memory.",
     "shows": [
       "Overflow space total, used and free",
       "Whether the overflow space is encrypted"
@@ -1025,803 +1062,829 @@
   "Accounts (passwd/group)": {
     "summary": "The user accounts and groups set up on the Linux machine.",
     "shows": [
-      "The account name and home folder",
-      "Its groups, including administrator groups"
+      "Account name and home folder",
+      "Groups, including administrator groups"
     ],
-    "matters": "Identifies who could use the machine and who had administrator rights."
+    "matters": "Lists who can use the machine and who holds administrator rights."
   },
   "Auth / Logons (journald)": {
-    "summary": "Login, logout and administrator-rights events taken from the main Linux system log.",
+    "summary": "Login, logout and administrator-rights events from the main Linux system log.",
     "shows": [
-      "The account involved",
-      "What happened, such as a login or failed password",
-      "When and from where, and for a login with an SSH key, the key's fingerprint"
+      "Account involved",
+      "Event, such as a login or failed password",
+      "Time and source, and the key fingerprint for an SSH key login"
     ],
-    "matters": "Shows who accessed the machine and when, including failed attempts, and which SSH key was used."
+    "matters": "Records who accessed the machine and when, including failed attempts and the SSH key used."
   },
   "Auth / Logons (wtmp/btmp/utmp)": {
     "summary": "The traditional Linux records of successful logins, failed logins and current sessions.",
     "shows": [
-      "The account",
-      "Where the login came from",
+      "Account",
+      "Source of the login",
       "Login and logout times, or failed attempts"
     ],
-    "matters": "Shows who used the machine and when, and reveals repeated failed login attempts."
+    "matters": "Records who used the machine and when, including repeated failed logins."
   },
   "Mount Config (fstab)": {
-    "summary": "The Linux settings listing drives and network shares connected at startup.",
+    "summary": "The Linux settings listing drives and network shares connected at start-up.",
     "shows": [
-      "The drive or network share",
+      "Drive or network share",
       "Where it appears on the system"
     ],
-    "matters": "Points to additional storage, including network locations, where data may be kept."
+    "matters": "Identifies additional storage, including network locations."
   },
   "Persistence (XDG autostart)": {
     "summary": "Programs set to start automatically when a user logs in to the Linux desktop.",
     "shows": [
-      "The startup entry name",
-      "The program it launches"
+      "Start-up entry name",
+      "Program it launches"
     ],
-    "matters": "Attackers and unwanted software use automatic startup to keep running."
+    "matters": "Lists the programs that run automatically at login."
   },
   "Persistence (cron)": {
     "summary": "Tasks scheduled to run automatically at set times on Linux.",
     "shows": [
-      "The schedule",
-      "The command run",
-      "The account that owns it"
+      "Schedule",
+      "Command run",
+      "Owning account"
     ],
-    "matters": "Scheduled tasks can be used to run malicious software repeatedly."
+    "matters": "Lists the commands that run on a schedule and the account that owns each."
   },
   "Persistence (systemd units)": {
     "summary": "Background services set to start automatically on Linux.",
     "shows": [
-      "The service name",
-      "The program it runs"
+      "Service name",
+      "Program it runs"
     ],
-    "matters": "Attackers can install services so their software survives a reboot."
+    "matters": "Lists the services that run automatically after a restart."
   },
   "Recent Files (XBEL)": {
     "summary": "The Linux desktop's list of recently opened files.",
     "shows": [
-      "The file location",
-      "The application used",
-      "When it was opened"
+      "File location",
+      "Application used",
+      "Time opened"
     ],
-    "matters": "Shows which files the user recently worked with."
+    "matters": "Shows which files were opened recently."
   },
   "SSH Keys/Trust": {
-    "summary": "Keys and trust records used for secure remote logins on Linux.",
+    "summary": "Keys and trust records used for remote logins on Linux.",
     "shows": [
-      "The account",
-      "Keys allowed to log in, and when the key file was last changed",
+      "Account",
+      "Keys allowed to log in, and the key file's last change time",
       "Remote machines this machine has connected to"
     ],
-    "matters": "Shows who can log in remotely and which other machines this one has accessed. The key file's change time shows the latest moment a key could have been added."
+    "matters": "Shows who can log in remotely and which other machines were accessed. The key file's change time marks the latest moment a key could have been added."
   },
   "Container Log Summary": {
-    "summary": "A per-container overview of each log file, and how many of its lines were kept.",
+    "summary": "A per-container overview of each log file and how many of its lines were kept.",
     "shows": [
-      "The container and its log file location",
+      "Container and log file location",
       "Lines read and lines kept"
     ],
-    "matters": "Tells the investigator where the full log is, if more detail is needed."
+    "matters": "Shows where the full log is held when more detail is needed."
   },
   "Docker Container": {
     "summary": "Docker containers (isolated software environments) set up on this machine.",
     "shows": [
-      "The container name and software image",
-      "When it was created and its state"
+      "Container name and software image",
+      "Creation time and state",
+      "Privileged mode and mounted paths"
     ],
-    "matters": "Containers can run software, including tools an intruder deployed, separately from the main system."
+    "matters": "Shows containers that run software separately from the main system."
   },
   "Docker Daemon Socket": {
     "summary": "Whether Docker's control channel exists on the machine.",
     "shows": [
-      "Its location",
-      "Its permissions and last change time"
+      "Location",
+      "Permissions and last change time"
     ],
-    "matters": "Anyone with access to this channel can effectively gain administrator control of the machine."
+    "matters": "Access to this channel gives administrator-level control of the machine."
   },
   "Docker Volume": {
-    "summary": "Docker's persistent storage areas, which survive when containers are removed.",
+    "summary": "Docker's persistent storage areas, which remain when containers are removed.",
     "shows": [
-      "The storage area name",
+      "Storage area name",
       "Where it is stored"
     ],
-    "matters": "Data kept here can outlive the container and may hold relevant files."
+    "matters": "Data held here can outlive the container that used it."
   },
   "Podman Container": {
     "summary": "Podman containers (isolated software environments) set up on this machine.",
     "shows": [
-      "The container name and software image",
-      "When it was created and its state"
+      "Container name and software image",
+      "Creation time and state"
     ],
-    "matters": "Containers can run software, including tools an intruder deployed, separately from the main system."
+    "matters": "Shows containers that run software separately from the main system."
   },
   "Podman Volume": {
-    "summary": "Podman's persistent storage areas, which survive when containers are removed.",
+    "summary": "Podman's persistent storage areas, which remain when containers are removed.",
     "shows": [
-      "The storage area name",
+      "Storage area name",
       "Where it is stored"
     ],
-    "matters": "Data kept here can outlive the container and may hold relevant files."
+    "matters": "Data held here can outlive the container that used it."
   },
   "Download Provenance (Quarantine)": {
     "summary": "The Mac's record of files downloaded from the internet and where they came from.",
     "shows": [
-      "The file and the website it came from",
-      "The application that downloaded it",
-      "When it was downloaded"
+      "File and source website",
+      "Application that downloaded it",
+      "Download time"
     ],
-    "matters": "Shows what the user brought onto the Mac from the internet, even if the file is now gone."
+    "matters": "Shows what was downloaded to the Mac and from where, even if the file is now gone."
   },
   "Downloads Without Source URL": {
-    "summary": "Downloads the Mac recorded without noting the web address they came from.",
+    "summary": "Downloads the Mac recorded without a source web address.",
     "shows": [
-      "The application that downloaded the file",
-      "When it was downloaded"
+      "Application that downloaded the file",
+      "Download time"
     ],
-    "matters": "Still shows that a download occurred and which application made it."
+    "matters": "Shows that a download took place and which application made it."
   },
   "Gatekeeper Configuration": {
     "summary": "The Mac's security setting that controls whether unverified software can run.",
     "shows": [
       "Whether the protection is on or off",
-      "Any exceptions allowed"
+      "Exceptions allowed"
     ],
-    "matters": "A switched-off or loosened setting may suggest an attempt to run untrusted software."
+    "matters": "Shows whether the Mac was set to block unverified software."
   },
   "OS Install Log": {
     "summary": "The Mac's log of software and system updates installed.",
     "shows": [
       "What was installed",
-      "When it was installed"
+      "Install time"
     ],
-    "matters": "Helps date when software arrived on the machine."
+    "matters": "Dates when software and updates were installed."
   },
   "Persistence (On-Disk Catalog)": {
     "summary": "Programs and scripts set to start automatically on the Mac, read from their settings files.",
     "shows": [
-      "The startup entry name",
-      "The program it launches",
+      "Start-up entry name",
+      "Program it launches",
       "Whether it runs for one user or all users"
     ],
-    "matters": "Malicious software often sets itself to start automatically so it survives a reboot."
+    "matters": "Lists the programs that run automatically after a restart."
   },
   "Shell Command History": {
-    "summary": "Commands typed into the command-line terminal by users.",
+    "summary": "Commands entered in the command-line terminal.",
     "shows": [
-      "The command typed",
-      "The account it belongs to",
-      "When it was run, where recorded"
+      "Command entered",
+      "Account it belongs to",
+      "Time run, where recorded"
     ],
-    "matters": "Commands often show exactly what someone did, step by step."
+    "matters": "Records the commands entered, in order, for each account."
   },
   "Amcache": {
-    "summary": "Amcache, a Windows record of programs that have been present or run on the machine.",
+    "summary": "Amcache, a Windows record of programs present or run on the machine.",
     "shows": [
-      "The program name and location",
-      "Its fingerprint (hash)",
-      "When it was first recorded"
+      "Program name and location",
+      "SHA-1 hash",
+      "First-recorded time"
     ],
-    "matters": "Suggests a program existed or ran, even if it has since been deleted."
+    "matters": "Shows that a program was present or ran, even if it has since been deleted."
   },
   "BAM/DAM": {
     "summary": "A Windows record of when programs were last run, listed per user.",
     "shows": [
-      "The program location",
-      "The user account",
-      "When it was last run"
+      "Program location",
+      "User account",
+      "Last-run time"
     ],
-    "matters": "Links program use to a specific user account and time."
+    "matters": "Links program use to a user account and time."
   },
   "JumpList (AutomaticDestinations)": {
     "summary": "Windows lists of files recently opened in each application, shown when right-clicking a taskbar icon.",
     "shows": [
-      "The file opened and its location",
-      "The application used",
-      "When it was opened"
+      "File opened and its location",
+      "Application used",
+      "Time opened"
     ],
-    "matters": "Shows which files the user opened, and with which program."
+    "matters": "Shows which files were opened and with which program."
   },
   "JumpList (CustomDestinations)": {
-    "summary": "Windows lists of pinned or frequent items that individual applications keep for the taskbar.",
+    "summary": "Windows lists of pinned or frequent items that applications keep for the taskbar.",
     "shows": [
-      "The item or file location",
-      "The application it belongs to"
+      "Item or file location",
+      "Application it belongs to"
     ],
-    "matters": "Shows items the user pinned or used often in an application."
+    "matters": "Shows items pinned or frequently used in an application."
   },
   "LNK Files": {
-    "summary": "Windows shortcut files, created automatically when a user opens a file.",
+    "summary": "Windows shortcut files, created when a file is opened.",
     "shows": [
-      "The file the shortcut points to",
-      "The original drive or network location",
-      "When the file was opened"
+      "Target file",
+      "Original drive or network location",
+      "Time the file was opened"
     ],
-    "matters": "Shows files the user opened, including ones on USB drives or since deleted."
+    "matters": "Shows files that were opened, including files on USB drives or since deleted."
   },
   "Prefetch": {
-    "summary": "Prefetch, the Windows record that a program ran, used to speed up later launches.",
+    "summary": "Prefetch, the Windows record that a program ran, kept to speed up later launches.",
     "shows": [
-      "The program name",
-      "How many times it ran",
-      "When it last ran"
+      "Program name",
+      "Run count",
+      "Last-run time"
     ],
-    "matters": "Strong indication that a program was run on this machine, and when."
+    "matters": "Establishes that a program ran on this machine and when."
   },
   "Run Keys": {
-    "summary": "Windows settings that start programs automatically when the machine starts or a user logs in.",
+    "summary": "Windows settings that start programs when the machine starts or a user logs in.",
     "shows": [
-      "The entry name",
-      "The program it launches",
+      "Entry name",
+      "Program it launches",
       "Whether it applies to one user or all"
     ],
-    "matters": "Malicious software often adds itself here so it starts automatically."
+    "matters": "Lists the programs configured to start automatically."
   },
   "Scheduled Tasks": {
     "summary": "Tasks set to run automatically at set times or events on Windows.",
     "shows": [
-      "The task name",
-      "The program it runs",
-      "Its schedule and author"
+      "Task name",
+      "Program it runs",
+      "Schedule and author"
     ],
-    "matters": "Attackers use scheduled tasks to run their software repeatedly."
+    "matters": "Lists the programs configured to run on a schedule or event."
   },
   "ShellBags": {
-    "summary": "ShellBags, a Windows record of folders a user has browsed in File Explorer.",
+    "summary": "ShellBags, a Windows record of folders browsed in File Explorer.",
     "shows": [
-      "The folder location",
-      "When it was accessed",
-      "The user account"
+      "Folder location",
+      "Access time",
+      "User account"
     ],
-    "matters": "Shows folders the user viewed, including on removed drives or network shares."
+    "matters": "Shows folders that were viewed, including on removed drives and network shares."
   },
   "Shimcache": {
-    "summary": "Shimcache, a Windows compatibility record of programs that were present on the machine.",
+    "summary": "Shimcache, a Windows compatibility record of programs present on the machine.",
     "shows": [
-      "The program location",
-      "The file's last-changed date"
+      "Program location",
+      "File's last-changed date"
     ],
-    "matters": "Suggests a program was present, even if it has since been deleted."
+    "matters": "Shows that a program was present, even if it has since been deleted."
   },
   "UserAssist": {
-    "summary": "UserAssist, a Windows record of programs a user launched from the desktop or Start menu.",
+    "summary": "UserAssist, a Windows record of programs launched from the desktop or Start menu.",
     "shows": [
-      "The program",
-      "How many times it ran",
-      "When it last ran"
+      "Program",
+      "Run count",
+      "Last-run time"
     ],
-    "matters": "Links program use directly to a specific user account."
+    "matters": "Links program launches to a user account."
   },
   "File Activity Timeline": {
-    "summary": "A timeline of every file on the Windows drive, built from its master file index.",
+    "summary": "A timeline of every file on the Windows drive, built from its Master File Table.",
     "shows": [
-      "The file name and location",
-      "Its created, changed and accessed times",
-      "Its size"
+      "File name and location",
+      "Created, changed and accessed times",
+      "File size"
     ],
-    "matters": "Lets investigators see what files appeared or changed around a time of interest."
+    "matters": "Shows which files appeared or changed around a time of interest."
   },
   "NTFS $UsnJrnl": {
     "summary": "The Windows change journal, which logs files being created, renamed, changed and deleted.",
     "shows": [
-      "The file name",
-      "What change happened",
-      "When it happened"
+      "File name",
+      "Kind of change",
+      "Time of change"
     ],
-    "matters": "Can show file activity, including deletions and renames, even after files are gone."
+    "matters": "Records file creations, renames and deletions, including for files no longer present."
   },
   "Device Events": {
     "summary": "Windows event log entries about devices, such as USB drives, being connected or removed.",
     "shows": [
-      "The device",
-      "What happened",
-      "When it happened"
+      "Device",
+      "Event",
+      "Time"
     ],
-    "matters": "Shows when external storage was attached, which may relate to data being copied."
+    "matters": "Shows when external storage was attached or removed."
   },
   "Interactive Sessions": {
-    "summary": "Windows records of users signing in at the machine itself, combined into one row per session.",
+    "summary": "Windows records of sign-ins at the machine itself, combined into one row per session.",
     "shows": [
-      "The user account",
+      "User account",
       "Sign-in and sign-out times",
-      "How long the session lasted"
+      "Session length"
     ],
-    "matters": "Shows who was physically using the machine and when."
+    "matters": "Establishes who signed in at the machine and for how long."
   },
   "Log Integrity": {
     "summary": "A check of whether each Windows event log file is complete and undamaged.",
     "shows": [
-      "The log name",
-      "Whether damaged or unreadable sections were found",
-      "How many entries were read"
+      "Log name",
+      "Damaged or unreadable sections found",
+      "Number of entries read"
     ],
-    "matters": "Damaged or cleared logs may indicate tampering, and affect how much the other log tables can be relied on."
+    "matters": "Shows how far the other event log tables can be relied on; damaged or cleared logs leave gaps."
   },
   "Logon Events": {
-    "summary": "Windows records of sign-ins and sign-outs, both successful and failed.",
+    "summary": "Windows records of sign-ins and sign-outs, successful and failed.",
     "shows": [
-      "The user account",
-      "The type of sign-in, such as local or remote",
-      "When it happened and from where"
+      "User account",
+      "Sign-in type, such as local or remote",
+      "Time and source"
     ],
-    "matters": "Shows who accessed the machine and how, including failed attempts."
+    "matters": "Records who accessed the machine and how, including failed attempts."
   },
   "Process Execution": {
-    "summary": "Windows records of programs being started, when that logging is enabled.",
+    "summary": "Windows records of programs being started, where that logging is enabled.",
     "shows": [
-      "The program and its command line",
-      "The user who ran it",
-      "When it started"
+      "Program and command line",
+      "User who ran it",
+      "Start time"
     ],
-    "matters": "Shows what was run on the machine and by whom."
+    "matters": "Shows which programs were started and under which account."
   },
   "Service Installs": {
     "summary": "Windows records of new background services being installed.",
     "shows": [
-      "The service name",
-      "The program it runs",
-      "When it was installed"
+      "Service name",
+      "Program it runs",
+      "Install time"
     ],
-    "matters": "Attackers often install services to run their tools with high privileges."
+    "matters": "Establishes which services were installed and when."
   },
   "Event Record": {
     "summary": "All other Windows event log entries not sorted into a more specific table.",
     "shows": [
-      "The log and event number",
-      "The event details",
-      "When it happened"
+      "Log and event number",
+      "Event details",
+      "Time"
     ],
-    "matters": "Provides the complete event record for in-depth review in the lab."
+    "matters": "Provides the complete event record for review in the lab."
   },
   "Unified Logs": {
-    "summary": "Security events picked out of the Mac's main system log: sign-ins, administrator commands and malware checks.",
+    "summary": "Security events from the Mac's main system log: sign-ins, administrator commands and malware checks.",
     "shows": [
       "Administrator (sudo) commands and the account that ran them",
-      "Remote logins (SSH, with the key fingerprint for a key login; Screen Sharing), screen unlocks including Touch ID, and wrong passwords",
-      "Downloaded files checked by Gatekeeper or XProtect, malware detections and manually installed configuration profiles"
+      "Remote logins (SSH, Screen Sharing) and screen unlocks",
+      "Wrong passwords",
+      "Gatekeeper and XProtect checks and malware detections",
+      "Manually installed configuration profiles"
     ],
-    "matters": "Shows who used the Mac, what they ran with administrator rights and whether downloaded software was flagged, often with the exact time."
+    "matters": "Records who used the Mac, what was run with administrator rights and whether downloaded software was flagged, with the time of each."
   },
   "Unified Logs (Lab)": {
     "summary": "Additional user-activity events from the Mac's main system log, gathered in Lab mode.",
     "shows": [
-      "AirDrop transfers and one row per Bluetooth device with how often it connected and disconnected",
-      "Away sessions: when the Mac went to sleep (usually lid closed), whether the screen was locked first, when and why it woke, and logouts",
-      "App crashes (repeated crashes of one app grouped), system extensions, USB storage devices, network share connections, keychain prompts and firewall blocks"
+      "AirDrop transfers and Bluetooth device connections",
+      "Away sessions: sleep, wake and logout times",
+      "App crashes and system extensions",
+      "USB storage and network share connections",
+      "Keychain prompts and firewall blocks"
     ],
-    "matters": "Fills in when the Mac was in use and what was connected to it, which helps build the user's timeline."
+    "matters": "Records when the Mac was in use and what was connected to it."
   },
   "Collection Blocked": {
-    "summary": "Browser data that ForenSight found but was not allowed to read, usually because of a macOS privacy protection.",
+    "summary": "Browser data that was found but could not be read, typically due to a macOS privacy protection.",
     "shows": [
-      "The browser and the user account it belongs to",
-      "The folder that could not be read and the error",
-      "What to change so it can be collected next time"
+      "Browser and user account",
+      "Folder that could not be read, and the error",
+      "Change needed to collect it next time"
     ],
-    "matters": "Tells the investigator that browser evidence exists but is missing from this report, so an empty browser section is not mistaken for no activity."
+    "matters": "Shows that browser evidence exists but is missing from this report, so an empty browser section is not read as no activity."
   },
   "Known-Bad Process Image": {
-    "summary": "A program on this computer whose fingerprint (hash) matches a known-malicious file in the loaded hash lists.",
+    "summary": "A program whose hash value matches a known-bad file in the loaded hash lists.",
     "shows": [
-      "The file path and its MD5/SHA-256 fingerprint",
-      "Which hash list it matched",
-      "Whether it was running at the time of the scan"
+      "File path and MD5/SHA-256 hash",
+      "Hash list that matched",
+      "Whether it was running at scan time"
     ],
-    "matters": "A direct sign of known malware or attacker tooling on the machine; a running match is the most urgent finding in the report."
+    "matters": "Records a match against the supplied known-bad hash lists. A match for a running program is rated Critical; any other match is rated High."
   },
   "Known-Bad Image (Conflict)": {
-    "summary": "A program whose fingerprint (hash) appears in both a known-good list and a known-bad list.",
+    "summary": "A program whose hash value appears in both a known-good list and a known-bad list.",
     "shows": [
-      "The file path and its MD5/SHA-256 fingerprint",
-      "A note naming the conflicting lists",
-      "Whether it was running at the time of the scan"
+      "File path and MD5/SHA-256 hash",
+      "Conflicting lists",
+      "Whether it was running at scan time"
     ],
-    "matters": "Treated as suspicious until checked by hand: one of the hash lists is wrong, or a trusted file has been flagged as malicious."
+    "matters": "Records a file that two supplied lists classify differently; manual checking is needed to resolve it."
   },
   "YARA Scan Result": {
-    "summary": "The YARA malware-rule check for each file whose contents do not match its file extension, such as a program renamed to look like a picture.",
+    "summary": "The YARA rule check for each file whose contents do not match its file extension, such as a program renamed as a picture.",
     "shows": [
-      "The file path and its SHA-256 fingerprint",
-      "Whether the file matched a rule, was checked with no match, or could not be checked",
-      "Which rule set was used"
+      "File path and SHA-256 hash",
+      "Outcome: matched a rule, checked with no match, or could not be checked",
+      "Rule set used"
     ],
-    "matters": "A file disguised by its extension is already suspicious; a rule match makes it likely to be malware or an attacker tool."
+    "matters": "Records the YARA result for each file whose type differs from its extension."
   },
   "External IP": {
-    "summary": "The public internet address the computer appeared to use, looked up only when the investigator chose to allow it.",
+    "summary": "The public internet address the computer appeared to use, looked up only when the operator opted in.",
     "shows": [
-      "The public IP address"
+      "Public IP address"
     ],
-    "matters": "Can link the machine to internet-provider records or to activity seen by other services. Only collected if the investigator opted in to this network lookup."
+    "matters": "Can be matched to internet-provider records or to activity seen by other services. Collected only when the operator opted in to this lookup."
   },
   "Desktop Screenshot": {
-    "summary": "A picture of the screen taken during the scan, only when the investigator chose to allow it.",
+    "summary": "A picture of the screen taken during the scan, only when the operator opted in.",
     "shows": [
-      "What was on the screen at the time of the scan",
-      "The saved image's location in the report folder and its format"
+      "Screen contents at scan time",
+      "Saved image location in the report folder, and format"
     ],
-    "matters": "Records open windows, messages or warnings as the investigator found them on scene."
+    "matters": "Records open windows, messages and warnings as found on scene."
   },
   "Hash Match": {
-    "summary": "Files, or phone message attachments, whose fingerprint (hash) matches an entry in the investigator's known-bad hash lists.",
+    "summary": "Files, or phone message attachments, whose hash value matches an entry in the supplied known-bad hash lists.",
     "shows": [
-      "The file path (or the message it was attached to) and its MD5/SHA-256 fingerprint",
-      "Which hash list it matched"
+      "File path, or the message it was attached to, and MD5/SHA-256 hash",
+      "Hash list that matched"
     ],
-    "matters": "Identifies known contraband, malware or case-specific files exactly, without relying on the file name."
+    "matters": "Identifies known files by content, independent of file name."
   },
   "Hash Match (Conflict)": {
-    "summary": "Files whose fingerprint (hash) appears in both a known-good list and a known-bad list.",
+    "summary": "Files whose hash value appears in both a known-good list and a known-bad list.",
     "shows": [
-      "The file path and its MD5/SHA-256 fingerprint",
-      "A note naming the conflicting lists"
+      "File path and MD5/SHA-256 hash",
+      "Conflicting lists"
     ],
-    "matters": "Treated as suspicious until checked by hand: one of the hash lists is wrong, or a trusted file has been flagged as bad."
+    "matters": "Records a file that two supplied lists classify differently; manual checking is needed to resolve it."
   },
   "Account Changes": {
-    "summary": "Windows records of user accounts being created, switched on, deleted or added to groups.",
+    "summary": "Windows records of user accounts being created, enabled, deleted or added to groups.",
     "shows": [
-      "The account that was changed and the account that made the change",
-      "Which group a member was added to, such as Administrators",
-      "When it happened"
+      "Account changed and account that made the change",
+      "Group a member was added to, such as Administrators",
+      "Time"
     ],
-    "matters": "New accounts and new administrators are a common way to keep access to a machine; the table shows who did it and when."
+    "matters": "Establishes when accounts and administrators were added and by which account."
   },
   "Log Tampering": {
     "summary": "Windows records showing that an event log was cleared.",
     "shows": [
-      "Which log was cleared",
-      "The account that cleared it",
-      "When it happened"
+      "Log that was cleared",
+      "Account that cleared it",
+      "Time"
     ],
-    "matters": "Clearing a log removes the history other tables depend on, so the time and the account are worth checking against the rest of the timeline."
+    "matters": "Establishes that a log was cleared, by which account and when; clearing removes history other tables rely on."
   },
   "RDP Sessions": {
-    "summary": "Windows records of remote desktop sessions, combined into one row per session.",
+    "summary": "Windows records of Remote Desktop (RDP) sessions, combined into one row per session.",
     "shows": [
-      "The account that signed in remotely",
-      "The address the connection came from",
+      "Account that signed in remotely",
+      "Address the connection came from",
       "Sign-in, disconnect and sign-out times"
     ],
-    "matters": "Shows when someone used the machine from elsewhere, and from which address."
+    "matters": "Establishes when the machine was used remotely and from which address."
   },
   "Task Events": {
     "summary": "Windows records of scheduled tasks being registered, changed or started.",
     "shows": [
-      "The task name",
-      "The program the task runs",
-      "When it was registered or started"
+      "Task name",
+      "Program the task runs",
+      "Registration or start time"
     ],
-    "matters": "Scheduled tasks are a common way to run a program again and again without anyone signing in."
+    "matters": "Shows when scheduled tasks were created, changed or run."
   },
   "Correlated Finding": {
-    "summary": "A group of records from different parts of the scan that name the same file, account, device or address, put together as one lead.",
+    "summary": "A group of artefacts from different parts of the scan that name the same file, account, device or address.",
     "shows": [
-      "A plain-language title and the records that make up the lead, in time order",
-      "How each record is linked to the next, and whether that link is an exact identifier",
-      "Other explanations to rule out before relying on the lead"
+      "Plain-language title",
+      "Linked artefacts in time order",
+      "Link between each step",
+      "Other explanations to rule out"
     ],
-    "matters": "Saves the investigator from joining records by hand. Every link is an identifier both records name; time only orders records that are already linked. It is a lead for follow-up, not an opinion."
+    "matters": "Joins related artefacts without manual matching. Every link is an identifier that both artefacts name; time only orders linked steps."
   },
   "Activity Day": {
-    "summary": "How many dated actions were recorded for one account on one day, in 15-minute blocks.",
+    "summary": "The number of dated actions recorded for one account on one day, in 15-minute blocks.",
     "shows": [
-      "The account and the day (UTC)",
-      "96 counts, one for each 15-minute block of the day"
+      "Account and day (UTC)",
+      "96 counts, one per 15-minute block"
     ],
-    "matters": "Gives a picture of when the machine was in use, so unusual hours and quiet stretches can be seen at a glance."
+    "matters": "Shows when the machine was in use, including unusual hours and quiet periods."
   },
   "Off-host Evidence": {
     "summary": "A virtual machine, encrypted container or cloud account whose files are not on this computer.",
     "shows": [
-      "What kind of item it is and its name",
-      "Where it is kept, such as a disconnected drive, a network path or a cloud provider",
-      "Why it could not be examined here, and which record named it"
+      "Kind of item and its name",
+      "Where it is held",
+      "Reason it could not be examined here",
+      "Record that named it"
     ],
-    "matters": "This evidence has to be seized or requested separately before leaving. It is a pointer, not a sign of wrongdoing, and it is never counted in any score."
+    "matters": "Identifies evidence that must be seized or requested separately. It is a pointer and is not counted in any score."
   },
   "Triage Verdict": {
-    "summary": "The tool's single recommendation on whether this computer is worth seizing, with the reasons behind it.",
+    "summary": "The Triage Assessment: a recommendation on whether this computer is worth seizing, with its reasons.",
     "shows": [
-      "A verdict (seize, review on scene, or low priority) and a score out of 100",
-      "Five areas, each scored out of 20, with whether each area was fully, partly or not examined",
-      "The reasons in plain language, each tied to the records that earned the points",
-      "What to do on scene, and what was not examined"
+      "Result (SEIZE, REVIEW ON SCENE or LOW PRIORITY)",
+      "Score out of 100",
+      "Five assessment areas, each scored out of 20, with examination status",
+      "Reasons tied to the artefacts that earned the points",
+      "Recommended actions and what was not examined"
     ],
-    "matters": "A low score is not evidence of innocence. It describes only what was examined, so read the not-examined list beside it. The recommendation is for handling this device and is not an opinion of any person."
+    "matters": "The score describes only what was examined, so a low score is read with the not-examined list. It is a handling recommendation for the device and is not an opinion about any person."
   },
   "Correlation Coverage": {
-    "summary": "A record of which correlation rules ran, which could not, and which parts of the scan were counted.",
+    "summary": "A record of which correlation rules ran, which could not, and which artefacts were counted.",
     "shows": [
-      "Each rule with its status: found, no match, or not possible and why",
-      "How many kinds of records were counted, left out as not an action, or not yet covered"
+      "Each rule and its status",
+      "Reason a rule could not run",
+      "Artefact types counted, left out as not an act, or not yet covered"
     ],
-    "matters": "Tells the investigator whether an empty result means nothing was found or the needed records were never collected."
+    "matters": "Shows whether an empty result means nothing was found or the needed artefacts were not collected."
   },
   "Accounts": {
     "summary": "Accounts signed in on the phone, such as Google, WhatsApp or Samsung.",
     "shows": [
-      "The account name (often an e-mail address or phone number)",
-      "Which app or service it belongs to",
-      "On an iPhone: when the account was added, whether it is still signed in, and which services (calendar, contacts, Find My) hang off it"
+      "Account name, such as an e-mail address or phone number",
+      "App or service it belongs to",
+      "On an iPhone, time added, signed-in state and linked services"
     ],
-    "matters": "Identifies the owner's online identities, which can be followed up with the service provider."
+    "matters": "Identifies the online accounts on the phone, which can be followed up with the service provider."
   },
   "Contact Interactions": {
-    "summary": "Who the phone's owner has been in touch with, summarised from the system's own record of messages, calls and shares across all apps.",
+    "summary": "Contacts of the phone's owner, summarised from the system's record of messages, calls and shares across all apps.",
     "shows": [
-      "The person or group, and the app used (WhatsApp, Snapchat, Gmail, Phone...)",
-      "Whether the contact was sent or received, and whether it was a message, a call or something else",
-      "When the first and last contact happened, every time it happened, and how many there were"
+      "Person or group",
+      "App used",
+      "Direction and kind of contact",
+      "First and last contact times and the count"
     ],
-    "matters": "Reaches apps whose own chat database is not in the backup, and can still name a contact after the messages themselves were deleted. One row stands for many contacts, so the count matters."
+    "matters": "Covers apps whose own chat database is not in the backup, and can name a contact after the messages are deleted. One row stands for many contacts."
   },
   "Photos": {
     "summary": "The photos and videos in the iPhone camera roll, listed from the Photos database. The pictures themselves are not opened or copied.",
     "shows": [
-      "The file name, folder, and whether it is a photo, video, screenshot, Live Photo or screen recording",
-      "When it was taken and added, and the GPS location where the phone recorded one",
-      "The app that saved it (Camera, WhatsApp, Snapchat), and whether it is hidden, a favourite or in Recently Deleted",
-      "Whether it came from a shared library, a shared album or another person, when the phone says so"
+      "File name, folder and type",
+      "Time taken and added",
+      "GPS location, where recorded",
+      "Saving app",
+      "Hidden, favourite and Recently Deleted state"
     ],
-    "matters": "Puts a person at a place and a time, and shows what they saved from other apps. Recently Deleted and hidden items are often the ones someone wanted out of sight."
+    "matters": "Places media at a time and location and shows what was saved from other apps. Includes items in the Recently Deleted and Hidden albums."
   },
   "iPhone Wi-Fi Networks": {
-    "summary": "The Wi-Fi networks the iPhone has joined, and the networks that were removed from its list.",
+    "summary": "The Wi-Fi networks the iPhone has joined and the networks removed from its list.",
     "shows": [
-      "The network name, its security type and the access points (hardware addresses) seen",
-      "When it was last joined, whether the owner chose it or the phone reconnected on its own, and how it was added",
-      "The phone's recorded position when it associated with each access point, where Apple kept one (the newest is shown as the location)",
-      "Networks removed from the phone's list, with the time, and the private address the phone used on a network"
+      "Network name, security type and access points",
+      "Last-joined time and how it was added",
+      "Whether the owner selected the network or the phone reconnected",
+      "Phone position at each access point, where kept",
+      "Removal time for removed networks"
     ],
-    "matters": "Places the phone at homes, offices and other locations, and shows which networks were removed and when. The Wi-Fi password is not in these records, because the phone keeps it in the keychain. Many networks removed in the same minute point to the network settings being reset, a restore or a migration; the list does not say who removed them."
+    "matters": "Places the phone on networks at various locations and shows which networks were removed and when. Wi-Fi passwords are not in these records. Many removals in one minute can match a settings reset, restore or migration; the list does not record who removed them."
   },
   "Notes": {
     "summary": "Notes written in the iPhone Notes app.",
     "shows": [
-      "The title, the text and which folder and account the note is in",
-      "When it was created and last changed",
-      "Whether it is locked (the text is then not readable) or in Recently Deleted"
+      "Title and text",
+      "Folder and account",
+      "Created and last-changed times",
+      "Locked and Recently Deleted state"
     ],
-    "matters": "Notes are where people keep passwords, addresses, plans and drafts. A note marked deleted may still be on the phone."
+    "matters": "Note bodies can contain account details, addresses and other personal data; notes marked deleted can still be present on the device."
   },
   "Android Wi-Fi Networks": {
     "summary": "The Wi-Fi networks saved on the Android phone.",
     "shows": [
-      "The network name, its security type and whether it is hidden",
-      "Which app saved it and when the phone last connected (the phone's own clock text)",
-      "Whether the phone has ever connected, its private MAC address setting, and whether the network is metered"
+      "Network name, security type and hidden state",
+      "Saving app",
+      "Last-connected time (the phone's own clock text)",
+      "Private MAC address setting and metered status"
     ],
-    "matters": "Places the phone at homes, offices, cafes and other locations, and shows networks the person set up by hand. The Wi-Fi password is never recorded. Networks that a mobile carrier or an app added on its own are left out, because the person did not join them. This list could not yet be checked against a real phone."
+    "matters": "Places the phone on networks at various locations. Wi-Fi passwords are not recorded. Networks added by a carrier or app are left out. This list has not yet been checked against a real phone."
   },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",
     "shows": [
-      "The device name and hardware address",
-      "Its Bluetooth type"
+      "Device name and hardware address",
+      "Bluetooth type"
     ],
-    "matters": "Links the phone to other devices — a car, headphones, a watch or another phone — that may be evidence themselves."
+    "matters": "Links the phone to other devices, such as a car, headphones, a watch or another phone, which can hold evidence themselves."
   },
   "Calendar": {
     "summary": "Events in the phone's calendars.",
     "shows": [
-      "The event title, start and end",
-      "Where it takes place and who was invited",
-      "Which account the calendar belongs to"
+      "Event title, start and end",
+      "Location and invitees",
+      "Account the calendar belongs to"
     ],
-    "matters": "Shows planned meetings and appointments, and who else was expected to be there."
+    "matters": "Lists meetings and appointments and the people invited."
   },
   "Call Log": {
-    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the system call log records them. A WhatsApp call also found in WhatsApp's own history is one row in WhatsApp Calls, with both sources named.",
+    "summary": "The phone's record of calls made, received, missed or rejected, including internet calls such as WhatsApp or FaceTime where the system log records them. A WhatsApp call also in WhatsApp's own history is one row in WhatsApp Calls, with both sources named.",
     "shows": [
-      "When the call happened and its direction",
-      "The number and contact name",
-      "How long it lasted and which app carried it"
+      "Call time and direction",
+      "Number and contact name",
+      "Duration",
+      "App used"
     ],
-    "matters": "Shows who the owner was in contact with and when, including calls no message thread mentions."
+    "matters": "Establishes who the owner was in contact with and when, including calls no message thread mentions."
   },
   "Contacts": {
     "summary": "The phone's address book.",
     "shows": [
-      "The person's name and organisation",
-      "Their phone numbers and e-mail addresses",
-      "Which accounts the contact syncs with (for example WhatsApp or Google)"
+      "Name and organisation",
+      "Phone numbers and e-mail addresses",
+      "Synced accounts, such as WhatsApp or Google"
     ],
-    "matters": "Puts names to the numbers in messages and calls. A contact synced by WhatsApp or Telegram shows the person uses that app."
+    "matters": "Gives names to the numbers in messages and calls. A contact synced by WhatsApp or Telegram shows an account on that app."
   },
   "Crash Logs": {
-    "summary": "Crash and diagnostic reports copied from the iPhone. They stay on the phone; only copies are taken.",
+    "summary": "Crash and diagnostic reports copied from the iPhone. Only copies are taken; the originals stay on the phone.",
     "shows": [
-      "Which app or process crashed",
-      "When it happened",
-      "The report file name in the case folder"
+      "App or process that crashed",
+      "Time",
+      "Report file name in the case folder"
     ],
-    "matters": "Shows apps that were present and running at a given time, even if they have since been removed."
+    "matters": "Shows which apps were present and running at a given time, including apps since removed."
   },
   "Shutdown Delays": {
-    "summary": "One row per time the iPhone restarted, from its shutdown log, with the programs that were still running and slowed the shutdown.",
+    "summary": "One row per iPhone restart, from its shutdown log, with the programs still running that delayed the shutdown.",
     "shows": [
-      "When the phone restarted",
-      "Which programs refused to quit in time, and where on the phone they live",
-      "How long the shutdown waited",
-      "How many restarts each program has delayed"
+      "Restart time",
+      "Programs that delayed the shutdown, and where they are on the phone",
+      "Length of the delay",
+      "Restarts each program delayed"
     ],
-    "matters": "Spyware that hides in the phone's system folders often shows up here because it keeps running during shutdown. A program outside the places Apple's own software lives is worth a look, and so is one that delays many restarts."
+    "matters": "Lists programs that were still running at shutdown. A program outside Apple's own locations, or one that delays many restarts, can be checked against indicator lists."
   },
   "Running Processes": {
-    "summary": "The programs running on the phone at the moment the sysdiagnose (iPhone) or bugreport (Android) was taken. On an iPhone, Apple's own system programs are left out; on Android, kernel threads are left out.",
+    "summary": "Programs running on the phone when the sysdiagnose (iPhone) or bugreport (Android) was taken. Apple's own system programs (iPhone) and kernel threads (Android) are left out.",
     "shows": [
-      "The program name (and, on an iPhone, where it lives on the phone)",
-      "Which account started it and when",
-      "Whether it is a downloaded app or sits somewhere unusual"
+      "Program name, and its location on an iPhone",
+      "Account that started it and start time",
+      "Whether it is a downloaded app or in an unusual location"
     ],
-    "matters": "A program running from an unusual folder, or one that matches a known spyware name, is a sign the phone may be compromised."
+    "matters": "Lists what was running at capture, including programs from unusual locations or matching known spyware names."
   },
   "App Install History": {
-    "summary": "Every app install, update and removal the phone's installer logged, one row per event.",
+    "summary": "Every app install, update and removal logged by the phone's installer, one row per event.",
     "shows": [
-      "Which app was installed, updated or removed, and when",
-      "Which store or source it came from",
-      "Who asked for a removal (for example the home screen)"
+      "App and the install, update or removal",
+      "Time",
+      "Store or source",
+      "Who requested a removal"
     ],
-    "matters": "Shows apps that came and went, including ones deleted before the scan. An app from an unexpected source, or one removed shortly before the phone was handed over, is worth asking about."
+    "matters": "Shows apps that came and went, including apps removed before the scan."
   },
   "Activation History": {
     "summary": "Activation, reset and erase events from the phone's activation service. Routine certificate and carrier checks are left out.",
     "shows": [
       "Changes in activation state",
-      "Reset or erase style events and when they happened"
+      "Reset or erase events and their times"
     ],
-    "matters": "A phone that was erased, re-activated or had its activation bypassed may have been wiped or tampered with. No rows means the log held nothing of that kind."
+    "matters": "Shows resets, erases and re-activations. No rows means the log held no such events."
   },
   "Process Activity": {
-    "summary": "Every program the phone's power log saw run in the last day or two, with its first and last time and how much data it sent.",
+    "summary": "Every program the phone's power log recorded running in the last day or two, with first and last time and data sent.",
     "shows": [
-      "Program name and the app it belongs to",
-      "First and last time seen, how often it started and stopped",
+      "Program name and its app",
+      "First and last time seen, with start and stop counts",
       "Wi-Fi and mobile data sent and received",
-      "Filter columns: kind of program, whether it used the network, whether it was running at capture, and whether it also runs from Apple's stock location"
+      "Filter columns: kind of program, network use, running at capture, stock location"
     ],
-    "matters": "Catches a program that ran recently even if it is gone now. A name that matches known spyware, or an unfamiliar program sending a lot of data, is a lead. The kind of program is only a label taken from the bundle id, which the program declares about itself, so it is never used to hide a row."
+    "matters": "Shows programs that ran recently, including ones since removed. The kind of program is a label taken from the bundle ID, which the program declares itself, and is never used to hide a row."
   },
   "iPhone Unified Log Events": {
-    "summary": "A short list of compromise-relevant entries picked from the phone's full system log. Only a Mac can read this log today.",
+    "summary": "A short list of security-relevant entries picked from the phone's full system log. Only a Mac can read this log today.",
     "shows": [
-      "Configuration profile or remote-management activity",
+      "Configuration profile and remote-management activity",
       "App installs and removals",
-      "Crashes of the programs that read incoming messages, images and web pages",
-      "Programs running from outside the places Apple's software lives"
+      "Crashes of message, image and web-page parsers",
+      "Programs running from outside Apple's locations"
     ],
-    "matters": "These are the entries attackers tend to leave behind. A profile you did not expect, or a message-parser crash just before odd behaviour, is worth following up."
+    "matters": "Lists entries that record profile changes, app changes and parser crashes."
   },
   "Device": {
-    "summary": "The phone's identity and settings, as reported by the phone itself.",
+    "summary": "The phone's identity and settings, as reported by the phone.",
     "shows": [
       "Model, manufacturer and operating-system version",
-      "Serial number or UDID, and the phone number where available",
-      "Time zone, security patch level and how it was connected"
+      "Serial number or UDID, and phone number where available",
+      "Time zone, security patch level and connection method"
     ],
-    "matters": "Identifies exactly which phone this report describes and how it was read."
+    "matters": "Identifies which phone this report describes and how it was read."
   },
   "Media": {
     "summary": "A list of the photos and videos stored on the phone. The files themselves are not copied in this phase.",
     "shows": [
-      "The file name, folder and size",
-      "When it was taken, and the camera's location where recorded",
-      "The album it belongs to"
+      "File name, folder and size",
+      "Time taken, and camera location where recorded",
+      "Album"
     ],
-    "matters": "Shows when and where pictures were taken, and points to files worth copying for review."
+    "matters": "Shows when and where pictures were taken and which files can be copied for review."
   },
   "Messages": {
-    "summary": "Messages on the phone — SMS, MMS and iMessage — sent, received, drafted or failed. WhatsApp chats are in the WhatsApp module.",
+    "summary": "Messages on the phone: SMS, MMS and iMessage, sent, received, drafted or failed. WhatsApp chats are in the WhatsApp module.",
     "shows": [
-      "When it was sent or received, and in which direction",
-      "The other party's number or address, and their name from the phone's contacts",
-      "The message text, the app (SMS, MMS, iMessage) and any attachment names"
+      "Time and direction",
+      "Other party's number or address, and contact name",
+      "Message text",
+      "App (SMS, MMS, iMessage) and attachment names"
     ],
-    "matters": "Records what the owner said and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
+    "matters": "Records message content and the other party. The Communications view shows the same messages as conversations, with keyword and PII matches highlighted."
   },
   "Crash History": {
-    "summary": "Every crash and hang the Android bugreport remembers: native crashes (tombstones), apps that stopped responding, and crash entries in the system's drop box. A crash saved in two files is one row.",
+    "summary": "Every crash and hang in the Android bugreport: native crashes (tombstones), apps not responding and system drop-box crash entries. A crash saved in two files is one row.",
     "shows": [
-      "Which program crashed, its package, and when",
-      "The signal or reason, and the library the crash happened in",
-      "Which files the row came from"
+      "Program, package and time",
+      "Signal or reason",
+      "Library involved",
+      "Files the row came from"
     ],
-    "matters": "Crashes are kept for days, longer than the live log. Repeated crashes in media or messaging code can be a break-in attempt, and a crashed program that matches a known spyware name is a strong sign of compromise."
+    "matters": "Crashes are kept for days, longer than the live log. A crashed program can be checked against known spyware names, and repeated crashes in media or messaging code are worth review."
   },
   "Permission Use": {
-    "summary": "Which apps actually used (or were refused) a sensitive capability, such as the camera, microphone, location, text messages, contacts or call log, and when they last did. Preinstalled apps are labelled, not hidden.",
+    "summary": "Apps that used or were refused a sensitive capability, such as camera, microphone, location, text messages, contacts or call log, and when they last did. Preinstalled apps are labelled, not hidden.",
     "shows": [
-      "The app and the capability",
-      "When it was last allowed and last refused",
-      "Whether the app is user-installed or came with the phone, and its current setting"
+      "App and capability",
+      "Last-allowed and last-refused times",
+      "User-installed or preinstalled",
+      "Current setting"
     ],
-    "matters": "Spy apps need these capabilities. An app that read messages or used the microphone at an odd hour, or a user-installed app using many of them, is worth a closer look. Granted-but-never-used settings and the phone's own system processes are left out."
+    "matters": "Shows which apps accessed sensitive capabilities and when. Permissions granted but never used, and the phone's own system processes, are left out."
   },
   "Trusted ADB Keys": {
-    "summary": "The computers this Android phone has been told to trust for USB debugging, with a fingerprint for each and whether one was connected when the bugreport was taken.",
+    "summary": "The computers the Android phone trusts for USB debugging, with a fingerprint for each and whether one was connected at capture.",
     "shows": [
-      "The name of each trusted computer, as the computer labelled itself",
-      "A fingerprint that identifies each computer's key",
-      "Whether that computer was connected at capture, and the last connection time where the phone records it"
+      "Trusted computer name, as it labelled itself",
+      "Key fingerprint",
+      "Connected-at-capture state",
+      "Last connection time, where recorded"
     ],
-    "matters": "A trusted computer can read most of the phone without the owner's PIN. A computer the owner does not recognise means someone else has had, or still has, debugging access."
+    "matters": "A trusted computer can read most of the phone without the PIN. The list identifies computers that have, or had, debugging access."
   },
   "Android Log Events": {
-    "summary": "A short list of things a person did, picked from the Android system log: screen on and off, unlock, apps installed, updated or uninstalled, USB cable connected or removed, and a trusted computer using USB debugging. Related log lines are merged into one row.",
+    "summary": "A short list of user actions from the Android system log: screen on and off, unlock, app installs, updates and removals, USB cable connected or removed, and a trusted computer using USB debugging. Related lines are merged into one row.",
     "shows": [
-      "What happened and when",
-      "The app involved, for installs and removals",
-      "How many log lines made up the row, and every original line"
+      "Event and time",
+      "App involved, for installs and removals",
+      "Number of log lines in the row",
+      "Every original line"
     ],
-    "matters": "Places a person's actions on a timeline: when the phone was handled, when an app appeared or vanished, and when a computer was plugged in. The rest of the log (background traffic) stays only in the raw bugreport."
+    "matters": "Places handling of the phone, app changes and computer connections on a timeline. Background log traffic stays only in the raw bugreport."
   },
   "Logged Process Starts": {
-    "summary": "Each app process the Android system log shows starting, one row per program with the first and last start and a count. System programs are left out.",
+    "summary": "Each app process the Android system log shows starting, one row per program with first and last start and a count. System programs are left out.",
     "shows": [
-      "The program name and its app",
-      "First and last time it started, and how often",
-      "Why it started (service, broadcast, activity)"
+      "Program name and its app",
+      "First and last start times",
+      "Start count",
+      "Reason for the start"
     ],
-    "matters": "Apps start themselves, so this is an inventory, not proof of use. It exists so a program that matches a known spyware name is caught even if it was uninstalled before the scan."
+    "matters": "An inventory of started programs, not proof of use. It lets a program matching a known spyware name be found even if uninstalled before the scan."
   },
   "WhatsApp Group Events": {
-    "summary": "Every group and chat notice WhatsApp recorded in a chat, one row per notice: members joined or added, removed or left, subject changes and other system messages. Each is its own event with its time.",
+    "summary": "Every group and chat notice WhatsApp recorded in a chat, one row per notice: members joined, added, removed or left, subject changes and other system messages.",
     "shows": [
-      "When it happened and the chat it belongs to",
-      "What happened, who did it (when the record names them) and who it affected, with privacy ids turned back into numbers and names where the backup allows",
-      "Whether the phone's owner caused it; a notice the app does not name stays 'group event (type N)' or 'chat notice (type N)' with its raw code, and the notice text is kept"
+      "Time and chat",
+      "Event, the person who did it and who was affected",
+      "Whether the phone's owner caused it",
+      "Notice text and raw type code"
     ],
-    "matters": "Shows who was added to or removed from a group and when, who changed its name, and when the owner themselves did it, including members who have since left. The meaning of each code was read from how the codes behave in a real backup, not from WhatsApp documentation; codes not read are left as the raw number."
+    "matters": "Shows who was added to or removed from a group, who changed its name and when, including members who have since left. Code meanings were read from a real backup, not WhatsApp documentation; unread codes stay as the raw number."
   },
   "WhatsApp Group Summary": {
-    "summary": "One row per WhatsApp group chat and per broadcast list: the member list (for a broadcast list, its recipients) as the phone last knew it, plus a roll-up of the group's notices.",
+    "summary": "One row per WhatsApp group chat and broadcast list: the member list as the phone last knew it, with a roll-up of the group's notices.",
     "shows": [
-      "Who is in the group now, who is an admin, and who is a former member, including people who joined before this phone did",
-      "When the group was created and by whom, where the phone holds it",
-      "How many members joined or were added, were removed or left after the phone joined, and each subject change with its date",
-      "The first and last notice time and the number of notices rolled up (the individual rows are in WhatsApp Group Events); a broadcast list is labelled as one and is not a group"
+      "Current members, admins and former members",
+      "Creation time and creator, where held",
+      "Joins, additions, removals and subject changes",
+      "First and last notice time and notice count"
     ],
-    "matters": "The member list is the phone's last-synced copy, not a history, so it can differ from the group today; the notice counts only cover changes seen after the phone joined. Nothing is lost, because every notice is still its own row."
+    "matters": "The member list is the phone's last-synced copy and can differ from the group today. Notice counts cover only changes seen after the phone joined; every notice remains its own row in WhatsApp Group Events."
   },
   "WhatsApp Messages": {
-    "summary": "WhatsApp chats on the phone, one row per message, sent or received, in one-to-one chats, groups and channels. A message deleted for everyone is kept and flagged.",
+    "summary": "WhatsApp chats on the phone, one row per message, in one-to-one chats, groups and channels. A message deleted for everyone is kept and flagged.",
     "shows": [
-      "When it was sent or received, and in which direction",
-      "The other party's number and name, the chat or group name, and who spoke in a group",
-      "The message text, the kind of message and the stored name and size of any photo, video or document it points to (the file itself is not opened)"
+      "Time and direction",
+      "Other party's number and name",
+      "Chat or group name and speaker",
+      "Message text and kind",
+      "Stored name and size of any attachment"
     ],
-    "matters": "Records what the owner said on WhatsApp and to whom. The Communications view shows the same messages as conversations, with keyword and PII hits highlighted."
+    "matters": "Records message content and the other party. The Communications view shows the same messages as conversations, with keyword and PII matches highlighted."
   },
   "WhatsApp Calls": {
     "summary": "WhatsApp's own record of voice and video calls, one row per call. A call also in the system call log is merged into one row with both sources named.",
     "shows": [
-      "When the call happened, its direction and whether it was answered",
-      "The other party or the group, and how long it lasted",
-      "Whether it was a voice or a video call"
+      "Time, direction and whether answered",
+      "Other party or group",
+      "Duration",
+      "Voice or video"
     ],
-    "matters": "Shows who the owner spoke to on WhatsApp and when, including calls no message thread mentions."
+    "matters": "Establishes who the owner spoke to on WhatsApp and when, including calls no message thread mentions."
   },
   "Document Extraction": {
-    "summary": "Personal data and keyword matches found inside the text of documents and photos on the machine.",
+    "summary": "Personal data and keyword matches found in the text of documents and photos on the machine.",
     "shows": [
-      "Each document or photo that contains a match, with how many matches it holds",
-      "The document text with every matched value highlighted",
-      "For photos, the picture with the matched value outlined where it was found"
+      "Each document or photo with a match, and its match count",
+      "Document text with matched values highlighted",
+      "For photos, the picture with the matched value outlined"
     ],
-    "matters": "This is where a name, number, key or keyword turns up inside something a person wrote, saved or photographed, which is stronger evidence than a match in a system file."
+    "matters": "Locates a name, number, key or keyword inside a document or photo, which carries more weight than a match in a system file."
   },
   "Files With No Findings": {
-    "summary": "Files that were opened and read but contained nothing that matched.",
+    "summary": "Files that were opened and read and contained no match.",
     "shows": [
-      "Each file the scan read, with its text when it could be extracted",
-      "Files that could not be read, such as encrypted or damaged ones",
-      "Files that hold binary data rather than text"
+      "Each file read, with its text where extracted",
+      "Files that could not be read",
+      "Files holding binary data"
     ],
-    "matters": "A file the tool looked at and found clean is a result in its own right, and a file it could not open, such as a password-protected document, can be a sign of concealment."
+    "matters": "Records that a file was read with no match, and which files could not be opened, such as password-protected documents."
   }
 }

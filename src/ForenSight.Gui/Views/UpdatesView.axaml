@@ -9,7 +9,7 @@
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Updates" Classes="pageHeading" />
         <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"
-                   Text="Offline only: a signed update arrives by hand as three files (.zip, .manifest, .manifest.sig). Nothing here uses the network, and nothing runs until you click." />
+                   Text="Offline updates only. A signed update is three files: .zip, .manifest and .manifest.sig. This page does not use the network." />
       </StackPanel>
 
       <!-- Why the page is dead during a scan; sits outside the disabled block so it stays readable. -->
@@ -32,22 +32,22 @@
               <Button Grid.Column="1" Classes="ghost" Content="Refresh" Command="{Binding RefreshStatusCommand}" />
             </Grid>
             <StackPanel Spacing="4">
-              <SelectableTextBlock Text="TOOL MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Text="Tool Medium" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding MediumPath}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
               <StackPanel Grid.Column="0" Spacing="4">
-                <SelectableTextBlock Text="RUNNING BUILD" Classes="microLabel" />
+                <SelectableTextBlock Text="Running Build" Classes="microLabel" />
                 <SelectableTextBlock Text="{Binding RunningBuild}" Classes="mono body" />
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="4">
-                <SelectableTextBlock Text="CURRENT (POINTER)" Classes="microLabel" />
+                <SelectableTextBlock Text="Current Version" Classes="microLabel" />
                 <SelectableTextBlock Text="{Binding Current}" Classes="mono body" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
             <StackPanel Spacing="4">
-              <SelectableTextBlock Text="INSTALLED VERSIONS" Classes="microLabel" />
-              <SelectableTextBlock Text="(none installed on this medium)" Classes="body" IsVisible="{Binding HasNoInstalled}" />
+              <SelectableTextBlock Text="Installed Versions" Classes="microLabel" />
+              <SelectableTextBlock Text="None installed on this medium" Classes="body" IsVisible="{Binding HasNoInstalled}" />
               <ItemsControl ItemsSource="{Binding Installed}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:InstalledVersionRow">
@@ -57,11 +57,11 @@
               </ItemsControl>
             </StackPanel>
             <StackPanel Spacing="4">
-              <SelectableTextBlock Text="ROLLBACK FLOOR" Classes="microLabel" />
+              <SelectableTextBlock Text="Minimum Allowed Version" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding FloorText}" Classes="body" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Spacing="4" IsVisible="{Binding HasDisclosures}">
-              <SelectableTextBlock Text="FORCED-ROLLBACK DISCLOSURES ON THIS MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Text="Forced Roll-Backs on This Medium" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding DisclosuresText}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
             </StackPanel>
           </StackPanel>
@@ -70,9 +70,9 @@
         <!-- Install -->
         <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
-            <SelectableTextBlock Text="Install an update bundle" Classes="cardHeading" />
+            <SelectableTextBlock Text="Install an Update Bundle" Classes="cardHeading" />
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="cyanAction" Content="Install update bundle…" Click="OnChooseBundleClicked" />
+              <Button Classes="cyanAction" Content="Install Update Bundle…" Click="OnChooseBundleClicked" />
             </StackPanel>
             <StackPanel Spacing="6" IsVisible="{Binding HasBundle}">
               <SelectableTextBlock Text="{Binding BundlePath}" Classes="mono body" TextWrapping="Wrap" />
@@ -83,11 +83,11 @@
             </StackPanel>
             <Border Classes="toast" IsVisible="{Binding IsConfirmingInstall}">
               <StackPanel Spacing="8">
-                <SelectableTextBlock Text="Confirm install" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="Confirm Install" FontWeight="SemiBold" />
                 <SelectableTextBlock Text="{Binding ConfirmWillWrite}" Classes="body" TextWrapping="Wrap" />
                 <SelectableTextBlock Text="{Binding ConfirmNeverTouched}" Classes="body" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Classes="cyanAction" Content="Confirm install" Command="{Binding InstallCommand}" />
+                  <Button Classes="cyanAction" Content="Confirm Install" Command="{Binding InstallCommand}" />
                   <Button Classes="ghost" Content="Cancel" Command="{Binding CancelInstallCommand}" />
                 </StackPanel>
               </StackPanel>
@@ -98,19 +98,19 @@
         <!-- Rollback -->
         <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
-            <SelectableTextBlock Text="Roll back" Classes="cardHeading" />
+            <SelectableTextBlock Text="Roll Back" Classes="cardHeading" />
             <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
-                       Text="Points ForenSight at another installed version. Nothing is deleted or downloaded; sidecar data and the licence are left as they are." />
-            <SelectableTextBlock Text="No other version is installed on this medium, so there is nothing to roll back to." Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoRollbackChoices}" />
+                       Text="Switches to another installed version. Nothing is deleted or downloaded. Reference data and the licence are unchanged." />
+            <SelectableTextBlock Text="No other version is installed on this medium." Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoRollbackChoices}" />
             <ComboBox ItemsSource="{Binding RollbackChoices}" IsVisible="{Binding !HasNoRollbackChoices}" SelectedItem="{Binding RollbackTarget}" MinWidth="220" HorizontalAlignment="Left"
                       AutomationProperties.Name="Version to roll back to" />
             <StackPanel Spacing="6" IsVisible="{Binding RollbackBelowFloor}">
-              <CheckBox Content="Force rollback below the security floor" IsChecked="{Binding ForceRollback}" />
+              <CheckBox Content="Roll Back Below the Minimum Allowed Version" IsChecked="{Binding ForceRollback}" />
               <SelectableTextBlock Text="{x:Static vm:UpdatesViewModel.ForceWarning}" Classes="caption" TextWrapping="Wrap"
                          Foreground="{DynamicResource DangerBrush}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
-              <Button Classes="cyanAction" Content="Roll back" Command="{Binding RollbackCommand}" />
+              <Button Classes="cyanAction" Content="Roll Back" Command="{Binding RollbackCommand}" />
             </StackPanel>
           </StackPanel>
         </Border>

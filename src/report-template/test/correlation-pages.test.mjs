@@ -42,7 +42,7 @@ test("parseFinding reads every field, splits lists and dates the steps", () => {
 test("parseFinding survives a broken steps blob and missing fields", () => {
   const f = parseFinding(fact("Correlated Finding", { steps: "{not json" }));
   assert.deepEqual(f.steps, []);
-  assert.equal(f.title, "Untitled finding");
+  assert.equal(f.title, "Untitled correlated finding");
   assert.equal(f.tier, "low");
   assert.deepEqual(f.accounts, []);
   assert.deepEqual(parseFinding({ SubArtifact: "Correlated Finding" }).evidence, []);
@@ -74,14 +74,14 @@ test("Checks line puts each rule in exactly one bucket, summing to the rule coun
     { rule_id: "G", status: "ran" },
   ];
   const line = checksLine(fact("Correlation Coverage", { rules: JSON.stringify(rules), unlinked_signals: "1" }));
-  assert.equal(line, "Checks: 7 rules · 2 found · 2 no match · 3 not evaluable · 1 unlinked signal");
+  assert.equal(line, "Checks: 7 rules · 2 found · 2 no match · 3 not evaluable · 1 unlinked artefact");
   const [, n, found, none, notEval] = line.match(/(\d+) rules · (\d+) found · (\d+) no match · (\d+) not evaluable/).map(Number);
   assert.equal(found + none + notEval, n);
 });
 
 test("Checks line degrades on a missing record or a broken rules blob", () => {
   assert.match(checksLine(null), /no Correlation Coverage record/);
-  assert.equal(checksLine(fact("Correlation Coverage", { rules: "[oops" })), "Checks: 0 rules · 0 found · 0 no match · 0 not evaluable · 0 unlinked signals");
+  assert.equal(checksLine(fact("Correlation Coverage", { rules: "[oops" })), "Checks: 0 rules · 0 found · 0 no match · 0 not evaluable · 0 unlinked artefacts");
 });
 
 // ---- Programs and the signing join --------------------------------------------------------------

@@ -69,7 +69,7 @@ public sealed class MacUnifiedLogTests
 
         var gk = facts.First(f => f.Fields["event"].StartsWith("Downloaded File Opened"));
         Assert.Equal("/Users/alice/Downloads/my tool", gk.Fields["file_path"]);
-        Assert.Equal("Unknown risk (no safe type match)", gk.Fields["risk_indicator"]);
+        Assert.Equal("Unknown risk (no low-risk type match)", gk.Fields["risk_indicator"]);
         Assert.Equal("LSRiskCategoryUnknown", gk.Fields["risk_raw"]);
 
         var xp = facts.First(f => f.Fields["event"] == "XProtect Remediator Detection");

@@ -35,13 +35,13 @@ export const hourOf = (lt) => Math.floor((((lt % DAY) + DAY) % DAY) / 36e5);
 
 /** Short card stamp in the display zone: "19 Oct 21:08". */
 export function shortWhen(ms) {
-  if (ms == null) return "undated";
+  if (ms == null) return "No time recorded";
   const lt = toLocal(ms), t = new Date(lt);
   return `${p2(t.getUTCDate())} ${MON[t.getUTCMonth()]} ${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}`;
 }
 
 /** Full stamp, through the same formatter every table uses. */
-export const fullWhen = (iso) => (iso ? fmtInstant(iso) : "no time recorded");
+export const fullWhen = (iso) => (iso ? fmtInstant(iso) : "No time recorded");
 
 // ---- tooltip ------------------------------------------------------------------------------------
 

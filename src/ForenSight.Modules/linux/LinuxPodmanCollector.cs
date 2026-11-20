@@ -21,7 +21,7 @@ internal static class LinuxPodmanCollector
     internal const string SubVolume = "Podman Volume";
     private const int MaxContainers = 5_000;
     // Same posture as Docker's: the read window is a work bound, ContainerLogRules is what decides
-    // what gets collected (Gateway #21 amendment, 2026-09-02).
+    // what gets collected.
     internal const int LogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
     private const int MaxUpperLayerEntries = 100_000;
 
@@ -56,12 +56,8 @@ internal static class LinuxPodmanCollector
         var delegateToLab = context.ModuleIdsInRun.Contains(ContainersLabOwnerModule);
         if (delegateToLab && records.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUpperLayer}: NOT collected here this run — '{ContainersLabOwnerModule}' is also in this " +
-                "scan and reports the identical upper-layer content, split into 'Podman Container Changes' (what " +
-                "the container wrote) and 'Podman Deleted File (Whiteout)' (what it deleted) rather than one " +
-                "undifferentiated list. On a measured host both surfaces returned an identical set of entries. " +
-                $"Run this module WITHOUT '{ContainersLabOwnerModule}' (Live Triage without --lab) and the " +
-                "upper-layer surface is collected here instead — nothing is lost, only de-duplicated.");
+                $"{SubUpperLayer}: not collected here this run. '{ContainersLabOwnerModule}' is in this scan and reports the same upper-layer content, split into 'Podman Container Changes' (written) and 'Podman Deleted File (Whiteout)' (deleted). " +
+$"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper layer is collected here instead.");
 
         foreach (var rec in records)
         {
@@ -117,8 +113,7 @@ internal static class LinuxPodmanCollector
         catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}) — " +
-                "running/exit-code state omitted, identity facts unaffected.");
+                $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}). Running and exit-code state is omitted; identity data is unaffected.");
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
@@ -350,13 +345,9 @@ internal static class LinuxPodmanCollector
         var boltPath = Path.Combine(storageRoot, "libpod", "bolt_state.db");
         if (File.Exists(sqlPath))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Podman state DB: '{sqlPath}' is SQLite (podman >= 5) — queried for {statesFound} container(s)' " +
-                "running/exit-code/started/finished state (ContainerState.JSON). containers.json carries " +
-                "identity only; state genuinely lives nowhere else.");
+                $"Podman state DB: '{sqlPath}' is SQLite (podman 5 or later); queried for {statesFound} container(s)' running, exit-code, started and finished state (ContainerState.JSON). containers.json holds identity only.");
         else if (File.Exists(boltPath))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Podman state DB: '{boltPath}' is BoltDB (podman <= 4) — a Go B+tree format this build does " +
-                "not parse (Gateway #21 §6.4 disclosed ceiling). containers.json/images.json/layers.json " +
-                "still carry the container/image/layer facts this module collects.");
+                $"Podman state DB: '{boltPath}' is BoltDB (podman 4 or earlier), a format that is not parsed. containers.json, images.json and layers.json still supply the container, image and layer data.");
     }
 }

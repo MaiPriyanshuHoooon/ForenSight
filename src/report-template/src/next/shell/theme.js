@@ -1,6 +1,6 @@
 import { el } from "../../modules/dom.js";
 // Five themes: ForenSight Blue (default), Horizon, Spruce, Ember, Case File (light). Persisted per browser.
-export const THEMES = { blue: "ForenSight Blue", horizon: "Horizon", spruce: "Spruce", ember: "Ember", paper: "Case File (light)" };
+export const THEMES = { blue: "ForenSight Blue", horizon: "Horizon", spruce: "Spruce", ember: "Ember", paper: "Case File (Light)" };
 const KEY = "fs-next-theme";
 export const getTheme = () => document.documentElement.dataset.theme in THEMES ? document.documentElement.dataset.theme : "blue";
 export function setTheme(t) {

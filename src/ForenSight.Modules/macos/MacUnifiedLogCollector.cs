@@ -187,8 +187,7 @@ internal static class MacUnifiedLogCollector
         clock.Stop();
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{sub} pass '{pass.Name}': {acc.RowCount:N0} matched row(s) in {clock.Elapsed.TotalSeconds:0.0} s" +
-            (timedOut ? $", TRUNCATED BY TIMEOUT after {pass.Timeout.TotalSeconds:0} s — only the OLDEST rows were read, {(acc.LastTime is { } t ? $"coverage ends at {t.ToUniversalTime():O}" : "no rows read")}; later activity matching this pass is NOT reported" : "") +
-            ".");
+(timedOut ? $"; stopped by the {pass.Timeout.TotalSeconds:0} s timeout, so only the oldest rows were read ({(acc.LastTime is { } t ? $"coverage ends at {t.ToUniversalTime():O}" : "no rows read")}) and later matching activity is not reported" : "") + ".");
         return new PassResult(pass, acc, timedOut);
     }
 
@@ -206,37 +205,37 @@ internal static class MacUnifiedLogCollector
         var perEvent = s.PerEvent.Count == 0 ? "none" : string.Join(", ", s.PerEvent.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value:N0}"));
         var window = s.First is null ? "no rows" : $"{s.First.Value.ToUniversalTime():O} to {s.Last!.Value.ToUniversalTime():O}";
         var templates = s.OmittedTemplates is { Count: > 0 }
-            ? " Message text omitted from rows because it is byte-identical on every row of that event (printed once; any event whose text varies keeps it on every row): " + string.Join("; ", s.OmittedTemplates.OrderBy(e => e.Key).SelectMany(e => e.Value.Select(t => $"{e.Key} x{t.Value:N0}: \"{t.Key}\""))) + "."
+            ? " Message text omitted from rows where it is byte-identical on every row of that event (printed once; any event whose text varies keeps it on every row): " + string.Join("; ", s.OmittedTemplates.OrderBy(e => e.Key).SelectMany(e => e.Value.Select(t => $"{e.Key} x{t.Value:N0}: \"{t.Key}\""))) + "."
             : "";
         return
-            $"{sub}: {passCount} concurrent curated 'log show --style ndjson' pass(es), at most {cap} at a time (no log collect, no --info/--debug), matched {s.Rows:N0} row(s) → {factCount:N0} fact(s): " +
-            $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event+user+outcome+target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
-            $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock/sleep/wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
-            $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched-but-unrecognised row(s) dropped; {s.Skipped:N0} deliberately skipped (crash record with no report path); " +
+            $"{sub}: {passCount} concurrent curated 'log show --style ndjson' pass(es), at most {cap} at a time (no log collect, no --info or --debug), matched {s.Rows:N0} row(s) and produced {factCount:N0} artefact(s): " +
+            $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event, user, outcome and target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
+            $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock, sleep and wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
+            $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched but unrecognised row(s) dropped; {s.Skipped:N0} skipped (crash record with no report path); " +
             $"{s.Malformed:N0} malformed line(s); {s.Exceptions:N0} per-row exception(s) isolated. Per event: {perEvent}. " +
-            $"Retained window of the matched rows: {window} — the unified log only holds what its ring buffer still retains, so earlier activity is NOT reported. " +
-            (timedOut.Count > 0 ? $"TRUNCATED BY TIMEOUT: pass(es) {string.Join("; ", timedOut)} were killed at their limit and kept only their oldest rows, so the window above is NOT full coverage for them. " : "") +
-            (cap < passCount ? $"Only {cap} of {passCount} passes could run at once on this host's core count (1 means the passes ran serially, so the tier is slower). " : "") +
-            $"Hard-killing ForenSight mid-scan can orphan up to {cap} 'log show' children until they finish; they only read. " +
-            (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per fact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
+            $"Retained window of the matched rows: {window}. The unified log holds only what its ring buffer still retains, so earlier activity is not reported. " +
+            (timedOut.Count > 0 ? $"Stopped by timeout: pass(es) {string.Join("; ", timedOut)} were ended at their limit and kept only their oldest rows, so the window above is not full coverage for them. " : "") +
+            (cap < passCount ? $"Only {cap} of {passCount} passes could run at once on this host's core count (1 means the passes ran one after another, so the tier is slower). " : "") +
+            $"Ending ForenSight abruptly mid-scan can leave up to {cap} 'log show' children running until they finish; they only read. " +
+            (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per artefact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
             (sub == LabSub ? "" :
-            $"Sudo ceiling: a successful 'sudo' command was not observed in the unified log on {osVersion} in this audit (only failures appeared), so the absence of Sudo Command rows is NOT evidence that sudo was not used; " +
-            "see the shell-history artifact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe by the examiner's own tooling or by an intruder and is deliberately not filtered. ") +
-            "Clauses not yet observed against real log data (written from documentation, so a zero count is unverified rather than proven): " +
+            $"Sudo limit: a successful 'sudo' command was not observed in the unified log on {osVersion} (only failures appeared), so missing Sudo Command rows do not show that sudo was not used; " +
+            "see the shell-history artefact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe and is not filtered. ") +
+            "Clauses not yet observed against real log data (written from documentation, so a zero count is unverified): " +
             (sub == LabSub
                 ? "USB mass storage, network share, browser Safe Storage keychain prompts, firewall denials. "
                 : "SSH accepted/failed/invalid user, Screen Sharing, console login, Touch ID rejected, password changed/failed, Gatekeeper blocked, XProtect detections, manual configuration profiles. ") +
             "Trust rule: a row is attributed to a system component only when its process image path starts with /System/, /usr/bin/, /usr/sbin/, /usr/libexec/ or /Library/Apple/ (or is the kernel); /usr/local/ is not trusted. " +
-            "With SIP disabled a root attacker can still write to those locations, so the rule is a filter against ordinary user-compiled impostors, not proof of provenance. " +
-            "Apple redacts dynamic arguments as <private> at write time and root does not unredact; opendirectoryd failed-password rows therefore carry only a GeneratedUID" +
-            (usersReadable ? ", resolved to account names from the local directory plists where possible." : ", and the local directory plists were NOT readable at this privilege, so GUIDs and uids are shown unresolved.") +
-            " Account comes from the log message ('Named in the log message') or, only for a logging process uid of 500 or more, from that uid ('Owner of the logging process'); a uid below 500 is the writing daemon and is never reported as the user." +
+            "With SIP disabled, root can still write to those locations, so the rule filters ordinary user-compiled lookalikes; it does not prove provenance. " +
+            "Apple redacts dynamic arguments as <private> at write time and root does not unredact them; opendirectoryd failed-password rows therefore carry only a GeneratedUID" +
+            (usersReadable ? ", resolved to account names from the local directory plists where possible." : ", and the local directory plists were not readable at this privilege, so GUIDs and uids are shown unresolved.") +
+            " The account comes from the log message ('Named in the log message') or, only for a logging process uid of 500 or more, from that uid ('Owner of the logging process'); a uid below 500 is the writing daemon and is not reported as the user." +
             " Lock, unlock, logout and sleep rows carry no account: loginwindow and powerd write as root and no log field names the console user at that instant." +
             templates +
-            $" Reading the diagnostics store may update the atime of tracev3 files, /var/db/uuidtext and the dyld shared-cache string files; the {passCount} 'log' children are themselves recorded in the unified log." +
+            $" Reading the diagnostics store may update the access time of tracev3 files, /var/db/uuidtext and the dyld shared-cache string files; the {passCount} 'log' children are themselves recorded in the unified log." +
             (sub == LabSub
-                ? " Bluetooth devices are summarised across the whole retained window ('Device ready' and 'Device connected' both count as a connect; the audited macOS logs only 'ready'). Declined categories (never queried): Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
-                : " USB attach events are NOT collected by this Live tier.");
+                ? " Bluetooth devices are summarised across the whole retained window ('Device ready' and 'Device connected' both count as a connect; the audited macOS logs only 'ready'). Categories not queried: Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
+                : " USB attach events are not collected by this Live tier.");
     }
 
     // ---- account resolution (dslocal user plists; root-only on a live host, degrades to unresolved) ---------
@@ -910,8 +909,8 @@ internal static class MacUnifiedLogCollector
 
     private static string DecodeRisk(string raw) => raw switch
     {
-        "LSRiskCategorySafe" => "Safe content type",
-        "LSRiskCategoryUnknown" => "Unknown risk (no safe type match)",
+        "LSRiskCategorySafe" => "Low-risk content type",
+        "LSRiskCategoryUnknown" => "Unknown risk (no low-risk type match)",
         _ => raw.StartsWith("LSRiskCategory", StringComparison.Ordinal) ? "Risk category: " + raw["LSRiskCategory".Length..] : raw,
     };
 

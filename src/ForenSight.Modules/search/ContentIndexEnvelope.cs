@@ -165,7 +165,7 @@ internal static class ContentIndexEnvelope
         else if (keyClass == IndexKeyClass.LicenceBoundHkdf)
         {
             if (licenceKey is not { Length: LicenseCrypto.KeyLen })
-                return Refuse(disclosures, "this index is licence-bound — supply --license (the SAME licence + USB that created it).");
+                return Refuse(disclosures, "this index is licence-bound — supply --license (the same licence + USB that created it).");
             aesKey = licenceKey;
         }
         else
@@ -191,7 +191,7 @@ internal static class ContentIndexEnvelope
         {
             if (verifyPublicKey is null || !Ed25519Signing.Verify(verifyPublicKey, sha, sig))
                 return Refuse(disclosures, "Ed25519 signature on the index did not verify against the embedded public key — refusing (tamper/forgery).");
-            disclosures.Add("Index integrity: Ed25519 signature VERIFIED against the embedded public key.");
+            disclosures.Add("Index integrity: Ed25519 signature verified against the embedded public key.");
         }
         else
         {

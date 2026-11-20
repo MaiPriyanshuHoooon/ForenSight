@@ -37,7 +37,7 @@ public static class PresetStore
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return (new List<PerformancePreset>(), $"Presets file {file} could not be read ({ex.Message}); it was ignored.");
+            return (new List<PerformancePreset>(), $"Unable to read the presets file {file} ({ex.Message}). It was ignored.");
         }
     }
 
@@ -47,8 +47,8 @@ public static class PresetStore
         // Never create the ForenSight folder itself: a missing ~/ForenSight fallback can be the TARGET's home, not the tool medium.
         var root = Path.GetDirectoryName(Path.GetDirectoryName(file));
         if (root is null || !Directory.Exists(root))
-            return $"Not saved: {root} does not exist. Presets are only kept in an existing ForenSight folder on the tool medium; " +
-                   "nothing was written to this machine.";
+            return $"Not saved: {root} does not exist. Presets are stored only in an existing ForenSight folder on the tool medium. " +
+                   "Nothing was written to this computer.";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -60,7 +60,7 @@ public static class PresetStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Could not write {file}: {ex.Message}";
+            return $"Unable to write {file}. {ex.Message}";
         }
     }
 }

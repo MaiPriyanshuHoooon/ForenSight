@@ -7,8 +7,8 @@ import { fieldLabelFor } from "../../../modules/field-labels.js";
 import { fx, msOf, monogram, searchBox, shortDay, dayKey, dayLabel, nice, trunc, modulesWith } from "./shared.js";
 
 const PAGE = 80;
-const SECTIONS = ["Stalkerware", "Dark-web", "Encryption and anti-forensics", "VPN", "Crypto wallets", "P2P", "Messaging", "Virtual machines", "Cloud sync", "Gaming", "Everything else"];
-const CAT = { "Known Stalkerware Package": "Stalkerware", "Dark-Web Apps": "Dark-web", "Encryption & Anti-Forensics": "Encryption and anti-forensics", "VPN Apps": "VPN", "Crypto Wallet Apps": "Crypto wallets", "P2P Apps": "P2P", "Messaging Apps": "Messaging", "Virtual Machine Apps": "Virtual machines", "Cloud-Sync": "Cloud sync", "Gaming Apps": "Gaming" };
+const SECTIONS = ["Stalkerware", "Dark Web", "Encryption and Anti-Forensics", "VPN", "Crypto Wallets", "P2P", "Messaging", "Virtual Machines", "Cloud Sync", "Gaming", "Other Applications"];
+const CAT = { "Known Stalkerware Package": "Stalkerware", "Dark-Web Apps": "Dark Web", "Encryption & Anti-Forensics": "Encryption and Anti-Forensics", "VPN Apps": "VPN", "Crypto Wallet Apps": "Crypto Wallets", "P2P Apps": "P2P", "Messaging Apps": "Messaging", "Virtual Machine Apps": "Virtual Machines", "Cloud-Sync": "Cloud Sync", "Gaming Apps": "Gaming" };
 const norm = (s) => String(s ?? "").toLowerCase().replace(/\.app$/, "").replace(/[^a-z0-9]/g, "");
 const same = (a, b) => a && b && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))));
 const dateOf = (f) => { const v = fx(f, "installed_on", "install_date", "last_modified", "last_update_utc"); if (!v) return null; const m = /^(\d{4})(\d\d)(\d\d)$/.exec(v); const t = m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : msOf(v); return t && t > Date.UTC(1990, 0, 1) ? t : null; };
@@ -18,7 +18,7 @@ export const viable = (facts) => (facts[0]?.SubArtifact === "Package History (dp
 
 function facets(x) {
   const t = x.record_type, out = [];
-  if (t === "vpn profile") out.push(x.vpn_type, x.protocol, x.endpoint_count ? `${x.endpoint_count} endpoint(s)` : null, x.provider_hint);
+  if (t === "vpn profile") out.push(x.vpn_type, x.protocol, x.endpoint_count ? `${x.endpoint_count} ${Number(x.endpoint_count) === 1 ? "endpoint" : "endpoints"}` : null, x.provider_hint);
   else if (t === "tor configuration") out.push(String(x.uses_bridges) === "true" ? `Uses bridges (${x.bridge_count ?? "?"})` : "No bridges", x.tor_version, x.tor_last_written_utc ? `Config written ${shortDay(msOf(x.tor_last_written_utc))}` : null);
   else if (t === "torrent activity") out.push(x.torrent_name, x.bytes_downloaded ? `${fmtBytes(Number(x.bytes_downloaded))} downloaded` : null, x.share_ratio ? `ratio ${x.share_ratio}` : null);
   else if (t === "anti-forensic tool config") out.push(x.enabled_cleaner_count ? `${x.enabled_cleaner_count} cleaners enabled` : null, String(x.free_space_overwrite_enabled) === "True" ? "Free-space overwrite on" : null, String(x.secure_shred_enabled) === "True" ? "Secure shred on" : null);
@@ -34,11 +34,11 @@ function baseTile(f, sub) {
   const x = f.Fields;
   if (isCat(sub)) {
     const nm = x.app ?? x.tool ?? x.client ?? x.profile_name ?? x.platform ?? x.vm_name ?? x.hypervisor ?? x.provider ?? x.matched_name ?? (x.tor_version ? "Tor Browser" : null) ?? nice(x.record_type ?? sub), item = x.record_type === "installed item";
-    return { f, cat: true, facts: [f], name: String(nm), ver: null, pub: null, prov: item ? "Found on disk" : null, section: nice(x.record_type ?? CAT[sub]).replace(/^Vm\b/, "VM"), flags: x.finding_refs ? ["Linked to a finding"] : [], facets: [...(item ? [] : facets(x)), x.path ? trunc(x.path, 48) : null].filter(Boolean), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null };
+    return { f, cat: true, facts: [f], name: String(nm), ver: null, pub: null, prov: item ? "Found on disk" : null, section: nice(x.record_type ?? CAT[sub]).replace(/^Vm\b/, "VM"), flags: x.finding_refs ? ["Linked to a Finding"] : [], facets: [...(item ? [] : facets(x)), x.path ? trunc(x.path, 48) : null].filter(Boolean), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null };
   }
   if (sub === "Extensions") return { f, facts: [f], name: fx(f, "name") ?? x.extension_id, ver: fx(f, "version"), pub: [x.profile, x.home_folder].filter(Boolean).join(" · "), prov: x.from_webstore === "False" ? "Not from the web store" : x.from_webstore === "True" ? "Web Store" : null, section: x.browser ?? "Extensions", flags: [x.state, x.installed_on_disk === "False" ? "Not on disk" : null].filter(Boolean), facets: x.description ? [trunc(x.description, 90)] : [], t: msOf(x.added_utc), sev: isScored(f) ? f : null };
   const perms = x.granted_permissions ? String(x.granted_permissions).split(/[;,|]/).filter(Boolean).length : 0;
-  return { f, facts: [f], name: fx(f, "name", "application") ?? fx(f, "package") ?? "(unnamed)", ver: fx(f, "version"), pub: fx(f, "publisher"), prov: provOf(x), section: "Everything else", flags: [x.risk_indicator ? nice(x.risk_indicator) : null, perms ? `${perms} permissions` : null, x.finding_refs ? "Linked to a finding" : null].filter(Boolean), facets: [], t: dateOf(f), sev: isScored(f) ? f : null, id: fx(f, "package", "name") };
+  return { f, facts: [f], name: fx(f, "name", "application") ?? fx(f, "package") ?? "No name recorded", ver: fx(f, "version"), pub: fx(f, "publisher"), prov: provOf(x), section: "Other Applications", flags: [x.risk_indicator ? nice(x.risk_indicator) : null, perms ? `${perms} permissions` : null, x.finding_refs ? "Linked to a Finding" : null].filter(Boolean), facets: [], t: dateOf(f), sev: isScored(f) ? f : null, id: fx(f, "package", "name") };
 }
 
 export function mount(host, app, ctx) {
@@ -59,9 +59,9 @@ function shelf(host, app, ctx) {
         const x = f.Fields, names = [x.app, x.matched_name, x.tool, x.client, x.platform, x.hypervisor, x.provider_hint, x.provider, x.tor_version ? "Tor Browser" : null].map(norm).filter(Boolean);
         const hit = tiles.find((t) => t.n && names.some((n) => same(n, t.n)));
         const isItem = x.record_type === "installed item" || (x.app && !x.record_type);
-        if (hit) { hit.section = label; hit.facts.push(f); if (!isItem) hit.facets.push(...facets(x)); if (x.finding_refs && !hit.flags.includes("Linked to a finding")) hit.flags.push("Linked to a finding"); continue; }
+        if (hit) { hit.section = label; hit.facts.push(f); if (!isItem) hit.facets.push(...facets(x)); if (x.finding_refs && !hit.flags.includes("Linked to a Finding")) hit.flags.push("Linked to a Finding"); continue; }
         const nm = x.app ?? x.tool ?? x.client ?? x.profile_name ?? x.platform ?? x.vm_name ?? x.hypervisor ?? x.provider ?? (x.tor_version ? "Tor Browser" : null) ?? nice(x.record_type ?? label);
-        tiles.push({ f, facts: [f], name: String(nm), n: norm(nm), ver: null, pub: null, prov: isItem ? "Found on disk, not in the package list" : nice(x.record_type ?? "Configuration"), section: label, flags: x.finding_refs ? ["Linked to a finding"] : [], facets: isItem ? [] : facets(x), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null });
+        tiles.push({ f, facts: [f], name: String(nm), n: norm(nm), ver: null, pub: null, prov: isItem ? "Found on disk, not in package list" : nice(x.record_type ?? "Configuration"), section: label, flags: x.finding_refs ? ["Linked to a Finding"] : [], facets: isItem ? [] : facets(x), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null });
       }
       if (!dead) { rebuildBar(); draw(); }
     });
@@ -77,7 +77,7 @@ function shelf(host, app, ctx) {
     barHost.replaceChildren(...[
       ...(secN.size > 1 ? secs().filter((s) => secN.has(s)).map((s) => pickChip(s, st.sec, s, () => { redo(); }, secN.get(s))) : []),
       ...[...provN].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => pickChip(p, st.prov, p, () => { redo(); }, n)),
-      chip("Flagged only", st.flagged, (on) => { st.flagged = on; redo(); }, tiles.filter((t) => t.flags.some((f) => /finding|sideload|risk/i.test(f)) || t.sev).length),
+      chip("Flagged Only", st.flagged, (on) => { st.flagged = on; redo(); }, tiles.filter((t) => t.flags.some((f) => /finding|sideload|risk/i.test(f)) || t.sev).length),
       el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search apps"),
     ]);
   }
@@ -111,13 +111,13 @@ function shelf(host, app, ctx) {
     const only = bySec.size === 1, nodes = [];
     for (const s of order.filter((o) => bySec.has(o))) {
       const l = bySec.get(s).sort((a, b) => (isFlag(b) - isFlag(a)) || a.name.localeCompare(b.name)), lim = st.lim.get(s) ?? PAGE;
-      const collapsed = s === "Everything else" && installed && !only && !st.more && !st.q && !st.sec.has(s);
+      const collapsed = s === "Other Applications" && installed && !only && !st.more && !st.q && !st.sec.has(s);
       if (!(only && !installed)) nodes.push(el("div", { class: "sf-sec" }, [el("h3", {}, s), el("span", { class: "av-meta" }, `${fmtN(l.length)} app${l.length === 1 ? "" : "s"}`), collapsed ? el("button", { type: "button", class: "vw-btn", onClick: () => { st.more = true; draw(); } }, "Show") : null]));
       if (collapsed) continue;
       nodes.push(el("div", { class: `sf-grid${Math.min(l.length, lim) > 12 ? " sf-scroll" : ""}` }, l.slice(0, lim).map((t) => tileEl(t, l, terms))));
       if (l.length > lim) nodes.push(el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim.set(s, lim + PAGE); draw(); } }, `Show more (${fmtN(l.length - lim)})`));
     }
-    body.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No app matches.")]));
+    body.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No applications match these filters.")]));
   }
   rebuildBar(); draw();
   return { destroy() { dead = true; } };
@@ -142,7 +142,7 @@ function history(host, app, ctx) {
         el("div", { class: "tl-end" }, [removed.has(e.pkg) && e.act === "install" ? el("span", { class: "tl-out" }, "Later removed") : null])]);
       r.addEventListener("click", () => open(e.f, list.map((z) => z.f), { title: `${e.pkg} ${e.act}`, subtitle: "Package history" })); wrap.appendChild(r);
     }
-    stage.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No package event matches.")]));
+    stage.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No package events match these filters.")]));
   }
   draw();
   return { destroy() {} };

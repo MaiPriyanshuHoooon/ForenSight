@@ -112,9 +112,7 @@ internal static class LinuxOsMetricsCollector
         if (!Directory.Exists(infoDir))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Installed Applications: '{infoDir}' does not exist, so the desktop-entry test could not run. " +
-                "Pre-installed applications cannot be distinguished from OS plumbing on this host, so NO package " +
-                "is excluded on that basis — the list is broader than it would otherwise be, never narrower.");
+                $"Installed Applications: '{infoDir}' does not exist, so the desktop-entry test could not run. No package is excluded on that basis, so the list is broader than usual.");
             return withApps;
         }
 
@@ -231,14 +229,10 @@ internal static class LinuxOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: install dates for {dates.Count} package(s) recovered from " +
-            "'/var/log/dpkg.log' and '/var/log/dpkg.log.1' (read-only). " +
-            (rotatedGz > 0
-                ? $"{rotatedGz} older ROTATED, GZIPPED dpkg log(s) were NOT read this build, so a package installed " +
-                  "before the current log window shows a blank install date — blank means 'not in the retained log', " +
-                  "never 'not installed'."
-                : "No gzipped rotated dpkg logs were present. A blank install date means the package predates the " +
-                  "retained log, never that it is not installed."));
+            $"Installed Applications: install dates for {dates.Count} package(s) recovered from '/var/log/dpkg.log' and '/var/log/dpkg.log.1' (read-only). " +
+(rotatedGz > 0
+    ? $"{rotatedGz} older gzipped dpkg log(s) were not read, so a package installed before the current log window has a blank install date. A blank date means not in the retained log."
+    : "No gzipped rotated dpkg logs were present. A blank install date means the package predates the retained log."));
         return dates;
     }
 
@@ -248,10 +242,8 @@ internal static class LinuxOsMetricsCollector
         if (!File.Exists(statusPath))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Installed Applications: '/var/lib/dpkg/status' does not exist — this is not a dpkg-based " +
-                "distribution. On an RPM-family host the installed-package list comes from the 'Package " +
-                "History (RPM database)' sub-artifact of the Linux Artifacts module instead; on anything " +
-                "else (Arch/pacman, Alpine/apk, NixOS) NO package list is collected by this build at all.");
+                "Installed Applications: '/var/lib/dpkg/status' does not exist, so this is not a dpkg-based distribution. " +
+"On an RPM-family host the package list comes from 'Package History (RPM database)' in the Linux Artifacts module. Arch (pacman), Alpine (apk) and NixOS package lists are not collected.");
             return Array.Empty<Fact>();
         }
 
@@ -263,26 +255,16 @@ internal static class LinuxOsMetricsCollector
             autoInstalled, withDesktopEntry, installDates, out var skippedNotInstalled, out var skippedPlumbing, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {facts.Count} package(s) reported from the dpkg status database " +
-            $"('{statusPath}', read-only); {skippedNotInstalled} record(s) in a non-installed state " +
-            "(removed-but-configured, half-installed, deinstall-pending) were excluded from the count but " +
-            "DO exist in the database — a removed package still leaving a record there can itself be " +
-            "evidentially interesting. Snap/Flatpak/AppImage applications are NOT in this database and are " +
-            "not collected by this build.");
+            $"Installed Applications: {facts.Count} package(s) reported from the dpkg status database ('{statusPath}', read-only); {skippedNotInstalled} record(s) in a non-installed state " +
+"(removed but configured, half-installed, deinstall-pending) were left out of the count but exist in the database. " +
+"Snap, Flatpak and AppImage applications are not in this database and are not collected.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {skippedPlumbing} distribution-plumbing package(s) were HARD-EXCLUDED at " +
-            "collection and are NOT in facts.json. The test: apt's own '/var/lib/apt/extended_states' marks the " +
-            "package 'Auto-Installed: 1' (pulled in as a dependency, not requested by a person) AND the package " +
-            "owns no desktop entry under /usr/share/applications or /usr/local/share/applications (nothing a " +
-            "person can launch) — libraries, fonts, icon themes, kernel modules. Debian's OWN base system is " +
-            "excluded on the same terms: a stanza marked 'Essential: yes' or 'Priority: required/important' is " +
-            "the substrate the machine is built from, and it is absent from extended_states only because it is " +
-            "nothing's dependency — without this test grep, dash, init and util-linux read as hand-picked. A " +
-            "package a person installed is always kept, and so is ANY package that ships a desktop entry, " +
-            "because a stock browser the suspect actually used is evidence. If extended_states is absent, " +
-            "nothing is excluded on the auto-installed basis. Read /var/lib/dpkg/status directly for the full " +
-            "package list.");
+            $"Installed Applications: {skippedPlumbing} distribution package(s) were excluded as system activity at collection and are not in facts.json. " +
+"A package is excluded when apt's '/var/lib/apt/extended_states' marks it 'Auto-Installed: 1' and it owns no desktop entry under /usr/share/applications or /usr/local/share/applications (libraries, fonts, icon themes, kernel modules). " +
+"Debian base-system packages (stanza 'Essential: yes' or 'Priority: required/important') are excluded on the same terms. " +
+"A package a person installed is always kept, as is any package with a desktop entry. " +
+"Without extended_states nothing is excluded on the auto-installed basis. /var/lib/dpkg/status lists every package.");
         return facts;
     }
 
@@ -399,8 +381,7 @@ internal static class LinuxOsMetricsCollector
         if (os is null && machineId is null && hostname is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "OS Install Info: none of /etc/os-release, /etc/machine-id or /etc/hostname could be read — " +
-                "unexpected on any systemd-era Linux. Empty is a read failure here, not a finding.");
+                "OS Install Info: none of /etc/os-release, /etc/machine-id or /etc/hostname could be read. Empty here is a read failure.");
             return Array.Empty<Fact>();
         }
 
@@ -416,9 +397,7 @@ internal static class LinuxOsMetricsCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "OS Install Info: read from /etc/os-release, /etc/machine-id and /etc/hostname. " +
-            "'install_date_utc' is the mtime of /etc/machine-id — a PROXY (that file is written once at " +
-            "first boot after install), not a recorded install timestamp, and it is wrong for a cloned or " +
-            "imaged system whose machine-id was regenerated later.");
+"'install_date_utc' is the modification time of /etc/machine-id, written once at first boot after install. It is a proxy, not a recorded install time, and is wrong where the machine-id was regenerated on a cloned or imaged system.");
 
         return new List<Fact>
         {
@@ -449,9 +428,7 @@ internal static class LinuxOsMetricsCollector
 
         if (!Environment.IsPrivilegedProcess && (uuid is null || serial is null))
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Hardware Footprint: the DMI system UUID and chassis serial (/sys/class/dmi/id/product_uuid, " +
-                "product_serial) are mode 0400 root-only and were NOT readable in this unprivileged run — " +
-                "they are blank because of the privilege level, not because the firmware lacks them.");
+                "Hardware Footprint: the DMI system UUID and chassis serial (/sys/class/dmi/id/product_uuid, product_serial) are readable by root only and were not readable in this unprivileged run. They are blank for that reason.");
 
         var cpu = ReadKeyValueFile("/proc/cpuinfo", ':');
         if (vendor is null && uuid is null && cpu is null)
@@ -459,13 +436,8 @@ internal static class LinuxOsMetricsCollector
 
         if (cpu is not null && cpu.GetValueOrDefault("model name") is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Hardware Footprint: /proc/cpuinfo on this host exposes NO 'model name' field — that field is " +
-                "x86-specific, and aarch64/arm, ppc64 and riscv each name the CPU differently (or, on ARM64, not " +
-                "at all: only numeric 'CPU implementer'/'CPU part' IDs). 'cpu_type' was resolved from this host's " +
-                "own architecture-appropriate fields instead. On ARM64 the reported value decodes the implementer " +
-                "vendor and quotes the raw part ID verbatim — this build carries no per-vendor part-number table, " +
-                "so the specific core name (e.g. 'Cortex-A72') is NOT resolved and the hex part ID must be looked " +
-                "up externally.");
+                "Hardware Footprint: /proc/cpuinfo has no 'model name' field on this host (x86 only; aarch64, ppc64 and riscv name the CPU differently). " +
+"'cpu_type' was resolved from this host's own fields. On ARM64 it shows the decoded implementer vendor and the raw part ID, so the specific core name (for example 'Cortex-A72') is not resolved.");
 
         return new List<Fact>
         {
@@ -485,7 +457,7 @@ internal static class LinuxOsMetricsCollector
                     // Normalized cross-OS value, not /proc/meminfo's raw "8039312 kB" — macOS and
                     // Windows fill the same column from the same probe and formatter.
                     ["physical_memory"] = HardwareText.DescribeMemory(RamCapacityCheck.ProbePhysicalRam().Bytes),
-                    ["ceiling"] = "DMI values are what the FIRMWARE reports — a virtual machine reports its " +
+                    ["ceiling"] = "DMI values are what the firmware reports; a virtual machine reports its " +
                                   "hypervisor's synthetic values here, not physical hardware.",
                 }),
         };
@@ -518,11 +490,8 @@ internal static class LinuxOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Mapped Network Drives: network filesystems MOUNTED RIGHT NOW, read from /proc/mounts. A share " +
-            "configured but not currently mounted does not appear here — the persistent configuration is a " +
-            "separate artifact ('Mount Config (fstab)' in the Linux Artifacts module). A user-session GVFS/" +
-            "KIO mount (GNOME/KDE file-manager network browsing) is a FUSE mount in that user's namespace " +
-            "and is not listed in this process's /proc/mounts view.");
+            "Mapped Network Drives: network filesystems mounted now, read from /proc/mounts. A configured share that is not mounted does not appear; the fstab configuration is in 'Mount Config (fstab)' in the Linux Artifacts module. " +
+"User-session GVFS and kio mounts sit in that user's namespace and are not listed in this process's /proc/mounts.");
         return facts;
     }
 
@@ -602,27 +571,27 @@ internal static class LinuxOsMetricsCollector
         var exc = excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Value}x {kv.Key}"));
         var span = lines.Count == 0 ? "no USB log records were found" : $"records span {lines.Min(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} to {lines.Max(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} UTC";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "USB Device History: Linux keeps no USBSTOR-equivalent registry, so history is CARVED from the kernel's own USB lines " +
-            $"(journald read natively, no child process, only system*.journal files — kernel and udisksd records never live in per-user user-*.journal files, which are skipped unread; {journalLines:N0} line(s); rotated kern.log*/syslog*/messages* text and .gz read ONLY for time ranges " +
-            $"before the earliest journald entry, {textLines:N0} line(s); duplicate copies of one line across kern.log and syslog are merged) plus udisks " +
-            $"'Mounted ... on behalf of uid' lines for mount point and user. One row per (vendor id, product id, serial) — a device with no serial is keyed on " +
-            $"(vendor id, product id, product name), flagged serial_is_unique=no, and different units of it are indistinguishable. {devices.Count} device row(s) from the log, " +
-            $"{snapshotOnly} sysfs-only row(s) (attached now, no log record); attached_now comes from a sysfs join. Hard-excluded from the log history (counted, " +
-            $"devices not lines): {exc}; unclassified devices are KEPT. Non-media devices suppressed from the sysfs snapshot: {kinds} (positive class match only). " +
-            $"{unattributed} udisks mount line(s) could not be tied to a USB disk in the same boot and were dropped. Retention is the ceiling of this artifact: " +
-            (persistent
-                ? "journald is persistent (/var/log/journal) but size-capped (default 10% of the filesystem, max 4 GB), so old attachments age out; "
-                : "journald is VOLATILE on this host (no /var/log/journal) — journal history is SINCE BOOT ONLY; anything older exists only in rotated text logs, if rsyslog wrote them; ") +
-            $"journal reads are bounded to {LinuxUsbHistory.JournalByteBudget / (1024 * 1024 * 1024)} GB / {LinuxUsbHistory.JournalTimeBudget.TotalSeconds:N0} s newest-first and text logs to " +
-            $"{LinuxUsbHistory.TextByteBudget / (1024 * 1024):N0} MB; Debian/Ubuntu kern.log rotates weekly x 4. This scan: {span}. " +
-            $"Device links: {proven} row(s) carry physical_device (PROVEN: the kernel logged a real SerialNumber for the USB device, which persists in the log so detached devices qualify; mounts joined by the sdX/udisks/filesystem-uuid state machine inherit it); " +
-            $"{leadRows} row(s) carry possibly_same_device, a LEAD only (no-serial device with another row of the same vendor id, product id and capacity within 1%, ). " +
-            $"{unattributed} udisks mount record(s) matched no USB disk and are not shown on any row, so no lead can be attached to them. A lead is never promoted to physical_device. " +
-            $"A UAS (USB 3 SSD) disk logs no port: its storage (capacity, filesystem, mount) is joined to a USB device only when exactly one non-hub, non-HID device connected in that boot within 30 s before the SCSI host line; {ambiguousUas} UAS storage host(s) were ambiguous, so their storage fields and any mounts are NOT attached to any device row (the USB device rows keep physical_device, which comes from the kernel serial, with no lead). " +
-            "Traditional (non-ISO) syslog stamps carry no year or zone: the year comes from the file's LOCAL modification time and the zone is this host's; each 'Linux version' boot banner in text logs starts a new boot, so a port is never joined across a reboot. " +
-            "Times are kernel/udisks record times, not filesystem timestamps. udisksd lines also appear as raw Lab-tier journal rows; this row is the synthesised device view, a different artifact. " +
-            (sysfsOk ? "" : "/sys/bus/usb is absent (container or restricted host), so attached_now is not reported. ") +
-            "An empty result means no retained log held a USB attachment, NOT that none ever occurred.");
+            "USB Device History: Linux keeps no USBSTOR-style registry, so history is rebuilt from the kernel's USB log lines " +
+$"(journald read directly from system*.journal files only, {journalLines:N0} line(s); rotated kern.log*, syslog* and messages* text and .gz read only for time ranges " +
+$"before the earliest journald entry, {textLines:N0} line(s); copies of one line across kern.log and syslog are merged) plus udisks " +
+$"'Mounted ... on behalf of uid' lines for mount point and user. One row per (vendor id, product id, serial); a device with no serial is keyed on " +
+$"(vendor id, product id, product name) and flagged serial_is_unique=no, so units of it cannot be told apart. {devices.Count} device row(s) from the log, " +
+$"{snapshotOnly} sysfs-only row(s) (attached now, no log record); attached_now comes from a sysfs join. Excluded from the log history as system activity (devices, not lines): {exc}; unclassified devices are kept. " +
+$"Non-media devices left out of the sysfs snapshot: {kinds}. " +
+$"{unattributed} udisks mount line(s) could not be tied to a USB disk in the same boot and were dropped. Retention limits what is found: " +
+(persistent
+    ? "journald is persistent (/var/log/journal) but size-capped (default 10% of the filesystem, maximum 4 GB), so old attachments age out; "
+    : "journald is volatile on this host (no /var/log/journal), so journal history starts at the last boot and older history exists only in rotated text logs; ") +
+$"journal reads are limited to {LinuxUsbHistory.JournalByteBudget / (1024 * 1024 * 1024)} GB and {LinuxUsbHistory.JournalTimeBudget.TotalSeconds:N0} s, newest first, and text logs to " +
+$"{LinuxUsbHistory.TextByteBudget / (1024 * 1024):N0} MB; Debian and Ubuntu rotate kern.log weekly, four copies. This scan: {span}. " +
+$"Device links: {proven} row(s) carry physical_device (the kernel logged a real SerialNumber for the USB device; mounts joined by the sdX, udisks and filesystem-uuid match inherit it); " +
+$"{leadRows} row(s) carry possibly_same_device, a lead only (a no-serial device with another row of the same vendor id, product id and capacity within 1%). " +
+$"{unattributed} udisks mount record(s) matched no USB disk and are on no row. A lead is never promoted to physical_device. " +
+$"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mount) is joined to a USB device only when exactly one non-hub, non-HID device connected in that boot within 30 s before the SCSI host line; {ambiguousUas} UAS storage host(s) were ambiguous and their storage fields and mounts are not attached to any device row. " +
+"Traditional syslog stamps carry no year or zone: the year comes from the file's local modification time and the zone is this host's, and each 'Linux version' boot banner in text logs starts a new boot, so a port is never joined across a reboot. " +
+"Times are kernel and udisks record times, not filesystem timestamps. udisksd lines also appear as raw Lab-tier journal rows; this row is the device view built from them. " +
+(sysfsOk ? "" : "/sys/bus/usb is absent (container or restricted host), so attached_now is not reported. ") +
+"An empty result means no retained log held a USB attachment; it does not show that none occurred.");
         return facts.Select(f => f with { Fields = UsbColumns.Ordered(f.Fields) }).ToList();
     }
 
@@ -670,9 +639,7 @@ internal static class LinuxOsMetricsCollector
         if (!Directory.Exists(nmDir))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Saved Wi-Fi Networks: '{nmDir}' does not exist — this host does not use NetworkManager " +
-                "(systemd-networkd, netplan-with-networkd, iwd or ConnMan store saved networks elsewhere, " +
-                "and none of those is read by this build). Not a finding of 'no saved networks'.");
+                $"Saved Wi-Fi Networks: '{nmDir}' does not exist, so this host does not use NetworkManager. systemd-networkd, iwd and ConnMan store saved networks elsewhere and are not read. This is not a finding of no saved networks.");
             return Array.Empty<Fact>();
         }
 
@@ -680,9 +647,8 @@ internal static class LinuxOsMetricsCollector
         // cannot even list it, which is a privilege outcome and must never look like an empty result.
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Networks/Passwords: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}. " +
-            "NetworkManager connection files are root-only (0700 dir / 0600 files) because they contain " +
-            "cleartext PSKs.");
+            $"Saved Wi-Fi Networks/Passwords: privilege at time of attempt {(elevated ? "elevated (root)" : "unprivileged")}. " +
+"NetworkManager connection files are readable by root only (0700 directory, 0600 files); they hold cleartext PSKs.");
 
         List<string> files;
         try
@@ -692,8 +658,7 @@ internal static class LinuxOsMetricsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi Networks: listing '{nmDir}' failed ({ex.GetType().Name}) — running unprivileged " +
-                "is the usual cause. This says NOTHING about whether saved networks exist on this host.");
+                $"Saved Wi-Fi Networks: listing '{nmDir}' failed ({ex.GetType().Name}); an unprivileged run is the usual cause. This does not show whether saved networks exist.");
             return Array.Empty<Fact>();
         }
 
@@ -702,9 +667,7 @@ internal static class LinuxOsMetricsCollector
         // that was never reached.
         if (files.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Saved Wi-Fi Networks: '{nmDir}' was listed successfully and contains 0 connection " +
-                "profile(s) — a real 'no NetworkManager-saved networks' result on this host, not a " +
-                "permission or missing-path outcome.");
+                $"Saved Wi-Fi Networks: '{nmDir}' was listed and contains 0 connection profile(s). This host has no NetworkManager-saved networks.");
 
         var facts = new List<Fact>();
         foreach (var file in files)
@@ -754,13 +717,9 @@ internal static class LinuxOsMetricsCollector
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi Networks: the 'password' column is the cleartext PSK read directly out of the " +
-                "NetworkManager connection file using root privilege. A profile whose 'psk-flags' tell " +
-                "NetworkManager to keep the secret in the user's login keyring stores NO psk in this file, so " +
-                "an absent password does not mean the network is open. NetworkManager records only " +
-                "'timestamp' — the LAST activation — so 'first_seen_utc' " +
-                "(the normalized cross-OS column) is empty on Linux: that is an absence in the OS's own " +
-                "store, not a gap in collection.");
+                "Saved Wi-Fi Networks: the 'password' column is the cleartext PSK read from the NetworkManager connection file as root. " +
+"A profile whose 'psk-flags' keep the secret in the user's login keyring has no PSK in this file, so an empty password does not mean an open network. " +
+"NetworkManager records only the last activation ('timestamp'), so 'first_seen_utc' is empty on Linux.");
         return facts;
     }
 
@@ -768,15 +727,8 @@ internal static class LinuxOsMetricsCollector
     /// module on Linux, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (Linux): several sub-artifacts in this module's scope are deliberately NOT " +
-            "collected here because another module already collects them, and a second copy would " +
-            "double-count in the report — user accounts (passwd/group), logon history (wtmp/btmp/utmp, " +
-            "lastlog), RPM-family installed packages, dpkg/apt/dnf install history and the fstab mount " +
-            "configuration all come from 'Linux Artifacts'; active network connections, external IP, " +
-            "firewall and visible Wi-Fi come from 'Live System Artifacts & IoC Radar'. Scheduled tasks / " +
-            "services are Windows-only in this module's §7 scope (Linux cron/systemd persistence is " +
-            "collected by 'Linux Artifacts'). Their absence from this section is a routing decision, not " +
-            "a finding about the target.");
+            "OS Artifacts (Linux): user accounts, logon history, RPM-family packages, dpkg/apt/dnf history, fstab, cron and systemd persistence are collected by 'Linux Artifacts'. " +
+"Network connections, external IP, firewall and visible Wi-Fi are collected by 'Live System Artifacts & IoC Radar'. They are not repeated here.");
 
     // ---- Shared helpers ---------------------------------------------------------------------------
 

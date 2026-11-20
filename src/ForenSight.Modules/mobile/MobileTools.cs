@@ -109,5 +109,5 @@ public static class MobileTools
     /// <summary>The operator-facing sentence for a tool that could not be found.</summary>
     public static string Missing(string tool, string folder) =>
         $"'{tool}' was not found on the tool medium (sidecar/mobile/{folder}/{Rid}/) or on this computer's PATH, " +
-        "so this part of the phone scan could not run. This is a missing tool, NOT an empty phone.";
+        "so this part of the phone scan could not run. This is a missing tool, not an empty phone.";
 }

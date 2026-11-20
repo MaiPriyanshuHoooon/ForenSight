@@ -27,7 +27,7 @@ export const prettyEnum = (v) => (typeof v === "string" && ENUM_RE.test(v) ? (EN
 function citedBy(app, f) {
   const refs = String(f.Fields?.finding_refs ?? "").split(",").filter(Boolean);
   if (!refs.length || f.SubArtifact === "Correlated Finding") return null;
-  const list = el("div", { class: "vw-cited-l" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited by"), list]);
+  const list = el("div", { class: "vw-cited-l" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited By"), list]);
   app.subFacts?.("analyzers.correlation", "Correlated Finding").then((fs) => {
     const byId = new Map(fs.map((x) => [x.Fields?.finding_id, x.Fields?.title ?? "Finding"]));
     const found = refs.filter((r) => byId.has(r));
@@ -44,7 +44,7 @@ function fieldRow(key, value, allInstant) {
   const rawStr = typeof value === "string" ? value : String(value);
   const showRaw = isInstant(value) || text !== rawStr;
   const long = text.length > LONG || text.includes("\n");
-  const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, [text, showRaw ? el("span", { class: "raw" }, `collected: ${rawStr.length > 400 ? rawStr.slice(0, 400) + "…" : rawStr}`) : null]);
+  const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, [text, showRaw ? el("span", { class: "raw" }, `Original value: ${rawStr.length > 400 ? rawStr.slice(0, 400) + "…" : rawStr}`) : null]);
   return el("div", { class: "vw-field" }, [el("dt", {}, fieldLabelFor(key, isInstant(value))), dd]);
 }
 
@@ -57,19 +57,19 @@ export function openRecord(app, fact, opts = {}) {
   if (cur) closeRecord(true);
   const scrim = el("div", { class: "vw-scrim" });
   const instant = reuse || document.documentElement.hasAttribute("data-instant"); // data-instant: set by screenshot tooling, where off-screen transitions never tick
-  const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Record details", tabindex: "-1" });
+  const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Artefact Details", tabindex: "-1" });
   document.body.append(scrim, sheet);
   cur = { sheet, scrim, opener, onClose: opts.onClose };
   scrim.addEventListener("click", () => closeRecord());
 
-  const prev = el("button", { type: "button", class: "vw-round", "aria-label": "Previous record" }, [icon("chevL")]);
-  const next = el("button", { type: "button", class: "vw-round", "aria-label": "Next record" }, [icon("chevR")]);
+  const prev = el("button", { type: "button", class: "vw-round", "aria-label": "Previous artefact" }, [icon("chevL")]);
+  const next = el("button", { type: "button", class: "vw-round", "aria-label": "Next artefact" }, [icon("chevR")]);
   const close = el("button", { type: "button", class: "vw-round", "aria-label": "Close", "data-close": "" }, [icon("close")]);
   close.addEventListener("click", () => closeRecord());
   const pos = el("span", { class: "grow" }, "");
   const body = el("div", { class: "vw-sheet-body" });
   const head = el("div", { class: "vw-sheet-head" });
-  sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Esc to close")]));
+  sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Press Esc to close")]));
 
   function show(f) {
     const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !PREVIEW_KEY.test(k));
@@ -80,7 +80,7 @@ export function openRecord(app, fact, opts = {}) {
     const sub = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? `${f.SubArtifact}`);
     head.replaceChildren(
       el("div", { class: "ttl" }, [
-        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [isScored(f) ? sevPill(f) : null, el("span", { class: "vw-flag" }, f.Classification ?? "Fact")]),
+        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [isScored(f) ? sevPill(f) : null, el("span", { class: "vw-flag" }, f.Classification ?? "Artefact")]),
         el("h2", {}, title), el("div", { class: "sub" }, sub),
       ]), close);
     const structured = (() => { try { return structuredContentView(f); } catch { return null; } })();
@@ -91,7 +91,7 @@ export function openRecord(app, fact, opts = {}) {
       extra,
       citedBy(app, f),
       structured ? el("div", {}, [structured]) : null,
-      el("h4", {}, `All fields (${shown.length})`),
+      el("h4", {}, `All Fields (${shown.length})`),
       el("dl", { class: "vw-dl" }, shown.map(([k, v]) => fieldRow(k, v))),
     ].filter(Boolean));
     body.scrollTop = 0;

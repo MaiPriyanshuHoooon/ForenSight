@@ -17,9 +17,9 @@ public sealed class CorrelationPackTests
 
     private static string Pb(string id = "HQ-HIDDENVM-01", string extra = "", string anchorWhere = """[{"field":"tag","op":"equals","value":"vminv"}]""") =>
         $$"""
-        {"id":"{{id}}","name":"Virtual machine with its disk files","group":"Hiding","other_explanations":["Ordinary local virtualization for development or testing."],"note":"the disk must sit inside the folder of the machine's configuration file; whether the disk is on removable or external storage is not part of this link"{{extra}},
+        {"id":"{{id}}","name":"Virtual Machine With Disk Files","group":"Hiding","other_explanations":["Local virtualisation for development or testing."],"note":"The disk file must sit inside the folder of the machine's configuration file. Whether the disk is on removable or external storage is not part of this link."{{extra}},
          "steps":[{"name":"Virtual machine registered","kinds":["FileSeen"],"where":{{anchorWhere}}},
-                  {"name":"Disk file in the machine's folder","kinds":["FileSeen"],"where":[{"field":"tag","op":"equals","value":"vmdisk"}],"on":"Path","allow_undated":true,"path_rel":"InsidePrev"}]}
+                  {"name":"Disk file in machine folder","kinds":["FileSeen"],"where":[{"field":"tag","op":"equals","value":"vmdisk"}],"on":"Path","allow_undated":true,"path_rel":"InsidePrev"}]}
         """;
     private static string File1(params string[] playbooks) => "{\"playbooks\":[" + string.Join(",", playbooks) + "]}";
     private static readonly string Good = File1(Pb());
@@ -84,7 +84,7 @@ public sealed class CorrelationPackTests
         Write(d, "hidden.json", Good);
         var (o, fp) = Go(d);
         Assert.Single(Hq(o));
-        Assert.False(Said(fp, "REJECTED"));
+        Assert.False(Said(fp, "was rejected"));
     }
 
     [Theory]
@@ -100,7 +100,7 @@ public sealed class CorrelationPackTests
         Write(d, "bad.json", text);
         var (o, fp) = Go(d);
         Assert.Empty(Hq(o));
-        Assert.True(Said(fp, "HQ rule pack 'bad.json' REJECTED"));
+        Assert.True(Said(fp, "HQ rule pack 'bad.json' was rejected"));
     }
 
     public static IEnumerable<object[]> Bad()
@@ -123,11 +123,11 @@ public sealed class CorrelationPackTests
         yield return new object[] { "bad group", File1(Pb().Replace("\"Hiding\"", "\"Urgent\"")), "unknown value" };
         yield return new object[] { "path_rel without Path", File1(Pb().Replace("\"on\":\"Path\"", "\"on\":\"Name\"")), "path_rel needs on = Path" };
         yield return new object[] { "anchor with on", File1(Pb(anchorWhere: "[{\"field\":\"tag\",\"op\":\"equals\",\"value\":\"vminv\"}],\"on\":\"Path\"")), "unknown property 'on'" };
-        yield return new object[] { "one step", File1(Pb().Replace("""{"name":"Disk file in the machine's folder","kinds":["FileSeen"],"where":[{"field":"tag","op":"equals","value":"vmdisk"}],"on":"Path","allow_undated":true,"path_rel":"InsidePrev"}""", "").Replace("},\n                  ]", "}]")), "" };
+        yield return new object[] { "one step", File1(Pb().Replace("""{"name":"Disk file in machine folder","kinds":["FileSeen"],"where":[{"field":"tag","op":"equals","value":"vmdisk"}],"on":"Path","allow_undated":true,"path_rel":"InsidePrev"}""", "").Replace("},\n                  ]", "}]")), "" };
         yield return new object[] { "too many steps", File1(Pb().Replace("""{"name":"Disk file""", string.Concat(Enumerable.Repeat("""{"name":"x","kinds":["FileSeen"],"on":"Path"},""", 8)) + """{"name":"Disk file""")), "more than 8 steps" };
         yield return new object[] { "too many playbooks", File1(Enumerable.Range(0, 51).Select(i => Pb($"HQ-N{i}")).ToArray()), "more than 50 playbooks" };
         yield return new object[] { "from forward", File1(Pb().Replace("\"allow_undated\":true", "\"allow_undated\":true,\"from\":3")), "'from' must be" };
-        yield return new object[] { "no explanations", File1(Pb().Replace("[\"Ordinary local virtualization for development or testing.\"]", "[]")), "other explanations" };
+        yield return new object[] { "no explanations", File1(Pb().Replace("[\"Local virtualisation for development or testing.\"]", "[]")), "other explanations" };
     }
 
     [Theory]
@@ -139,8 +139,8 @@ public sealed class CorrelationPackTests
         Write(d, "bad.json", text);
         var (o, fp) = Go(d);
         Assert.Empty(Hq(o));
-        Assert.True(Said(fp, "HQ rule pack 'bad.json' REJECTED"), "no rejection line");
-        if (reason.Length > 0) Assert.True(Said(fp, reason), $"reason '{reason}' missing from: {string.Join(" / ", fp.Snapshot().Where(e => e.Detail.Contains("REJECTED")).Select(e => e.Detail))}");
+        Assert.True(Said(fp, "HQ rule pack 'bad.json' was rejected"), "no rejection line");
+        if (reason.Length > 0) Assert.True(Said(fp, reason), $"reason '{reason}' missing from: {string.Join(" / ", fp.Snapshot().Where(e => e.Detail.Contains("was rejected")).Select(e => e.Detail))}");
         Assert.NotEmpty(Findings(o, "COR-HIDDENVM-01"));
     }
 
@@ -191,7 +191,7 @@ public sealed class CorrelationPackTests
         var (o, fp) = Go(d);
         Assert.Single(Hq(o));
         Assert.StartsWith("hq-pack:a.json@", Hq(o)[0].Fields["rule_source"]);
-        Assert.True(Said(fp, "'b.json' REJECTED") && Said(fp, "duplicate id 'HQ-DUP'"));
+        Assert.True(Said(fp, "'b.json' was rejected") && Said(fp, "duplicate id 'HQ-DUP'"));
     }
 
     [Fact]

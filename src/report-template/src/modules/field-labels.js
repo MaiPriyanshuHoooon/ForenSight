@@ -23,7 +23,7 @@ const FIELD_LABELS = {
   sourceModuleId: "Source Module",
   sourceSubArtifact: "Found In",
   matchKind: "Match Type",
-  listName: "List",
+  listName: "List Name",
   fieldName: "Field",
   matchedValue: "Matched Value",
   contextSnippet: "Context",
@@ -31,15 +31,18 @@ const FIELD_LABELS = {
   occurrenceCount: "Occurrences",
   pages: "Pages",
   firstPage: "First Page",
-  occurrences: "Each Place (where, field, page, context)",
+  occurrences: "Each Place",
   pathCount: "Files",
   recordCount: "Records",
   records: "Found In Records",
   scoredAt: "Also At (Medium or above)",
   alsoFoundAt: "Also Found At",
   foundIn: "Found In",
-  sourceHits: "Each Source (source, severity, confidence, where, field, context)",
+  sourceHits: "Each Source",
   is_directory: "Item Type",
+  imei: "IMEI",
+  mdm_profiles: "Mobile Device Management (MDM) Profiles",
+  jailbreak_indicators: "Jailbreak Checks",
   // §4A: raw field names never ship as headers. sha256 is the digest of the one file a row names; source_doc_sha256 is the same
   // kind of digest, stamped on every row extracted from a file, and the value that proves two paths hold identical contents.
   sha256: "SHA-256",
@@ -48,11 +51,11 @@ const FIELD_LABELS = {
   md5: "MD5",
   file_modified_utc: "Key File Last Changed",
   fingerprint_sha256: "Key Fingerprint (SHA-256)",
-  extraction_method: "How Text Was Obtained",
+  extraction_method: "Text Extraction Method",
   ocr_confidence: "OCR Confidence %",
   content_class: "Content Type",
-  content_class_reason: "Why Classified",
-  entity_hits: "Entities Found",
+  content_class_reason: "Classification Reason",
+  entity_hits: "Personal Data Found",
   source_root: "Source Folder",
   text_content: "Extracted Text",
   hex_preview: "Hex Preview",
@@ -87,22 +90,22 @@ const FIELD_LABELS = {
   approx_size: "Approx. Size",
   followed_by_unlock_s: "Unlocked After (s)",
   logging_process: "Logging Process",
-  noise_class: "Noise Class",
-  noise_reason: "Why Hidden",
+  noise_class: "Exclusion Class",
+  noise_reason: "Exclusion Reason",
   change_types: "Change Types",
   record_count: "Records Merged",
-  notice_count: "Notices Rolled Up",
+  notice_count: "Notices Combined",
   group_created_utc: "Group Created",
   group_created_by: "Created By",
   current_members: "Current Members",
-  current_members_count: "Current Members (count)",
-  admins_count: "Admins (count)",
+  current_members_count: "Current Member Count",
+  admins_count: "Admin Count",
   former_members: "Former Members",
-  former_members_count: "Former Members (count)",
-  system_counterpart: "Other Party (system log)",
-  system_counterpart_name: "Other Party Name (system log)",
-  system_direction: "Direction (system log)",
-  system_answered: "Answered (system log)",
+  former_members_count: "Former Member Count",
+  system_counterpart: "Other Party (System Log)",
+  system_counterpart_name: "Other Party Name (System Log)",
+  system_direction: "Direction (System Log)",
+  system_answered: "Answered (System Log)",
   // ext4 jbd2 deleted-file recovery. `full_path` and `deleted_time_utc` are the same concepts the
   // $MFT tier above already labels as "File Path" and "Deleted" under different keys — labelled
   // here too so the two deleted-file tiers read identically rather than one saying "Full Path".
@@ -140,10 +143,10 @@ const FIELD_LABELS = {
   not_relevant: "Not Relevant",
   duplicates: "Duplicates",
   kept: "Kept",
-  why_dropped: "Why Dropped",
-  surface_verdict: "Surface Verdict",
+  why_dropped: "Reason Dropped",
+  surface_verdict: "Surface Result",
   zero_percent: "Zeroed Blocks %",
-  high_entropy_percent: "Ciphertext-Like Blocks %",
+  high_entropy_percent: "High-Entropy Blocks %",
   swept_percent: "Surface Swept %",
   stride_bytes: "Probe Step (bytes)",
 };
@@ -151,7 +154,7 @@ const FIELD_LABELS = {
 /** Per-field value decoding. A bare true/false says nothing; Folder/File says what the row IS. */
 const VALUE_LABELS = {
   is_directory: { true: "Folder", false: "File" },
-  resident_data: { true: "Yes — stored in the record", false: "No — stored in clusters" },
+  resident_data: { true: "Yes, stored in the record", false: "No, stored in clusters" },
 };
 
 /** Title-case a snake_case key, keeping short all-caps tokens (id, utc, sid) readable. */
@@ -161,7 +164,8 @@ function prettify(key) {
     .split(/[_\s]+/)
     .filter(Boolean)
     .map((w) => {
-      if (/^(utc|id|sid|uid|gid|ip|os|pid|url|usn|mft|pe)$/i.test(w)) return w.toUpperCase();
+      if (/^(utc|id|sid|uid|gid|ip|os|pid|url|usn|mft|pe|imei|mdm|sim|iccid|mac|usb|md5|dns|ssid|uuid|gps|ocr|exif)$/i.test(w)) return w.toUpperCase();
+      if (/^sha\d+$/i.test(w)) return `SHA-${w.slice(3)}`;
       return w.charAt(0).toUpperCase() + w.slice(1);
     })
     .join(" ");

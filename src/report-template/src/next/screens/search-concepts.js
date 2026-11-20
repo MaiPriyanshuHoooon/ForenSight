@@ -1,10 +1,10 @@
-// Common-term counts for Filter Search: one sliced pass over the facts, global and per-module together (same numbers as the old per-concept loops).
+// Common-term counts for Search: one sliced pass over the artefacts, global and per-module together.
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "../../modules/smart-match.js";
 
-export const CONCEPT_SAMPLE = 40000;   // each scope counts only its first 40,000 facts, as before
+export const CONCEPT_SAMPLE = 40000;   // each scope counts only its first 40,000 artefacts
 const hit = (b, set) => set.substring.some((t) => b.includes(t)) || set.boundary.some((t) => boundaryIncludes(b, t));
 
-/** Map<scope, [{c, n, hi}]>: "" is every fact, otherwise a ModuleId; zero-count concepts are dropped. `yieldFn` runs between ~sliceMs slices. */
+/** Map<scope, [{c, n, hi}]>: "" is every artefact, otherwise a ModuleId; zero-count concepts are dropped. `yieldFn` runs between ~sliceMs slices. */
 export async function tallyConcepts(facts, blobFor, { sliceMs = 8, yieldFn = null } = {}) {
   const sets = CONCEPTS.map((c) => expand(c)), nC = sets.length, all = new Int32Array(nC), by = new Map(), seen = new Map();
   let gSeen = 0, t0 = performance.now();

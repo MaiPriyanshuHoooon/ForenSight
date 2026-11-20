@@ -10,7 +10,7 @@
     <StackPanel Spacing="22">
       <!-- Case number is MANDATORY (TemplateSelectorViewModel.IsValid): it is written into the report and every export. -->
       <StackPanel Spacing="8">
-        <TextBlock Text="Case number" Classes="fieldLabel" />
+        <TextBlock Text="Case Number" Classes="fieldLabel" />
         <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" HorizontalAlignment="Stretch">
           <TextBox.InnerLeftContent><local:LineIcon Icon="doc" Width="18" Height="18" Margin="12,0,0,0" Foreground="{DynamicResource TextMutedBrush}" /></TextBox.InnerLeftContent>
         </TextBox>
@@ -24,18 +24,18 @@
 
       <!-- Display only: the report opens in this zone with a UTC switch; facts and exports stay UTC. -->
       <StackPanel Spacing="8">
-        <TextBlock Text="Report time zone" Classes="fieldLabel" />
+        <TextBlock Text="Report Time Zone" Classes="fieldLabel" />
         <Grid>
           <ComboBox x:Name="TimeZoneBox" ItemsSource="{Binding TimeZoneOptions}" SelectedItem="{Binding SelectedTimeZone}"
                     MaxDropDownHeight="360" HorizontalAlignment="Stretch" Padding="40,9,12,9" />
           <local:LineIcon Icon="clock" Width="18" Height="18" Margin="12,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False" Foreground="{DynamicResource TextMutedBrush}" />
         </Grid>
         <TextBlock Text="{Binding TimeZoneError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding HasTimeZoneError}" />
-        <TextBlock Text="Display only. Defaults to this computer's zone; timestamps stay in UTC on disk. Type a letter to jump." Classes="caption" TextWrapping="Wrap" />
+        <TextBlock Text="Display only. Defaults to this computer's time zone. Stored timestamps stay in UTC." Classes="caption" TextWrapping="Wrap" />
       </StackPanel>
 
       <StackPanel Spacing="8">
-        <TextBlock Text="Report folder" Classes="fieldLabel" />
+        <TextBlock Text="Report Folder" Classes="fieldLabel" />
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <Border Grid.Column="0" Classes="wash" Padding="14,11">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
@@ -45,14 +45,14 @@
           </Border>
           <Button Grid.Column="1" Classes="ghost" Content="Choose…" Click="OnBrowseClicked" VerticalAlignment="Center" />
         </Grid>
-        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
+        <TextBlock Text="The only location the scan writes to." Classes="caption" />
       </StackPanel>
 
       <Border Classes="row" BorderThickness="0,1,0,0" Padding="0,18,0,0">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="3">
-            <TextBlock Text="Save a case database with the report" Classes="fieldLabel" />
-            <TextBlock Text="Writes case.sqlite next to the report, the same facts as facts.json." Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Save Case Database" Classes="fieldLabel" />
+            <TextBlock Text="Saves case.sqlite in the report folder with the same artefacts as facts.json." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveCaseDatabase}" OnContent="" OffContent="" VerticalAlignment="Center" />
         </Grid>

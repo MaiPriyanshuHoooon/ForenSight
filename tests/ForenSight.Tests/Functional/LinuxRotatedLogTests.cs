@@ -43,8 +43,8 @@ public class LinuxRotatedLogTests
 
         LinuxTextLogReader.ReadWithRotatedSibling("m", Context(footprint, temp.Path), active, "Audit", 1000);
 
-        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("OLDER rotated"));
-        Assert.Contains("3 OLDER rotated file(s) were NOT read (2 plain-text, 1 gzipped)", line.Detail);
+        var line = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("older rotated"));
+        Assert.Contains("3 older rotated file(s) were not read (2 plain-text, 1 gzipped)", line.Detail);
     }
 
     [Xunit.Fact]

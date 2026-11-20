@@ -256,7 +256,7 @@ public sealed class LiveIocParsersTests
         var facts = await MacOsLiveIocCollector.CollectAsync("macos.liveioc", ctx, CancellationToken.None);
 
         Assert.DoesNotContain(facts, f => f.SubArtifact == "Wi-Fi Networks (Visible)");
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("unsupported on this macOS version"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("not supported on this macOS version"));
     }
 
     // ============================================================================================

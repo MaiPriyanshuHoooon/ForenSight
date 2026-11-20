@@ -1,4 +1,4 @@
-// Shared bits for the computer insight views (verdict hero, story, data movement, user activity): colours, time in the
+// Shared bits for the computer insight views (assessment hero, timeline, data movement, user activity): colours, time in the
 // display zone, the one-line empty state, the structure switcher and the segmented toggle. Cards come from phone-viz-kit.
 import { toLocal } from "./correlation-ui.js";
 
@@ -13,7 +13,7 @@ const p2 = (n) => String(n).padStart(2, "0");
 export const hm = (t) => { const d = new Date(toLocal(t)); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
 export const dkey = (t) => new Date(toLocal(t)).toISOString().slice(0, 10);
 export const dlabel = (key) => { const d = new Date(`${key}T00:00:00Z`); return `${WDAY[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
-export const when = (t) => (t == null ? "no time recorded" : `${dlabel(dkey(t))}, ${hm(t)}`);
+export const when = (t) => (t == null ? "No time recorded" : `${dlabel(dkey(t))}, ${hm(t)}`);
 export const base = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
 
 export const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };

@@ -28,7 +28,7 @@ export function mount(host, app, ctx) {
 
   // month overview
   const mk = [...months.keys()].sort(), mmax = Math.max(...months.values()), W = 1000;
-  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 74`, style: "height:74px", role: "img", "aria-label": "Activity per month, click a bar to filter" });
+  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 74`, style: "height:74px", role: "img", "aria-label": "Activity per month. Click a bar to filter." });
   const bw = W / mk.length, bars = new Map();
   mk.forEach((k, i) => {
     const h = Math.max(2, (months.get(k) / mmax) * 48);
@@ -39,15 +39,15 @@ export function mount(host, app, ctx) {
     ov.appendChild(r); bars.set(k, r);
     if (i % Math.ceil(mk.length / 10) === 0) ov.appendChild(svg("text", { x: i * bw, y: 70, class: "axt" }, k));
   });
-  const oc = card({ title: "Activity over time", sub: "Entries per month. Click a month to focus on it, click again to clear." }); oc.body.appendChild(ov); oc.card.style.marginBottom = "16px"; host.appendChild(oc.card);
+  const oc = card({ title: "Activity Over Time", sub: "Entries per month. Click a month to filter. Click again to clear." }); oc.body.appendChild(ov); oc.card.style.marginBottom = "16px"; host.appendChild(oc.card);
 
   const rail = el("div", { class: "l" }), main = el("div", { class: "r" });
   host.appendChild(el("div", { class: "av-stage av-split" }, [rail, main]));
   const max = topSites[0]?.[1] ?? 1;
-  const sn = ctx.subArtifact.toLowerCase(), railTitle = /download/.test(sn) ? "Sources by number of downloads" : /search|term/.test(sn) ? "Search engines used" : "Most visited sites";
+  const sn = ctx.subArtifact.toLowerCase(), railTitle = /download/.test(sn) ? "Download Sources" : /search|term/.test(sn) ? "Search Engines" : "Most Visited Sites";
   function drawRail() {
     rail.replaceChildren(el("div", { class: "av-meta", style: "padding:4px 8px 8px" }, railTitle), ...topSites.map(([d, n]) => {
-      const row = el("button", { type: "button", class: `av-row ${st.domain === d ? "sel" : ""}`, style: "flex-direction:column;align-items:stretch;gap:3px" }, [el("div", { style: "display:flex;gap:8px" }, [el("span", { class: "grow" }, d || "(no address)"), el("span", { class: "n" }, fmtN(n))]), el("div", { class: "meter", style: "height:3px;border-radius:2px;background:var(--fill-1)" }, el("i", { style: `display:block;height:100%;border-radius:2px;background:var(--data);width:${(n / max) * 100}%` }))]);
+      const row = el("button", { type: "button", class: `av-row ${st.domain === d ? "sel" : ""}`, style: "flex-direction:column;align-items:stretch;gap:3px" }, [el("div", { style: "display:flex;gap:8px" }, [el("span", { class: "grow" }, d || "No address recorded"), el("span", { class: "n" }, fmtN(n))]), el("div", { class: "meter", style: "height:3px;border-radius:2px;background:var(--fill-1)" }, el("i", { style: `display:block;height:100%;border-radius:2px;background:var(--data);width:${(n / max) * 100}%` }))]);
       row.addEventListener("click", () => { st.domain = st.domain === d ? null : d; st.more = 250; drawRail(); drawMain(); });
       return row;
     }));
@@ -68,7 +68,7 @@ export function mount(host, app, ctx) {
       row.addEventListener("click", go); row.addEventListener("keydown", (e) => e.key === "Enter" && go());
       out.push(row);
     }
-    if (!list.length) out.push(el("div", { class: "av-empty" }, "Nothing matches these filters."));
+    if (!list.length) out.push(el("div", { class: "av-empty" }, "No entries match these filters."));
     if (list.length > st.more) out.push(el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more += 400; drawMain(); } }, `Show more (${fmtN(list.length - st.more)} left)`));
     main.replaceChildren(...out);
   }

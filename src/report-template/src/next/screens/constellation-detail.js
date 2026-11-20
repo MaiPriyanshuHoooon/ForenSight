@@ -84,13 +84,13 @@ export function factStory(f, { sub, brief, findings = [], moduleName = "" }) {
   const reasons = [];
   for (const [k, v] of Object.entries(F)) if (scalar(v) && String(v).trim() && !/^(false|0|none|n\/a)$/i.test(String(v)) && /(severity_basis|risk|anomal|noise_reason|^why|reason|flag|indicator)/i.test(k) && !/_count|_utc$/i.test(k)) reasons.push([fieldLabelFor(k), clip(cleanText(String(v)), 240)]);
   const refs = String(F.finding_refs ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  for (const fd of findings) if (refs.includes(fd.id)) reasons.push(["Part of a linked finding", cleanText(fd.title)]);
-  for (const [, t] of flags) reasons.push(["Risk indicator", t]);
+  for (const fd of findings) if (refs.includes(fd.id)) reasons.push(["Part of a correlated finding", cleanText(fd.title)]);
+  for (const [, t] of flags) reasons.push(["Risk Indicator", t]);
   const hot = tier === "high" || tier === "critical", scored = tier === "medium" || hot;
   const risk = scored
     ? el("div", { class: `risk ${tier}${hot ? " hot" : ""}`, role: "note" }, [el("div", { class: "rh" }, [icon("alert"), el("b", {}, `${tier[0].toUpperCase()}${tier.slice(1)} risk`), f.Severity === "CriticalFde" ? el("em", {}, "Disk encryption") : f.Severity === "CriticalIoc" ? el("em", {}, "Live indicator") : null]),
-      reasons.length ? el("ul", {}, reasons.slice(0, 4).map(([l, t]) => el("li", {}, [el("small", {}, l), el("span", {}, t)]))) : el("p", {}, "The analyzers scored this row, but no decoded reason is attached to it.")])
-    : el("div", { class: "risk calm", role: "note" }, [el("div", { class: "rh" }, [icon("shield"), el("b", {}, tier ? "Low risk" : "Not scored")]), el("p", {}, flags.length ? flags.map((x) => x[1]).join(" · ") : brief?.summary ? clip(brief.summary, 150) : "Recorded for context; nothing here was rated as a concern.")]);
+      reasons.length ? el("ul", {}, reasons.slice(0, 4).map(([l, t]) => el("li", {}, [el("small", {}, l), el("span", {}, t)]))) : el("p", {}, "The analysers scored this artefact; no decoded reason is recorded.")])
+    : el("div", { class: "risk calm", role: "note" }, [el("div", { class: "rh" }, [icon("shield"), el("b", {}, tier ? "Low risk" : "Not scored")]), el("p", {}, flags.length ? flags.map((x) => x[1]).join(" · ") : brief?.summary ? clip(brief.summary, 150) : "Recorded for context; not rated.")]);
   // key chips
   const chips = [], used = new Set();
   const chip = (lab, node, flag, raw) => { if (!node || chips.length >= 5) return; const key = String(raw ?? node.textContent ?? node); if (used.has(key)) return; used.add(key); chips.push(el("div", { class: `kc${flag ? " flag" : ""}` }, [el("small", {}, lab), el("div", { class: "kv2" }, [node])])); };
@@ -100,12 +100,12 @@ export function factStory(f, { sub, brief, findings = [], moduleName = "" }) {
   if (where && where[1] !== what?.[1]) chip("Where", /url/i.test(where[0]) ? el("span", {}, cleanText(clip(where[1], 70))) : pathNode(where[1]), flags.some((x) => x[0] === where[0]), where[1]);
   if (ms != null) chip("When", el("span", { title: `${new Date(ms).toISOString()} UTC` }, `${humanWhen(ms)} UTC`), false, "when");
   const fl = flags[0] ?? (!scored && reasons[0] ? ["", reasons[0][1]] : null);
-  if (fl) chip("Why it matters", el("span", {}, clip(fl[1], 60)), true, fl[1]);
+  if (fl) chip("Investigative Relevance", el("span", {}, clip(fl[1], 60)), true, fl[1]);
   const all = Object.entries(F).filter(([, v]) => scalar(v) && !/^data:/.test(String(v))).slice(0, 80);
   const vv = (k, v) => { const s = cleanText(String(fmtInstant(fieldValueFor(k, v)))); return clip(s, 400); };
   return [head, risk, chips.length ? el("div", { class: "kcs" }, chips) : null,
-    brief ? el("div", { class: "about" }, [el("small", {}, "About this artifact"), el("p", {}, brief.summary), brief.matters ? el("p", { class: "m" }, brief.matters) : null]) : null,
-    all.length ? el("details", { class: "allf" }, [el("summary", {}, [`All fields`, el("b", { class: "num" }, String(all.length))]), el("dl", { class: "kv" }, all.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k, isInstant(v))), el("dd", {}, vv(k, v))]))]) : null];
+    brief ? el("div", { class: "about" }, [el("small", {}, "Description"), el("p", {}, brief.summary), ...(brief.matters ? [el("small", {}, "Investigative Relevance"), el("p", { class: "m" }, brief.matters)] : [])]) : null,
+    all.length ? el("details", { class: "allf" }, [el("summary", {}, [`All Fields`, el("b", { class: "num" }, String(all.length))]), el("dl", { class: "kv" }, all.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k, isInstant(v))), el("dd", {}, vv(k, v))]))]) : null];
 }
 
 /** One-line label for a list row: the objects of the headline sentence (what, to whom), else the fact's own title. */

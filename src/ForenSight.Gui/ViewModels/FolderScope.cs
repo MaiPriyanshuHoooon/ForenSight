@@ -21,7 +21,7 @@ public sealed partial class FolderScope : ObservableObject
     /// <param name="omitted">What happens to the folders left out — "not examined" for a scope, "not
     /// reported" for a reporting filter; the two are different claims and must not be conflated.</param>
     public FolderScope(string title, string what,
-        string omitted = "will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean")
+        string omitted = "will not be examined, so the scan records nothing about them")
         => (Title, _what, _omitted) = (title, what, omitted);
 
     public string Title { get; }
@@ -37,10 +37,10 @@ public sealed partial class FolderScope : ObservableObject
 
     public bool AllSelected => HasRoots && Roots.All(r => r.IsSelected);
 
-    public string SelectAllLabel => AllSelected ? "Clear all" : "Select all";
+    public string SelectAllLabel => AllSelected ? "Clear All" : "Select All";
 
     /// <summary>The collapsed header's one-line state, so the choice is visible without expanding.</summary>
-    public string Headline => Selected.Count is var n && (n == 0 || n == Roots.Count) ? "All folders" : $"{n} of {Roots.Count} folders";
+    public string Headline => Selected.Count is var n && (n == 0 || n == Roots.Count) ? "All Folders" : $"{n} of {Roots.Count} Folders";
 
     public string Summary
     {
@@ -49,10 +49,10 @@ public sealed partial class FolderScope : ObservableObject
             var chosen = Roots.Where(r => r.IsSelected).Select(r => r.Name).ToList();
             var omitted = Roots.Where(r => !r.IsSelected).Select(r => r.Name).ToList();
             if (!HasRoots)
-                return $"Select a volume above to choose which folders the {_what.ToLowerInvariant()} covers.";
+                return $"Select a volume above to choose the folders for {_what.ToLowerInvariant()}.";
             if (chosen.Count == 0 || omitted.Count == 0)
-                return "Every folder on the selected volumes will be searched. This is the most complete option and the slowest.";
-            return $"{_what} will cover {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: {string.Join(", ", chosen)}. " +
+                return "Every folder on the selected volumes is searched. This is the most complete option and the slowest.";
+            return $"{_what} covers {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: {string.Join(", ", chosen)}. " +
                    $"{string.Join(", ", omitted)} {_omitted}.";
         }
     }

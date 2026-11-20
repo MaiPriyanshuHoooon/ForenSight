@@ -28,7 +28,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     private LicenseService.MediumIdentity? _lastMedium;
 
     [ObservableProperty] private bool _isActive;
-    [ObservableProperty] private string _statusLabel = "Checking licence…";
+    [ObservableProperty] private string _statusLabel = "Checking Licence…";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TierShort))] private string _tier = "—";
     /// <summary>"LAB (Live Triage and Lab modes both available)" shown as "LAB" on compact cards.</summary>
     public string TierShort => Tier.Split(" (")[0];
@@ -46,17 +46,16 @@ public sealed partial class LicensingViewModel : ViewModelBase
     partial void OnFailureReasonChanged(string value) => OnPropertyChanged(nameof(HasFailure));
 
     [ObservableProperty] private string _expiryLabel = "—";
-    [ObservableProperty] private string _deviceFingerprint = "reading device serial…";
+    [ObservableProperty] private string _deviceFingerprint = "Reading device serial…";
     [ObservableProperty] private string _boundFingerprint = "—";
     [ObservableProperty] private string _licensePath;
     [ObservableProperty] private string _gateNotice =
-        "Your licence is tied to the drive this tool runs from. Use Import licence… to pick the file from this " +
-        "computer or a USB drive; ForenSight keeps its own copy as 'license.forensight'. It is checked entirely locally — " +
-        "no internet connection is needed at any point.";
+        "The licence is bound to the drive ForenSight runs from. Use Import Licence… to select the file. " +
+        "ForenSight keeps its own copy as 'license.forensight'. The check is local and needs no internet connection.";
 
     // ---- Generate a request (ship plan §2.2 L1) ----------------------------------------------
     public string RequestBinaryLocation => ToolBundle.Root;
-    [ObservableProperty] private string _requestMedium = "reading device…";
+    [ObservableProperty] private string _requestMedium = "Reading device…";
     [ObservableProperty] private string _requestMediumSource = "";
     [ObservableProperty] private string? _requestMediumNote;
     [ObservableProperty] private string _requestFingerprint = "—";
@@ -98,15 +97,15 @@ public sealed partial class LicensingViewModel : ViewModelBase
             _importedFrom = Path.GetFullPath(sourcePath);
             // No bundle found means LicenseHome is ~/ForenSight on the machine running the GUI: say so when we just made it.
             ImportStatusMessage = createdHome
-                ? $"Created {ScanSession.LicenseHome} on THIS computer to hold the licence. Don't do this on a machine " +
-                  "under examination; run ForenSight from its drive instead."
+                ? $"Created {ScanSession.LicenseHome} on this computer to hold the licence. Do not use a computer under examination for this. " +
+                  "Run ForenSight from its own drive instead."
                 : null;
             SetLicensePath(dest);
         }
         catch (Exception ex)
         {
             // Copy failed (read-only media, permissions) — still show status from where it sits.
-            ImportStatusMessage = $"Could not copy licence into {ScanSession.LicenseHome} ({ex.Message}); showing status from {sourcePath} instead.";
+            ImportStatusMessage = $"Unable to copy the licence into {ScanSession.LicenseHome} ({ex.Message}). Status is shown from {sourcePath}.";
             _importedFrom = null;
             SetLicensePath(sourcePath);
         }
@@ -128,12 +127,12 @@ public sealed partial class LicensingViewModel : ViewModelBase
             var outPath = Path.Combine(
                 ToolBundle.Found ? ToolBundle.Root : OperatorPaths.Desktop, "forensight-request.json");
             await File.WriteAllTextAsync(outPath, json);
-            RequestStatusMessage = $"Request written to {outPath} — email it to your vendor.";
+            RequestStatusMessage = $"Request written to {outPath}. Send it to the vendor.";
             OpenInFileManager(Path.GetDirectoryName(outPath) ?? outPath);
         }
         catch (Exception ex)
         {
-            RequestStatusMessage = $"Could not write request: {ex.Message}";
+            RequestStatusMessage = $"Unable to write the request. {ex.Message}";
         }
     }
 
@@ -192,16 +191,16 @@ public sealed partial class LicensingViewModel : ViewModelBase
             // One read serves both the device-fingerprint card below AND the request card — the serial
             // read happens once per load, never twice for the same screen.
             medium = await LicenseService.ReadMediumAsync(footprint, CancellationToken.None);
-            deviceFp = medium.Fingerprint ?? $"UNREADABLE (via {medium.Source})";
+            deviceFp = medium.Fingerprint ?? $"Unreadable (via {medium.Source})";
 
             if (!System.IO.File.Exists(licensePath))
             {
                 // Name the directory and the accepted names. "No licence file found" on its own sent
                 // an operator hunting for a fault in a licence that was valid and present, just not
                 // under the one name this screen used to look for.
-                statusLabel = "Unlicensed — no licence file found in " + ScanSession.LicenseHome +
-                              " (expected 'license.forensight', or a single '*.lic' there). " +
-                              "Use Import licence… to pick it from this computer or a USB drive.";
+                statusLabel = "Unlicensed. No licence file found in " + ScanSession.LicenseHome +
+                              " (expected 'license.forensight' or a single '*.lic'). " +
+                              "Use Import Licence… to select one.";
             }
             else
             {
@@ -210,8 +209,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 decision = d;
                 isActive = d.IsValid;
                 statusLabel = d.IsValid
-                    ? "Licensed" + (d.ClockRollbackSuspected ? " (clock rollback suspected)" : "")
-                    : $"Refused — {d.Status}: {d.FailureReason}";
+                    ? "Licensed" + (d.ClockRollbackSuspected ? " (clock roll-back detected)" : "")
+                    : $"Refused. {System.Text.RegularExpressions.Regex.Replace(d.Status.ToString(), "(?<=[a-z])(?=[A-Z])", " ")}: {d.FailureReason}";
                 tier = LicenseService.TierLabel(d.Tier);
                 expiry = d.ExpiryUtc is { } e ? LocalWithOffset(e, TimeZoneInfo.Local) : "—";
                 daysLeft = LicenseService.DaysRemainingLabel(d.ExpiryUtc, DateTimeOffset.UtcNow);
@@ -220,8 +219,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            statusLabel = $"Licence check error: {ex.GetType().Name}";
-            deviceFp = "unavailable";
+            statusLabel = $"Licence check failed: {ex.GetType().Name}";
+            deviceFp = "Unavailable";
         }
 
         _lastMedium = medium;
@@ -241,20 +240,16 @@ public sealed partial class LicensingViewModel : ViewModelBase
             ClockOk = decision?.ClockRollbackSuspected != true;
             FailureReason = decision is { IsValid: false } ? decision.FailureReason : "";
 
-            RequestMedium = medium?.Medium ?? "not reported by this device";
-            RequestMediumSource = medium?.Source ?? "unavailable";
+            RequestMedium = medium?.Medium ?? "Not reported by this device";
+            RequestMediumSource = medium?.Source ?? "Unavailable";
             RequestMediumNote = medium?.Note;
             RequestFingerprint = medium?.Fingerprint ?? "—";
             CanGenerateRequest = medium?.Fingerprint is not null;
             RequestRefusalReason = medium?.Fingerprint is not null
                 ? null
-                : "REFUSING TO GENERATE — this device's controller serial could not be read. A licence binds " +
-                  "to the factory serial of the storage medium the tool runs from; without it there is nothing " +
-                  "to bind to, and ForenSight will not invent a substitute — binding to another disk's serial " +
-                  "or a placeholder mints a licence for the wrong device, and that exact fallback shipped twice " +
-                  "before. Move ForenSight onto a different USB stick or external SSD and try again; some cheap " +
-                  "flash controllers and USB bridges do not publish a serial at all, and such a device cannot " +
-                  "be licensed.";
+                : "Request not generated. The controller serial of this device could not be read, and a licence needs it. " +
+                  "Move ForenSight to a different USB drive or external SSD and try again. " +
+                  "Some USB controllers do not report a serial and cannot be licensed.";
             // Assigned LAST: it is the "load finished" sentinel, so a reader off the UI thread never sees it set with the request card still on placeholders.
             DeviceFingerprint = deviceFp;
         });

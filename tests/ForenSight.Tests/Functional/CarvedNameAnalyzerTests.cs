@@ -152,7 +152,7 @@ public sealed class CarvedNameAnalyzerTests
 
         Assert.Empty(findings);
         Assert.Contains("records disagreed", Text(footprint));
-        Assert.Contains("No cluster size is assumed", Text(footprint));
+        Assert.Contains("No size is assumed", Text(footprint));
     }
 
     /// <summary>The measured W11 shape: 281 carved objects and SEVEN deleted records carrying runs,
@@ -166,8 +166,8 @@ public sealed class CarvedNameAnalyzerTests
 
         Assert.Empty(findings);
         var text = Text(footprint);
-        Assert.Contains("1 carved object(s) and 0 deleted record(s)", text);
-        Assert.Contains("NOT evidence that no carved object had a recoverable name", text);
+        Assert.Contains("1 carved objects and 0 deleted records", text);
+        Assert.Contains("This does not show that no carved object had a recoverable name", text);
     }
 
     // ---- rule 5: MergeIntoCarves ---------------------------------------------------------------------
@@ -196,7 +196,7 @@ public sealed class CarvedNameAnalyzerTests
         Assert.Contains("reusable slot", carve.Fields["name_ceiling"]);
         Assert.False(carve.Fields.ContainsKey("noise_class"));
         Assert.Equal("merged-into-carve", merged.Single(f => f.SubArtifact == "Carved File Naming").Fields["noise_class"]);
-        Assert.Contains("1 carve(s) gained", Text(fp));
+        Assert.Contains("1 carves gained", Text(fp));
     }
 
     [Fact]

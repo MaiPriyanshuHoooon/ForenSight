@@ -54,7 +54,7 @@ internal static class CorrelationPack
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         var ids = new HashSet<string>(CorrelationTable.Playbooks.Select(p => p.Id), StringComparer.Ordinal);
         if (files.Length > MaxFiles)
-            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: HQ rule pack folder holds {files.Length} files; only the first {MaxFiles} (by name) are read, the rest are NOT loaded.");
+            footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: HQ rule pack folder holds {files.Length} files; only the first {MaxFiles} by name were loaded.");
         foreach (var file in files.Take(MaxFiles))
         {
             var name = Clean(Path.GetFileName(file));   // a file name is untrusted text too
@@ -66,11 +66,11 @@ internal static class CorrelationPack
                 var pbs = Parse(bytes, ids);
                 foreach (var p in pbs) { all.Add(p); sources[p.Id] = source; }
                 // Hash of the exact bytes parsed, so the disclosure cannot drift from what loaded.
-                footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: loaded HQ rule pack '{name}' — sha256={hash}, {pbs.Count} playbook{(pbs.Count == 1 ? "" : "s")}.");
+                footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: loaded HQ rule pack '{name}' - SHA-256 {hash}, {pbs.Count} {(pbs.Count == 1 ? "rule" : "rules")}.");
             }
             catch (Exception ex)
             {
-                footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: HQ rule pack '{name}' REJECTED, nothing from it was loaded: {(ex is PackError or JsonException ? Clean(ex.Message) : ex.GetType().Name)}.");
+                footprint.Record(FootprintKind.Other, CorrelationTable.ModuleId, $"Correlation: HQ rule pack '{name}' was rejected and nothing from it was loaded: {(ex is PackError or JsonException ? Clean(ex.Message) : ex.GetType().Name)}.");
             }
         }
         return all.Count == 0 ? PackLoad.None : new PackLoad(all.ToArray(), sources);
@@ -102,7 +102,7 @@ internal static class CorrelationPack
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 });
         var root = Props(doc.RootElement, "file", "playbooks");
         if (!root.TryGetValue("playbooks", out var arr) || arr.ValueKind != JsonValueKind.Array) throw new PackError("'playbooks' must be an array");
-        if (arr.GetArrayLength() == 0) throw new PackError("no playbooks");
+        if (arr.GetArrayLength() == 0) throw new PackError("no rules");
         if (arr.GetArrayLength() > MaxPlaybooks) throw new PackError($"more than {MaxPlaybooks} playbooks");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var list = new List<Playbook>();

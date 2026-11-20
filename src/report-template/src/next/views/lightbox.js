@@ -38,15 +38,15 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
   stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
 
   const mk = (ico, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, [icon(ico)]);
-  const closeBtn = mk("close", "Close picture", () => close());
+  const closeBtn = mk("close", "Close Picture", () => close());
   const capTitle = el("b"), capNote = el("span"), capDim = el("span", { class: "dim" }), pos = el("span", { class: "vw-lb-pos" }), actSlot = el("span", { class: "vw-lb-actslot" });
-  const tools = el("div", { class: "vw-viztools" }, [actSlot, mk("plus", "Zoom in", () => zoomAt(1.5)), mk("minus", "Zoom out", () => zoomAt(1 / 1.5)), mk("reset", "Reset zoom", reset), closeBtn]);
+  const tools = el("div", { class: "vw-viztools" }, [actSlot, mk("plus", "Zoom In", () => zoomAt(1.5)), mk("minus", "Zoom Out", () => zoomAt(1 / 1.5)), mk("reset", "Reset Zoom", reset), closeBtn]);
   const cap = el("div", { class: "vw-lb-cap" }, [capTitle, capNote, capDim, pos, level]);
-  const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous match" : "Next match", onClick: () => go(stepCard(flat, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
+  const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous photo" : "Next photo", onClick: () => go(stepCard(flat, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
   const prevB = nav ? arrow(-1) : null, nextB = nav ? arrow(1) : null;
   const panel = el("aside", { class: "vw-lb-panel", "aria-label": "Photos of this value", hidden: true });
   const body = el("div", { class: "vw-lb-body" }, [el("div", { class: "vw-lb-main" }, [stage, prevB, nextB].filter(Boolean)), panel]);
-  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": "Zoomable picture" }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), body, el("div", { class: "vw-lb-hint" }, nav ? "Arrow keys or the side arrows for the next photo, scroll or pinch to zoom, click anywhere to close" : "Scroll or pinch to zoom, drag to move, click anywhere to close")]);
+  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": "Zoomable picture" }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), body, el("div", { class: "vw-lb-hint" }, nav ? "Use the arrow keys to change photo. Scroll to zoom. Click to close." : "Scroll to zoom. When zoomed in, drag to move. Click to close.")]);
   // click anywhere closes except on controls; a drag that panned the picture is not a click
   root.addEventListener("click", (e) => { if (e.target.closest("button, .vw-lb-panel, .vw-lb-bar .vw-viztools")) return; if (moved) { moved = false; return; } close(); });
 
@@ -56,7 +56,7 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
     panel.hidden = list.length < 2; root.classList.toggle("with-panel", list.length >= 2);
     if (shownCard === card) return; shownCard = card; items = [];
     if (list.length < 2) { panel.replaceChildren(); return; }
-    const head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, [card.kind, sevPill(card.f)]), card.value ? el("div", { class: "vw-lbp-val" }, card.value) : null, el("div", { class: "av-meta" }, `Seen in ${list.length} photos`)].filter(Boolean));
+    const head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, [card.kind, sevPill(card.f)]), card.value ? el("div", { class: "vw-lbp-val" }, card.value) : null, el("div", { class: "av-meta" }, `Found in ${list.length} photos`)].filter(Boolean));
     const col = el("div", { class: "vw-lbp-list" }, list.map((e, k) => {
       const b = el("button", { type: "button", class: "vw-lbp-it", title: e.path || e.file || "Picture", "aria-label": `Show ${e.file || "picture"}` }, [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), el("span", { class: "vw-lbp-nm" }, e.file || "Picture")]);
       b.addEventListener("click", () => go(cur - flat[cur].pi + k)); items.push(b); return b;
@@ -67,7 +67,7 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
     cur = i; const { card, pi, pic } = flat[cur], inf = nav ? nav.info(card) : { note, action };
     pv = previewEl(pic.F); if (!pv) return;
     layer.replaceChildren(pv); reset();
-    capTitle.textContent = pic.file || title; capNote.textContent = inf.note || ""; capDim.textContent = pv.querySelector(".vw-region") ? "The matched value is outlined on the picture." : "Where the value sits in the picture was not recorded for this match.";
+    capTitle.textContent = pic.file || title; capNote.textContent = inf.note || ""; capDim.textContent = pv.querySelector(".vw-region") ? "Matched value outlined on the picture." : "Match position not recorded.";
     actSlot.replaceChildren(...(inf.action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); inf.action.onClick(); } }, inf.action.label)] : []));
     if (nav) { const n = nav.cards.length, ci = nav.cards.indexOf(flat[cur].card); pos.textContent = `${ci + 1} / ${n}`; prevB.disabled = ci === 0; nextB.disabled = ci === n - 1; } // counts facts, not photos
     drawPanel(card); items.forEach((b, k) => { b.classList.toggle("on", k === pi); k === pi ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); });
@@ -85,7 +85,7 @@ export const zoomPhotos = ({ cards, card, pi = 0, info, from }) => zoomImage(pho
 
 /** Round zoom button laid over a picture; stops the click so a tile or drawer under it does not also react. */
 export function zoomButton(F, opts, custom = null) {
-  const b = el("button", { type: "button", class: "vw-zoombtn", "aria-label": "Zoom in on the picture", title: "Zoom in on the picture" }, [icon("expand", 14)]);
+  const b = el("button", { type: "button", class: "vw-zoombtn", "aria-label": "Zoom In", title: "Zoom In" }, [icon("expand", 14)]);
   b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); custom ? custom() : zoomImage(F, typeof opts === "function" ? opts() : opts); });
   return b;
 }

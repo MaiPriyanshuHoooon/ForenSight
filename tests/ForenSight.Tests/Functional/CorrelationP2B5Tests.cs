@@ -176,7 +176,7 @@ public sealed class CorrelationP2B5Tests
         var f = One(new[] { Lnk(@"E:\plans.docx"), Fat("plans.docx", @"Users\raj\Documents\plans.docx") }, "COR-USBOUT-01");
         var text = f.Fields["title"] + f.Fields["other_explanations"] + string.Join("|", Steps(f).Select(s => s.GetProperty("step").GetString()));
         Assert.DoesNotContain("exfil", text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("cannot tell the direction", f.Fields["other_explanations"]);
+        Assert.Contains("do not show the direction", f.Fields["other_explanations"]);
     }
 
     // ---- COR-USBRUN-01 ----------------------------------------------------------------------------------
@@ -213,7 +213,7 @@ public sealed class CorrelationP2B5Tests
         var rules = JsonDocument.Parse(Coverage(Run(new[] { UserAssist("raj", 30, Tor) })).Fields["rules"]).RootElement.EnumerateArray().ToList();
         foreach (var id in new[] { "COR-ANON-01", "COR-FLAGOPEN-01", "COR-FLAGIN-01", "COR-C2ORIGIN-01", "COR-USBOUT-01", "COR-USBRUN-01" })
             Assert.False(string.IsNullOrEmpty(rules.Single(r => r.GetProperty("rule_id").GetString() == id).GetProperty("status").GetString()));
-        Assert.Contains("not evaluable without the Prefetch executable path", rules.Single(r => r.GetProperty("rule_id").GetString() == "COR-USBRUN-01").GetProperty("status").GetString());
+        Assert.Contains("Needs the Prefetch executable path", rules.Single(r => r.GetProperty("rule_id").GetString() == "COR-USBRUN-01").GetProperty("status").GetString());
     }
 
     // ======================================================================================================
@@ -534,13 +534,13 @@ public sealed class CorrelationP2B5Tests
     public void Usbout_wording_never_claims_a_direction_and_removable_appears_only_with_the_trait()
     {
         var f = One(new[] { Lnk(@"E:\plans.docx"), Fat("plans.docx", @"Users\raj\Documents\plans.docx"), Usb() }, "COR-USBOUT-01");
-        Assert.StartsWith("Same file on removable media and in a user folder", f.Fields["title"]);
+        Assert.StartsWith("Same File on Removable Media and in User Folder", f.Fields["title"]);
         var text = string.Join(" | ", new[] { f.Fields["title"], f.Fields["evidence"], f.Fields["completeness"], f.Fields["other_explanations"] }) + string.Join("|", Steps(f).Select(s => s.GetProperty("step").GetString()));
         foreach (var w in new[] { "exfil", "copied to", "copied from", "taken from", "leaked", "stole", "transferred to" }) Assert.DoesNotContain(w, text, StringComparison.OrdinalIgnoreCase);
         var pb = CorrelationTable.Playbooks.Single(p => p.Id == "COR-USBOUT-01");
         Assert.DoesNotContain("exfil", pb.Note!, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Same file on removable media and in a user folder", pb.Name);
-        Assert.Equal("Program run from a removable volume", CorrelationTable.Playbooks.Single(p => p.Id == "COR-USBRUN-01").Name);
+        Assert.Equal("Same File on Removable Media and in User Folder", pb.Name);
+        Assert.Equal("Program Run From Removable Volume", CorrelationTable.Playbooks.Single(p => p.Id == "COR-USBRUN-01").Name);
     }
 
     // ---- COR-USBRUN-01 ----------------------------------------------------------------------------------
@@ -580,7 +580,7 @@ public sealed class CorrelationP2B5Tests
         var withFields = Run(new[] { Pf(@"E:\tools\app.exe", "1A2B3C4D"), Lnk(@"E:\notes.txt") });
         Assert.StartsWith("evaluated, 1 found", Rule(withFields, "COR-USBRUN-01").GetProperty("status").GetString());
         var noMatch = Run(new[] { Pf(@"E:\tools\app.exe", "1A2B3C4D"), Lnk(@"E:\notes.txt", serial: "FFFF0000") });
-        Assert.DoesNotContain("not evaluable: ", Rule(noMatch, "COR-USBRUN-01").GetProperty("status").GetString()!.Replace("not evaluable without", ""));
+        Assert.DoesNotContain("not evaluable: ", Rule(noMatch, "COR-USBRUN-01").GetProperty("status").GetString()!.Replace("Needs the Prefetch", ""));
     }
 
     // ---- N7 / N9 / MinSteps / AnchorBy at the table level ------------------------------------------------
@@ -622,7 +622,7 @@ public sealed class CorrelationP2B5Tests
         var pinned = new[]
         {
             "COR-ACCTABUSE-01|High|3 of 4 steps (1 optional)", "COR-CHAIN-01|Medium|2 stages, 2 sources", "COR-COVER-01|Medium|3 of 3 steps (1 optional)", "COR-DLDEL-01|Medium|3 of 5 steps (3 optional)",
-            "COR-DROPPER-01|Medium|5 of 7 steps (2 optional)", "COR-ENCHIDE-01|High|5 of 5 steps (3 optional)", "COR-POSTURE-01|Medium|2 signal(s), weighted count 5", "COR-PWGUESS-01|Medium|2 of 2 steps", "COR-REMOTERUN-01|Medium|3 of 3 steps (1 optional)",
+            "COR-DROPPER-01|Medium|5 of 7 steps (2 optional)", "COR-ENCHIDE-01|High|5 of 5 steps (3 optional)", "COR-POSTURE-01|Medium|2 signals, weighted count 5", "COR-PWGUESS-01|Medium|2 of 2 steps", "COR-REMOTERUN-01|Medium|3 of 3 steps (1 optional)",
             "COR-SVCUSER-01|Medium|2 of 3 steps (1 optional)", "COR-TASKUSER-01|Medium|2 of 4 steps (2 optional)",
         };
         string Shape(IEnumerable<Fact> o) => string.Join("\n", Findings(o).Where(f => !f.Fields["rule_id"]!.StartsWith("COR-UNLINKED")).Select(f => f.Fields["rule_id"] + "|" + f.Severity + "|" + f.Fields["completeness"]).OrderBy(x => x, StringComparer.Ordinal));

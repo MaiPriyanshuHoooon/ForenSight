@@ -15,7 +15,12 @@ export const ICON_PATHS = {
   log: "M5 3h14v18H5Z M8 8h8 M8 12h8 M8 16h5",
 };
 const KIND_NAME = { website: "Website", file: "File", program: "Program", registry: "Registry key", endpoint: "Network address", account: "Account", container: "Encrypted container", device: "Removable device", log: "Event log" };
-const KEY_NAME = { Path: "file", Sha1: "hash", Vol: "volume", Endpoint: "address", Pid: "process", Sid: "account", Name: "name", Group: "group", Actor: "actor", Parent: "parent program", Target: "target", NameSize: "name and size", Account: "account" };
+const KEY_NAME = { Path: "file", Sha1: "hash", Vol: "volume", Endpoint: "address", Pid: "process", Sid: "account", Name: "name", Group: "group", Actor: "actor", Parent: "parent program", Target: "target", NameSize: "name and size", Fingerprint: "device", User: "account", Code: "code", Url: "web address", Payee: "payee", Folder: "folder", Account: "account" };
+/** The plain link words for one join key; a Name link between two account steps is an account name. */
+const keyWords = (k, s, prev) => (k === "Name" && prev && kindOf(s) === "account" && kindOf(prev) === "account" ? "account name" : KEY_NAME[k] ?? String(k).toLowerCase());
+/** Steps in time order (undated last, rule order kept for ties); each step keeps its own node. */
+export const timeOrder = (steps) => steps.map((s, i) => [s, i]).sort(([a, i], [b, j]) => (a.ms == null) - (b.ms == null) || (a.ms ?? 0) - (b.ms ?? 0) || i - j).map(([s]) => s);
+export const NO_TIME = "No time recorded";
 
 /** What kind of thing a step's item is, read from the item text and its source. */
 export function kindOf(s) {
@@ -33,14 +38,14 @@ export function kindOf(s) {
 
 const nodeId = (s) => (s.item && s.item !== "-" && s.item !== "(item not recorded)" ? s.item : s.join_value || s.step);
 
-function verbOf(s) {
-  const key = KEY_NAME[s.join_key] ?? (s.join_key ? String(s.join_key).toLowerCase() : "value");
+/** The link recorded on step s, in words; prev is the step before it in rule order. */
+export function verbOf(s, prev) {
+  const key = s.join_key ? String(s.join_key).split("+").map((k) => `same ${keyWords(k, s, prev)}`).join(" and ") : "same value";
   switch (s.link_type) {
-    case "identity": return `same ${key}`;
-    case "record": return "named in record";
-    case "value": return `shared ${key}`;
+    case "identity": case "value": return key;
+    case "record": return "named in the artefact";
     case "sidebyside": return "same account, close in time";
-    default: return "then";
+    default: return "next step";
   }
 }
 
@@ -48,9 +53,9 @@ function verbOf(s) {
 export function buildChain(f) {
   const idx = new Map();
   f.chain = [];
-  f.steps.forEach((s) => {
+  f.steps.forEach((s, i) => {
     const id = nodeId(s);
-    if (!idx.has(id)) { idx.set(id, f.chain.length); f.chain.push({ id, kind: kindOf(s), verb: verbOf(s) }); }
+    if (!idx.has(id)) { idx.set(id, f.chain.length); f.chain.push({ id, kind: kindOf(s), verb: verbOf(s, f.steps[i - 1]) }); }
     s.node = idx.get(id);
     s.dashed = s.link_type === "value" || s.link_type === "sidebyside";
   });
@@ -67,22 +72,22 @@ export function itemRows(findings, id) {
     names.add(f.shortName);
     if (s.ms != null && (first == null || s.ms < first)) first = s.ms;
   }));
-  return [["Item", id], ["Type", KIND_NAME[kind] ?? "Item"], ["First seen", first == null ? "undated" : shortWhen(first)], ["Records", [...subs].join(", ")], ["In findings", [...names].join(", ")]];
+  return [["Item", id], ["Type", KIND_NAME[kind] ?? "Item"], ["First seen", first == null ? NO_TIME : shortWhen(first)], ["Artefacts", [...subs].join(", ")], ["Correlated findings", [...names].join(", ")]];
 }
 
 export function stepRows(f, s, quiet) {
   return [
-    ["When", s.act_utc ? fullWhen(s.act_utc) : "no time recorded (live or undated record)"],
+    ["When", s.act_utc ? fullWhen(s.act_utc) : NO_TIME],
     ["Severity", TIER_LABEL[f.tier]],
     ["Item", s.item],
     ["Process", s.process],
     ["Launched by", s.parent],
     ["Account", s.account],
-    ["Records", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
-    ["Hour", quiet ? "unusual for this machine (a quiet hour)" : null],
+    ["Artefacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
+    ["Hour", quiet ? "Outside this machine's usual active hours" : null],
     ["Source", `${s.module} › ${s.sub_artifact}`],
-    ["Link", s.link_type ? `${verbOf(s)}${s.dashed ? " (matched on a shared value, not an identifier)" : ""}` : "first step"],
-    ["Finding", f.title],
+    ["Link", s.link_type ? `${verbOf(s, f.steps[f.steps.indexOf(s) - 1])}${s.dashed ? " (matched on a shared value)" : ""}` : "First step"],
+    ["Correlated finding", f.title],
   ];
 }
 

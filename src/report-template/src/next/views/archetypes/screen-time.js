@@ -129,7 +129,7 @@ export function mount(host, app, ctx) {
     let delta;
     if (S.mode === "all") delta = [`Across the whole record: ${live.length} recorded day${live.length === 1 ? "" : "s"}.`];
     else if (pl.length && pavg > 0) { const pc = Math.round((avg - pavg) / pavg * 100); delta = [el("b", {}, `${pc >= 0 ? "↑" : "↓"} ${Math.abs(pc)}%`), ` ${S.mode === "day" ? "vs the day before" : `daily average vs the ${S.mode} before`} (${fmt(S.mode === "day" ? P.tot : pavg)})`]; }
-    else delta = [`No record for the ${S.mode} before. macOS keeps about four weeks.`];
+    else delta = [`No earlier ${S.mode} recorded. macOS keeps about four weeks.`];
     return { A, avg, live, delta };
   }
 
@@ -152,47 +152,47 @@ export function mount(host, app, ctx) {
     return c;
   };
   const legend = (A, only) => el("div", { class: "st-legend" }, (only ? [[catOfApp(only)]] : CATS).map(([c]) => { const v = Object.entries(A.per).filter(([id]) => catOfApp(id) === c).reduce((a, [, s]) => a + s, 0); return v ? el("span", {}, [el("i", { style: `background:${CC[c]}` }), c, el("b", {}, fmt(v))]) : null; }));
-  const sideText = (live, A, avg) => S.mode === "day" ? ["Screen time", fmt(A.tot)] : ["Daily average", fmt(avg)];
+  const sideText = (live, A, avg) => S.mode === "day" ? ["Screen Time", fmt(A.tot)] : ["Daily Average", fmt(avg)];
 
   function main() {
     const keys = period(), { A, avg, live, delta } = headline(keys), fl1 = U.fl.get(keys[0]), [kl, vl] = sideText(live, A, avg);
-    const hero = heroCard(keys, null, kl, vl, delta, S.mode === "day" ? "First and last use" : `Total, ${live.length} recorded day${live.length === 1 ? "" : "s"}`, S.mode === "day" ? (fl1 ? `${hm(fl1[0])} – ${fl1[2] ? "past midnight" : hm(fl1[1])}` : "no use recorded") : fmt(A.tot));
+    const hero = heroCard(keys, null, kl, vl, delta, S.mode === "day" ? "First and Last Use" : `Total, ${live.length} recorded day${live.length === 1 ? "" : "s"}`, S.mode === "day" ? (fl1 ? `${hm(fl1[0])} – ${fl1[2] ? "past midnight" : hm(fl1[1])}` : "no use recorded") : fmt(A.tot));
     hero.append(legend(A));
     const apps = Object.entries(A.per).sort((a, b) => b[1] - a[1]), mx = apps[0]?.[1] || 1, shown = S.showAll ? apps : apps.slice(0, 8);
     const list = el("div", { class: `st-card st-list${S.showAll ? " scroll" : ""}` }, [...shown.map(([id, s]) => el("button", { type: "button", class: "st-row", "aria-label": `${U.apps.get(id).name}, ${fmt(s)}. Open details.`, onClick: () => { S.app = id; S.showAll = false; render(); } }, [tile(id), el("div", { class: "nm" }, [U.apps.get(id).name, el("small", {}, U.apps.get(id).cat)]), el("div", { class: "track" }, el("i", { style: `width:${Math.max(1.5, s / mx * 100)}%;background:${CC[U.apps.get(id).cat]}` })), el("div", { class: "dur" }, fmt(s)), icon("chevR", 14)])),
-      apps.length > 8 ? el("button", { type: "button", class: "st-more", onClick: () => { S.showAll = !S.showAll; render(); } }, S.showAll ? "Show fewer" : `Show all ${apps.length}`) : null]);
+      apps.length > 8 ? el("button", { type: "button", class: "st-more", onClick: () => { S.showAll = !S.showAll; render(); } }, S.showAll ? "Show Fewer" : `Show all ${apps.length}`) : null]);
     const am = keys.map((k) => [k, Object.values(U.hours.get(k) ?? {}).reduce((a, h) => a + h.slice(0, AM_END).reduce((x, y) => x + y, 0), 0)]).filter((x) => x[1] > 0), amTot = am.reduce((a, x) => a + x[1], 0);
-    const q1 = el("div", { class: "st-q" }, [el("h3", {}, "After midnight (00:00 – 05:00)"), el("div", { class: "v" }, amTot ? fmt(amTot) : "None"), el("div", {}, amTot ? `on ${am.length} of ${live.length} recorded day${live.length === 1 ? "" : "s"}` : "No use recorded in these hours"),
+    const q1 = el("div", { class: "st-q" }, [el("h3", {}, "After Midnight (00:00 – 05:00)"), el("div", { class: "v" }, amTot ? fmt(amTot) : "None"), el("div", {}, amTot ? `on ${am.length} of ${live.length} recorded day${live.length === 1 ? "" : "s"}` : "No use recorded in these hours"),
       amTot ? el("table", {}, am.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, s]) => el("tr", {}, [el("td", {}, weekdayDate(k)), el("td", {}, fmt(s))]))) : null]);
     const withFl = keys.filter((k) => U.fl.get(k));
-    const q2 = el("div", { class: "st-q" }, [el("h3", {}, "When each day started and ended"), withFl.length ? el("table", {}, withFl.slice(-7).map((k) => { const f = U.fl.get(k); return el("tr", {}, [el("td", {}, weekdayDate(k)), el("td", {}, `${hm(f[0])} – ${f[2] ? "past midnight" : hm(f[1])}`)]); })) : el("div", {}, "No use recorded in this period."), withFl.length > 7 ? el("div", { class: "note" }, `The last 7 of ${withFl.length} days.`) : null]);
-    const q3 = el("div", { class: "st-q" }, [el("h3", {}, "What this record covers"), el("div", {}, `${weekdayDate(U.FIRST)} to ${weekdayDate(U.LAST)}. macOS keeps about four weeks, so no record before ${oneDate(U.FIRST)} is not evidence the Mac was unused.`),
-      el("div", { class: "note" }, U.modern ? `${fmtN(U.nbrief)} brief activations under ${BRIEF}s are counted in the totals but not listed as sittings. Every focus record stays in the Table view.` : `Focus records under ${BRIEF}s are counted in the totals and left out of the sittings. Every record stays in the Table view.`)]);
+    const q2 = el("div", { class: "st-q" }, [el("h3", {}, "First and Last Use Each Day"), withFl.length ? el("table", {}, withFl.slice(-7).map((k) => { const f = U.fl.get(k); return el("tr", {}, [el("td", {}, weekdayDate(k)), el("td", {}, `${hm(f[0])} – ${f[2] ? "past midnight" : hm(f[1])}`)]); })) : el("div", {}, "No use recorded in this period."), withFl.length > 7 ? el("div", { class: "note" }, `The last 7 of ${withFl.length} days.`) : null]);
+    const q3 = el("div", { class: "st-q" }, [el("h3", {}, "Period Covered"), el("div", {}, `${weekdayDate(U.FIRST)} to ${weekdayDate(U.LAST)}. macOS keeps about four weeks of Screen Time.`),
+      el("div", { class: "note" }, U.modern ? `${fmtN(U.nbrief)} activations under ${BRIEF}s are in the totals but not listed as sittings.` : `Focus records under ${BRIEF}s are in the totals but not listed as sittings.`)]);
     // older rows in the table that are not screen time (siri signals, intents, sync windows) are listed here instead of being drawn as sittings
-    const q4 = U.other.length ? el("div", { class: "st-q" }, [el("h3", {}, "In the table, but not screen time"), el("div", { class: "v" }, fmtN(U.other.reduce((a, o) => a + o.n, 0))),
+    const q4 = U.other.length ? el("div", { class: "st-q" }, [el("h3", {}, "Other Artefacts in Table"), el("div", { class: "v" }, fmtN(U.other.reduce((a, o) => a + o.n, 0))),
       el("table", {}, U.other.map((o) => el("tr", {}, [el("td", {}, o.label), el("td", {}, `${fmtN(o.n)}${Number.isFinite(o.first) && o.n > 0 ? `, ${o.first === o.last ? oneDate(dkey(o.first)) : `${oneDate(dkey(o.first))} – ${oneDate(dkey(o.last))}`}` : ""}`)]))),
-      el("div", { class: "note" }, "These rows are events or background windows with no time in front of the screen, so they are not drawn here. They are why the Table reaches back further than the chart. Every row stays in the Table view.")]) : null;
-    return [el("p", { class: "st-sub" }, `How long each app was in front of the person, from the Mac's own Screen Time store. Sittings join focus records of one app less than 5 minutes apart. ${fmtN(U.nsit)} sittings from ${fmtN(U.nraw)} focus records.`), navBar(), hero, el("h2", { class: "st-h2" }, ["Most used", el("small", {}, `${apps.length} apps`)]), list, el("h2", { class: "st-h2" }, "Also in this record"), el("div", { class: "st-quiet" }, (S.mode === "day" ? [q1, q3] : [q1, q2, q3]).concat(q4 ? [q4] : []))];
+      el("div", { class: "note" }, "Events and background windows with no screen time. Not charted. All remain in the Table view.")]) : null;
+    return [el("p", { class: "st-sub" }, `Time each app was in front, from the Mac Screen Time store. A sitting joins focus records of one app less than 5 minutes apart. ${fmtN(U.nsit)} sittings from ${fmtN(U.nraw)} focus records.`), navBar(), hero, el("h2", { class: "st-h2" }, ["Most Used", el("small", {}, `${apps.length} apps`)]), list, el("h2", { class: "st-h2" }, "Also Recorded"), el("div", { class: "st-quiet" }, (S.mode === "day" ? [q1, q3] : [q1, q2, q3]).concat(q4 ? [q4] : []))];
   }
 
   function detail(id) {
     const a = U.apps.get(id), keys = period(), { A, avg, delta } = headline(keys, id), kset = new Set(keys), inP = a.sit.filter((s) => kset.has(dkey(s.a))), W = WORD[S.mode];
     const longest = a.sit.reduce((m, s) => (s.focused > m.focused ? s : m), { focused: 0 }), amP = keys.reduce((s, k) => s + ((U.hours.get(k) ?? {})[id] ?? []).slice(0, AM_END).reduce((x, y) => x + y, 0), 0);
-    const hero = heroCard(keys, id, S.mode === "day" ? "Time in front" : "Daily average", S.mode === "day" ? fmt(A.tot) : fmt(avg), delta, S.mode === "day" ? "Sittings" : `Total this ${W}`, S.mode === "day" ? String(inP.length) : fmt(A.tot));
+    const hero = heroCard(keys, id, S.mode === "day" ? "Time in Front" : "Daily Average", S.mode === "day" ? fmt(A.tot) : fmt(avg), delta, S.mode === "day" ? "Sittings" : `Total this ${W}`, S.mode === "day" ? String(inP.length) : fmt(A.tot));
     const when = (t) => `${weekdayDate(dkey(t))}, ${hm(t)}`;
-    const cells = [["First use in the record", Number.isFinite(a.first) ? when(a.first) : "none", ""], ["Last use", a.last ? when(a.last) : "none", ""], [`Sittings this ${W}`, String(inP.length), `${a.sit.length} in the whole record`],
-      ["Longest sitting", longest.focused ? fmt(longest.focused) : "none", longest.a ? `${weekdayDate(dkey(longest.a))}, ${hm(longest.a)} – ${hm(longest.b)}` : ""], [`After midnight this ${W}`, amP ? fmt(amP) : "None", `${fmt(a.am)} in the whole record`], ["Focus records", fmtN(a.raw), `${a.brief ? `${a.brief} brief activation${a.brief === 1 ? "" : "s"} under ${BRIEF}s` : "none under 10s listed apart"}`]];
+    const cells = [["First Use", Number.isFinite(a.first) ? when(a.first) : "none", ""], ["Last Use", a.last ? when(a.last) : "none", ""], [`Sittings this ${W}`, String(inP.length), `${a.sit.length} in the whole record`],
+      ["Longest Sitting", longest.focused ? fmt(longest.focused) : "none", longest.a ? `${weekdayDate(dkey(longest.a))}, ${hm(longest.a)} – ${hm(longest.b)}` : ""], [`After midnight this ${W}`, amP ? fmt(amP) : "None", `${fmt(a.am)} in the whole record`], ["Focus Records", fmtN(a.raw), `${a.brief ? `${a.brief} brief activation${a.brief === 1 ? "" : "s"} under ${BRIEF}s` : "none under 10s listed apart"}`]];
     const stats = el("div", { class: "st-stats" }, cells.map(([k, v, n]) => el("div", {}, [el("div", { class: "k" }, k), el("div", { class: "v" }, v), n ? el("div", { class: "n" }, n) : null])));
     const rows = inP.slice().sort((x, y) => y.a - x.a), vis = S.showAll ? rows : rows.slice(0, 12);
-    const tbl = el("table", { class: "st-sit" }, [el("thead", {}, el("tr", {}, ["Day", "From – to", "In front", "Focus records", ""].map((t) => el("th", {}, t)))), el("tbody", {}, vis.map((s) => el("tr", {}, [el("td", { class: "t" }, weekdayDate(dkey(s.a))), el("td", { class: "t" }, `${hm(s.a)} – ${hm(s.b)}${dkey(s.a) !== dkey(s.b) ? " +1" : ""}`), el("td", {}, fmt(s.focused)), el("td", {}, String(s.records)), el("td", {}, [lhour(s.a) < AM_END ? el("span", { class: "pill night" }, "after midnight") : null, s.cross ? el("span", { class: "pill" }, "crosses midnight") : null])])))]);
+    const tbl = el("table", { class: "st-sit" }, [el("thead", {}, el("tr", {}, ["Day", "From – to", "In front", "Focus Records", ""].map((t) => el("th", {}, t)))), el("tbody", {}, vis.map((s) => el("tr", {}, [el("td", { class: "t" }, weekdayDate(dkey(s.a))), el("td", { class: "t" }, `${hm(s.a)} – ${hm(s.b)}${dkey(s.a) !== dkey(s.b) ? " +1" : ""}`), el("td", {}, fmt(s.focused)), el("td", {}, String(s.records)), el("td", {}, [lhour(s.a) < AM_END ? el("span", { class: "pill night" }, "after midnight") : null, s.cross ? el("span", { class: "pill" }, "crosses midnight") : null])])))]);
     return [el("button", { type: "button", class: "st-back", onClick: () => { S.app = null; S.showAll = false; render(); } }, [icon("chevL", 14), "App Usage"]),
       el("div", { class: "st-apph" }, [tile(id), el("div", {}, [el("h2", { class: "st-name" }, a.name), el("div", { class: "mono" }, `${id} · ${a.cat}`)])]), navBar(), (hero.append(legend(A, id)), hero), stats,
       el("h2", { class: "st-h2" }, ["Sittings", el("small", {}, `${rows.length} ${S.mode === "all" ? "in the record" : `this ${W}`}. Each joins focus records under 5 minutes apart.`)]),
-      el("div", { class: `st-card st-sits${S.showAll ? " scroll" : ""}` }, [rows.length ? el("div", { class: "st-tw" }, tbl) : el("p", { class: "note" }, "No sittings in this period."), rows.length > 12 ? el("button", { type: "button", class: "st-more", onClick: () => { S.showAll = !S.showAll; render(); } }, S.showAll ? "Show fewer" : `Show all ${rows.length}`) : null])];
+      el("div", { class: `st-card st-sits${S.showAll ? " scroll" : ""}` }, [rows.length ? el("div", { class: "st-tw" }, tbl) : el("p", { class: "note" }, "No sittings recorded in this period."), rows.length > 12 ? el("button", { type: "button", class: "st-more", onClick: () => { S.showAll = !S.showAll; render(); } }, S.showAll ? "Show Fewer" : `Show all ${rows.length}`) : null])];
   }
 
   function render() {
-    if (!U.FIRST) { root.replaceChildren(el("p", { class: "vw-status" }, "No focus records with times were recorded.")); return; }
+    if (!U.FIRST) { root.replaceChildren(el("p", { class: "vw-status" }, "No timed focus records recorded.")); return; }
     root.replaceChildren(...(S.app && U.apps.get(S.app) ? detail(S.app) : main()));
   }
   render();

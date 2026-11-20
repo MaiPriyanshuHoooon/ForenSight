@@ -37,7 +37,7 @@ public sealed class CorrelationPackHardeningTests
         return (Run(facts.Length == 0 ? new[] { VmInv(), VmDisk() } : facts, fp, d.Path), fp);
     }
     private static List<Fact> Hq(IEnumerable<Fact> o) => Findings(o).Where(f => f.Fields["rule_id"]!.StartsWith("HQ-", StringComparison.Ordinal)).ToList();
-    private static string Rejections(FootprintLog fp) => string.Join(" / ", fp.Snapshot().Where(e => e.Detail.Contains("REJECTED")).Select(e => e.Detail));
+    private static string Rejections(FootprintLog fp) => string.Join(" / ", fp.Snapshot().Where(e => e.Detail.Contains("was rejected")).Select(e => e.Detail));
 
     public static IEnumerable<object[]> Hostile()
     {
@@ -62,7 +62,7 @@ public sealed class CorrelationPackHardeningTests
         Write(d, "evil.json", bytes);
         var (o, fp) = Go(d);
         Assert.Empty(Hq(o));
-        Assert.Contains("'evil.json' REJECTED", Rejections(fp));
+        Assert.Contains("'evil.json' was rejected", Rejections(fp));
         Assert.NotEmpty(Findings(o, "COR-HIDDENVM-01"));
     }
 
@@ -98,7 +98,7 @@ public sealed class CorrelationPackHardeningTests
         using var d = new TempDirectory();
         Write(d, "b.json", text);
         var (_, fp) = Go(d);
-        Assert.Equal(loads, !Rejections(fp).Contains("'b.json' REJECTED"));
+        Assert.Equal(loads, !Rejections(fp).Contains("'b.json' was rejected"));
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class CorrelationPackHardeningTests
         Write(d, "esc.json", "{\"playbooks\":[{\"bad\\u001b[31m\\nINJECT" + new string('x', 500) + "\":1}]}");
         var (_, fp) = Go(d);
         var line = Rejections(fp);
-        Assert.Contains("REJECTED", line);
+        Assert.Contains("was rejected", line);
         Assert.DoesNotContain('\u001b', line);
         Assert.DoesNotContain('\n', line);
         Assert.True(line.Length < 400, $"line is {line.Length} chars");
@@ -132,7 +132,7 @@ public sealed class CorrelationPackHardeningTests
         using var d = new TempDirectory();
         Write(d, "bom.json", new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(File1(Pb()))).ToArray());
         var (o, fp) = Go(d);
-        Assert.True(Hq(o).Count == 1 ^ Rejections(fp).Contains("REJECTED"));
+        Assert.True(Hq(o).Count == 1 ^ Rejections(fp).Contains("was rejected"));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class CorrelationPackHardeningTests
         try
         {
             var (o, fp) = Go(d);
-            if (Environment.UserName != "root") Assert.Contains("'a-locked.json' REJECTED", Rejections(fp));
+            if (Environment.UserName != "root") Assert.Contains("'a-locked.json' was rejected", Rejections(fp));
             Assert.Contains(Hq(o), f => f.Fields["rule_id"] == "HQ-X-01");
             Assert.DoesNotContain("HQ-LOCK", Rejections(fp));
         }

@@ -254,12 +254,12 @@ internal static partial class AndroidSyslogs
             return facts;
         }
         if (zip.MainName is null)
-            D("no dumpstate text (main_entry.txt, dumpstate*.txt or bugreport*.txt) was found in the zip, so permission use, trusted ADB keys, log events and running processes were NOT checked; tombstones and ANR files were still read.");
+            D("no dumpstate text (main_entry.txt, dumpstate*.txt or bugreport*.txt) was found in the zip, so permission use, trusted ADB keys, log events and running processes were not checked; tombstones and ANR files were still read.");
         else
-            D($"main text '{zip.MainName}' read once ({zip.Entries:N0} zip entries, {zip.Sections.Count:N0} wanted section(s) found)" + (zip.Truncated ? "; it hit the size cap, so the tail was NOT read (incomplete, not empty)" : "") + ".");
+            D($"main text '{zip.MainName}' read once ({zip.Entries:N0} zip entries, {zip.Sections.Count:N0} requested section(s) found)" + (zip.Truncated ? "; it hit the size cap, so the tail was not read (incomplete, not empty)" : "") + ".");
         var missing = WantedSections.Where(w => !zip.Sections.ContainsKey(w)).OrderBy(w => w, StringComparer.Ordinal).ToList();
         if (zip.MainName is not null && missing.Count > 0)
-            D($"section(s) NOT found in the main text, so what they feed was NOT checked: {string.Join(", ", missing)}.");
+            D($"section(s) not found in the main text, so what they feed was not checked: {string.Join(", ", missing)}.");
         if (zip.CappedSections.Count > 0)
             D($"section(s) over the {SectionCapChars / 1_000_000:N0} M-character cap were read only up to it (incomplete, not empty): {string.Join(", ", zip.CappedSections.OrderBy(x => x, StringComparer.Ordinal))}.");
         if (zip.CutLines > 0)
@@ -330,32 +330,32 @@ internal static partial class AndroidSyslogs
         }
         crashes = crashes.OrderBy(c => c.Fields.GetValueOrDefault("timestamp_utc") ?? c.Fields.GetValueOrDefault("timestamp_local"), StringComparer.Ordinal).ToList();
         facts.AddRange(crashes);
-        D($"{CrashHistory}: {crashes.Count:N0} row(s) — {zip.Tombstones.Count:N0} tombstone(s) ({zip.TombstoneTwins.Count:N0} had a .pb twin, which is the SAME crash and is not counted again" +
-          (zip.TombstonePbOnly > 0 ? $"; {zip.TombstonePbOnly:N0} .pb with no text twin were NOT read" : "") + $"), {zip.AnrFiles.Count:N0} ANR file(s) ({lastAnrMerged:N0} merged with the 'VM TRACES AT LAST ANR' section, {zip.AnrPbOnly:N0} .pb-only skipped), " +
+        D($"{CrashHistory}: {crashes.Count:N0} row(s) — {zip.Tombstones.Count:N0} tombstone(s) ({zip.TombstoneTwins.Count:N0} had a .pb twin, which is the same crash and is not counted again" +
+          (zip.TombstonePbOnly > 0 ? $"; {zip.TombstonePbOnly:N0} .pb with no text twin were not read" : "") + $"), {zip.AnrFiles.Count:N0} ANR file(s) ({lastAnrMerged:N0} merged with the 'VM traces at last ANR' section, {zip.AnrPbOnly:N0} .pb-only skipped), " +
           $"dropbox {drop.Rows.Count:N0} crash-class entry(ies) kept of {drop.Entries:N0} ({dropMerged:N0} SYSTEM_TOMBSTONE entries merged into the tombstone with the same time; " +
           $"removed as OS diagnostics: {(drop.Removed.Count == 0 ? "none" : string.Join(", ", drop.Removed.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}")))}), " +
           $"system-log crashes {logs.Crashes.Count:N0} ({logMerged:N0} merged into a tombstone or ANR row of the same kind with the same pid within 2 minutes). Every crash is kept: a crash is a compromise signal, never filtered by process.");
-        if (zip.OverCap > 0) D($"{zip.OverCap:N0} tombstone or ANR file(s) over the size cap were NOT read.");
+        if (zip.OverCap > 0) D($"{zip.OverCap:N0} tombstone or ANR file(s) over the size cap were not read.");
 
         // 2. Permission use.
         facts.AddRange(ops.Rows);
         D($"{PermissionUse}: {ops.Stats.Rows:N0} row(s) from {ops.Stats.PackageOps:N0} package x privacy-op pair(s) of a user-profile app. Removed: {ops.Stats.PlatformDropped:N0} pair(s) of the platform's own processes " +
-          $"(uids under 10000: system_server, the phone and bluetooth stacks — OS machinery); {ops.Stats.NeverUsed:N0} pair(s) granted but never used (no allowed or rejected time: a setting, not use); " +
-          $"{ops.Stats.RejectOnlySpecial:N0} pair(s) of a special-access op (draw over other apps, all-files access, app-usage access, device identifiers, write SMS) with only a REJECTED time and no allowed time — the system or the app checking its own status, not an attempt to use it (a rejected camera, microphone, location or SMS read is kept: that app tried); " +
-          $"{ops.Stats.NotPrivacy:N0} non-privacy op(s) (storage, wake lock, vibrate…) were never read. Preinstalled apps are KEPT and labelled (the stock camera or dialer is what a person uses); " +
+          $"(uids under 10000: system_server, the phone and bluetooth stacks — system activity); {ops.Stats.NeverUsed:N0} pair(s) granted but never used (no allowed or rejected time: a setting, not use); " +
+          $"{ops.Stats.RejectOnlySpecial:N0} pair(s) of a special-access op (draw over other apps, all-files access, app-usage access, device identifiers, write SMS) with only a rejected time and no allowed time — the system or the app checking its own status, not an attempt to use it (a rejected camera, microphone, location or SMS read is kept: that app tried); " +
+          $"{ops.Stats.NotPrivacy:N0} non-privacy op(s) (storage, wake lock, vibrate…) were never read. Preinstalled apps are kept and labelled (the stock camera or dialer is what a person uses); " +
           $"{kinds.Count:N0} package(s) were classified from 'dumpsys package' (system flag). " +
           (Sec("service:appops").Count > 0 && ops.Stats.UseLines == 0
-              ? "WARNING: the appops section is present but no 'Access:' or 'Reject:' line matched, so this phone's appops layout (not Android 12's) was NOT understood and permission use is INCOMPLETE, not empty."
+              ? "warning: the appops section is present but no 'Access:' or 'Reject:' line matched, so this phone's appops layout (not Android 12's) was not understood and permission use is incomplete, not empty."
               : "Layout read: Android 12 'Access:' / 'Reject:' lines (" + ops.Stats.UseLines.ToString("N0", CultureInfo.InvariantCulture) + " matched)."));
 
         // 3. Trusted ADB keys.
         facts.AddRange(keys);
         D($"{TrustedAdbKeys}: {keys.Count:N0} computer(s) this phone trusts for USB debugging" +
-          (keys.Count > 0 ? $"; last-connected time present on {keys.Count(k => k.Fields.GetValueOrDefault("last_connected_utc") is not null):N0} (Android 12 keeps it in a binary key store the bugreport text cannot carry intact, so it is usually absent)" : "") + ". Key fingerprints are in the facts, never in this log.");
+          (keys.Count > 0 ? $"; last-connected time present on {keys.Count(k => k.Fields.GetValueOrDefault("last_connected_utc") is not null):N0} (Android 12 keeps it in a binary key store the bugreport text cannot carry intact, so it is usually absent)" : "") + ". Key fingerprints are in the artefacts, never in this log.");
 
         // 4. Running processes (the Running Processes name makes a matching process CriticalIoc in the indicator matcher).
         facts.AddRange(ps.Rows);
-        D($"{PhoneFacts.RunningProcesses}: {ps.Rows.Count:N0} process(es) at capture; removed {ps.Kernel:N0} kernel thread(s) (parent kthreadd or no memory image — OS machinery) and {ps.Threads:N0} non-main thread row(s) (the same process). " +
+        D($"{PhoneFacts.RunningProcesses}: {ps.Rows.Count:N0} process(es) at capture; removed {ps.Kernel:N0} kernel thread(s) (parent kthreadd or no memory image — system activity) and {ps.Threads:N0} non-main thread row(s) (the same process). " +
           "ps shows a name, not a path, so no stock-path judgement is made; every other process is kept and labelled App process / System process. " +
           $"ps prints only 15 characters of a name (Android keeps the tail): {ps.Recovered:N0} name(s) were extended to the full name from the activity manager's pid list or an am_proc_start line (accepted only when it ends or begins with the printed name; Android keeps the tail of a long name); " +
           $"{ps.Truncated:N0} name(s) of exactly 15 characters could not be extended and carry name_truncated=true (an indicator naming the full process would not match them).");
@@ -365,15 +365,15 @@ internal static partial class AndroidSyslogs
         facts.AddRange(logs.Starts);
         D($"{LogEvents}: {logs.Events.Count:N0} act-level row(s) from {string.Join(", ", logs.LinesByBuffer.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key} line(s)"))} " +
           $"({logs.Unparsed:N0} line(s) not in logcat layout). Per rule (lines read → rows): {string.Join("; ", logs.Rules.Where(r => r.Key != "process start (app uids)").OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key} {r.Value.Lines:N0} → {r.Value.Rows:N0}"))}. " +
-          "Everything else stays only in the raw bugreport kept in the case folder (nothing a person did: wake locks, network stats, notifications, job and sync traffic). The live 'logcat -d' capture is kept raw and is NOT parsed: " +
-          "it is the same buffer as the bugreport's SYSTEM LOG (read just before the bugreport started, which is the later and fuller copy because taking a bugreport itself fills the buffer), so parsing both would count one act twice. The bugreport is the single source of rows because it also carries the events and radio buffers.");
-        D($"{ProcessStarts}: {logs.Starts.Count:N0} distinct app process(es) started, from {logs.Rules.GetValueOrDefault("process start (app uids)")?.Lines ?? 0:N0} am_proc_start line(s); {logs.SystemStartsDropped:N0} start(s) of the platform's own uids (under 10000) removed as machinery. " +
+          "Everything else stays only in the raw bugreport kept in the case folder (nothing a person did: wake locks, network stats, notifications, job and sync traffic). The live 'logcat -d' capture is kept raw and is not parsed: " +
+          "it is the same buffer as the bugreport's system log (read just before the bugreport started, which is the later and fuller copy, since taking a bugreport fills the buffer), so parsing both would count one act twice. The bugreport is the single source of rows because it also carries the events and radio buffers.");
+        D($"{ProcessStarts}: {logs.Starts.Count:N0} distinct app process(es) started, from {logs.Rules.GetValueOrDefault("process start (app uids)")?.Lines ?? 0:N0} am_proc_start line(s); {logs.SystemStartsDropped:N0} start(s) of the platform's own uids (under 10000) removed as system activity. " +
           "These rows exist so a known-bad process name can match; they are an inventory, not an act (the phone starts app processes by itself).");
         D($"parse time {watch.Elapsed.TotalSeconds:N1} s.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            D($"parsing FAILED part-way ({ex.GetType().Name}: {ex.Message}); the sub-artifacts already added are kept, the rest are INCOMPLETE, not empty. The zip is kept and hashed.");
+            D($"parsing failed part-way ({ex.GetType().Name}: {ex.Message}); the sub-artifacts already added are kept, the rest are incomplete, not empty. The zip is kept and hashed.");
         }
         return facts;
     }

@@ -263,7 +263,7 @@ public sealed class MobileAndroidTests
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
             Assert.Contains(fake.Calls, c => c.Contains("forward --remove"));
             Assert.Contains("Uninstalled the Collector app", log);
-            Assert.Contains("VERIFIED ON HARDWARE on one Samsung Galaxy M21", log);
+            Assert.Contains("verified on hardware on one Samsung Galaxy M21", log);
             Assert.Contains("Other makers and Android versions have not been verified", log);
             Assert.True(File.Exists(Path.Combine(dir.Path, "out", "phone", "collector-stream.ndjson")));
             Assert.False(File.Exists(Path.Combine(dir.Path, "out", "phone", "logcat.txt"))); // Android Phone no longer captures logcat (Syslogs does)
@@ -351,7 +351,7 @@ public sealed class MobileAndroidTests
         Assert.Equal(("com.whatsapp", "2026-01-02T04:41:12Z"), (app["package"], app["installed_on"]));
         Assert.Single(facts, f => f.SubArtifact == "Accounts");
         Assert.Equal("USB (ADB)", Assert.Single(facts, f => f.SubArtifact == "Device").Fields["connected_via"]);
-        Assert.Contains("mms: NOT COLLECTED", log);
+        Assert.Contains("mms: Not collected", log);
         Assert.Contains("sms: 1 via ADB fallback", log);
         Assert.Contains("system/user status from 'pm list packages -s/-3'", log);
         Assert.Contains("contacts: 0 via ADB fallback (the provider returned no rows)", log);
@@ -370,7 +370,7 @@ public sealed class MobileAndroidTests
             Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("not the pinned"));
             Assert.DoesNotContain(fake.Calls, c => c.Contains("install"));
             var manifest = File.ReadAllText(Path.Combine(dir.Path, "out", "phone", "evidence-manifest.csv"));
-            Assert.Contains("NOT installed by this scan", manifest);
+            Assert.Contains("not installed by this scan", manifest);
             Assert.DoesNotContain("(installed on the phone by this scan)", manifest);
         }
         finally
@@ -405,7 +405,7 @@ public sealed class MobileAndroidTests
             Assert.Equal("collector app", sms["source"]);
             Assert.Contains("It was cut off by", log);
             Assert.Matches("SHA-256 [0-9a-f]{64}", log);                                // the raw stream is still hashed
-            Assert.Contains("usage: PARTIAL — 1 row(s)", log);                            // unfinished, no fallback: labelled, not "NOT COLLECTED"
+            Assert.Contains("usage: PARTIAL — 1 row(s)", log);                            // unfinished, no fallback: labelled, not "Not collected"
             Assert.Matches("calls: [0-9]+ via ADB fallback", log);                       // unfinished with a fallback: re-read by ADB
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
         }

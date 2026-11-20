@@ -486,8 +486,7 @@ internal static class FsEventsCollector
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{fseventsDir}' failed ({ex.GetType().Name}) — likely needs Full Disk " +
-                    "Access (TCC) or elevation. Skipped, other volumes unaffected.");
+                    $"{Sub}: listing '{fseventsDir}' failed ({ex.GetType().Name}). Full Disk Access (TCC) or elevation may be needed. Skipped; other volumes are unaffected.");
                 continue;
             }
 
@@ -505,21 +504,18 @@ internal static class FsEventsCollector
                 {
                     using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: reading '{file}' via the standard file API (no macOS raw-volume-bypass " +
-                        "route exists in this codebase yet — disclosed fallback, may touch this file's atime).");
+                        $"{Sub}: read '{file}' with the standard file API; this may update the file's access time.");
 
                     var (buffer, gzipTruncated) = ReadGzipCapped(fileStream, MaxDecompressedBytesPerFile);
                     if (gzipTruncated)
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{Sub}: '{file}' decompressed past the {MaxDecompressedBytesPerFile / (1024 * 1024):N0}MB " +
-                            "per-file cap — only the data up to the cap was parsed (zip-bomb defense).");
+                            $"{Sub}: '{file}' decompressed past the {MaxDecompressedBytesPerFile / (1024 * 1024):N0} MB per-file limit. Only data up to the limit was read.");
 
                     var records = FsEventsParser.Parse(buffer, out int skipped, out bool parseTruncated);
                     totalSkipped += skipped;
                     if (parseTruncated)
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{Sub}: '{file}' stopped early — an unrecognized page signature or an impossible " +
-                            "declared page size was hit. Records parsed before that point are kept.");
+                            $"{Sub}: '{file}' stopped early at an unrecognised page signature or an invalid page size. Records read before that point are kept.");
 
                     foreach (var r in records)
                     {
@@ -560,20 +556,12 @@ internal static class FsEventsCollector
 
         if (totalSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalSkipped:N0} page(s) across all files were ABANDONED PART-WAY THROUGH — a " +
-                "record ran past the page boundary with no path terminator, or the space left could not " +
-                "hold a full trailer. Read this as a page count, not a record count, and note what is lost: " +
-                "records already parsed from that page are kept, but the REMAINDER OF THAT PAGE IS NOT " +
-                "PARSED — the walk resumes at the next page boundary, so any intact records sitting after " +
-                "the fault within the same page are not recovered. Records in every other page, before and " +
-                "after, are unaffected. An FSEvents page holds many records, so N here is a floor on what " +
-                "was skipped and never a total. Expected causes are a truncated trailing page and a gzip " +
-                "member that ended mid-record, neither of which is corruption of the records already read.");
+                $"{Sub}: {totalSkipped:N0} page(s) ended part-way through: a record ran past the page boundary or the remaining space could not hold a full trailer. " +
+"Records already read from those pages are kept; the rest of each page was not read. The figure counts pages, not records.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED " +
-                $"(cap counts retained records only; logs read newest-first; {unreadFiles:N0} oldest log file(s) not read, " +
-                "plus the unread tail of the file the cap fell in).");
+                $"{Sub}: reached the {FsEventsParser.MaxRecords:N0}-record limit for this run, so the timeline is truncated. " +
+$"Logs are read newest first; {unreadFiles:N0} oldest log file(s) were not read, plus the unread end of the file where the limit fell.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeHardExcludes(hardExcludeCounts));
 
@@ -599,16 +587,10 @@ internal static class FsEventsCollector
 
         if (ownOutputRows > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {ownOutputRows:N0} aggregated row(s) covering {ownOutputRecords:N0} raw record(s) were " +
-                "excluded as THIS TOOL'S OWN REPORT OUTPUT — a directory holding both 'facts.json' and " +
-                "'report.html', i.e. a folder a previous ForenSight run wrote. A previous run's output is not " +
-                $"evidence about the target. Of those, {fromLogOnly:N0} were identified from THE LOG ITSELF " +
-                $"({loggedOutputDirs.Count:N0} directory/directories in which FSEvents recorded both marker " +
-                "files) rather than from the live filesystem — that is what reaches an output folder which has " +
-                "since been DELETED, and on the 2026-09-22 verification sweep it was the difference between " +
-                "1,805 and 5,298 rows removed. REMAINING LIMIT, and it fails toward KEEPING a row: a marker " +
-                "file whose creation fell outside the surviving log window and whose directory is now gone " +
-                "cannot be recognised by either route, so its rows are still reported.");
+                $"{Sub}: {ownOutputRows:N0} aggregated row(s) covering {ownOutputRecords:N0} raw record(s) were excluded as ForenSight report output " +
+"(a folder holding both 'facts.json' and 'report.html'). " +
+$"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N0} director(ies) where FSEvents recorded both files), which also covers folders since deleted. " +
+"A row is still reported when the marker files fall outside the surviving log window and the folder is gone.");
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
@@ -647,11 +629,10 @@ internal static class FsEventsCollector
         var zero = StaticHardExcludeRuleIds().Where(id => !counts.ContainsKey(id)).ToList();
         var perRule = (matched.Count == 0 ? "none matched" : string.Join("; ", matched.Select(kv => $"{kv.Key}={kv.Value}")))
             + (zero.Count == 0 ? "" : "; zero-match: " + string.Join(", ", zero.Select(id => $"{id}=0")));
-        return $"{Sub}: {counts.Values.Sum():N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
-            "in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
-            "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
+        return $"{Sub}: {counts.Values.Sum():N0} raw record(s) were excluded as system activity at collection and are not in facts.json: " +
+            "root-owned OS state, Apple metadata already parsed by another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
             $"Per-rule counts: {perRule}. Previous System (the pre-upgrade system copy, same rules beneath it): {previous:N0} record(s) in total, " +
-            "listed above under their 'previous-system:' ids. A rule at zero on a real host is worth checking: that is what a leading-slash prefix bug looks like.";
+            "listed above under their 'previous-system:' ids.";
     }
 
     /// <summary>
@@ -804,7 +785,7 @@ internal static class FsEventsCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: enumerating mounted volumes failed ({ex.GetType().Name}) — only '/.fseventsd' was checked.");
+                $"{Sub}: enumerating mounted volumes failed ({ex.GetType().Name}); only '/.fseventsd' was checked.");
             return dirs;
         }
 
@@ -816,7 +797,7 @@ internal static class FsEventsCollector
         foreach (var root in mountedFixed)
             AddCandidate(Path.Combine(root, ".fseventsd"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read the fixed-path '.fseventsd' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}) — an OS-maintained record of what was done while each was attached, not a scan of the drive; no other path on those volumes was opened.");
+            $"{Sub}: read the fixed-path '.fseventsd' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}). No other path on those volumes was opened.");
 
         return dirs;
     }

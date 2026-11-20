@@ -55,7 +55,7 @@ export function hitTile(i, list, { open, clampRO, onClick, openPhoto }) {
   const im = i.img ? previewEl(i.x, { onFail: fallback }) : null;
   if (im) pv.append(el("div", { class: "hg-pvc" }, im), badge()); else pv.append(snippetCard(), badge());
   const seen = i.photos > 1 ? `Seen in ${fmtN(i.photos)} photos` : i.places > 1 ? `${fmtN(i.places)} files` : "";
-  const base = i.note ?? ((i.file || (i.src ? `from ${i.src}` : "No file")) + (i.rep ? ` · ${i.rep}` : ""));
+  const base = i.note ?? ((i.file || (i.src ? `from ${i.src}` : "No file recorded")) + (i.rep ? ` · ${i.rep}` : ""));
   const b = el("button", { type: "button", class: "ct-tile hg-tile", title: i.title ?? `${i.kind}${i.value ? `: ${i.value}` : ""}${i.file ? ` in ${i.file}` : ""}` }, [pv, el("div", { class: "ct-cap" }, [
     el("div", { class: "ct-name" }, i.kind), el("div", { class: "hg-mv" }, i.value ? trunc(i.value, 60) : " "), el("div", { class: "av-meta hg-file" }, seen ? `${seen} · ${base}` : base)])]);
   b.addEventListener("click", onClick ?? (() => open(i.f, list.map((z) => z.f), { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.src || i.kind })));
@@ -73,7 +73,7 @@ export function hitTile(i, list, { open, clampRO, onClick, openPhoto }) {
 export function mountHitsGallery(host, app, facts) {
   const open = opener(app), all = hitsOf(facts);
   const items = all.map(hitItem).sort((a, b) => (RANK[b.tier] - RANK[a.tier]) || (b.img - a.img) || a.kind.localeCompare(b.kind));
-  if (!items.length) { host.appendChild(el("div", { class: "av-empty" }, "No Medium, High or Critical hit in this view.")); return { destroy() {} }; }
+  if (!items.length) { host.appendChild(el("div", { class: "av-empty" }, "No Medium, High or Critical matches in this view.")); return { destroy() {} }; }
   const count = (fn) => items.filter(fn).length;
   const sevs = ["critical", "high", "medium"].map((t) => [t, count((i) => i.tier === t)]).filter(([, n]) => n);
   const kinds = [...items.reduce((m, i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
@@ -81,15 +81,15 @@ export function mountHitsGallery(host, app, facts) {
   const root = el("div", { class: "hg-host", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
   const bar = [...(sevs.length > 1 ? sevs.map(([t, n]) => pickChip(SEV_LABEL[t], st.sev, t, () => { redo(); }, n)) : []),
     ...(kinds.length > 1 ? kinds.slice(0, 8).map(([k, n]) => pickChip(k, st.kind, k, () => { redo(); }, n)) : []),
-    el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search hits")];
+    el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile Size").node, searchBox((q) => { st.q = q; redo(); }, "Search matches")];
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };
   const clampRO = lineClamp();
   function draw() {
     const list = items.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || st.kind.has(i.kind)) && (!st.q || i.hay.includes(st.q)));
-    status.textContent = `${fmtN(list.length)} of ${fmtN(items.length)} hits`;
+    status.textContent = `${fmtN(list.length)} of ${fmtN(items.length)} matches`;
     const shown = list.slice(0, st.lim);
-    root.replaceChildren(...(list.length ? [el("div", { class: "ct-row hg-row" }, shown.map((i) => hitTile(i, list, { open, clampRO })))] : [el("div", { class: "av-empty" }, "No hit matches these filters.")]),
+    root.replaceChildren(...(list.length ? [el("div", { class: "ct-row hg-row" }, shown.map((i) => hitTile(i, list, { open, clampRO })))] : [el("div", { class: "av-empty" }, "No matches for these filters.")]),
       ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)} left)`)] : []));
   }
   draw();

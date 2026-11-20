@@ -48,7 +48,7 @@ public sealed class GuiInlineModuleOptionsTests
 
         Assert.True(fileTypes.IsEnabled);
         Assert.True(fileTypes.HasRequiredByNote);
-        Assert.Contains("Malware detection", fileTypes.RequiredByNote!, StringComparison.Ordinal);
+        Assert.Contains("Malware Detection", fileTypes.RequiredByNote!, StringComparison.Ordinal);
 
         vm.MalwareDetection = false;
 
@@ -75,7 +75,7 @@ public sealed class GuiInlineModuleOptionsTests
     {
         // "No malware found" and "nothing was ever fingerprinted" must never read the same.
         var vm = NewVm();
-        Assert.Contains("either way", vm.MalwareDetectionNote, StringComparison.Ordinal);
+        Assert.Contains("records nothing about malware", vm.MalwareDetectionNote, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -252,9 +252,9 @@ public sealed class GuiInlineModuleOptionsTests
 
         Assert.Equal(new[] { "/v/Users" }, scope.Selected);
         Assert.StartsWith(what, scope.Summary, StringComparison.Ordinal);
-        Assert.Contains("Applications, Library will NOT be examined", scope.Summary, StringComparison.Ordinal);
-        Assert.Contains("not the same as finding them clean", scope.Summary, StringComparison.Ordinal);
-        Assert.Equal("1 of 3 folders", scope.Headline);
+        Assert.Contains("Applications, Library will not be examined", scope.Summary, StringComparison.Ordinal);
+        Assert.Contains("the scan records nothing about them", scope.Summary, StringComparison.Ordinal);
+        Assert.Equal("1 of 3 Folders", scope.Headline);
     }
 
     [Fact]
@@ -264,12 +264,12 @@ public sealed class GuiInlineModuleOptionsTests
         scope.Rebuild(new[] { "/v/Users", "/v/Library" });
         Assert.Empty(scope.Selected);
         Assert.Contains("Every folder", scope.Summary, StringComparison.Ordinal);
-        Assert.Equal("All folders", scope.Headline);
+        Assert.Equal("All Folders", scope.Headline);
 
         scope.ToggleAllCommand.Execute(null);
         Assert.Equal(2, scope.Selected.Count);
         Assert.Contains("Every folder", scope.Summary, StringComparison.Ordinal);
-        Assert.Equal("Clear all", scope.SelectAllLabel);
+        Assert.Equal("Clear All", scope.SelectAllLabel);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class GuiInlineModuleOptionsTests
         Assert.Equal(new[] { "alice › Desktop", "alice › Downloads" }, vm.DocumentScope.Roots.Take(2).Select(r => r.Name));
         Assert.Equal(vm.DocumentScope.Roots.Select(r => r.Name), vm.DeletedScope.Roots.Select(r => r.Name));
         Assert.DoesNotContain(vm.MalwareScope.Roots, r => r.Name.Contains('›'));
-        Assert.Contains("will NOT be reported", DeletedSummaryWithOneTicked(vm), StringComparison.Ordinal);
+        Assert.Contains("will not be reported", DeletedSummaryWithOneTicked(vm), StringComparison.Ordinal);
     }
 
     private static string DeletedSummaryWithOneTicked(ModuleSelectionViewModel vm)

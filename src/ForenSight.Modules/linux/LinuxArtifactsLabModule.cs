@@ -53,8 +53,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Linux Lab Artifacts: skipped — Lab Mode is off. The journald/syslog/audit.log parse " +
-                "is a Lab-tier deep-parse pass (--lab), never the default triage path.");
+                "Linux Lab Artifacts: skipped. Lab Mode is off. The journald, syslog and audit.log parse runs only with --lab.");
             return Array.Empty<Fact>();
         }
 

@@ -15,13 +15,13 @@ namespace ForenSight.Gui.ViewModels;
 /// </summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
-    public const string AutoLabel = "Auto (this machine)";
+    public const string AutoLabel = "Auto (This Computer)";
     public const string CustomLabel = "Custom";
     // Ceilings follow this machine's logical cores (ScanRunner applies the same limits).
     public int MaxModules { get; } = ScanRunner.MaxParallelModules;
     public int MaxWorkers { get; } = ScanRunner.MaxWorkers;
-    public string ModulesRangeLabel => $"MODULES AT ONCE (1–{MaxModules})";
-    public string WorkersRangeLabel => $"WORKER THREADS (1–{MaxWorkers})";
+    public string ModulesRangeLabel => $"Modules at Once (1–{MaxModules})";
+    public string WorkersRangeLabel => $"Worker Threads (1–{MaxWorkers})";
 
     private readonly string _presetsFile;
     private readonly string _themeFile;
@@ -32,19 +32,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public int Cores { get; } = Environment.ProcessorCount;
     public string RamText { get; } = $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.#} GB";
     public string OsText { get; } = $"{OsNames.Display(HostOsDetector.Current)} · {RuntimeInformation.OSArchitecture}";
-    public string DiskNote => "Disk type is checked against the target when the scan starts — an HDD drops to 1 module and 2 workers automatically.";
+    public string DiskNote => "The disk type is checked when the scan starts. A hard disk drive reduces the scan to 1 module and 2 worker threads.";
 
     // ---- Performance ---------------------------------------------------------------------------
     public int AutoModules { get; } = ScanRunner.DefaultParallelModules;
     public int AutoWorkers { get; } = ScanRunner.ResolveWorkers(null, false, "").Cap;
-    public string AutoReason => $"Recommended for this machine: {Cores} logical cores, so {AutoWorkers} worker threads and {AutoModules} modules at once.";
-    public string HelpText => "More than 4 modules rarely helps — one long module sets the pace. Worker threads speed up hashing, YARA and document extraction on many-core machines.";
+    public string AutoReason => $"Recommended for this computer: {AutoWorkers} worker threads and {AutoModules} modules at once on {Cores} logical cores.";
+    public string HelpText => "More than 4 modules rarely helps, because the longest module sets the pace. Worker threads speed up hashing, YARA and document extraction.";
 
     /// <summary>Auto first, then saved presets, then Custom while the operator's own numbers are in play.</summary>
     public ObservableCollection<string> PresetNames { get; } = new();
     public string PresetHint => _presets.Count == 0
-        ? "No saved presets yet. Set the numbers below and click Save as preset… to keep them on this USB."
-        : $"{_presets.Count} saved preset{(_presets.Count == 1 ? "" : "s")} on this USB — open the list and pick one to load it.";
+        ? "No saved presets. Set the values below and select Save as Preset… to store them on this drive."
+        : $"{_presets.Count} saved preset{(_presets.Count == 1 ? "" : "s")} on this drive. Select one from the list to load it.";
 
     [ObservableProperty] private string? _selectedPreset = AutoLabel;
     [ObservableProperty] private decimal? _modulesValue;
@@ -63,8 +63,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     /// <summary>Caption on the Modules screen.</summary>
     public string PerformanceSummary => IsAuto
-        ? $"Performance: Auto ({AutoModules} modules · {AutoWorkers} workers) — change in Settings"
-        : $"Performance: {SelectedPreset} ({EffectiveParallelModules} modules · {EffectiveWorkers} workers) — change in Settings";
+        ? $"Performance: Auto ({AutoModules} modules · {AutoWorkers} workers). Change in Settings."
+        : $"Performance: {SelectedPreset} ({EffectiveParallelModules} modules · {EffectiveWorkers} workers). Change in Settings.";
 
     // ---- Reference data (sidecar) --------------------------------------------------------------
     /// <summary>The operator's explicit folder; null = the default resolution.</summary>
@@ -175,8 +175,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
             else
             {
                 SidecarPath = null;
-                PresetsMessage = $"Preset '{p.Name}' names the reference-data folder {p.SidecarPath}, which was not found or holds no " +
-                                 "reference data on this machine. The default reference data is used instead.";
+                PresetsMessage = $"Preset '{p.Name}' uses the reference data folder {p.SidecarPath}, which was not found or holds no " +
+                                 "reference data on this computer. The default reference data is used.";
             }
         }
     }
@@ -231,7 +231,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var name = NewPresetName.Trim();
         if (name.Length == 0 || name.Equals(AutoLabel, StringComparison.OrdinalIgnoreCase) || name.Equals(CustomLabel, StringComparison.OrdinalIgnoreCase))
         {
-            PresetsMessage = "Give the preset a name of its own — 'Auto' and 'Custom' are reserved.";
+            PresetsMessage = "Enter a different preset name. 'Auto' and 'Custom' are reserved.";
             return;
         }
 
@@ -277,7 +277,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         if (!Directory.Exists(path) || !SidecarBase.HasAnyDataset(path))
         {
-            SidecarNotice = "No keywords/, hashsets/, yara/ … folders found here. The previous reference-data folder is still in use.";
+            SidecarNotice = "No keywords, hashsets or yara folders found here. The previous reference data folder is still in use.";
             return false;
         }
 

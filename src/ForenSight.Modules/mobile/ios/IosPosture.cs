@@ -108,7 +108,7 @@ internal static class IosPosture
     {
         var fields = new Dictionary<string, string?>
         {
-            ["jailbreak_indicators"] = Jailbreak(backup.BackedUpApplications.Concat(extraBundleIds)) ?? "none of the known jailbreak apps found",
+            ["jailbreak_indicators"] = Jailbreak(backup.BackedUpApplications.Concat(extraBundleIds)) ?? "No known jailbreak apps matched in the installed-app list",
         };
         var files = backup.List(ProfileDomain, ProfileDir);
         if (files.Count == 0)

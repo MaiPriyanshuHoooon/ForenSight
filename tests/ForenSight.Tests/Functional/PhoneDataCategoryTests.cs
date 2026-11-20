@@ -124,7 +124,7 @@ public sealed class PhoneDataCategoryTests
         Assert.DoesNotContain(fake.Calls, c => c.Contains("encryption on") || c.Contains("backup --full") || c.Contains("WillEncrypt"));
         var device = Assert.Single(facts).Fields; // Device only
         Assert.Equal(IosPhoneModule.BackupNotNeeded, device["backup_status"]);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("NO BACKUP TAKEN"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("no backup taken"));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class PhoneDataCategoryTests
             }, CancellationToken.None);
             Assert.DoesNotContain(fake.Calls, c => c.Contains("install") || c.Contains("content query") || c.Contains("dumpsys"));
             Assert.Equal("Device", Assert.Single(facts).SubArtifact);
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Collector app was NOT installed"));
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Collector app was not installed"));
         }
         finally { CollectorSession.PinnedApkSha256Override = null; }
     }

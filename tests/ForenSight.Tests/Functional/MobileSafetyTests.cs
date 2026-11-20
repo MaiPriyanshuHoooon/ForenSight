@@ -43,7 +43,7 @@ public sealed class MobileSafetyTests
             Assert.DoesNotContain(fake.Calls, c => c.Contains("uninstall"));
             Assert.DoesNotContain(fake.Calls, c => c.Contains("force-stop"));
             Assert.True(fake.CollectorInstalled); // someone else's copy is left exactly as it was
-            Assert.Contains("ALREADY INSTALLED", Log(footprint));
+            Assert.Contains("already installed", Log(footprint));
         }
         finally
         {
@@ -103,7 +103,7 @@ public sealed class MobileSafetyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
 
         Assert.Contains(fake.Calls, c => c.Contains("encryption off"));
-        Assert.Contains("turned OFF again", Log(footprint));
+        Assert.Contains("turned off again", Log(footprint));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class MobileSafetyTests
         Assert.Contains("127.0.0.1:5037", log);
         Assert.Contains("adbkey", log);
         Assert.Contains("stopped with 'adb kill-server'", log);
-        Assert.Contains("ANY program or user signed in to this computer can connect to 127.0.0.1:5037", log);
+        Assert.Contains("any program or user signed in to this computer can connect to 127.0.0.1:5037", log);
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed class MobileSafetyTests
         {
             var footprint = new FootprintLog();
             await new AndroidPhoneModule().CollectAsync(Context(fake, Path.Combine(dir.Path, "out"), footprint), CancellationToken.None);
-            Assert.Contains("usage-stats app-op could NOT be granted", Log(footprint));
+            Assert.Contains("usage-stats app-op could not be granted", Log(footprint));
         }
         finally
         {
@@ -324,7 +324,7 @@ public sealed class MobileSafetyTests
             Assert.Single(facts, f => f.SubArtifact == "Crash Logs");
             var log = Log(footprint);
             Assert.Contains("backup step failed — TimeoutException", log);
-            Assert.Contains("turned OFF again", log);
+            Assert.Contains("turned off again", log);
         }
         finally
         {
@@ -368,7 +368,7 @@ public sealed class MobileSafetyTests
             Assert.DoesNotContain(facts, f => f.SubArtifact == "App Usage");
             var log = Log(footprint);
             Assert.Contains("2 row(s) about ForenSight's own Collector app", log);
-            Assert.Contains("installing it WRITES to the phone", log);
+            Assert.Contains("installing it writes to the phone", log);
             Assert.DoesNotContain("ForenSight writes nothing to the phone", log);
         }
         finally

@@ -53,7 +53,7 @@ internal sealed class PhoneIndicators
                 if (new FileInfo(path).Length > MaxFileBytes)
                 {
                     p._files.Add(new(name, 0, new(), 0, 0, "over the size cap"));
-                    context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone indicators: '{name}' is over the {MaxFileBytes >> 20} MB cap and was NOT read.");
+                    context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone indicators: '{name}' is over the {MaxFileBytes >> 20} MB limit and was not read.");
                     continue;
                 }
                 var bytes = File.ReadAllBytes(path);
@@ -61,12 +61,12 @@ internal sealed class PhoneIndicators
                 p._files.Add(stat);
                 SidecarPaths.DisclosureLoad(context, moduleId, "phone indicator bundle", path, stat.Indicators);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Phone indicators: '{name}' - {(stat.ByType.Count == 0 ? "no usable indicators" : string.Join(", ", stat.ByType.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key}={k.Value}")))}; {stat.Rejected} malformed object(s) rejected; {stat.Unsupported} unsupported pattern(s) not matched.");
+                    $"Phone indicators: '{name}' - {(stat.ByType.Count == 0 ? "no usable indicators" : string.Join(", ", stat.ByType.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key}={k.Value}")))}; {stat.Rejected} malformed objects rejected; {stat.Unsupported} unsupported patterns not matched.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
                 p._files.Add(new(name, 0, new(), 0, 0, ex.GetType().Name));
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone indicators: '{name}' could not be read - {ex.GetType().Name}. Its indicators were NOT checked.");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"Phone indicators: '{name}' could not be read - {ex.GetType().Name}. Its indicators were not checked.");
             }
         }
         return p;
@@ -299,13 +299,13 @@ internal sealed class PhoneIndicators
     }
 
     private int NotRead => _files.Count(x => x.Skipped is not null);
-    private string NotReadNote => NotRead > 0 ? $" {NotRead} indicator file(s) NOT read." : "";
+    private string NotReadNote => NotRead > 0 ? $" {NotRead} indicator files were not read." : "";
 
     public string Summary(int hits, int factsChecked) =>
-        FilesPresent == 0 ? "Phone indicators: No indicator files supplied — compromise check not run."
-        : !Runnable ? $"Phone indicators: {FilesPresent} indicator file(s) present but 0 usable indicators — compromise check not run.{NotReadNote}"
-        : hits == 0 ? $"Phone indicators: No known indicators found ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} facts). This is not a statement that the phone is uncompromised.{NotReadNote}"
-        : $"Phone indicators: {hits:N0} known-indicator match(es) ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} facts).{NotReadNote}";
+        FilesPresent == 0 ? "Phone indicators: No indicator files supplied. The compromise check did not run."
+        : !Runnable ? $"Phone indicators: {FilesPresent} indicator files present but 0 usable indicators. The compromise check did not run.{NotReadNote}"
+        : hits == 0 ? $"Phone indicators: No known indicators found ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artefacts). No match does not show the phone is free of compromise.{NotReadNote}"
+        : $"Phone indicators: {hits:N0} known-indicator matches ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artefacts).{NotReadNote}";
 
     /// <summary>Per loaded indicator type: which collected field it is matched against, or that no collected field carries it.</summary>
     public string Coverage()
@@ -321,7 +321,7 @@ internal sealed class PhoneIndicators
             Kind.Email => "account names, contact e-mails and message counterparts",
             Kind.Ip => "URL hosts that are IP addresses only (no connection log is collected)",
             Kind.Profile => "mdm_profile_ids on the iPhone device record",
-            _ => "loaded, but no collected field carries it (the Android collector records no raw system properties)",
+            _ => "loaded, but no collected field carries it (no raw Android system properties are collected)",
         };
         var parts = _map.Keys.GroupBy(k => k.Item1).OrderBy(g => g.Key).Select(g => $"{g.Key} x{g.Count()} -> {Where(g.Key)}");
         return "Phone indicators coverage: " + string.Join("; ", parts) + ".";

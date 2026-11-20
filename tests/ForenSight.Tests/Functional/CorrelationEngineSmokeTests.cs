@@ -33,7 +33,7 @@ public sealed class CorrelationEngineSmokeTests
         var all = CorrelationEngine.Apply(Chain($"{Dom}-1001"), "/nonexistent", new FootprintLog());
         var finding = Assert.Single(all, f => f.SubArtifact == "Correlated Finding" && f.Fields["rule_id"] == "COR-ACCTABUSE-01");
         Assert.Equal(Severity.High, finding.Severity);
-        Assert.StartsWith("Account abuse: svc_backup", finding.Fields["title"]);
+        Assert.StartsWith("Account Abuse: svc_backup", finding.Fields["title"]);
         Assert.Equal(3, all.Count(f => f.Fields.ContainsKey(ReportBudget.FindingRefsField)));
     }
 

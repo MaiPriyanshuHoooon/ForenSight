@@ -1,7 +1,7 @@
 // Flow strip for one finding: module -> record -> the chain of items the records connect. Ported from main's renderFlow, drawn with theme tokens.
 import { S, SEV, tipShow, tipHide } from "./evkit.js";
-import { ICON_PATHS, itemRows, stepRows } from "../../modules/correlation-flow.js";
-import { leaf, clip, ellipsize } from "../../modules/correlation-ui.js";
+import { ICON_PATHS, itemRows, stepRows, timeOrder, NO_TIME } from "../../modules/correlation-flow.js";
+import { leaf, clip, ellipsize, shortWhen } from "../../modules/correlation-ui.js";
 import { reduced } from "./graph-calm.js";
 
 let seq = 0;
@@ -27,35 +27,37 @@ export const flowSize = (f) => ({ w: 400 + Math.max(1, f.chain.length - 1) * 120
 /** ctx: findings, moduleName(id), stepOn(s), isQuiet(s), openStep(f, s). Returns the svg (width/height/data-w/data-h set). */
 export function drawFlow(f, ctx, minH = 360) {
   FAM = getComputedStyle(document.body).fontFamily;
-  const n = f.steps.length, k = f.chain.length, { w: W, h: H } = flowSize(f), sp = 56;
-  const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow of ${f.title}` });
+  const steps = timeOrder(f.steps), n = steps.length, k = f.chain.length, { w: W, h: H } = flowSize(f), sp = 56;
+  const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow strip: ${f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const col = SEV[f.tier], r = 18, recX = 150, recW = 190, x0 = recX + recW + 60, x1 = W - 110, Y = 60 + ((n - 1) * sp) / 2, bandY = 60 + (n - 1) * sp + 44;
-  [["MODULE", 16], ["RECORD", recX], ["HOW IT CONNECTS", x0 - 20]].forEach(([t, x]) => svg.appendChild(S("text", { x, y: 28, fill: "var(--label-3)", "font-size": 10.5, "letter-spacing": 1 }, t)));
-  const recY = f.steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
+  [["Module", 16], ["Step", recX], ["Linked Items", x0 - 20]].forEach(([t, x]) => svg.appendChild(S("text", { x, y: 28, fill: "var(--label-3)", "font-size": 10.5, "letter-spacing": 1 }, t)));
+  const recY = steps.map((_, i) => Y - ((n - 1) * sp) / 2 + i * sp);
   for (let i = 0; i < n;) {
     let j = i;
-    while (j + 1 < n && f.steps[j + 1].module === f.steps[i].module) j++;
+    while (j + 1 < n && steps[j + 1].module === steps[i].module) j++;
     svg.append(S("rect", { x: 16, y: recY[i] - 16, width: 116, height: recY[j] - recY[i] + 32, rx: 8, fill: "var(--fill-2)", stroke: "var(--hairline)" }),
-      S("text", { x: 26, y: (recY[i] + recY[j]) / 2 + 4, fill: "var(--label-1)", "font-size": 12 }, clip(ctx.moduleName(f.steps[i].module), 15)));
+      S("text", { x: 26, y: (recY[i] + recY[j]) / 2 + 4, fill: "var(--label-1)", "font-size": 12 }, clip(ctx.moduleName(steps[i].module), 15)));
     i = j + 1;
   }
   const X = f.chain.map((_, i) => (k === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (k - 1)));
-  f.steps.forEach((s, i) => {
+  steps.forEach((s, i) => {
     const y = recY[i], dash = s.dashed ? "4 3" : null, on = ctx.stepOn(s), g = S("g", { opacity: on ? 1 : 0.25, "data-k": i });
     g.append(S("path", { d: `M132 ${y}L${recX} ${y}`, stroke: "var(--tint)", "stroke-opacity": 0.55, "stroke-width": 1.5 }),
       S("rect", { x: recX, y: y - 15, width: recW, height: 30, rx: 8, fill: "var(--fill-1, var(--fill-2))", stroke: "var(--hairline-strong)", "stroke-dasharray": dash }));
-    const t = S("text", { x: recX + 10, y: y + 4.5, fill: "var(--label-1)", "font-size": 12.5 });
-    t.append(S("tspan", { fill: "var(--tint)" }, `${i + 1}  `), S("tspan", {}, clip(s.sub_artifact, 22)));
+    const t = S("text", { x: recX + 10, y: y - 1, fill: "var(--label-1)", "font-size": 12 });
+    t.append(S("tspan", { fill: "var(--tint)" }, `${i + 1}  `), S("tspan", {}, fit(s.step, recW - 44, 12)));
+    t.appendChild(S("title", {}, s.step));
     g.appendChild(t);
+    g.appendChild(S("text", { x: recX + 10, y: y + 11, fill: "var(--label-3)", "font-size": 9.5 }, s.ms == null ? NO_TIME : shortWhen(s.ms)));
     if (ctx.isQuiet(s)) g.appendChild(S("circle", { cx: recX + recW - 10, cy: y, r: 4, fill: "none", stroke: SEV.medium, "stroke-width": 1.4, "stroke-dasharray": "2 2" }));
     const x = X[s.node], level = Math.abs(y - Y) < 6, ey = level ? Y : y < Y ? Y - r - 2 : Y + r + 2, ex = level ? x - r - 2 : x;
     const d = `M${recX + recW} ${y}C${(recX + recW + ex) / 2} ${y},${ex} ${y},${ex} ${ey}`;
     g.appendChild(S("path", { d, fill: "none", stroke: "var(--tint)", "stroke-opacity": 0.5, "stroke-width": 1.3, "stroke-dasharray": dash }));
     if (on) chevron(g, d, 40);
     svg.appendChild(g);
-    if (!on) svg.appendChild(S("text", { x: recX, y: y + 26, fill: "var(--label-3)", "font-size": 10 }, "outside the filter"));
-    const hit = S("rect", { x: recX, y: y - 15, width: recW, height: 30, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `Step ${i + 1}: ${s.step}. Open record` });
+    if (!on) svg.appendChild(S("text", { x: recX, y: y + 26, fill: "var(--label-3)", "font-size": 10 }, "Outside the filter"));
+    const hit = S("rect", { x: recX, y: y - 15, width: recW, height: 30, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `Step ${i + 1}: ${s.step}. Open artefact` });
     hit.addEventListener("pointermove", (e) => { tipShow(e, `${i + 1}. ${s.step}`, stepRows(f, s, ctx.isQuiet(s))); focus(i); });
     hit.addEventListener("pointerleave", () => { tipHide(); focus(null); });
     hit.addEventListener("click", () => ctx.openStep(f, s));
@@ -68,7 +70,7 @@ export function drawFlow(f, ctx, minH = 360) {
     const vt = S("text", { x: (X[i] + X[i + 1]) / 2, y: Y - 8, fill: "var(--label-2)", "font-size": 10.5, "text-anchor": "middle" }, fit(f.chain[i + 1].verb, (x1 - x0) / Math.max(1, k - 1) - 14, 10.5));
     vt.appendChild(S("title", {}, f.chain[i + 1].verb));
     sg.append(S("path", { d, stroke: "var(--tint)", "stroke-width": 9, "stroke-opacity": 0.14, "stroke-linecap": "round" }),
-      S("path", { d, stroke: "var(--tint)", "stroke-width": 2, "stroke-dasharray": f.steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null }),
+      S("path", { d, stroke: "var(--tint)", "stroke-width": 2, "stroke-dasharray": steps.find((s) => s.node === i + 1)?.dashed ? "5 4" : null }),
       vt);
     chevron(sg, d, 30);
   }
@@ -91,7 +93,7 @@ export function drawFlow(f, ctx, minH = 360) {
   function focus(k2) {
     svg.classList.toggle("gv-focus", k2 != null);
     svg.querySelectorAll("[data-k]").forEach((e) => e.classList.toggle("gv-hot", k2 != null && +e.dataset.k === k2));
-    svg.querySelectorAll("[data-n]").forEach((e) => e.classList.toggle("gv-hot", k2 != null && +e.dataset.n === f.steps[k2]?.node));
+    svg.querySelectorAll("[data-n]").forEach((e) => e.classList.toggle("gv-hot", k2 != null && +e.dataset.n === steps[k2]?.node));
   }
   return svg;
 }

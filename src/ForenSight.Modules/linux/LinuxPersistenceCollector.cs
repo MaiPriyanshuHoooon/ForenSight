@@ -76,16 +76,10 @@ internal static class LinuxPersistenceCollector
             return;
         var breakdown = string.Join("; ", excluded.OrderByDescending(e => e.Value).Select(e => $"{e.Key}={e.Value}"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubSystemd}: {dropped:N0} distribution-shipped unit file(s) were HARD-EXCLUDED at collection and " +
-            $"are NOT in facts.json; {kept:N0} unit(s) reported. The test is dpkg's OWN on-disk record, read " +
-            "directly from /var/lib/dpkg/info: the unit is owned by an installed package " +
-            "('<pkg>.list') AND its content still matches the checksum that package shipped " +
-            "('<pkg>.md5sums'). That is a unit nobody has touched since the distribution wrote it — it " +
-            "records no act by any person. A unit that NO package owns is kept (somebody put it there), " +
-            "and so is one that is package-owned but MODIFIED (somebody edited it), one that is MASKED " +
-            "(an administrator disabled it), one whose package recorded no checksum, and every per-user " +
-            "unit under ~/.config/systemd/user — those are never package-owned. Each surviving row carries " +
-            $"'provenance' naming which of those it is. Breakdown: {breakdown}.");
+            $"{SubSystemd}: {dropped:N0} distribution-shipped unit file(s) were excluded at collection and are not in facts.json; {kept:N0} unit(s) reported. " +
+"A unit is excluded when an installed package owns it ('<pkg>.list' in /var/lib/dpkg/info) and its content still matches the package checksum ('<pkg>.md5sums'). " +
+"Units no package owns, package-owned units that were modified, masked units, units whose package recorded no checksum, and every per-user unit under ~/.config/systemd/user are kept. " +
+$"Each kept row has a 'provenance' value naming which applies. Breakdown: {breakdown}.");
     }
 
     // ---- systemd unit files (INI) ---------------------------------------------------------------
@@ -163,7 +157,7 @@ internal static class LinuxPersistenceCollector
     private static string Provenance(DpkgVerdict verdict, string? package) => verdict switch
     {
         DpkgVerdict.Unowned => "Not shipped by any installed package",
-        DpkgVerdict.PackagedModified => $"Shipped by package '{package}' but MODIFIED since install",
+        DpkgVerdict.PackagedModified => $"Shipped by package '{package}' but modified since install",
         DpkgVerdict.Masked => "Masked (symlinked to /dev/null by an administrator)",
         DpkgVerdict.PackagedNoChecksum => $"Shipped by package '{package}'; package recorded no checksum, so it could not be verified unmodified",
         DpkgVerdict.Unreadable => $"Shipped by package '{package}'; content unreadable, so it could not be verified unmodified",
@@ -205,7 +199,7 @@ internal static class LinuxPersistenceCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{SubCron}: '{dir}' unreadable ({ex.GetType().Name}, likely unprivileged) — skipped.");
+                $"{SubCron}: '{dir}' unreadable ({ex.GetType().Name}, may be unprivileged) — skipped.");
             return Array.Empty<Fact>();
         }
 

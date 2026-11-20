@@ -47,8 +47,8 @@ export function mount(host, app, ctx) {
     barHost.replaceChildren(...[
       ...(A.length > 1 ? A.map(([k, n]) => pickChip(mode === "finding" ? k : k, st.a, k, () => { redo(); }, n)) : []),
       ...(mode !== "finding" && B.length > 1 ? B.map(([k, n]) => pickChip(`From ${k}`, st.b, k, () => { redo(); }, n)) : []),
-      mode === "dl" ? chip("Has a next step", st.next, (on) => { st.next = on; redo(); }, rows.filter((r) => r.next).length) : null,
-      el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search the chains"),
+      mode === "dl" ? chip("Has a Next Step", st.next, (on) => { st.next = on; redo(); }, rows.filter((r) => r.next).length) : null,
+      el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search findings and downloads"),
     ].filter(Boolean));
   }
 
@@ -58,25 +58,25 @@ export function mount(host, app, ctx) {
       const t = fx(r.f, "title") ?? "Correlated finding";
       return el("div", { class: "ec-card" }, [
         el("div", { class: "ec-head" }, [el("b", {}, highlight(trunc(t, 120), terms, [], [])), isScored(r.f) ? sevPill(r.f) : null, el("span", { class: "vw-flag" }, x.triage_group ?? "Finding")]),
-        el("div", { class: "ec-chain" }, r.steps.flatMap((s, i) => [i ? link(false) : null, node(s.step ?? "Step", trunc(s.item ?? s.sub_artifact ?? "", 60), `${s.sub_artifact ?? ""}${s.act_utc ? ` · ${shortDay(msOf(s.act_utc) ?? 0)}` : " · no time recorded"}`, s.act_utc ? "" : "undated")].filter(Boolean))),
-        el("div", { class: "ec-foot" }, [x.completeness, x.other_explanations ? `Other explanations: ${trunc(x.other_explanations.replace(/\s*\n\s*/g, " "), 160)}` : null, x.label ?? "Investigative lead · not an evaluative opinion"].filter(Boolean).join("  ·  ")),
+        el("div", { class: "ec-chain" }, r.steps.flatMap((s, i) => [i ? link(false) : null, node(s.step ?? "Step", trunc(s.item ?? s.sub_artifact ?? "", 60), `${s.sub_artifact ?? ""}${s.act_utc ? ` · ${shortDay(msOf(s.act_utc) ?? 0)}` : " · No time recorded"}`, s.act_utc ? "" : "undated")].filter(Boolean))),
+        el("div", { class: "ec-foot" }, [x.completeness, x.other_explanations ? `Other explanations: ${trunc(x.other_explanations.replace(/\s*\n\s*/g, " "), 160)}` : null, x.label ?? "Investigative lead"].filter(Boolean).join("  ·  ")),
       ]);
     }
     if (mode === "nosrc") {
       const n = r.fs.length;
       return el("div", { class: "ec-card" }, [
-        el("div", { class: "ec-chain" }, [node("Origin", "Source not recorded", "Quarantine kept the arrival, not the address", "broken"), link(true), node("App", r.app, fx(r.f, "responsible_app_bundle_id") ?? ""), link(false), node("Arrival", nice(r.how), fx(r.f, "arrival_type") ?? ""), link(false), node("Files", `${fmtN(n)} file${n === 1 ? "" : "s"}`, r.hi ? `${shortDay(r.lo)}${r.hi > r.lo ? ` to ${shortDay(r.hi)}` : ""}` : "no date")]),
+        el("div", { class: "ec-chain" }, [node("Origin", "Source not recorded", "Quarantine recorded the arrival, not the address", "broken"), link(true), node("App", r.app, fx(r.f, "responsible_app_bundle_id") ?? ""), link(false), node("Arrival", nice(r.how), fx(r.f, "arrival_type") ?? ""), link(false), node("Files", `${fmtN(n)} file${n === 1 ? "" : "s"}`, r.hi ? `${shortDay(r.lo)}${r.hi > r.lo ? ` to ${shortDay(r.hi)}` : ""}` : "No date recorded")]),
       ]);
     }
     const nm = fx(r.f, "file_name"), dom = fx(r.f, "domain"), url = fx(r.f, "downloaded_from_url");
     const nodes = [];
-    if (fx(r.f, "origin_domain") || sub === "Download Provenance (Quarantine)") nodes.push(fx(r.f, "origin_domain") ? node("Origin page", fx(r.f, "origin_domain"), fx(r.f, "origin_url") ?? "") : node("Origin page", "Not recorded", "", "broken"));
-    nodes.push(node("Download", dom ?? "(source not recorded)", url ?? "", dom ? "" : "broken"), node("App", r.b ?? "Unknown app", fx(r.f, "responsible_app_bundle_id") ?? ""), node("File", nm ?? "(file name not recorded)", fx(r.f, "file_type") ?? "", `${nm ? "" : "broken"} ${isScored(r.f) ? "scored" : ""}`));
-    nodes.push(r.next ? node("Next step", nice(r.next.what), trunc(String(r.next.text), 70), "found") : node("Next step", "No open or run recorded", "", "none"));
+    if (fx(r.f, "origin_domain") || sub === "Download Provenance (Quarantine)") nodes.push(fx(r.f, "origin_domain") ? node("Origin Page", fx(r.f, "origin_domain"), fx(r.f, "origin_url") ?? "") : node("Origin Page", "Not recorded", "", "broken"));
+    nodes.push(node("Download", dom ?? "Source not recorded", url ?? "", dom ? "" : "broken"), node("App", r.b ?? "Unknown app", fx(r.f, "responsible_app_bundle_id") ?? ""), node("File", nm ?? "File name not recorded", fx(r.f, "file_type") ?? "", `${nm ? "" : "broken"} ${isScored(r.f) ? "scored" : ""}`));
+    nodes.push(r.next ? node("Next Step", nice(r.next.what), trunc(String(r.next.text), 70), "found") : node("Next Step", "No open or run recorded", "", "none"));
     return el("div", { class: "ec-card" }, [
-      el("div", { class: "ec-head" }, [el("span", { class: "av-meta" }, r.t ? shortDay(r.t) : "No date"), isScored(r.f) ? sevPill(r.f) : null, x.why_it_matters ? el("span", { class: "ec-why" }, nice(x.why_it_matters)) : null]),
+      el("div", { class: "ec-head" }, [el("span", { class: "av-meta" }, r.t ? shortDay(r.t) : "No date recorded"), isScored(r.f) ? sevPill(r.f) : null, x.why_it_matters ? el("span", { class: "ec-why" }, nice(x.why_it_matters)) : null]),
       el("div", { class: "ec-chain" }, nodes.flatMap((n, i) => (i ? [link(false), n] : [n]))),
-      x.scoring_note ? el("div", { class: "ec-foot" }, trunc(x.scoring_note, 200)) : (!r.next ? el("div", { class: "ec-foot" }, "A quarantine record shows a file arrived. It does not show that it was opened or run.") : null),
+      x.scoring_note ? el("div", { class: "ec-foot" }, trunc(x.scoring_note, 200)) : (!r.next ? el("div", { class: "ec-foot" }, "A quarantine record shows that a file arrived. It does not show that the file was opened or run.") : null),
     ]);
   }
   function draw() {
@@ -84,7 +84,7 @@ export function mount(host, app, ctx) {
     const hay = (r) => mode === "finding" ? `${fx(r.f, "title")} ${r.steps.map((s) => s.item).join(" ")}` : mode === "nosrc" ? `${r.app} ${r.how}` : `${fx(r.f, "file_name") ?? ""} ${fx(r.f, "domain") ?? ""} ${fx(r.f, "origin_domain") ?? ""} ${r.b ?? ""}`;
     const list = rows.filter((r) => (!st.a.size || st.a.has(r.a)) && (!st.b.size || st.b.has(r.b)) && (!st.next || r.next) && (!st.q || hay(r).toLowerCase().includes(st.q)));
     const nodes = list.slice(0, st.lim).map((r) => { const c = chain(r, terms); c.setAttribute("role", "button"); c.setAttribute("tabindex", "0"); const go = () => open(r.f, (r.fs ?? list.map((z) => z.f)), { title: mode === "finding" ? fx(r.f, "title") : mode === "nosrc" ? `${r.app}, ${nice(r.how)}` : (fx(r.f, "file_name") ?? "Download"), subtitle: sub }); c.addEventListener("click", go); c.addEventListener("keydown", (e) => e.key === "Enter" && go()); return c; });
-    body.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No chain matches.")]), ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)})`)] : []));
+    body.replaceChildren(...(nodes.length ? nodes : [el("div", { class: "av-empty" }, "No results match these filters.")]), ...(list.length > st.lim ? [el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += PAGE; draw(); } }, `Show more (${fmtN(list.length - st.lim)})`)] : []));
   }
   build(); draw();
   return { destroy() { dead = true; } };

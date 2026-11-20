@@ -32,7 +32,7 @@ internal static class IosUnifiedLog
             "(process == \"profiled\" OR process == \"mdmd\" OR process == \"mdmclient\" OR process == \"teslad\") AND (eventMessage CONTAINS[c] \"install\" OR eventMessage CONTAINS[c] \"enroll\" " +
             "OR eventMessage CONTAINS[c] \"removing profile\" OR eventMessage CONTAINS[c] \"removed profile\" OR eventMessage CONTAINS[c] \"MDM payload\") " +
             "AND NOT (eventMessage CONTAINS \"No MDM installation found\" OR eventMessage BEGINSWITH \"Could not read\" OR eventMessage BEGINSWITH \"Profile Settings\" OR eventMessage BEGINSWITH \"Profile Restrictions\")",
-            "a configuration profile or MDM enrolment is how a phone is redirected through a hostile proxy/VPN or controlled remotely"),
+            "a configuration profile or MDM enrolment can route a phone through a proxy or VPN, or allow remote control"),
         new("app-install", "App install or removal",
             "(process == \"installd\" OR process == \"installcoordinationd\" OR process == \"appstored\") AND (eventMessage CONTAINS[c] \"uninstall\" OR eventMessage CONTAINS \"Install successful\" OR eventMessage CONTAINS[c] \"installed\")",
             "the installer's own record of an app arriving or leaving; the unified log keeps it longer than mobile_installation.log in some captures"),
@@ -40,7 +40,7 @@ internal static class IosUnifiedLog
             "(process == \"ReportCrash\" AND (eventMessage CONTAINS \"BlastDoor\" OR eventMessage CONTAINS \"IMTranscoder\" OR eventMessage CONTAINS \"com.apple.WebKit\" OR eventMessage CONTAINS \"mediaserverd\" " +
             "OR eventMessage CONTAINS \"imagent\" OR eventMessage CONTAINS \"CommCenter\" OR eventMessage CONTAINS \"MobileSMS\")) OR (process == \"launchd\" AND (eventMessage CONTAINS \"SIGSEGV\" " +
             "OR eventMessage CONTAINS \"SIGBUS\" OR eventMessage CONTAINS \"SIGILL\" OR eventMessage CONTAINS \"SIGTRAP\" OR eventMessage CONTAINS \"SIGABRT\"))",
-            "zero-click chains crash the message, image and web parsers before they succeed; a memory-fault crash of one is worth a look"),
+            "memory-fault crashes of the message, image and web parsers"),
         new("unusual-path-process", "Unusual-path process",
             "NOT (" + UnusualStock + ") OR (" + JailbreakMatch + ")",
             "any log writer whose program image sits outside the stock roots and the App Store container, or is a known jailbreak component, is a program the OS did not ship", PerPath: true, Heavy: true),
@@ -186,7 +186,7 @@ internal static class IosUnifiedLog
                 if (r.ExitCode != 0)
                     notes[pass][i] = $" 'log show'{where} exited {r.ExitCode} — parsing whatever it emitted.";
             }
-            catch (TimeoutException) { notes[pass][i] = $" TRUNCATED BY TIMEOUT{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
+            catch (TimeoutException) { notes[pass][i] = $" Stopped by timeout{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             {
                 notes[pass][i] = $" 'log show'{where} could not run ({ex.GetType().Name}) — keeping the rows read before the failure.";
@@ -204,7 +204,7 @@ internal static class IosUnifiedLog
             var acc = merged[pass] = Merge(accs[pass]);
             footprint.Record(FootprintKind.Other, moduleId,
                 $"Sysdiagnose unified log pass '{pass.Name}' ({pass.EventClass}): {acc.Rows:N0} matched row(s) → {acc.ByKey.Count:N0} distinct event(s) in {took[pass].TotalSeconds:0.0} s" +
-                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Kept because {pass.Why}. Predicate: {pass.Predicate}");
+                (acc.Truncated ? $"; capped at {MaxRowsPerPass} distinct events, later ones were not kept" : "") + $".{string.Concat(notes[pass].Where(n => n is not null))} Reason kept: {pass.Why}. Predicate: {pass.Predicate}");
         }
 
         var facts = new List<Fact>();

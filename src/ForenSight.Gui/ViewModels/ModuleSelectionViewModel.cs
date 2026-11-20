@@ -73,8 +73,8 @@ public sealed partial class ModuleToggleItem : ObservableObject
 
     /// <summary>One control, one affordance: the count and the disclosure are the same button.</summary>
     public string OptionToggleLabel => IsExpanded
-        ? "Hide options"
-        : (Options.Count == 0 ? "Choose folders" : Options.Count == 1 ? "1 option" : $"{Options.Count} options") + (Folders is not null && Options.Count > 0 ? " · folders" : "") + OptionCostNote;
+        ? "Hide Options"
+        : (Options.Count == 0 ? "Choose Folders" : Options.Count == 1 ? "1 Option" : $"{Options.Count} Options") + (Folders is not null && Options.Count > 0 ? " · Folders" : "") + OptionCostNote;
 
     // Collapsed, the line still says what a cost-bearing option would do, so nothing with a cost hides behind the disclosure.
     private string OptionCostNote
@@ -238,7 +238,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 
     /// <summary>Heading for the always-present group. Reads as a plain list in Live Triage and as
     /// the second of two sections in Lab Mode.</summary>
-    public string LiveSectionHeading => ShowLabSection ? "Live triage modules" : "Modules to run";
+    public string LiveSectionHeading => ShowLabSection ? "Live Triage Modules" : "Modules to Run";
 
     /// <summary>The card grid: each section's cards go to whichever column is shorter so far (by rough row weight).</summary>
     public IReadOnlyList<ModuleSection> CardSections
@@ -256,8 +256,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             }
             var sections = new List<ModuleSection>();
             var lab = LabModules.ToList();
-            sections.Add(Balance(lab.Count > 0 ? "Live triage" : null, LiveModules.Select(m => new ModuleCard("", "", new[] { m }))));
-            if (lab.Count > 0) sections.Add(Balance("Lab — deeper, slower analysis for HQ", lab.Select(m => new ModuleCard("", "", new[] { m }))));
+            sections.Add(Balance(lab.Count > 0 ? "Live Triage" : null, LiveModules.Select(m => new ModuleCard("", "", new[] { m }))));
+            if (lab.Count > 0) sections.Add(Balance("Lab — Deeper Analysis for the Lab", lab.Select(m => new ModuleCard("", "", new[] { m }))));
             return sections;
         }
     }
@@ -277,7 +277,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// button's label so one control both selects and clears the list.</summary>
     public bool AllVisibleSelected => VisibleModules.Any() && VisibleModules.All(m => m.IsEnabled);
 
-    public string SelectAllLabel => AllVisibleSelected ? "Clear all" : "Select all";
+    public string SelectAllLabel => AllVisibleSelected ? "Clear All" : "Select All";
 
     // ---- Malware detection ---------------------------------------------------------------------
     // An investigator looks for "malware detection", not for "fingerprint every file" buried inside
@@ -302,14 +302,14 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     // ---- per-module folder dropdowns ----------------------------------------------------------------
 
     /// <summary>--hash-scope: the widened malware sweep, on the Malware detection card.</summary>
-    public FolderScope MalwareScope { get; } = new("Search in", "Malware search");
+    public FolderScope MalwareScope { get; } = new("Search In", "Malware search");
 
     /// <summary>--content-scope: Document Text, whose output keyword search reads.</summary>
-    public FolderScope DocumentScope { get; } = new("Search in", "Document Text");
+    public FolderScope DocumentScope { get; } = new("Search In", "Document Text");
 
     /// <summary>--deleted-scope: a REPORTING filter — recovery still reads the whole volume.</summary>
-    public FolderScope DeletedScope { get; } = new("Show deleted files that were in", "The deleted-files report",
-        "will NOT be reported — recovery still reads the whole volume, and deleted files from there remain in the evidence");
+    public FolderScope DeletedScope { get; } = new("Show Deleted Files From", "The deleted-files report",
+        "will not be reported. Recovery still reads the whole volume and those deleted files remain in the evidence");
 
     // Nothing ticked means the drives chosen on the Scope step — never "every fixed drive on the host",
     // which on Windows includes a USB SSD such as the ForenSight drive itself.
@@ -356,7 +356,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             // The row lights up either way. This is what stops it reading as a second choice the
             // operator did not make — it is left ticked and visible, and told to say why.
             fileTypes.RequiredByNote = value
-                ? "On because Malware detection needs it — it is the module that reads and fingerprints the files."
+                ? "Required by Malware Detection, which uses this module to read and hash files."
                 : null;
         }
 
@@ -374,8 +374,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// to confuse and both look like "no malware found": the sidecar carrying no known-bad set at
     /// all, and a scan that simply matched nothing.</summary>
     public string MalwareDetectionNote => !MalwareDetection
-        ? "Off. No file will be fingerprinted, so this scan will not be able to say anything about malware either way."
-        : "File Types is switched on automatically — it is the module that reads and fingerprints the files. Choose which folders to search on the previous screen. This needs a known-bad hashset on the sidecar; without one, nothing is fingerprinted and the report will say so rather than reporting a clean result.";
+        ? "Off. No files are hashed, so the scan records nothing about malware."
+        : "File Types is switched on automatically to read and hash the files. Without a known-bad hash set in the reference data, no files are hashed and the report states this.";
 
     /// <summary>How long this scan will take because of what is ticked, stated on the card itself
     /// rather than inside the option drawer.
@@ -388,10 +388,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public string MalwareDetectionCost => !MalwareDetection
         ? ""
         : HashAll
-            ? "Set to search EVERY readable file in the folders you chose — expect hours on a full disk. " +
-              "Untick “Search every file” below for the fast pass over the places that matter most."
-            : "Fast pass: Downloads, Desktop, removable media and the file types this module already " +
-              "recognises. Minutes, not hours. Widen it with “Search every file” below.";
+            ? "Every readable file in the selected folders is hashed. This can take several hours on a full disk. " +
+              "Turn off Hash All Files for the faster pass."
+            : "Faster pass: Downloads, Desktop, removable media and recognised file types. " +
+              "Turn on Hash All Files to hash every readable file.";
 
     public bool HasMalwareDetectionCost => MalwareDetectionCost.Length > 0;
 
@@ -484,20 +484,17 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// completed scan then writes its exhibit somewhere the operator's own account cannot list.</summary>
     public static string OutputRedirectNote =>
         OperatorPaths.RedirectedFromElevatedAccount
-            ? $" Reports are written under your own account ({OperatorPaths.Desktop}), not the " +
-              "administrator account's — check the path on the first screen if you changed it."
+            ? $" Reports are written under the operator's own account ({OperatorPaths.Desktop}), not the " +
+              "administrator account. Check the report folder on the first screen."
             : "";
 
     public string PrivilegeSummary { get; } = Environment.IsPrivilegedProcess
-        ? "Running as administrator. Root-only artefacts are in scope: saved Wi-Fi connection history " +
-          "and passwords, other users' files, raw volume reads, deleted-file recovery. On macOS this is " +
-          "still separate from Full Disk Access — Safari history, Messages, Mail and the TCC database " +
-          "need that granted to the program that launched this one." + OutputRedirectNote
-        : "Running WITHOUT administrator rights. Artifacts that need them will be collected partially " +
-          "or not at all — saved Wi-Fi connection history and passwords, other users' files, raw " +
-          "volume reads, deleted-file recovery. The report will name each gap, but the fastest fix is " +
-          "to close this and relaunch the program elevated (tools/run-gui-elevated.sh on macOS and " +
-          "Linux, Run as administrator on Windows).";
+        ? "Running as administrator. Administrator-only artefacts can be read: saved Wi-Fi history " +
+          "and passwords, other users' files, raw volume reads and deleted-file recovery. On macOS, Safari history, " +
+          "Messages, Mail and the privacy permissions database also need Full Disk Access for the launching program." + OutputRedirectNote
+        : "Not running as administrator. Artefacts that need it are incomplete or missing: saved Wi-Fi history " +
+          "and passwords, other users' files, raw volume reads and deleted-file recovery. The report lists each gap. " +
+          "Restart ForenSight as administrator to include them.";
 
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
     /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>
@@ -630,7 +627,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public string? IndexPassphraseError => !ShowPassphraseBox
         ? null
         : IndexPassphrase.Length < 8
-            ? "Use at least 8 characters — this key protects extracted document text."
+            ? "Use at least 8 characters. The passphrase protects the extracted document text."
             : null;
 
     public bool HasIndexPassphraseError => IndexPassphraseError is not null;
@@ -684,9 +681,9 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// contents while looking like it was honoured.</summary>
     public string? LimitsError =>
         StaleAfterDays.Length > 0 && EffectiveStaleAfterDays is null
-            ? "Enter a whole number of days, or leave it blank for no age cutoff."
+            ? "Enter a whole number of days, or leave blank for no age limit."
             : ReportFactCap.Length > 0 && EffectiveReportFactCap is null
-                ? "Enter a whole number of rows, or leave it blank for the default."
+                ? "Enter a whole number of rows, or leave blank for the default."
                 : null;
 
     public bool HasLimitsError => LimitsError is not null;
@@ -728,8 +725,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public bool IsPhoneTarget => TargetKind != TargetKind.Computer;
 
     public string ModulesSubtitle => IsPhoneTarget
-        ? "Choose what to collect. Only the modules for this phone are listed."
-        : "Choose what to collect. Only the modules that apply to this computer are listed.";
+        ? "Modules available for this phone."
+        : "Modules available for this computer.";
 
     public ModuleSelectionViewModel(ModuleRegistry registry)
     {
@@ -741,8 +738,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         MalwareOptions = new[]
         {
             new ModuleOptionItem(
-                "Search every file, not just the usual places", "--hash-all",
-                "TAKES HOURS ON A FULL DISK, and the scan cannot show you how many files are left because it does not know until it has walked them. Without this, only files in Downloads, Desktop, removable media and the categories File Types already recognises are fingerprinted — minutes, not hours. With it, every readable file in the folders you chose is, system folders included, deliberately, because that is exactly where planted malware hides best. Leave it off on scene and turn it on at HQ. Files over 500 MB are skipped and named in the report.",
+                "Hash All Files", "--hash-all",
+                "Hashes every readable file in the selected folders, including system folders. Can take several hours on a full disk; recommended at the lab, not on scene. Files over 500 MB are skipped and listed in the report.",
                 () => HashAll, v => HashAll = v, OptionTone.Slow, neverInSelectAll: true),
         };
 
@@ -757,8 +754,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             Module = module,
             CategoryHint = module.Id switch
             {
-                "mobile.ios" => "Every category is read from one encrypted backup of the phone, which briefly turns on backup encryption; untick everything to read only the phone's identity.",
-                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone; nothing else is installed.",
+                "mobile.ios" => "All categories are read from one encrypted backup, which turns on backup encryption on the phone. Clear all categories to record the phone identity only.",
+                "mobile.android" => "OS Artefacts, Messages & Calls and Photos install the ForenSight Collector app on the phone. Nothing else is installed.",
                 _ => null,
             },
             Folders = module.Id switch
@@ -836,118 +833,118 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         "crossplatform.filecategory" => new[]
         {
             new ModuleOptionItem(
-                "Find encrypted files and drives", "--encryption-file-triage",
-                "Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it.",
+                "Find Encrypted Files", "--encryption-file-triage",
+                "Lists locked drives, encrypted containers and password-protected files that need a key.",
                 () => EncryptionFileTriage, v => EncryptionFileTriage = v),
         },
         "crossplatform.deletedfiles" => new[]
         {
             new ModuleOptionItem(
-                "Include Windows servicing files", "--keep-servicing-artifacts",
-                "Off by default because these were 99.97% of a real deleted-file sweep — they filled the entire results cap before a single user document appeared. Turn on only when the Windows update stack is itself the subject.",
+                "Include Windows Servicing Files", "--keep-servicing-artifacts",
+                "Includes deleted Windows update files. Off by default because they can fill the results limit before any user document is listed.",
                 () => KeepServicingArtifacts, v => KeepServicingArtifacts = v, onlyOn: HostOs.Windows),
             new ModuleOptionItem(
-                "Include files the system deleted", "--include-system-deletions",
-                "Reports files the operating system removed on its own, not just the ones a person deleted.",
+                "Include System Deletions", "--include-system-deletions",
+                "Lists files removed by the operating system as well as files deleted by a user.",
                 () => IncludeSystemDeletions, v => IncludeSystemDeletions = v),
             new ModuleOptionItem(
-                "Walk the whole filesystem, not just where people act", "--all-filesystem-records",
-                "Normally these walks cover the folders that record what a person did — profiles, program installs, the volume root. This covers every record on the volume instead, which is far slower and mostly returns the operating system's own bookkeeping.",
+                "Scan All File System Records", "--all-filesystem-records",
+                "Reads every record on the volume instead of user profiles, program installs and the volume root. Much slower; most extra records are operating system activity.",
                 () => AllFilesystemRecords, v => AllFilesystemRecords = v, OptionTone.Slow,
-                warning: "Walks every file record on the volume instead of the user-relevant scope. Expect scan and analysis time to grow several-fold (a Lab run went from ~12 to ~37 minutes) and OS noise such as WinSxS to be collected and then discarded."),
+                warning: "Reads every file record on the volume. Scan and analysis time can grow several-fold, and operating system records such as WinSxS are collected and then excluded."),
             new ModuleOptionItem(
-                "Recover deleted files from an unlocked FileVault Mac", "--recover-filevault-snapshots",
-                "Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method found nothing. Briefly adds one mount entry to the machine's mount table, removed automatically — never writes to the disk itself.",
+                "Recover FileVault Snapshots", "--recover-filevault-snapshots",
+                "Mounts a local Time Machine snapshot read-only to find files deleted since it was taken, only if the faster method finds nothing. Adds one temporary mount entry, removed automatically. Nothing is written to the disk.",
                 () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v, onlyOn: HostOs.MacOS),
             new ModuleOptionItem(
-                "Hide deleted files whose original location is unknown", "--hide-unknown-deleted",
-                "Off by default. Recovery still reads the whole volume; a row hidden here still exists in the evidence.",
+                "Hide Deleted Files With Unknown Location", "--hide-unknown-deleted",
+                "Off by default. Recovery still reads the whole volume. Hidden rows remain in the evidence.",
                 () => HideUnknownLocationDeleted, v => HideUnknownLocationDeleted = v),
         },
         "windows.eventlogs" or "windows.eventlogs.lab" => new[]
         {
             new ModuleOptionItem(
-                "Every event ID, not the investigative set", "--all-event-ids",
-                "Adds a large volume of routine system events that carry no user attribution.",
+                "All Event IDs", "--all-event-ids",
+                "Includes the large volume of routine system events with no user account attached.",
                 () => AllEventIds, v => AllEventIds = v),
         },
         "linux.artifacts" or "linux.artifacts.lab" => new[]
         {
             new ModuleOptionItem(
-                "Every log record, not the investigative set", "--all-log-records",
-                "Adds routine kernel and service chatter from the system logs, most of which records the machine talking to itself.",
+                "All Log Records", "--all-log-records",
+                "Includes routine kernel and service entries from the system logs.",
                 () => AllLogRecords, v => AllLogRecords = v),
         },
         "linux.containers" or "linux.containers.lab" => new[]
         {
             new ModuleOptionItem(
-                "Every container log line", "--all-container-logs",
-                "Adds the full log output of every container, rather than the lines that record a person or process acting.",
+                "All Container Logs", "--all-container-logs",
+                "Includes the full log output of every container, not only entries that record a user or process action.",
                 () => AllContainerLogs, v => AllContainerLogs = v),
         },
         "crossplatform.carving" => new[]
         {
             new ModuleOptionItem(
-                "Recover deleted files from free space", "--carve-unallocated",
-                "Searches the parts of the disk marked empty for files that were deleted but not yet overwritten. Slow — intended for lab work, not the scene.",
+                "Carve Free Space", "--carve-unallocated",
+                "Searches unallocated disk space for deleted files that are not yet overwritten. Slow; recommended at the lab, not on scene.",
                 () => CarveUnallocated, v => CarveUnallocated = v, OptionTone.Slow),
             new ModuleOptionItem(
-                "Carve the whole disk (allocated + free space)", "--carve-whole-disk",
-                "Also searches space still in use, file slack and volume slack. Starts the carve on its own. The slowest operation in the product, and it re-finds files that still exist by name.",
+                "Carve Whole Disk", "--carve-whole-disk",
+                "Also searches allocated space, file slack and volume slack. Runs the carve on its own. The slowest option; it also recovers files that still exist.",
                 () => CarveWholeDisk, v => CarveWholeDisk = v, OptionTone.Slow,
-                warning: "Scans every cluster of the disk, including space still in use, instead of only free space. On a 250 GB disk this alone can take hours, and it re-finds files that still exist by name. Leave it off unless the case needs it."),
+                warning: "Reads every cluster of the disk, including allocated space. A 250 GB disk can take several hours, and files that still exist are recovered again."),
         },
         "crossplatform.contentextraction" => new[]
         {
             new ModuleOptionItem(
-                "Read inside documents and images", "--content-extraction",
-                "Opens documents, PDFs and pictures to pull out the text inside them, so their contents become searchable. Considerably slower — intended for lab work, not the scene.",
+                "Document Content Extraction", "--content-extraction",
+                "Extracts text from documents, PDFs and images so the content is searchable. Considerably slower; recommended at the lab, not on scene.",
                 () => ContentExtraction, v => ContentExtraction = v, OptionTone.Slow),
             new ModuleOptionItem(
-                // Unticked = the CLI's --no-ocr.
-                "Read text in images and scanned PDFs (OCR)", "--no-ocr",
-                "Slowest part of a Lab scan. Unticked, documents are still read, but text inside pictures and scanned PDFs is not.",
+                // Off = the CLI's --no-ocr.
+                "OCR of Images and Scanned PDFs", "--no-ocr",
+                "The slowest part of a Lab scan. When off, documents are still read but text in images and scanned PDFs is not.",
                 () => Ocr, v => Ocr = v, OptionTone.Slow,
                 isAvailable: () => IsLabMode && ContentExtraction),
         },
         "crossplatform.ramacquisition" => new[]
         {
             new ModuleOptionItem(
-                "Capture memory (RAM)", "--capture-ram",
-                "Saves a copy of what the computer is holding in memory right now — running programs, open files, and passwords that vanish the moment it powers down. Produces a very large file, written only to your report folder. On Mac a full memory image is not possible, so live system activity is recorded instead.",
+                "RAM Capture", "--capture-ram",
+                "Saves a copy of the computer's memory, including running programs and open files that are lost at power-off. The file is very large and is written to the report folder only. A full memory image is not possible on Mac; live system activity is recorded instead.",
                 () => CaptureRam, v => CaptureRam = v, OptionTone.Slow),
         },
         "crossplatform.encryption" => new[]
         {
             new ModuleOptionItem(
-                "Search for BitLocker recovery keys", "--bitlocker-recovery-key",
-                "Looks for saved BitLocker recovery keys that would unlock a locked Windows drive. Windows only — simply skipped on Mac and Linux.",
+                "BitLocker Recovery Key Search", "--bitlocker-recovery-key",
+                "Searches for saved BitLocker recovery keys that unlock a Windows drive. Windows only; skipped on Mac and Linux.",
                 () => BitlockerRecoveryKey, v => BitlockerRecoveryKey = v, onlyOn: HostOs.Windows),
         },
         "crossplatform.liveioc" => new[]
         {
             new ModuleOptionItem(
-                "Take a screenshot of the running desktop", "--screenshot",
-                "Captures what is on screen at the moment of the scan, saved to your report folder — evidence of what the machine was being used for when you arrived.",
+                "Desktop Screenshot", "--screenshot",
+                "Captures the screen at the time of the scan and saves it to the report folder.",
                 () => Screenshot, v => Screenshot = v),
             new ModuleOptionItem(
-                "Scan the local network for other machines", "--active-network-sweep",
-                "Contacts other machines on the local network. That traffic leaves this computer and can be recorded by anything monitoring the network.",
+                "Local Network Sweep", "--active-network-sweep",
+                "Contacts other devices on the local network. The traffic leaves this computer and can be recorded by network monitoring.",
                 () => ActiveNetworkSweep, v => ActiveNetworkSweep = v, OptionTone.OffHost),
             new ModuleOptionItem(
-                "Resolve IP addresses to names", "--reverse-dns",
-                "Sends every IP address found on this machine to a DNS server to ask what it is called. That request leaves this computer, and the DNS server sees what you looked up.",
+                "Reverse DNS Lookup", "--reverse-dns",
+                "Sends each IP address found on this computer to a DNS server to look up its name. The request leaves this computer and the DNS server receives the addresses.",
                 () => ReverseDns, v => ReverseDns = v, OptionTone.OffHost),
             new ModuleOptionItem(
-                "Look up this machine's public IP", "--external-ip",
-                "Contacts a service on the internet to learn this machine's public address. That request leaves this computer, and the service sees it came from here.",
+                "External IP Lookup", "--external-ip",
+                "Contacts an internet service to find this computer's public IP address. The request leaves this computer.",
                 () => ExternalIp, v => ExternalIp = v, OptionTone.OffHost),
         },
         "crossplatform.osmetrics" => new[]
         {
             new ModuleOptionItem(
-                "Read saved Wi-Fi passwords", "--wifi-passwords",
-                "Reads the wireless passwords this computer has stored, in readable form, and puts them in the report. Network names, security type and when each was last joined are always collected — this adds the passwords themselves. Needs administrator rights.",
+                "Saved Wi-Fi Passwords", "--wifi-passwords",
+                "Reads the stored Wi-Fi passwords and includes them in the report. Network names, security type and last-joined time are always collected. Requires administrator rights.",
                 () => WifiPasswords, v => WifiPasswords = v),
         },
         _ => Array.Empty<ModuleOptionItem>(),

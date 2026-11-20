@@ -1,4 +1,4 @@
-// "On this page" jump index for sub-artifact pages: built from the headings the mounted view draws, shown only when there are 3 or more, kept in step with redraws.
+// "On This Page" jump index for sub-artifact pages: built from the headings the mounted view draws, shown only when there are 3 or more, kept in step with redraws.
 import { el } from "./ui.js";
 
 const HEADINGS = ".sf-sec, .ss-rec-h, .pe-sec, .ex-zone, .vw-sec";
@@ -6,7 +6,7 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Returns { node, destroy }: node is the layout wrapper holding `stage` and the jump nav. */
 export function withToc(stage) {
-  const toc = el("nav", { class: "toc no-print", "aria-label": "On this page", hidden: "" });
+  const toc = el("nav", { class: "toc no-print", "aria-label": "On This Page", hidden: "" });
   const node = el("div", { class: "layout2 notoc" }, [el("div", { class: "layout2-main" }, [stage]), toc]);
   let sig = "", io = null, timer = 0, n = 0;
   const scan = () => {
@@ -17,7 +17,7 @@ export function withToc(stage) {
     const show = hs.length >= 3; toc.hidden = !show; node.classList.toggle("notoc", !show);
     if (!show) return toc.replaceChildren();
     const links = hs.map((x, i) => { x.h.id = x.h.id || `sec-${n++}`; x.h.style.scrollMarginTop = "calc(var(--toolbar-h) + 24px)"; return el("a", { href: `#${x.h.id}`, "aria-current": String(i === 0), onClick: (e) => { e.preventDefault(); x.h.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); links.forEach((a) => a.setAttribute("aria-current", String(a === e.currentTarget))); } }, x.label); });
-    toc.replaceChildren(el("h2", {}, "On this page"), ...links);
+    toc.replaceChildren(el("h2", {}, "On This Page"), ...links);
     if (typeof IntersectionObserver === "function") {
       io = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) links.forEach((a) => a.setAttribute("aria-current", String(a.getAttribute("href") === `#${en.target.id}`))); }), { rootMargin: "-20% 0px -70% 0px" });
       hs.forEach((x) => io.observe(x.h));

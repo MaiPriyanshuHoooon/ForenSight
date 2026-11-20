@@ -15,7 +15,7 @@ public partial class SettingsView : UserControl
 
     private async void OnChooseSidecarClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (DataContext is SettingsViewModel vm && await OperatorPicker.PickFolderAsync(this, "Choose the reference-data (sidecar) folder") is { } path)
+        if (DataContext is SettingsViewModel vm && await OperatorPicker.PickFolderAsync(this, "Choose the Reference Data Folder") is { } path)
             vm.TrySetSidecar(path);
     }
 }
