@@ -58,8 +58,9 @@ function build(host, app, facts, routeId) {
 
   // ---- records ----
   // the artefact a step cites, as stored in the report (null when the step has none)
+  const citedOf = (f) => (f.ids ?? [f.id]).flatMap((id) => cited.get(id) ?? []);
   const realFact = (f, s) => {
-    const rows = (cited.get(f.id) ?? []).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact);
+    const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact);
     const best = rows.filter((c) => Object.values(c.Fields ?? {}).some((v) => v != null && s.item && String(v).includes(leaf(s.item))));
     const pick = best.length ? best : rows;
     return pick.length ? { fact: pick[0], siblings: pick.slice(0, 12) } : null;
@@ -82,7 +83,7 @@ function build(host, app, facts, routeId) {
   const backToFinding = (f) => () => cx.showFinding(f.id);
   const openStep = (f, s) => { const { fact, siblings } = stepFact(f, s); app.openRecord(fact, { title: stepTitle(f, s), siblings, onBack: backToFinding(f) }); };
   // a merged step opens every artefact it stands for
-  const openMerged = (f, s) => { const rows = (cited.get(f.id) ?? []).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact); if (rows.length > 1) app.openRecord(rows[0], { title: stepTitle(f, s), siblings: rows.slice(0, 200), onBack: backToFinding(f) }); else openStep(f, s); };
+  const openMerged = (f, s) => { const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact); if (rows.length > 1) app.openRecord(rows[0], { title: stepTitle(f, s), siblings: rows.slice(0, 200), onBack: backToFinding(f) }); else openStep(f, s); };
 
   const state = { sel: null, sev: "all", groups: new Set(), acct: "all", open: new Set(), from: "", to: "", printNow: false };
   const printing = () => state.printNow || !!document.documentElement.dataset.printMode;

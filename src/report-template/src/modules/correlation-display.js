@@ -92,11 +92,13 @@ export function describe(f, ruleName, getFact = () => null) {
   }
   if (f.rule === "COR-CHAIN-01") {
     const stages = [...new Set(f.steps.map((s) => STAGE[s.step]).filter(Boolean))], prog = programOf(f);
-    return { title: `Program ${joinWords(stages.length ? stages : ["Activity"])}${prog ? DASH + prog : ""}`, sub: "" };
+    return { title: `Program ${joinWords(stages.length ? stages : ["Activity"])}${prog ? DASH + prog : ""}`, sub: "", same: `chain|${[...stages].sort().join(",")}|${prog.toLowerCase()}` };
   }
   const obj = objectName(first.item), full = String(first.item ?? "").trim();
   return { title: `${name}${obj ? DASH + obj : ""}`, sub: obj && full !== obj && PATHISH.test(full) ? full : "" };
 }
+/** The key two findings share when they name the same object and say the same thing. */
+const sameKey = (f) => { const d = describe(f, () => undefined); return `${f.group}|${d.same ?? `${d.title}|${d.sub}`}`.toLowerCase(); };
 
 /** "File seen x3 -> Arrived -> Ran x4 -> Set to start": consecutive repeats of one step name collapse, the whole run is shown. */
 export function chainParts(f) {
@@ -128,7 +130,29 @@ export function mergeIdentical(findings, key) {
   for (const f of findings) {
     const k = key(f), at = kept.get(k);
     if (!at) { kept.set(k, f); continue; }
-    alias.set(f.id, at.id);
+    alias.set(f.id, at.id); (at.ids ??= [at.id]).push(f.id);
+  }
+  return { list: [...kept.values()], alias };
+}
+
+const stepKey = (s) => [s.module, s.sub_artifact, s.step, String(s.item ?? "").toLowerCase(), s.act_utc, String(s.account ?? "").toLowerCase()].join("\u0001");
+const union = (a, b, key = (x) => x) => { const seen = new Set(a.map(key)); return [...a, ...b.filter((x) => !seen.has(key(x)) && seen.add(key(x)))]; };
+/** Folds b into a: steps combined and deduped in time order, accounts, evidence and other explanations unioned. */
+function absorb(a, b) {
+  a.steps = timeOrder(union(a.steps, b.steps, stepKey));
+  a.accounts = union(a.accounts, b.accounts, (x) => x.toLowerCase());
+  a.evidence = union(a.evidence, b.evidence); a.others = union(a.others, b.others);
+  if (b.first && (!a.first || b.first < a.first)) a.first = b.first;
+  if (b.last && (!a.last || b.last > a.last)) a.last = b.last;
+}
+/** Findings with the same displayed object and meaning in one group become one; ids stay reachable through alias and `ids`. */
+export function mergeSame(findings) {
+  const kept = new Map(), alias = new Map();
+  for (const f of findings) {
+    const k = sameKey(f), at = kept.get(k);
+    if (!at) { kept.set(k, f); continue; }
+    absorb(at, f); alias.set(f.id, at.id); (at.ids ??= [at.id]).push(f.id, ...(f.ids ?? []));
+    for (const [from, to] of alias) if (to === f.id) alias.set(from, at.id);
   }
   return { list: [...kept.values()], alias };
 }
@@ -169,7 +193,9 @@ export function ruleSections(rules, found, notEval, moduleName) {
 /** Most severe first, then earliest; identical reports merged. The page, the sidebar count and the tests read this one list. */
 export function sortMerge(findings) {
   const sorted = findings.filter((f) => f.rule !== "COR-UNLINKED-01").sort((a, b) => RANK[b.tier] - RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
-  return mergeIdentical(sorted, findingKey);
+  const a = mergeIdentical(sorted, findingKey), b = mergeSame(a.list);
+  b.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, b.alias.get(to) ?? to));
+  return { list: b.list, alias: a.alias };
 }
 /** The findings the page lists, from the raw Correlated Finding facts. */
 export const listFindings = (facts) => sortMerge(facts.map(parseFinding)).list;
