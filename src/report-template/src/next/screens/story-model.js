@@ -99,7 +99,7 @@ const base = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
 
 /** Every dated act that can be a key act, one record each (browser and quarantine copies of one download are merged). */
 export function collectActs(facts) {
-  const acts = [], seen = new Set(), push = (a) => { const k = `${a.kind}|${a.day}|${a.name}`; if (a.name && !seen.has(k)) { seen.add(k); acts.push(a); } };
+  const acts = [], seen = new Set(), push = (a) => { if (!a) return; const k = `${a.kind}|${a.day}|${a.name}`; if (a.name && !seen.has(k)) { seen.add(k); acts.push(a); } };
   const mk = (t, kind, name, src, score, extra) => (t == null ? null : { t, day: localKey(t), m: minuteOfDay(t), kind, name, src, score, ...extra });
   for (const f of facts) {
     const F = f.Fields ?? {}, s = f.SubArtifact;

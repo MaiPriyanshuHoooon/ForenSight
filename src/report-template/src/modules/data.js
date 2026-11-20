@@ -42,9 +42,9 @@ export function readInjectedData() {
 // empty is indistinguishable from a module that legitimately collected nothing.
 async function decodeIsland(elementId) {
   const node = document.getElementById(elementId);
-  if (!node) throw new Error(`report data island '${elementId}' is missing`);
+  if (!node) throw new Error(`report data '${elementId}' is missing`);
   const raw = node.textContent?.trim();
-  if (!raw) throw new Error(`report data island '${elementId}' is empty`);
+  if (!raw) throw new Error(`report data '${elementId}' is empty`);
   // An un-injected template fails at atob (the token isn't base64) and lands in the same catch a
   // corrupt payload would.
   const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));

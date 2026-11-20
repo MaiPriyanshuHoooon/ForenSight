@@ -374,7 +374,7 @@ export function mount(host, app) {
 
   // ---- verdict and cross-module findings
   app.verdict().then((f) => {
-    if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No verdict"; return; }
+    if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No Triage Assessment"; return; }
     V = parseVerdict(f); kpiVerdict.textContent = `${V.score}`; kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`;
     const v = coreLabel.querySelector(".v"); v.textContent = `${V.word} · ${V.score}`; v.style.setProperty("--c", `var(${verdictCol(V)})`);
   }).catch(() => { coreLabel.querySelector(".v").textContent = "Unable to load assessment"; });

@@ -147,7 +147,7 @@ export function mount(host, app, opts = {}) {
       function more() {
         const end = Math.min(list.length, n + PAGE), frag = document.createDocumentFragment();
         for (; n < end; n++) frag.appendChild(card(list[n], view.hl));
-        wrap.appendChild(frag); foot.textContent = n < list.length ? `Showing ${fmt(n)} of ${fmt(list.length)}.${io ? " More load as you scroll." : ""}` : `All ${fmt(list.length)} shown.`;
+        wrap.appendChild(frag); foot.textContent = n < list.length ? `Showing ${fmt(n)} of ${fmt(list.length)}.${io ? " More load on scroll." : ""}` : `All ${fmt(list.length)} shown.`;
         if (n >= list.length) { stopIO(); sentinel.remove(); moreBtn.remove(); } else if (io) { io.unobserve(sentinel); io.observe(sentinel); }
       }
       if (list.length > PAGE && "IntersectionObserver" in window) io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { root: results, rootMargin: "0px 0px 1200px 0px" });
