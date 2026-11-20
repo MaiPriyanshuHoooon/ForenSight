@@ -65,10 +65,15 @@ export const ownCase = (f, verb) => (verb ? verb.replace(/: ([^,]+)/, (m, v) => 
 export function buildChain(f) {
   const idx = new Map();
   f.chain = [];
+  // one program or file spelt as SVCHOST-UPDATE.EXE, a Windows path or a lower-case path is one node
+  const keyOf = (id, kind) => (kind === "file" || kind === "program" || kind === "container" ? leaf(id).toLowerCase() : id);
+  const better = (a, b) => (b.length > a.length || (b.length === a.length && caps(b) < caps(a)) ? b : a);
+  const caps = (t) => (t.match(/[A-Z]/g) ?? []).length;
   f.steps.forEach((s, i) => {
-    const id = nodeId(s);
-    if (!idx.has(id)) { idx.set(id, f.chain.length); f.chain.push({ id, kind: kindOf(s), verb: ownCase(f, verbOf(s, f.steps[i - 1])) }); }
-    s.node = idx.get(id);
+    const id = nodeId(s), kind = kindOf(s), key = keyOf(id, kind);
+    if (!idx.has(key)) { idx.set(key, f.chain.length); f.chain.push({ id, kind, verb: ownCase(f, verbOf(s, f.steps[i - 1])) }); }
+    else { const c = f.chain[idx.get(key)]; c.id = better(c.id, id); }
+    s.node = idx.get(key);
     s.dashed = s.link_type === "value" || s.link_type === "sidebyside";
   });
 }
