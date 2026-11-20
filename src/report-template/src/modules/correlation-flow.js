@@ -87,14 +87,15 @@ export function itemRows(findings, id, moduleName = (m) => m) {
 }
 
 export function stepRows(f, s, quiet, moduleName = (m) => m) {
+  const gone = (v) => (v == null || String(v).trim() === "-" ? null : v);
   return [
     ["When", s.act_utc ? fullWhen(s.act_utc) : NO_TIME],
     ["Severity", TIER_LABEL[f.tier]],
-    ["Item", s.item],
-    ["Process", s.process],
-    ["Signal", s.signal],
-    ["Launched by", s.parent],
-    ["Account", s.account],
+    ["Item", gone(s.item)],
+    ["Process", gone(s.process)],
+    ["Signal", gone(s.signal)],
+    ["Launched by", gone(s.parent)],
+    ["Account", gone(s.account)],
     ["Artefacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
     ["Hour", quiet ? "Outside this machine's usual active hours" : null],
     ["Source", `${moduleName(s.module)} › ${s.sub_artifact}`],

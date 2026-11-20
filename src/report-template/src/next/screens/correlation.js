@@ -77,7 +77,7 @@ function build(host, app, facts, routeId) {
     if (real) return real;
     const link = s.link_type ? verbOf(s, f.steps[f.steps.indexOf(s) - 1]) : null;
     const F = { "What happened": stepName(s), When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Signal: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
-    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f === unlinked ? null : f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "")) }, siblings: [] };
+    return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f === unlinked ? null : f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "" && v !== "-")) }, siblings: [] };
   };
   // an artefact opened from a step: Back returns to the finding, highlighted
   const backToFinding = (f) => () => cx.showFinding(f.id);
@@ -106,12 +106,12 @@ function build(host, app, facts, routeId) {
   function stepsList(f) {
     return el("ol", { class: "csteps" }, timeOrder(f.steps).map((s, i) => {
       const posture = f.rule === POSTURE_RULE, title = stepTitle(f, s), isMatch = f.d.match?.step === s, merged = !posture && mergedTitle(s) != null;
-      const showAcct = s.account && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
+      const showAcct = s.account && s.account !== "-" && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
       const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
       const li = el("li", { class: s.signal && !isMatch ? "sig" : "" }, [
         el("span", { class: "cs-n num" }, String(i + 1)),
         merged ? el("button", { type: "button", class: "link t-body w6 cs-name", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6 cs-name" }, title),
-        el("span", { class: "t-subhead c-2 cs-item" }, [item, showAcct ? el("span", { class: "c-3" }, `  · Account: ${s.account}`) : null, isQuiet(s) ? el("span", { class: "c-3" }, "  · Outside usual active hours") : null]),
+        el("span", { class: "t-subhead c-2 cs-item" }, [item, ...[showAcct ? `Account: ${s.account}` : null, isQuiet(s) ? "Outside usual active hours" : null].filter(Boolean).map((t, k) => el("span", { class: "c-3" }, `${item || k ? "  · " : ""}${t}`))]),
         el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`),
         el("span", { class: "t-subhead c-3 num cs-time" }, when0(s))]);
       // the link value, account and source sit in the hover, not on the row
