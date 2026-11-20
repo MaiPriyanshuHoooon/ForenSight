@@ -34,7 +34,7 @@ public sealed class LinuxContainersModule : ICollectorModule
         if (!dockerFound && !podmanRootfulFound && podmanRootlessFound.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Containers: no container runtime found. None of the Docker or podman storage roots exists " +
+                "Containers: no container software was found. None of the Docker or podman storage folders exists " +
 $"('{dockerRoot}', '{podmanRootfulRoot}'" + (podmanRootlessRoots.Count > 0 ? $", and rootless podman under {podmanRootlessRoots.Count} user home(s)" : "") + ").");
             return Array.Empty<Fact>();
         }

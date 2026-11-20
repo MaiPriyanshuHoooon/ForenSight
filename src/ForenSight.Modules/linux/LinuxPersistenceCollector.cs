@@ -76,7 +76,7 @@ internal static class LinuxPersistenceCollector
             return;
         var breakdown = string.Join("; ", excluded.OrderByDescending(e => e.Value).Select(e => $"{e.Key}={e.Value}"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubSystemd}: {dropped:N0} distribution-shipped unit file(s) were excluded at collection and are not in facts.json; {kept:N0} unit(s) reported. " +
+            $"{SubSystemd}: {dropped:N0} unit files shipped with the distribution were excluded. They are not in facts.json; {kept:N0} units are reported. " +
 "A unit is excluded when an installed package owns it ('<pkg>.list' in /var/lib/dpkg/info) and its content still matches the package checksum ('<pkg>.md5sums'). " +
 "Units no package owns, package-owned units that were modified, masked units, units whose package recorded no checksum, and every per-user unit under ~/.config/systemd/user are kept. " +
 $"Each kept row has a 'provenance' value naming which applies. Breakdown: {breakdown}.");
@@ -103,7 +103,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{SubSystemd}: listing '{dir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubSystemd}: could not list the folder '{dir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -147,7 +147,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubSystemd}: '{file}' failed to read ({ex.GetType().Name}) — skipped, other units unaffected.");
+                    $"{SubSystemd}: could not read '{file}'. The error was {ex.GetType().Name}; skipped, other units are unaffected.");
             }
         }
         return facts;
@@ -199,7 +199,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{SubCron}: '{dir}' unreadable ({ex.GetType().Name}, may be unprivileged) — skipped.");
+                $"{SubCron}: could not read '{dir}'. The error was {ex.GetType().Name}; this may be an unprivileged run. Skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -256,7 +256,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{SubRcLocal}: '{path}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"{SubRcLocal}: could not read '{path}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -291,7 +291,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubAutostart}: listing '{dir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubAutostart}: could not list the folder '{dir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -315,7 +315,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubAutostart}: '{file}' failed to read ({ex.GetType().Name}) — skipped, other entries unaffected.");
+                    $"{SubAutostart}: could not read '{file}'. The error was {ex.GetType().Name}; skipped, other entries are unaffected.");
             }
         }
         return facts;

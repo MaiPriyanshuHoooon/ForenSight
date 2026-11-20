@@ -271,9 +271,9 @@ internal static class ContainerLogRules
                 ? "no rule matched"
                 : string.Join(", ", ByRule.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value:N0}"));
 
-            return $"{sub}: container {containerId} — '{logPath}' ({fileBytes:N0} bytes on the target" +
-                   (readTruncated ? $", of which only the newest {Scanned:N0} line(s) were read" : $", {Scanned:N0} line(s)") +
-                   $"). {Kept:N0} line(s) collected: {byRule}. " +
+            return $"{sub}: read the log of container {containerId}. The file '{logPath}' is {fileBytes:N0} bytes on the target" +
+                   (readTruncated ? $"; only the newest {Scanned:N0} lines were read" : $"; it has {Scanned:N0} lines") +
+                   $". {Kept:N0} lines were collected: {byRule}. " +
                    $"{NoIndicatorDropped:N0} line(s) matched no security indicator and {NoiseDropped:N0} were static " +
                    "routine operational output (liveness and health tokens, bare counter lines); neither is in facts.json." +
                    (CappedOut > 0
@@ -367,8 +367,8 @@ internal static class ContainerLogRules
     public static void DiscloseRuleset(string moduleId, string sub, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: container log lines are collected under a fixed set of security-indicator rules. " +
-"A line is collected only when it matches a rule, and the rule is recorded on the artefact as 'matched_rule': " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
+            $"{sub}: only container log lines that match a security rule are collected. " +
+"The matching rule is recorded on each artefact as 'matched_rule'. Rules: " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
 $". Collected lines are capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
 "A line no rule matched is not in the report and is not seen by the keyword, pattern or hash analysers. " +
 "Each artefact's 'source_file' and each 'Container Log Summary' name where the complete log sits on the target. " +

@@ -22,7 +22,7 @@ public sealed class LinuxContainersLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Containers Lab: skipped. Lab Mode is off. The full layer walk, whiteout detection, full log parse and layer and volume hashing run only with --lab.");
+                "Containers (Lab) was skipped. Lab Mode is off; the full layer walk, whiteout detection, full log parse and layer and volume hashing run only with --lab.");
             return Array.Empty<Fact>();
         }
 

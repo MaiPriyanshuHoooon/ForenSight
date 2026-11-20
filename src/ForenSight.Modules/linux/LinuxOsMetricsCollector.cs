@@ -39,7 +39,7 @@ internal static class LinuxOsMetricsCollector
         // Elevation gates the DMI serials and every NetworkManager connection file — record the
         // privilege once, up front, whether or not those reads are then reached.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}.");
+            $"The scan started with {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} access.");
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Installed Applications",
             () => Task.FromResult(CollectInstalledPackages(moduleId, context, ct)), ct);
@@ -112,7 +112,7 @@ internal static class LinuxOsMetricsCollector
         if (!Directory.Exists(infoDir))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Installed Applications: '{infoDir}' does not exist, so the desktop-entry test could not run. No package is excluded on that basis, so the list is broader than usual.");
+                $"Installed Applications: the list is broader than usual. '{infoDir}' does not exist, so the desktop-entry test could not run and no package is excluded on that basis.");
             return withApps;
         }
 
@@ -229,7 +229,7 @@ internal static class LinuxOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: install dates for {dates.Count} package(s) recovered from '/var/log/dpkg.log' and '/var/log/dpkg.log.1' (read-only). " +
+            $"Installed Applications: install dates were found for {dates.Count} packages. They came from '/var/log/dpkg.log' and '/var/log/dpkg.log.1' (read-only). " +
 (rotatedGz > 0
     ? $"{rotatedGz} older gzipped dpkg log(s) were not read, so a package installed before the current log window has a blank install date. A blank date means not in the retained log."
     : "No gzipped rotated dpkg logs were present. A blank install date means the package predates the retained log."));
@@ -242,7 +242,7 @@ internal static class LinuxOsMetricsCollector
         if (!File.Exists(statusPath))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Installed Applications: '/var/lib/dpkg/status' does not exist, so this is not a dpkg-based distribution. " +
+                "Installed Applications: the package list could not be read. '/var/lib/dpkg/status' does not exist, so this is not a dpkg-based distribution. " +
 "On an RPM-family host the package list comes from 'Package History (RPM database)' in the Linux Artifacts module. Arch (pacman), Alpine (apk) and NixOS package lists are not collected.");
             return Array.Empty<Fact>();
         }
@@ -255,12 +255,12 @@ internal static class LinuxOsMetricsCollector
             autoInstalled, withDesktopEntry, installDates, out var skippedNotInstalled, out var skippedPlumbing, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {facts.Count} package(s) reported from the dpkg status database ('{statusPath}', read-only); {skippedNotInstalled} record(s) in a non-installed state " +
+            $"Installed Applications: {facts.Count} packages were reported. They came from the dpkg status database ('{statusPath}', read-only); {skippedNotInstalled} records in a non-installed state " +
 "(removed but configured, half-installed, deinstall-pending) were left out of the count but exist in the database. " +
 "Snap, Flatpak and AppImage applications are not in this database and are not collected.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {skippedPlumbing} distribution package(s) were excluded as system activity at collection and are not in facts.json. " +
+            $"Installed Applications: {skippedPlumbing} distribution packages were excluded as system activity. They are not in facts.json. " +
 "A package is excluded when apt's '/var/lib/apt/extended_states' marks it 'Auto-Installed: 1' and it owns no desktop entry under /usr/share/applications or /usr/local/share/applications (libraries, fonts, icon themes, kernel modules). " +
 "Debian base-system packages (stanza 'Essential: yes' or 'Priority: required/important') are excluded on the same terms. " +
 "A package a person installed is always kept, as is any package with a desktop entry. " +
@@ -381,7 +381,7 @@ internal static class LinuxOsMetricsCollector
         if (os is null && machineId is null && hostname is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "OS Install Info: none of /etc/os-release, /etc/machine-id or /etc/hostname could be read. Empty here is a read failure.");
+                "OS Install Info: could not read the system identity files. None of /etc/os-release, /etc/machine-id or /etc/hostname could be read; an empty result here is a read failure.");
             return Array.Empty<Fact>();
         }
 
@@ -428,7 +428,7 @@ internal static class LinuxOsMetricsCollector
 
         if (!Environment.IsPrivilegedProcess && (uuid is null || serial is null))
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Hardware Footprint: the DMI system UUID and chassis serial (/sys/class/dmi/id/product_uuid, product_serial) are readable by root only and were not readable in this unprivileged run. They are blank for that reason.");
+                "Hardware Footprint: the machine UUID and serial number are blank. The DMI system UUID and chassis serial (/sys/class/dmi/id/product_uuid, product_serial) are readable by root only and were not readable in this unprivileged run.");
 
         var cpu = ReadKeyValueFile("/proc/cpuinfo", ':');
         if (vendor is null && uuid is null && cpu is null)
@@ -436,7 +436,7 @@ internal static class LinuxOsMetricsCollector
 
         if (cpu is not null && cpu.GetValueOrDefault("model name") is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Hardware Footprint: /proc/cpuinfo has no 'model name' field on this host (x86 only; aarch64, ppc64 and riscv name the CPU differently). " +
+                "Hardware Footprint: the processor name was not read from /proc/cpuinfo. It has no 'model name' field on this host (x86 only; aarch64, ppc64 and riscv name the CPU differently). " +
 "'cpu_type' was resolved from this host's own fields. On ARM64 it shows the decoded implementer vendor and the raw part ID, so the specific core name (for example 'Cortex-A72') is not resolved.");
 
         return new List<Fact>
@@ -490,7 +490,7 @@ internal static class LinuxOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Mapped Network Drives: network filesystems mounted now, read from /proc/mounts. A configured share that is not mounted does not appear; the fstab configuration is in 'Mount Config (fstab)' in the Linux Artifacts module. " +
+            "Mapped Network Drives: the network drives mounted now were read from /proc/mounts. A configured share that is not mounted does not appear; the fstab configuration is in 'Mount Config (fstab)' in the Linux Artefacts module. " +
 "User-session GVFS and kio mounts sit in that user's namespace and are not listed in this process's /proc/mounts.");
         return facts;
     }
@@ -571,7 +571,7 @@ internal static class LinuxOsMetricsCollector
         var exc = excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Value}x {kv.Key}"));
         var span = lines.Count == 0 ? "no USB log records were found" : $"records span {lines.Min(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} to {lines.Max(l => l.Time).UtcDateTime:yyyy-MM-dd HH:mm} UTC";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "USB Device History: Linux keeps no USBSTOR-style registry, so history is rebuilt from the kernel's USB log lines " +
+            "USB Device History: the history is rebuilt from system logs. Linux keeps no USBSTOR-style registry, so it comes from the kernel's USB log lines " +
 $"(journald read directly from system*.journal files only, {journalLines:N0} line(s); rotated kern.log*, syslog* and messages* text and .gz read only for time ranges " +
 $"before the earliest journald entry, {textLines:N0} line(s); copies of one line across kern.log and syslog are merged) plus udisks " +
 $"'Mounted ... on behalf of uid' lines for mount point and user. One row per (vendor id, product id, serial); a device with no serial is keyed on " +
@@ -639,7 +639,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
         if (!Directory.Exists(nmDir))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Saved Wi-Fi Networks: '{nmDir}' does not exist, so this host does not use NetworkManager. systemd-networkd, iwd and ConnMan store saved networks elsewhere and are not read. This is not a finding of no saved networks.");
+                $"Saved Wi-Fi Networks: no saved networks could be read. '{nmDir}' does not exist, so this host does not use NetworkManager. systemd-networkd, iwd and ConnMan store saved networks elsewhere and are not read. This is not a finding of no saved networks.");
             return Array.Empty<Fact>();
         }
 
@@ -647,7 +647,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
         // cannot even list it, which is a privilege outcome and must never look like an empty result.
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Networks/Passwords: privilege at time of attempt {(elevated ? "elevated (root)" : "unprivileged")}. " +
+            $"Saved Wi-Fi Networks/Passwords: the read was attempted with {(elevated ? "elevated (root)" : "unprivileged")} access. " +
 "NetworkManager connection files are readable by root only (0700 directory, 0600 files); they hold cleartext PSKs.");
 
         List<string> files;
@@ -658,7 +658,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi Networks: listing '{nmDir}' failed ({ex.GetType().Name}); an unprivileged run is the usual cause. This does not show whether saved networks exist.");
+                $"Saved Wi-Fi Networks: could not list the folder '{nmDir}'. The error was {ex.GetType().Name}; an unprivileged run is the usual cause. This does not show whether saved networks exist.");
             return Array.Empty<Fact>();
         }
 
@@ -667,7 +667,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
         // that was never reached.
         if (files.Count == 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Saved Wi-Fi Networks: '{nmDir}' was listed and contains 0 connection profile(s). This host has no NetworkManager-saved networks.");
+                $"Saved Wi-Fi Networks: no saved networks were found. '{nmDir}' was listed and contains 0 connection profiles, so this host has no NetworkManager-saved networks.");
 
         var facts = new List<Fact>();
         foreach (var file in files)
@@ -681,7 +681,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"Saved Wi-Fi Networks: '{Path.GetFileName(file)}' unreadable ({ex.GetType().Name}) — skipped.");
+                    $"Saved Wi-Fi Networks: could not read '{Path.GetFileName(file)}'. The error was {ex.GetType().Name}; skipped.");
                 continue;
             }
 
@@ -717,7 +717,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi Networks: the 'password' column is the cleartext PSK read from the NetworkManager connection file as root. " +
+                "Saved Wi-Fi Networks: passwords were read in cleartext as root. The 'password' column is the cleartext PSK from the NetworkManager connection file. " +
 "A profile whose 'psk-flags' keep the secret in the user's login keyring has no PSK in this file, so an empty password does not mean an open network. " +
 "NetworkManager records only the last activation ('timestamp'), so 'first_seen_utc' is empty on Linux.");
         return facts;
@@ -727,8 +727,8 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
     /// module on Linux, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (Linux): user accounts, logon history, RPM-family packages, dpkg/apt/dnf history, fstab, cron and systemd persistence are collected by 'Linux Artifacts'. " +
-"Network connections, external IP, firewall and visible Wi-Fi are collected by 'Live System Artifacts & IoC Radar'. They are not repeated here.");
+            "OS Artefacts (Linux): several artefact types are collected by other modules. User accounts, logon history, RPM-family packages, dpkg/apt/dnf history, fstab, cron and systemd persistence are collected by 'Linux Artefacts'. " +
+"Network connections, external IP, firewall and nearby Wi-Fi are collected by 'Live System'. They are not repeated here.");
 
     // ---- Shared helpers ---------------------------------------------------------------------------
 

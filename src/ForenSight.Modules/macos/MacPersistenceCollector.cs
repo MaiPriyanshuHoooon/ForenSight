@@ -68,7 +68,7 @@ internal static class MacPersistenceCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: listing '{dir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{Sub}: could not list the folder '{dir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -103,7 +103,7 @@ internal static class MacPersistenceCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException or InvalidOperationException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{file}' failed to parse ({ex.GetType().Name}) — skipped, other entries unaffected.");
+                    $"{Sub}: could not read '{file}'. Parsing failed ({ex.GetType().Name}); skipped, other entries are unaffected.");
             }
         }
         return facts;
@@ -215,19 +215,19 @@ internal static class MacPersistenceCollector
                 }
 
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: login items read from '{btmPath}'; {recoveredCount} item target(s) recovered from the Apple bookmark data in each entry. " +
+                    $"{Sub}: read the login items from '{btmPath}'. {recoveredCount} item targets were recovered from the Apple bookmark data in each entry. " +
 "The entry name and its enabled state are not available, so a LoginItem row shows an item registered to launch at login, not that it is currently active.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: login items store unreadable ({ex.GetType().Name}) — skipped.");
+                    $"{Sub}: could not read the login items store. The error was {ex.GetType().Name}; skipped.");
             }
         }
         else
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: login items store not present at '{btmPath}'. The host has no store at this location or uses a layout older than macOS 10.13, which is not read.");
+                $"{Sub}: no login items store was found at '{btmPath}'. The host has no store at this location or uses a layout older than macOS 10.13, which is not read.");
         }
         return facts;
     }
@@ -295,7 +295,7 @@ internal static class MacPersistenceCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: '{tabsDir}' unreadable ({ex.GetType().Name}, may be unprivileged) — cron surface skipped.");
+                $"{Sub}: could not read '{tabsDir}'. The error was {ex.GetType().Name}; this may be an unprivileged run. Scheduled jobs (cron) are skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -340,7 +340,7 @@ internal static class MacPersistenceCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{Sub}: '{rulesDir}' unreadable ({ex.GetType().Name}) — emond surface skipped.");
+                $"{Sub}: could not read '{rulesDir}'. The error was {ex.GetType().Name}; emond rules are skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -380,7 +380,7 @@ internal static class MacPersistenceCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException or InvalidOperationException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: emond rule '{file}' failed to parse ({ex.GetType().Name}) — skipped.");
+                    $"{Sub}: could not read the emond rule '{file}'. Parsing failed ({ex.GetType().Name}); skipped.");
             }
         }
         return facts;

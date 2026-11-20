@@ -59,7 +59,7 @@ internal static class SafariBrowserCollector
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Safari ('{home}'): skipped — {ex.GetType().Name}: {ex.Message}");
+                    $"Safari ('{home}'): the account was skipped. The error was {ex.GetType().Name}: {ex.Message}");
             }
             BrowserHomes.StampUser(facts, before, user);
         }
@@ -87,7 +87,7 @@ internal static class SafariBrowserCollector
         var user = BrowserHomes.NameOf(home);
         if (!Directory.Exists(safariDir) && BrowserHomes.ProbeDenied(safariDir) is { } probeDenied)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}', all sub-artifacts): {FdaGuidance}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}'): access to Safari data was denied. {FdaGuidance}");
             denials.Add(context, moduleId, "Safari", user, safariDir, probeDenied);
             return false;
         }
@@ -97,7 +97,7 @@ internal static class SafariBrowserCollector
             catch (UnauthorizedAccessException ex)
             {
                 denials.Add(context, moduleId, "Safari", user, safariDir, ex);
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}', all sub-artifacts): {FdaGuidance}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"Safari ('{home}'): access to Safari data was denied. {FdaGuidance}");
                 return false;
             }
             catch (IOException ex)
@@ -106,7 +106,7 @@ internal static class SafariBrowserCollector
                 // error) — same "skip, log, never throw" rule as the FDA case, just not FDA
                 // specifically, so it gets a plain diagnostic instead of the FDA prompt.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Safari ('{home}', all sub-artifacts): skipped — {ex.GetType().Name}: {ex.Message}");
+                    $"Safari ('{home}'): the account was skipped. The error was {ex.GetType().Name}: {ex.Message}");
                 return false;
             }
         }
@@ -199,7 +199,7 @@ internal static class SafariBrowserCollector
             }
             catch (UnauthorizedAccessException)
             {
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: {FdaGuidance}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: access was denied. {FdaGuidance}");
                 return null;
             }
         }
@@ -349,7 +349,7 @@ internal static class SafariBrowserCollector
         }
         catch (UnauthorizedAccessException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: {FdaGuidance}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{subArtifact}: access was denied. {FdaGuidance}");
             return null;
         }
     }
@@ -772,7 +772,7 @@ internal static class SafariBrowserCollector
         }
         catch (UnauthorizedAccessException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubCookies}: {FdaGuidance}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubCookies}: access was denied. {FdaGuidance}");
             return Array.Empty<Fact>();
         }
 
@@ -816,7 +816,7 @@ internal static class SafariBrowserCollector
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubDeletedHistory}: the recovery pass over 'History.db' failed — {ex.GetType().Name}: {ex.Message}. " +
+                $"{SubDeletedHistory}: recovery of deleted history from 'History.db' failed. The error was {ex.GetType().Name}: {ex.Message}. " +
                 "Listed in the report as an unexamined store.");
             return new List<Fact>
             {

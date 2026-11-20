@@ -35,13 +35,13 @@ internal static class LinuxContainerPaths
             if (string.IsNullOrWhiteSpace(value))
                 return fallback;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers: '{configPath}' overrides the storage root to '{value}' (default '{fallback}').");
+                $"Containers: the storage folder is set to '{value}' in '{configPath}'. The default is '{fallback}'.");
             return value;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers: '{configPath}' unreadable/malformed ({ex.GetType().Name}) — using default '{fallback}'.");
+                $"Containers: could not read '{configPath}'. The file is unreadable or damaged ({ex.GetType().Name}); the default '{fallback}' is used.");
             return fallback;
         }
     }
@@ -57,13 +57,13 @@ internal static class LinuxContainerPaths
             if (string.IsNullOrWhiteSpace(value))
                 return fallback;
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers: '{configPath}' overrides the storage root to '{value}' (default '{fallback}').");
+                $"Containers: the storage folder is set to '{value}' in '{configPath}'. The default is '{fallback}'.");
             return value;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers: '{configPath}' unreadable ({ex.GetType().Name}) — using default '{fallback}'.");
+                $"Containers: could not read '{configPath}'. The error was {ex.GetType().Name}; the default '{fallback}' is used.");
             return fallback;
         }
     }

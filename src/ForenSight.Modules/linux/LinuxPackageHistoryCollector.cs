@@ -89,7 +89,7 @@ internal static class LinuxPackageHistoryCollector
             var legacyBdb = new[] { "/var/lib/rpm/Packages", "/var/lib/rpm/Packages.db" }.FirstOrDefault(File.Exists);
             if (legacyBdb is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubRpmDb}: found a legacy BerkeleyDB-format RPM database at '{legacyBdb}' (no 'rpmdb.sqlite'; layout older than Fedora 33 or rhel 9). It is not parsed and was skipped.");
+                    $"{SubRpmDb}: an old-format package database at '{legacyBdb}' was not read. It is a legacy BerkeleyDB-format RPM database (no 'rpmdb.sqlite'; layout older than Fedora 33 or rhel 9) and was skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -104,13 +104,13 @@ internal static class LinuxPackageHistoryCollector
         catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubRpmDb}: query against '{sqlitePath}' failed ({ex.GetType().Name}: {ex.Message}). The schema is unexpected or the file is damaged. Skipped.");
+                $"{SubRpmDb}: could not read the package database '{sqlitePath}'. The query failed ({ex.GetType().Name}: {ex.Message}). The schema is unexpected or the file is damaged. Skipped.");
             return Array.Empty<Fact>();
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
             // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubRpmDb}: '{sqlitePath}' skipped — {why}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubRpmDb}: skipped the package database '{sqlitePath}' — {why}");
             return Array.Empty<Fact>();
         }
     }

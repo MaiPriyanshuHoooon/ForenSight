@@ -40,7 +40,7 @@ internal static class MacTccCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{Sub}: system TCC.db read at privilege {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}. A permission denial there is handled by skipping the database.");
+            $"{Sub}: the system TCC.db was read with {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} access. A permission denial there is handled by skipping the database.");
         const string systemPath = "/Library/Application Support/com.apple.TCC/TCC.db";
         facts.AddRange(await ReadTccAsync(moduleId, scratchDir, systemPath, "system", context, ct));
 
@@ -62,13 +62,13 @@ internal static class MacTccCollector
         {
             // Hostile/corrupt DB, or a schema drift on a future macOS version — isolate, never crash.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{dbPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped.");
+                $"{Sub}: could not read the database '{dbPath}'. The query failed ({ex.GetType().Name}: {ex.Message}); skipped.");
             return Array.Empty<Fact>();
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
             // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{dbPath}' skipped — {why}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: skipped the database '{dbPath}' — {why}");
             return Array.Empty<Fact>();
         }
     }

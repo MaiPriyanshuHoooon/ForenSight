@@ -126,7 +126,7 @@ internal static class MacOsLiveIocCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: process image paths - {kernelResolved} of {facts.Count} resolved by the kernel (libproc proc_pidpath, marked 'verified'); " +
+            $"Live System: {kernelResolved} of {facts.Count} program paths were confirmed by the kernel (libproc proc_pidpath, marked 'verified'); " +
 "the rest use the argv[0] string `ps` reported and are marked 'unverified'. argv[0] is set by the launching process, so an unverified path is a claim about the binary.");
         return facts;
     }
@@ -146,13 +146,13 @@ internal static class MacOsLiveIocCollector
                     facts.Add(SocketFact(moduleId, r));
             }
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: socket to process join via `lsof -i -n -P`. Entries owned by another user are not visible when unprivileged and are omitted; an elevated run sees the full table.");
+                "Live System: network connections were matched to programs with `lsof -i -n -P`. Entries owned by another user are not visible when unprivileged and are omitted; an elevated run sees the full table.");
             return facts;
         }
 
         // Fallback (Q6): lsof missing/failed — try netstat -anv for tcp and udp separately.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: 'lsof' unavailable (exit={lsofExit?.ToString() ?? "spawn failed"}); using `netstat -anv` instead.");
+            $"Live System: the 'lsof' command is unavailable (exit={lsofExit?.ToString() ?? "spawn failed"}); `netstat -anv` is used instead.");
         var netFacts = new List<Fact>();
         foreach (var proto in new[] { "tcp", "udp" })
         {
@@ -227,7 +227,7 @@ internal static class MacOsLiveIocCollector
     private static IReadOnlyList<Fact> CollectWifiVisibleNetworksUnsupported(string moduleId, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Live/IoC: scanning for visible Wi-Fi networks is not supported on this macOS version. The 'airport' binary is removed, 'system_profiler SPAirPortDataType' reports only the current network, " +
+            "Live System: nearby Wi-Fi networks were not scanned. Scanning is not supported on this macOS version. The 'airport' binary is removed, 'system_profiler SPAirPortDataType' reports only the current network, " +
 "and CoreWLAN scanning needs a Location Services prompt that would write a TCC record to the machine. Saved Wi-Fi networks are collected by the OS Metrics module ('Saved Wi-Fi Networks').");
         return Array.Empty<Fact>();
     }
@@ -241,7 +241,7 @@ internal static class MacOsLiveIocCollector
         if (stateExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'socketfilterfw --getglobalstate' failed (exit={stateExit}); firewall state is unknown.");
+                $"Live System: the firewall state is unknown. 'socketfilterfw --getglobalstate' failed (exit={stateExit}).");
             return facts;
         }
 
@@ -283,7 +283,7 @@ internal static class MacOsLiveIocCollector
         else
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'socketfilterfw --listapps' failed (exit={appsExit}); the allowed-app list is unknown.");
+                $"Live System: the list of allowed apps is unknown. 'socketfilterfw --listapps' failed (exit={appsExit}).");
         }
 
         return facts;
@@ -309,7 +309,7 @@ internal static class MacOsLiveIocCollector
         facts.AddRange(ScanCronTabs(moduleId, context));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Live/IoC: login items are not listed. macOS stores them in an NSKeyedArchiver-wrapped binary plist (com.apple.backgroundtaskmanagement); see 'macOS Artifacts' for login items.");
+            "Live System: login items are not listed here. macOS stores them in an NSKeyedArchiver-wrapped binary plist (com.apple.backgroundtaskmanagement); see 'macOS Artefacts' for login items.");
 
         return facts;
     }
@@ -328,7 +328,7 @@ internal static class MacOsLiveIocCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: {type} directory '{EncryptionScan.Sanitize(dir)}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"Live System: could not read the {type} folder '{EncryptionScan.Sanitize(dir)}'. The error was {ex.GetType().Name}; skipped.");
             yield break;
         }
 
@@ -415,7 +415,7 @@ internal static class MacOsLiveIocCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: shell profile '{EncryptionScan.Sanitize(path)}' unreadable ({ex.GetType().Name}) — skipped.");
+                    $"Live System: could not read the shell profile '{EncryptionScan.Sanitize(path)}'. The error was {ex.GetType().Name}; skipped.");
                 continue;
             }
 
@@ -444,7 +444,7 @@ internal static class MacOsLiveIocCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: '{tabsDir}' unreadable ({ex.GetType().Name}); cron entries skipped.");
+                $"Live System: could not read '{tabsDir}'. The error was {ex.GetType().Name}; scheduled-job entries are skipped.");
             yield break;
         }
 
@@ -484,13 +484,13 @@ internal static class MacOsLiveIocCollector
             // TCC screen-recording denial (or any other capture failure) — prompt-and-skip, same UX
             // as the Safari Full-Disk-Access skip precedent. Never crash, never treat as an error.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: desktop screenshot failed or was denied (TCC Screen Recording permission may be missing). Skipped. " +
+                "Live System: the desktop screenshot failed or was denied. The TCC Screen Recording permission may be missing. Skipped. " +
 $"exit={exit?.ToString() ?? "spawn failed"}" + (string.IsNullOrWhiteSpace(stdErr) ? "" : $", stderr='{EncryptionScan.Sanitize(stdErr).Trim()}'") + ".");
             return Array.Empty<Fact>();
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: captured desktop screenshot to '{outputPath}' (output folder only).");
+            $"Live System: a desktop screenshot was saved to '{outputPath}' (output folder only).");
         return new List<Fact>
         {
             new(moduleId, "Desktop Screenshot", FactClassification.SystemContextMetric,
@@ -512,7 +512,7 @@ $"exit={exit?.ToString() ?? "spawn failed"}" + (string.IsNullOrWhiteSpace(stdErr
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
         {
             context.Footprint.Record(FootprintKind.Other, "crossplatform.liveioc",
-                $"{subArtifact}: '{EncryptionScan.Sanitize(fileName)}' could not be run ({ex.GetType().Name}); this surface is incomplete.");
+                $"{subArtifact}: could not run '{EncryptionScan.Sanitize(fileName)}'. The error was {ex.GetType().Name}; this part of the result is incomplete.");
             return (null, null, null);
         }
     }

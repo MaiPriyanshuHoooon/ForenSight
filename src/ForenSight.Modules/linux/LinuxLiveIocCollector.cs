@@ -89,7 +89,7 @@ internal static class LinuxLiveIocCollector
 
         if (context.ScreenshotOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: --screenshot was accepted but desktop capture is not implemented on Linux. No image was written.");
+                "Live System: no screenshot was taken. The --screenshot option was accepted, but desktop capture is not implemented on Linux, so no image was written.");
 
         return facts;
     }
@@ -153,17 +153,17 @@ internal static class LinuxLiveIocCollector
 
         if (bootTimeUtc is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: could not read the boot time from /proc/stat, so process start_time_utc is omitted for all processes.");
+                "Live System: could not read the boot time from /proc/stat, so process start_time_utc is omitted for all processes.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Process Snapshot: {kernelThreads:N0} kernel thread(s) were excluded at collection and are not in facts.json. " +
+            $"Process Snapshot: {kernelThreads:N0} operating-system kernel threads were excluded at collection. They are not in facts.json. " +
 "A kernel thread is kthreadd (pid 2) or a child of it (ppid 2) with no /proc/<pid>/exe link and no command line; it runs no user-space binary. " +
 "A user-space process always has an exe link, so none is excluded by this test. " +
 "A thread started by a kernel module also looks like this and cannot be told apart in this artefact; loaded-module and binary-integrity evidence covers that case.");
 
         var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: process image paths - {verified} of {facts.Count} read from the kernel's /proc/<pid>/exe link (marked 'verified'); " +
+            $"Live System: {verified} of {facts.Count} program paths were confirmed by the kernel. They were read from the /proc/<pid>/exe link (marked 'verified'); " +
 "the rest use argv[0] from /proc/<pid>/cmdline and are marked 'unverified' (typically another user's process in an unprivileged run). " +
 "argv[0] is set by the launching process, so an unverified path is a claim about the binary.");
 
@@ -242,7 +242,7 @@ internal static class LinuxLiveIocCollector
                     // IPv6 indexing bug here previously threw past this loop and zeroed the whole
                     // sub-artifact, so the rows that HAD parsed were lost along with the bad one.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"Network Connections: one row of '{file}' failed to parse ({ex.GetType().Name}) and was skipped. Other sockets are unaffected.");
+                        $"Network Connections: one entry in '{file}' could not be read and was skipped. The parse error was {ex.GetType().Name}. Other sockets are unaffected.");
                     continue;
                 }
                 if (row is not { } r)
@@ -264,7 +264,7 @@ internal static class LinuxLiveIocCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Live/IoC: socket to process join by matching the /proc/net/{tcp,udp}* inode column to each readable /proc/<pid>/fd/* link. " +
+            "Live System: network connections were matched to programs. Each socket inode in /proc/net/{tcp,udp}* was matched to a readable /proc/<pid>/fd/* link. " +
 "Sockets owned by another user are unknown when unprivileged; that /proc/<pid>/fd is not readable.");
 
         return facts;
@@ -372,7 +372,7 @@ internal static class LinuxLiveIocCollector
         var delegateSystemdUnits = context.ModuleIdsInRun.Contains(SystemdUnitOwnerModule);
         if (delegateSystemdUnits)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Persistence (Live Snapshot): 'Systemd Unit' rows are not collected here this run. " +
+                "Persistence (Live Snapshot): 'Systemd Unit' artefacts are not collected here in this scan. " +
 $"'{SystemdUnitOwnerModule}' is in this scan and reports the same unit files with their description, ExecStart, ExecStop and WantedBy. " +
 $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected here. Without '{SystemdUnitOwnerModule}' the systemd units are collected here instead.");
         else
@@ -421,7 +421,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: '{EncryptionScan.Sanitize(dir)}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"Live System: could not read '{EncryptionScan.Sanitize(dir)}'. The error was {ex.GetType().Name}; skipped.");
             yield break;
         }
 
@@ -458,7 +458,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: '{EncryptionScan.Sanitize(dir)}' unreadable ({ex.GetType().Name}, may be unprivileged) — skipped.");
+                $"Live System: could not read '{EncryptionScan.Sanitize(dir)}'. The error was {ex.GetType().Name}; this may be an unprivileged run. Skipped.");
             yield break;
         }
 
@@ -507,7 +507,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: shell profile '{EncryptionScan.Sanitize(path)}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"Live System: could not read the shell profile '{EncryptionScan.Sanitize(path)}'. The error was {ex.GetType().Name}; skipped.");
             yield break;
         }
 
@@ -538,7 +538,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
             if (exit == 0)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    "Live/IoC: visible Wi-Fi networks read from NetworkManager's cached scan list ('nmcli dev wifi list --rescan no'). " +
+                    "Live System: nearby Wi-Fi networks were read from NetworkManager's saved scan list ('nmcli dev wifi list --rescan no'). " +
 "'--rescan no' stops nmcli sending probe frames from the host. The list is what the host last scanned and may be out of date; an empty or short list does not show that no networks were in range. " +
 "NetworkManager older than 1.12 does not accept '--rescan'; the 'iw ... scan dump' fallback then applies.");
 
@@ -547,7 +547,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
                     if (facts.Count >= MaxVisibleNetworks)
                     {
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"Live/IoC: visible Wi-Fi network list truncated at {MaxVisibleNetworks} entries — remainder not recorded.");
+                            $"Live System: the nearby Wi-Fi list was cut at {MaxVisibleNetworks} entries. The remainder is not recorded.");
                         break;
                     }
                     var row = LinuxLiveIocParsers.ParseNmcliWifiListLine(line);
@@ -571,20 +571,20 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
                 // is a hardware fact, not an observation about networks. Say which one this is.
                 if (facts.Count == 0)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        "Live/IoC: 'nmcli dev wifi list --rescan no' succeeded and returned 0 network(s). " +
+                        "Live System: no nearby Wi-Fi networks were listed. The command 'nmcli dev wifi list --rescan no' succeeded and returned 0 networks. " +
 "nmcli returns an empty list both when the host has no wireless interface and when its cached scan list is empty. The interface inventory in the OS Artifacts module shows which applies.");
                 return facts;
             }
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'nmcli dev wifi list' failed (exit={exit}); using 'iw ... scan dump' instead.");
+                $"Live System: the Wi-Fi list command 'nmcli dev wifi list' failed (exit={exit}). 'iw ... scan dump' is used instead.");
         }
 
         var iw = ResolveBinary(new[] { "/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw" });
         if (iw is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: visible Wi-Fi networks not collected: neither 'nmcli' nor 'iw' is present on this host. This does not show whether networks were in range or whether the host has a wireless interface.");
+                "Live System: nearby Wi-Fi networks were not collected. Neither 'nmcli' nor 'iw' is present on this host. This does not show whether networks were in range or whether the host has a wireless interface.");
             return facts;
         }
 
@@ -594,7 +594,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         if (iface is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iw dev' reported no wireless interface; visible Wi-Fi networks not collected.");
+                "Live System: nearby Wi-Fi networks were not collected. 'iw dev' reported no wireless interface.");
             return facts;
         }
 
@@ -603,12 +603,12 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         if (scanExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'iw dev {EncryptionScan.Sanitize(iface)} scan dump' failed (exit={scanExit}); visible Wi-Fi networks are unknown.");
+                $"Live System: nearby Wi-Fi networks are unknown. The command 'iw dev {EncryptionScan.Sanitize(iface)} scan dump' failed (exit={scanExit}).");
             return facts;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: visible Wi-Fi networks read from the kernel's cached scan results for '{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', not 'iw ... scan', which would send probe frames). " +
+            $"Live System: nearby Wi-Fi networks were read from the kernel's saved scan results for '{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', not 'iw ... scan', which would send probe frames). " +
 "The list may be out of date; an empty list does not show that no networks were in range.");
 
         foreach (var r in LinuxLiveIocParsers.ParseIwScan(scanOut))
@@ -616,7 +616,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
             if (facts.Count >= MaxVisibleNetworks)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Live/IoC: visible Wi-Fi network list truncated at {MaxVisibleNetworks} entries — remainder not recorded.");
+                    $"Live System: the nearby Wi-Fi list was cut at {MaxVisibleNetworks} entries. The remainder is not recorded.");
                 break;
             }
             facts.Add(new Fact(moduleId, "Wi-Fi Networks (Visible)", FactClassification.SystemContextMetric,
@@ -660,19 +660,19 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
                 // mean the host is unfiltered, and this branch returns without reading netfilter.
                 if (status.Contains("inactive", StringComparison.OrdinalIgnoreCase))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        "Live/IoC: ufw reports 'inactive', so the netfilter backend was not enumerated. Rules set directly with nftables or iptables, by firewalld or by a container runtime may still be in force; 'inactive' describes ufw only.");
+                        "Live System: the firewall rules were not listed. ufw reports 'inactive', so the netfilter backend was not enumerated. Rules set directly with nftables or iptables, by firewalld or by a container runtime may still be in force; 'inactive' describes ufw only.");
                 return facts;
             }
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'ufw status' returned no parseable status (exit={exit}, typically an unprivileged run); using iptables chain policies instead.");
+                $"Live System: the firewall status could not be read. 'ufw status' returned no readable status (exit={exit}, typically an unprivileged run); iptables chain policies are used instead.");
         }
 
         var iptables = ResolveBinary(IptablesCandidates);
         if (iptables is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: firewall configuration not collected: neither 'ufw' nor 'iptables' is present. Rules held in nftables or the kernel are not visible to either.");
+                "Live System: the firewall configuration was not collected. Neither 'ufw' nor 'iptables' is present. Rules held in nftables or the kernel are not visible to either.");
             return facts;
         }
 
@@ -681,14 +681,14 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         if (!legacyLoaded && !nftablesLoaded)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iptables -L -n' was not run and firewall rules were not enumerated. " +
+                "Live System: the firewall rules were not listed and 'iptables -L -n' was not run. " +
 "Neither netfilter backend is loaded ('/proc/net/ip_tables_names' and '/sys/module/nf_tables' are absent), and running the listing would make the kernel load those modules and change the machine's state. " +
 "This is a not-collected result, not a finding about the firewall.");
             return facts;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live/IoC: running 'iptables -L -n'. The netfilter backend is already loaded ({(legacyLoaded ? "'/proc/net/ip_tables_names' present" : "'/sys/module/nf_tables' present")}), " +
+            $"Live System: the firewall rules were listed with 'iptables -L -n'. The netfilter backend is already loaded ({(legacyLoaded ? "'/proc/net/ip_tables_names' present" : "'/sys/module/nf_tables' present")}), " +
 "so the listing does not load kernel modules. It writes nothing to disk, changes no rule, and '-n' avoids reverse-DNS traffic.");
 
         var (ipExit, ipOut, _) = await ProcessRunner.RunAsync(
@@ -696,7 +696,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         if (ipExit != 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Live/IoC: 'iptables -L -n' failed (exit={ipExit}, typically needs root); firewall state is unknown, not recorded as absent.");
+                $"Live System: the firewall state is unknown. 'iptables -L -n' failed (exit={ipExit}, typically needs root); the firewall is not recorded as absent.");
             return facts;
         }
 
@@ -704,7 +704,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         if (policies.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: 'iptables -L -n' returned no parseable chain policies; firewall state is unknown, not recorded as absent.");
+                "Live System: the firewall state is unknown. 'iptables -L -n' returned no readable chain policies; the firewall is not recorded as absent.");
             return facts;
         }
 

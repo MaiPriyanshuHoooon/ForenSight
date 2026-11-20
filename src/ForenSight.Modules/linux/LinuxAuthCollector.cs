@@ -436,7 +436,7 @@ internal static class LinuxAuthCollector
             return;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubAuthLog}: not parsed this scan. {string.Join(", ", present)} exist(s) but journald already yielded {journaldCount:N0} authentication event(s). " +
+            $"{SubAuthLog}: the text log files were not read. {string.Join(", ", present)} exist(s), but journald already gave {journaldCount:N0} sign-in events. " +
 "On a systemd host rsyslog writes these files from the journal, so parsing both would list every logon and sudo command twice. " +
 "journald is preferred as it carries uid, pid, executable path, systemd unit and boot id. If journald yields nothing, these files are parsed in full.");
     }
@@ -465,7 +465,7 @@ internal static class LinuxAuthCollector
         int journald = facts.Count(f => f.SubArtifact == SubJournald);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubUtmp}: logon-source coverage. Present: {(present.Count == 0 ? "none" : string.Join(", ", present))}. " +
+            $"{SubUtmp}: sign-in record sources checked. Present: {(present.Count == 0 ? "none" : string.Join(", ", present))}. " +
 $"Absent: {(absent.Count == 0 ? "none" : string.Join(", ", absent))}. " +
 $"journald contributed {journald:N0} logon event(s). " +
 "systemd 258 and later drop utmp and many distributions no longer install 'last' and 'lastb', so wtmp and btmp may be sparse or stale there; journald and wtmpdb/lastlog2 hold the record. " +
@@ -483,11 +483,11 @@ $"journald contributed {journald:N0} logon event(s). " +
         var recordSize = DetectRecordSize(bytes);
         var records = ParseUtmpRecords(bytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubUtmp}: '{path}' parsed as the {recordSize}-byte glibc struct utmp layout " +
+            $"{SubUtmp}: read '{path}' as a {recordSize}-byte login record file. The layout is the glibc struct utmp " +
 $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-class writer" : "32-bit ut_session/ut_tv, x86-64-class writer")}), detected from the record contents, not from this host's architecture.");
         if (bytes.Length % recordSize != 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {recordSize}-byte record size. Any trailing partial record was discarded.");
+                $"{SubUtmp}: '{path}' ends with an incomplete record. Its length ({bytes.Length:N0} bytes) is not a multiple of the {recordSize}-byte record size, so any trailing partial record was discarded.");
 
         return records.Take(MaxRecords).Select(r => ToFact(moduleId, sourceKind, path, r)).ToList();
     }
@@ -724,31 +724,31 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
         facts = AggregateSshSessionLifecycle(facts, out var mergedLifecycle);
         if (mergedLifecycle > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedLifecycle:N0} record(s) were merged into the SSH session they belong to. " +
+                $"{SubJournald}: {mergedLifecycle:N0} journal records were merged into their SSH sessions. " +
 "sshd-session writes login_success, session_opened and session_closed as three journal entries for one connection, so each connection is one row. " +
 "A new session starts at every 'login_success' for the same pid, so a reused pid is never joined to an unrelated session. " +
 "The row carries a 'session_state', a 'record_count' and every original line in 'raw_line'. " +
 "A session_opened/session_closed pair with no login_success in this log, or a login_success with no close at the end of the log, stays as its own row.");
         if (mergedInstants > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedInstants:N0} record(s) were merged into a sibling logged at the same instant by the same process. " +
+                $"{SubJournald}: {mergedInstants:N0} journal records were merged with a matching record from the same moment and process. " +
 "One act writes several PAM lines at one timestamp (an sshd login writes its accounting, credential and session lines together). " +
 "The row carries a 'record_count' and every original line in 'raw_line'.");
         if (mergedSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {mergedSessions:N0} sudo PAM session record(s) were merged into the elevation they bracket. " +
+                $"{SubJournald}: {mergedSessions:N0} sudo session records were merged into the command they surround. " +
 "sudo writes 'session opened', 'command=...' and 'session closed' for one elevation, sharing a pid within seconds. " +
 "The command row carries a 'session_state', a 'record_count' and every original line in 'raw_line'. " +
 "An elevation whose command could not be classified, or whose session was still open when the log ended, stays as its own row.");
 
         if (joinedContinuations > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {joinedContinuations:N0} sudo continuation record(s) were joined into the head line they wrap. " +
+                $"{SubJournald}: {joinedContinuations:N0} parts of long sudo commands were joined back into one line. " +
 "sudo splits a command line longer than syslog_maxlen across several journal entries sharing one pid, each prefixed '[...] '.");
 
         if (machineSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubJournald}: {machineSessions:N0} machine-generated PAM session event(s) were excluded as system activity. " +
+                $"{SubJournald}: {machineSessions:N0} automatic session events were excluded as system activity. " +
 "systemd opens and closes a session for every cron job, timer and logind unit, in the same shape as an interactive login. " +
 "Excluded only when the event is a session open or close from a cron, atd or systemd-user PAM session, a logind manager or background session, or a producer no person goes through. " +
 "A login success or failure, a sudo command and any message not recognised are always kept. The cron job itself is recorded by its CMD line.");
@@ -797,13 +797,13 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}). Skipped; the reader targets the upstream wtmpdb and lastlog2 schemas, which may have changed.");
+                $"{SubSqliteLogons}: could not read the database '{path}'. The query failed ({ex.GetType().Name}: {ex.Message}). Skipped; the reader targets the upstream wtmpdb and lastlog2 schemas, which may have changed.");
             return Array.Empty<Fact>();
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
             // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubSqliteLogons}: '{path}' skipped — {why}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubSqliteLogons}: skipped the database '{path}' — {why}");
             return Array.Empty<Fact>();
         }
     }
@@ -922,7 +922,7 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
             if (!File.Exists(path)) return map;
             foreach (var line in File.ReadLines(path))
             {
-                if (++read > MaxPasswdLines) { disclose?.Invoke($"{path}: read capped at {MaxPasswdLines:N0} lines for uid-to-name resolution; later accounts are shown as 'uid N'."); break; }
+                if (++read > MaxPasswdLines) { disclose?.Invoke($"{path}: only the first {MaxPasswdLines:N0} lines were read to match user ids to names. Later accounts are shown as 'uid N'."); break; }
                 if (line.Length > MaxPasswdLineChars) { longLines++; continue; }
                 var f = line.Split(':');
                 if (f.Length >= 3 && int.TryParse(f[2], out var uid))
@@ -930,7 +930,7 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort label only */ }
-        if (longLines > 0) disclose?.Invoke($"{path}: {longLines:N0} line(s) over {MaxPasswdLineChars} characters were skipped for uid-to-name resolution.");
+        if (longLines > 0) disclose?.Invoke($"{path}: {longLines:N0} very long lines were skipped when matching user ids to names. Each was over {MaxPasswdLineChars} characters.");
         return map;
     }
 
@@ -1048,7 +1048,7 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: read '{path}' with a standard file API; this may update access time on a strictatime mount.");
+                $"{sub}: read the log file '{path}'. It was opened with a standard file API, which may update its access time on a strictatime mount.");
             // M3: a generous explicit cap (matching LinuxTextLogReader's own text-log cap and
             // JournaldCollector's precedent for its artifact type) — a wtmp/lastlog on a long-lived,
             // heavily-used host can legitimately exceed BoundedFileReader's general 64MB default.
@@ -1060,13 +1060,13 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
             // mislabelled BOTH failure modes identically ("likely permission-restricted"), which
             // sends an examiner chasing the wrong cause for a perfectly normal large log file.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' exceeded the {LinuxTextLogReader.DefaultMaxBytes / (1024 * 1024):N0} MB read-size limit ({ex.Message}) and was skipped; a large file is a size issue, not a permissions problem.");
+                $"{sub}: '{path}' is over the {LinuxTextLogReader.DefaultMaxBytes / (1024 * 1024):N0} MB read-size limit and was skipped. Reported error: {ex.Message}. A large file is a size issue, not a permissions problem.");
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{sub}: '{path}' unreadable ({ex.GetType().Name}); a permission restriction may apply. Skipped.");
+                $"{sub}: could not read '{path}'. The error was {ex.GetType().Name}; a permission restriction may apply. Skipped.");
             return null;
         }
     }

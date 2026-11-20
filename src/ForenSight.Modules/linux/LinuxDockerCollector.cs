@@ -43,8 +43,8 @@ internal static class LinuxDockerCollector
         if (!EnumerateContainerDirs(moduleId, dockerRoot, context).Any())
             return;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubLog}: not read again by the Lab tier. Container logs are collected once, by the Live 'Containers' module. " +
-"A scan that selected only the Lab module must also include 'linux.containers' to collect log lines.");
+            $"{SubLog}: not read a second time in Lab Mode. Container logs are collected once, by the 'Containers' module. " +
+"A scan that selected only 'Containers (Lab)' must also include 'Containers' to collect log lines.");
     }
 
     private static IEnumerable<string> EnumerateContainerDirs(string moduleId, string dockerRoot, CollectionContext context)
@@ -59,7 +59,7 @@ internal static class LinuxDockerCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{SubContainer}: listing '{containersDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubContainer}: could not list the folder '{containersDir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<string>();
         }
     }
@@ -112,7 +112,7 @@ internal static class LinuxDockerCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: '{configPath}' unreadable/malformed ({ex.GetType().Name}) — skipped.");
+                $"{SubContainer}: could not read '{configPath}'. The file is unreadable or damaged ({ex.GetType().Name}); skipped.");
             return null;
         }
         using var _ = config;
@@ -173,7 +173,7 @@ internal static class LinuxDockerCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: '{hostconfigPath}' unreadable/malformed ({ex.GetType().Name}) — Binds/Privileged/etc. omitted.");
+                $"{SubContainer}: could not read '{hostconfigPath}'. The file is unreadable or damaged ({ex.GetType().Name}); bind mounts, privilege and similar settings are omitted.");
         }
     }
 
@@ -248,7 +248,7 @@ internal static class LinuxDockerCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubVolume}: listing '{volumesDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubVolume}: could not list the folder '{volumesDir}'. The error was {ex.GetType().Name}; skipped.");
         }
         return facts;
     }
@@ -289,7 +289,7 @@ internal static class LinuxDockerCollector
 
         // §5.3 hard no: existence/mode/mtime only via stat() — this socket is NEVER opened/connected to.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubSocket}: checked presence of '{sockPath}' with stat() only; the socket was not opened or connected to; a live daemon call would write to the evidence host.");
+            $"{SubSocket}: checked whether '{sockPath}' exists, without opening it. Only a stat() call was made; the socket was not connected to, as a live daemon call would write to the evidence host.");
 
         return new Fact(moduleId, SubSocket, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
@@ -323,7 +323,7 @@ internal static class LinuxDockerCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Docker Registry Credentials: '{path}' unreadable/malformed ({ex.GetType().Name}) — skipped.");
+                $"Docker Registry Credentials: could not read '{path}'. The file is unreadable or damaged ({ex.GetType().Name}); skipped.");
             return null;
         }
     }
@@ -331,7 +331,7 @@ internal static class LinuxDockerCollector
     private static void DiscloseLayerCeiling(string moduleId, string dockerRoot, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Docker layer limit: '{dockerRoot}' is containerd-backed (storage driver 'overlayfs', no 'image/overlay2/layerdb'). " +
+            $"Docker layer limit: image and layer contents cannot be read on this system. '{dockerRoot}' is containerd-backed (storage driver 'overlayfs', no 'image/overlay2/layerdb'). " +
 "Image and layer metadata sit in '/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db', a BoltDB file that is not parsed. " +
 "Container identity (name, image reference and digest, state, exit code, mounts, environment key names) is collected in full from config.v2.json and hostconfig.json. " +
 "Layer contents, including files dropped in the writable layer, are not reachable on this host; the merged mount '/var/lib/docker/rootfs/overlayfs/<id>' of a running container is not walked.");

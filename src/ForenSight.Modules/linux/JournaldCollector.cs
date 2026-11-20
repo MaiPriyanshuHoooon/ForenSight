@@ -63,7 +63,7 @@ internal static class JournaldCollector
         facts = AggregateCronMessages(facts, moduleId, out var cronBefore, out var cronAfter);
         if (cronBefore > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {cronBefore:N0} cron cron log line(s) were collapsed to {cronAfter:N0} row(s), one per (account, command) pair. " +
+                $"{Sub}: {cronBefore:N0} scheduled-job log lines were merged into {cronAfter:N0} artefacts, one per account and command. " +
 "Cron writes an identical line on every run, so the cadence (run_count, first_run_utc, last_run_utc, median_interval_seconds) is kept instead. " +
 "The account is the one named in the message (the crontab owner), not the row's uid.");
 
@@ -165,10 +165,10 @@ internal static class JournaldCollector
             return;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {delegated:N0} record(s) were not reported here; the Linux Live module's 'Auth / Logons (journald)' already reports the same journal records, classified into event type, user, remote address and detail. " +
+            $"{Sub}: {delegated:N0} sign-in log records were left out here because 'Linux Artefacts' already reports them. Its 'Auth / Logons (journald)' covers the same journal records, classified into event type, user, remote address and detail. " +
 "Producers covered there: " + string.Join(", ", LinuxAuthCollector.AuthIdentifiers.OrderBy(x => x)) + $", plus anything under the unit '{LinuxAuthCollector.LogindUnit}'. " +
 "pkexec, doas, lightdm, sddm and unix_chkpwd are not collected there and stay here. " +
-"A scan that runs 'linux.artifacts.lab' without 'linux.artifacts' gets neither copy; --lab runs both.");
+"A scan that runs 'Linux Artefacts (Lab)' without 'Linux Artefacts' gets neither copy; --lab runs both.");
     }
 
     /// <summary>Gateway #19 §6.3 constraint 2: the dismissal is counted and disclosed for the
@@ -192,7 +192,7 @@ internal static class JournaldCollector
             .Select(g => $"{g.Key} ({g.Count():N0})");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: {dismissed:N0} of {all.Count:N0} record(s) were excluded as system activity and are not in facts.json. {basis}. " +
+            $"{sub}: {dismissed:N0} of {all.Count:N0} journal records were excluded as system activity. They are not in facts.json. {basis}. " +
 $"Kept: authentication and sessions, account and group changes, scheduled execution, package installation, container runtimes, remote access and mounts, and the journal and audit tamper trail. Largest excluded groups: {string.Join(", ", top)}. " +
 "--all-log-records collects every record.");
     }
@@ -232,7 +232,7 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{sub}: listing '{dir}' failed ({ex.GetType().Name}). Journald logs are usually restricted to the adm and systemd-journal groups, so this may be a permission gap. Skipped.");
+                    $"{sub}: could not list the journal folder '{dir}'. The error was {ex.GetType().Name}. Journald logs are usually restricted to the adm and systemd-journal groups, so this may be a permission gap. Skipped.");
             }
         }
 
@@ -262,7 +262,7 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
             {
                 if (maxTotalBytes > 0 && clock.Elapsed > maxTime)
                 {
-                    parsed[i] = (null, $"{sub}: '{files[i]}' unreadable in this run — read time budget reached, skipped.");
+                    parsed[i] = (null, $"{sub}: '{files[i]}' could not be read in this run. The read time budget was reached, so it was skipped.");
                     budgetHit = true;
                     return;
                 }
@@ -274,8 +274,8 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    parsed[i] = (null, $"{sub}: '{files[i]}' unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
-                        $"({ex.GetType().Name}) — skipped, other files unaffected.");
+                    parsed[i] = (null, $"{sub}: '{files[i]}' could not be read. It was unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
+                        $"({ex.GetType().Name}); skipped, other files are unaffected.");
                     return;
                 }
                 try
@@ -297,9 +297,9 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
                 var file = files[i];
                 var (result, error) = parsed[i];
                 parsed[i] = default; // release this file's entries once merged
-                if (error is null || !error.Contains("unreadable", StringComparison.Ordinal))
+                if (error is null || !error.Contains("could not be read", StringComparison.Ordinal))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: read '{file}' with the standard file API; this may update the file's access time on a strictatime mount.");
+                        $"{sub}: read the journal file '{file}'. It was opened with the standard file API, which may update the file's access time on a strictatime mount.");
                 if (error is not null)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId, error);
@@ -309,7 +309,7 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
                 if (result is null)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: '{file}' does not start with the expected journal header or declares an impossible header size. It is not a parseable journal file and was skipped.");
+                        $"{sub}: '{file}' is not a readable journal file and was skipped. It does not start with the expected journal header or declares an impossible header size.");
                     continue;
                 }
 
@@ -338,35 +338,35 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
 
         if (totalLz4Decoded > 0 || totalZstdDecoded > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalLz4Decoded:N0} LZ4-compressed and {totalZstdDecoded:N0} ZSTD-compressed data object(s) across all journal files were decoded.");
+                $"{sub}: compressed journal data was decoded. {totalLz4Decoded:N0} LZ4-compressed and {totalZstdDecoded:N0} ZSTD-compressed data objects were decoded across all journal files.");
         if (totalXzUnsupported > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalXzUnsupported:N0} data object(s) were XZ-compressed and could not be decoded; no XZ codec is available offline. Those fields are skipped by name.");
+                $"{sub}: {totalXzUnsupported:N0} journal entries could not be decoded. They are XZ-compressed, and no XZ decoder is available offline. Those fields are skipped by name.");
         if (totalOverCap > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalOverCap:N0} data object(s) declared or would have decoded to more than the {JournaldParser.MaxDecompressedSize / (1024 * 1024):N0} MB decompression limit and were refused before allocation.");
+                $"{sub}: {totalOverCap:N0} oversized journal entries were refused. Each declared, or would have decoded to, more than the {JournaldParser.MaxDecompressedSize / (1024 * 1024):N0} MB decompression limit and was refused before allocation.");
         if (totalDecodeFailed > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalDecodeFailed:N0} data object(s) failed LZ4 or ZSTD decoding (a codec error or a size mismatch, for example corrupt compressed bytes). Other objects and files are unaffected.");
+                $"{sub}: {totalDecodeFailed:N0} journal entries could not be decompressed. LZ4 or ZSTD decoding failed (a codec error or a size mismatch, for example corrupt compressed bytes). Other objects and files are unaffected.");
         if (totalUnknownFlagBits > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalUnknownFlagBits:N0} data object(s) set compression flags outside the known XZ, LZ4 and ZSTD set, or more than one at once, and were refused.");
+                $"{sub}: {totalUnknownFlagBits:N0} journal entries were refused. They set compression flags outside the known XZ, LZ4 and ZSTD set, or more than one at once.");
         if (totalCorruptSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalCorruptSkipped:N0} corrupt or undersized object(s) were skipped across all files. Objects read before and after each one are kept.");
+                $"{sub}: {totalCorruptSkipped:N0} damaged journal entries were skipped. They were corrupt or undersized, across all files. Objects read before and after each one are kept.");
         if (anyTruncatedFile)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: at least one journal file's object walk stopped early at an object whose declared size ran past the buffer. Entries read before that point in that file are kept.");
+                $"{sub}: at least one journal file was only partly read. Its object walk stopped early at an object whose declared size ran past the buffer. Entries read before that point in that file are kept.");
         if (anyCompact)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: at least one journal file uses systemd's newer 'compact' layout (32-bit object offsets) and was read with that layout.");
+                $"{sub}: at least one journal file uses the newer systemd file layout and was read as such. That layout is called 'compact' and uses 32-bit object offsets.");
         if (budgetHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: read budget reached ({maxTotalBytes / (1024 * 1024):N0} MB or {maxTime?.TotalSeconds:N0} s; " +
-$"{bytesRead / (1024 * 1024):N0} MB read, newest journal files first). Older journal files were not read, so history before the oldest file read is missing.");
+                $"{sub}: the read limit was reached, so older journal files were not read. The limit is {maxTotalBytes / (1024 * 1024):N0} MB or {maxTime?.TotalSeconds:N0} s; " +
+$"{bytesRead / (1024 * 1024):N0} MB were read, newest journal files first. History before the oldest file read is missing.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: reached the {JournaldParser.MaxEntries:N0}-entry limit for this run, so the timeline is truncated.");
+                $"{sub}: the timeline is cut short at the {JournaldParser.MaxEntries:N0}-entry limit for this run.");
 
         return entries;
     }
@@ -387,7 +387,7 @@ $"{bytesRead / (1024 * 1024):N0} MB read, newest journal files first). Older jou
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{sub}: listing '{root}' failed ({ex.GetType().Name}); a permission restriction may apply. Skipped.");
+                    $"{sub}: could not list the journal folder '{root}'. The error was {ex.GetType().Name}; a permission restriction may apply. Skipped.");
                 continue;
             }
 

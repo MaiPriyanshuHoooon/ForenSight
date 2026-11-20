@@ -477,7 +477,7 @@ internal static class FsEventsCollector
                 if (!Directory.Exists(fseventsDir))
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: '{fseventsDir}' not present — skipped.");
+                        $"{Sub}: no file-change history found at '{fseventsDir}'. The folder is not present; skipped.");
                     continue;
                 }
                 // Targeted: ONE known directory, top-level only — never a recursive/full-disk crawl.
@@ -486,7 +486,7 @@ internal static class FsEventsCollector
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{fseventsDir}' failed ({ex.GetType().Name}). Full Disk Access (TCC) or elevation may be needed. Skipped; other volumes are unaffected.");
+                    $"{Sub}: could not list the file-change history folder '{fseventsDir}'. The error was {ex.GetType().Name}. Full Disk Access (TCC) or elevation may be needed. Skipped; other volumes are unaffected.");
                 continue;
             }
 
@@ -504,18 +504,18 @@ internal static class FsEventsCollector
                 {
                     using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: read '{file}' with the standard file API; this may update the file's access time.");
+                        $"{Sub}: read the history file '{file}'. It was opened with the standard file API, which may update the file's access time.");
 
                     var (buffer, gzipTruncated) = ReadGzipCapped(fileStream, MaxDecompressedBytesPerFile);
                     if (gzipTruncated)
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{Sub}: '{file}' decompressed past the {MaxDecompressedBytesPerFile / (1024 * 1024):N0} MB per-file limit. Only data up to the limit was read.");
+                            $"{Sub}: '{file}' was only partly read. It decompressed past the {MaxDecompressedBytesPerFile / (1024 * 1024):N0} MB per-file limit, so only data up to the limit was read.");
 
                     var records = FsEventsParser.Parse(buffer, out int skipped, out bool parseTruncated);
                     totalSkipped += skipped;
                     if (parseTruncated)
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{Sub}: '{file}' stopped early at an unrecognised page signature or an invalid page size. Records read before that point are kept.");
+                            $"{Sub}: '{file}' was only partly read. It stopped at an unrecognised page signature or an invalid page size. Records read before that point are kept.");
 
                     foreach (var r in records)
                     {
@@ -549,18 +549,18 @@ internal static class FsEventsCollector
                     // InvalidDataException also covers a GZipStream that isn't actually valid gzip
                     // (a corrupt/truncated/hostile file) — isolate this ONE file, siblings unaffected.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: '{file}' failed to read/decompress ({ex.GetType().Name}) — skipped, other files unaffected.");
+                        $"{Sub}: could not read '{file}'. Reading or decompressing failed ({ex.GetType().Name}); skipped, other files are unaffected.");
                 }
             }
         }
 
         if (totalSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalSkipped:N0} page(s) ended part-way through: a record ran past the page boundary or the remaining space could not hold a full trailer. " +
+                $"{Sub}: {totalSkipped:N0} pages were only partly read. A record ran past the page boundary or the remaining space could not hold a full trailer. " +
 "Records already read from those pages are kept; the rest of each page was not read. The figure counts pages, not records.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reached the {FsEventsParser.MaxRecords:N0}-record limit for this run, so the timeline is truncated. " +
+                $"{Sub}: the history is cut short at the {FsEventsParser.MaxRecords:N0}-record limit for this run. " +
 $"Logs are read newest first; {unreadFiles:N0} oldest log file(s) were not read, plus the unread end of the file where the limit fell.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeHardExcludes(hardExcludeCounts));
@@ -587,7 +587,7 @@ $"Logs are read newest first; {unreadFiles:N0} oldest log file(s) were not read,
 
         if (ownOutputRows > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {ownOutputRows:N0} aggregated row(s) covering {ownOutputRecords:N0} raw record(s) were excluded as ForenSight report output " +
+                $"{Sub}: {ownOutputRows:N0} entries were excluded as ForenSight report output. They cover {ownOutputRecords:N0} raw records " +
 "(a folder holding both 'facts.json' and 'report.html'). " +
 $"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N0} director(ies) where FSEvents recorded both files), which also covers folders since deleted. " +
 "A row is still reported when the marker files fall outside the surviving log window and the folder is gone.");
@@ -629,8 +629,8 @@ $"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N
         var zero = StaticHardExcludeRuleIds().Where(id => !counts.ContainsKey(id)).ToList();
         var perRule = (matched.Count == 0 ? "none matched" : string.Join("; ", matched.Select(kv => $"{kv.Key}={kv.Value}")))
             + (zero.Count == 0 ? "" : "; zero-match: " + string.Join(", ", zero.Select(id => $"{id}=0")));
-        return $"{Sub}: {counts.Values.Sum():N0} raw record(s) were excluded as system activity at collection and are not in facts.json: " +
-            "root-owned OS state, Apple metadata already parsed by another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
+        return $"{Sub}: {counts.Values.Sum():N0} history records were excluded as system activity. They are not in facts.json. " +
+            "The excluded groups are root-owned OS state, Apple metadata already parsed by another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
             $"Per-rule counts: {perRule}. Previous System (the pre-upgrade system copy, same rules beneath it): {previous:N0} record(s) in total, " +
             "listed above under their 'previous-system:' ids.";
     }
@@ -785,7 +785,7 @@ $"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: enumerating mounted volumes failed ({ex.GetType().Name}); only '/.fseventsd' was checked.");
+                $"{Sub}: could not list the mounted volumes. The error was {ex.GetType().Name}; only '/.fseventsd' was checked.");
             return dirs;
         }
 
@@ -797,7 +797,7 @@ $"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N
         foreach (var root in mountedFixed)
             AddCandidate(Path.Combine(root, ".fseventsd"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read the fixed-path '.fseventsd' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}). No other path on those volumes was opened.");
+            $"Read the file-change history on {mountedFixed.Count:N0} {(mountedFixed.Count == 1 ? "volume" : "volumes")}. The '.fseventsd' folder of each mounted volume ({string.Join(", ", mountedFixed)}) was read. No other path on those volumes was opened.");
 
         return dirs;
     }

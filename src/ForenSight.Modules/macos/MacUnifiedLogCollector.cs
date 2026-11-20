@@ -137,7 +137,7 @@ internal static class MacUnifiedLogCollector
             return Array.Empty<Fact>();
         if (!File.Exists(LogBinary))
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: '{LogBinary}' not present — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the log tool '{LogBinary}' is not present; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -161,7 +161,7 @@ internal static class MacUnifiedLogCollector
         try { await gate.WaitAsync(ct); }
         catch (OperationCanceledException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': never started (scan cancelled).");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass never started. The scan was cancelled.");
             throw;
         }
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -171,22 +171,22 @@ internal static class MacUnifiedLogCollector
             var r = await ProcessRunner.RunAsync(LogBinary, new[] { "show", "--style", "ndjson", "--predicate", pass.Predicate },
                 moduleId, sub, context.Footprint, ct, pass.Timeout, stdoutLineSink: acc.AddLine);
             if (r.ExitCode != 0)
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': 'log show' exited {r.ExitCode} — parsing whatever it emitted. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass ended with an error. 'log show' exited with code {r.ExitCode}; whatever it emitted was read. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
         }
         catch (TimeoutException) { timedOut = true; }
         catch (OperationCanceledException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': cancelled after {acc.RowCount:N0} row(s); {(acc.LastTime is { } lt ? $"coverage ended at {lt.ToUniversalTime():O}" : "no rows read")}.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass was cancelled after {acc.RowCount:N0} {(acc.RowCount == 1 ? "record" : "records")}. {(acc.LastTime is { } lt ? $"Coverage ended at {lt.ToUniversalTime():O}" : "No records were read")}.");
             throw;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub} pass '{pass.Name}': 'log show' failed ({ex.GetType().Name}) — keeping the rows read before the failure.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass failed. 'log show' failed ({ex.GetType().Name}); the rows read before the failure are kept.");
         }
         finally { gate.Release(); }
         clock.Stop();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub} pass '{pass.Name}': {acc.RowCount:N0} matched row(s) in {clock.Elapsed.TotalSeconds:0.0} s" +
+            $"{sub}: the '{pass.Name}' pass matched {acc.RowCount:N0} {(acc.RowCount == 1 ? "record" : "records")} in {clock.Elapsed.TotalSeconds:0.0} s" +
 (timedOut ? $"; stopped by the {pass.Timeout.TotalSeconds:0} s timeout, so only the oldest rows were read ({(acc.LastTime is { } t ? $"coverage ends at {t.ToUniversalTime():O}" : "no rows read")}) and later matching activity is not reported" : "") + ".");
         return new PassResult(pass, acc, timedOut);
     }
@@ -208,7 +208,7 @@ internal static class MacUnifiedLogCollector
             ? " Message text omitted from rows where it is byte-identical on every row of that event (printed once; any event whose text varies keeps it on every row): " + string.Join("; ", s.OmittedTemplates.OrderBy(e => e.Key).SelectMany(e => e.Value.Select(t => $"{e.Key} x{t.Value:N0}: \"{t.Key}\""))) + "."
             : "";
         return
-            $"{sub}: {passCount} concurrent curated 'log show --style ndjson' pass(es), at most {cap} at a time (no log collect, no --info or --debug), matched {s.Rows:N0} row(s) and produced {factCount:N0} artefact(s): " +
+            $"{sub}: {factCount:N0} {(factCount == 1 ? "artefact was" : "artefacts were")} produced from the unified log. {passCount} concurrent curated 'log show --style ndjson' pass(es) ran, at most {cap} at a time (no log collect, no --info or --debug), and matched {s.Rows:N0} row(s): " +
             $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event, user, outcome and target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
             $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock, sleep and wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
             $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched but unrecognised row(s) dropped; {s.Skipped:N0} skipped (crash record with no report path); " +
@@ -267,7 +267,7 @@ internal static class MacUnifiedLogCollector
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: '{dir}' not readable ({ex.GetType().Name}) — account GUIDs/uids left unresolved.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: could not read '{dir}'. The error was {ex.GetType().Name}; account GUIDs and user ids are left unresolved.");
         }
         return new Users(byGuid, byUid, readable);
 

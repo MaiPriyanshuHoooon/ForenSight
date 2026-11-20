@@ -61,7 +61,7 @@ internal static class MacOsVolatileStateCollector
             () => CollectVmmapAsync(moduleId, context, targets, ct), ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "RAM: macOS sockets and the full process and user tables are collected by the Live/IoC module (crossplatform.liveioc) and are not repeated here.");
+            "RAM: sockets and the full process and user tables are collected by the 'Live System' module and are not repeated here.");
 
         return facts;
     }
@@ -221,7 +221,7 @@ internal static class MacOsVolatileStateCollector
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: vmmap on pid {pid} could not run ({ex.GetType().Name}) — that PID's map skipped, others continue.");
+                $"RAM: could not map the memory of process {pid}. vmmap could not run ({ex.GetType().Name}); that process was skipped, others continue.");
             return;
         }
 
@@ -229,7 +229,7 @@ internal static class MacOsVolatileStateCollector
         {
             // TCC / permission (another user's or a restricted process) — prompt-and-skip per PID.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: vmmap on pid {pid} was denied or failed (exit={exit}); a process this user cannot map without elevation or TCC access. Skipped; other processes continue.");
+                $"RAM: could not map the memory of process {pid}. vmmap was denied or failed (exit={exit}); a process this user cannot map without elevation or TCC access. Skipped; other processes continue.");
             return;
         }
 

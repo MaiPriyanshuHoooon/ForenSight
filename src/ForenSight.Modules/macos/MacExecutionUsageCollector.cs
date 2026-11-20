@@ -480,9 +480,9 @@ internal static class MacExecutionUsageCollector
             + (intentRead.Truncated ? $" Truncated: the /app/intents query hit its own {RowCap:N0}-row cap, so older donations are not read." : "");
 
         footprint?.Record(FootprintKind.Other, moduleId,
-            (read >= RowCap ? $"Truncated: the {RowCap:N0}-row limit was reached, so only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit rows were read and older ones are not in these totals. " : "") +
-$"{SubUsage}: {usage.Count:N0} /app/usage focus record(s) with a start time " +
-$"({noStart:N0} more dropped, no start time) became {runs.Count:N0} run(s): {listed.Count:N0} listed sitting(s) " +
+            (read >= RowCap ? $"The {RowCap:N0}-record limit was reached. Only the newest {RowCap:N0} /app/usage, /app/intents and /display/isBacklit records were read; older ones are not in these totals. " : "") +
+$"{SubUsage}: {usage.Count:N0} app focus records (/app/usage) with a start time became {runs.Count:N0} runs. " +
+$"{noStart:N0} more records were dropped for having no start time. The runs are {listed.Count:N0} listed sitting(s) " +
 $"(same-app records under {SittingGapSeconds} s apart with no screen-off between; duration is time in front, not span), " +
 $"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds} s that are counted in every total and shown on the '{SubUsageDay}' artefacts " +
 $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {intentLine} " +
@@ -546,7 +546,7 @@ $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read 
             .Select(g => $"{EncryptionScan.Sanitize(g.Key)} ({g.Count()})");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubQuarantine}: {missing} of {facts.Count} quarantine event(s) have no source URL and are listed in a separate '{SubQuarantineNoUrl}' panel without the URL columns. " +
+            $"{SubQuarantine}: {missing} of {facts.Count} downloads have no source URL. They are listed in a separate '{SubQuarantineNoUrl}' panel without the URL columns. " +
 "The URL is filled in by the downloading application and many never write it; AirDrop transfers (sharingd) have none. " +
 "Origin title, sender name, sender address and origin alias were checked and are empty. " +
 $"The event still records a file arriving and the application that brought it in. Most affected: {string.Join(", ", topAgents)}. " +

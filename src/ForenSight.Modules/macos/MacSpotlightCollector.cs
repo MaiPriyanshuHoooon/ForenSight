@@ -256,7 +256,7 @@ internal static class MacSpotlightCollector
                 // DENIED, never silently folded into "nothing found" — a denial and an empty index
                 // are different forensic facts and must not look the same in the report.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{storeV2}' was denied (permission denied); this run is unelevated. The volume Spotlight store needs elevation; this is a denial, not an empty result.");
+                    $"{Sub}: could not list '{storeV2}'; permission was denied. This run is unelevated. The volume Spotlight store needs elevation; this is a denial, not an empty result.");
                 continue;
             }
             catch (DirectoryNotFoundException)
@@ -269,7 +269,7 @@ internal static class MacSpotlightCollector
             catch (IOException ex)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{storeV2}' failed ({ex.GetType().Name}) — skipped, other volumes unaffected.");
+                    $"{Sub}: could not list '{storeV2}'. The error was {ex.GetType().Name}; skipped, other volumes are unaffected.");
                 continue;
             }
 
@@ -307,7 +307,7 @@ internal static class MacSpotlightCollector
 
         if (!anyStoreDirFound)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: no 'Store-V2/<uuid>' directory was found on any candidate volume. Every candidate path was absent or denied (see the entries above), or no volume has an active Spotlight index.");
+                $"{Sub}: no Spotlight index was found on any volume. No 'Store-V2/<uuid>' folder exists on a candidate volume: every candidate path was absent or denied (see the entries above), or no volume has an active Spotlight index.");
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
@@ -334,14 +334,14 @@ internal static class MacSpotlightCollector
             catch (UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{coreSpotlight}' was denied (permission denied); this user's per-user Spotlight index could not be reached.");
+                    $"{Sub}: could not list '{coreSpotlight}'; permission was denied. This user's per-user Spotlight index could not be reached.");
                 continue;
             }
             catch (DirectoryNotFoundException) { continue; }
             catch (IOException ex)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{coreSpotlight}' failed ({ex.GetType().Name}) — skipped, other homes unaffected.");
+                    $"{Sub}: could not list '{coreSpotlight}'. The error was {ex.GetType().Name}; skipped, other homes are unaffected.");
                 continue;
             }
 
@@ -363,9 +363,9 @@ internal static class MacSpotlightCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             storeDirs.Count == 0
-                ? $"{Sub}: no per-user CoreSpotlight store (~/Library/Metadata/CoreSpotlight/<domain>/" +
-                  "index.spotlightV3) was found in any home this run."
-                : $"{Sub}: {storeDirs.Count:N0} per-user CoreSpotlight store(s) found and parsed — " +
+                ? $"{Sub}: no per-user CoreSpotlight index was found in any home this run (~/Library/Metadata/CoreSpotlight/<domain>/" +
+                  "index.spotlightV3)."
+                : $"{Sub}: {storeDirs.Count:N0} per-user CoreSpotlight {(storeDirs.Count == 1 ? "index was" : "indexes were")} found and read: " +
                   string.Join(", ", storeDirs));
         return storeDirs;
     }
@@ -394,7 +394,7 @@ internal static class MacSpotlightCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: enumerating mounted volumes failed ({ex.GetType().Name}) — only the two fixed candidates were checked.");
+                $"{Sub}: could not list the mounted volumes. The error was {ex.GetType().Name}; only the two fixed candidates were checked.");
             return dirs;
         }
 
@@ -403,7 +403,7 @@ internal static class MacSpotlightCollector
         foreach (var root in mountedFixed)
             AddCandidate(Path.Combine(root, ".Spotlight-V100"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read the fixed-path '.Spotlight-V100' of {mountedFixed.Count:N0} mounted volume(s) ({string.Join(", ", mountedFixed)}). No other path on those volumes was opened.");
+            $"{Sub}: read the Spotlight index folder on {mountedFixed.Count:N0} {(mountedFixed.Count == 1 ? "volume" : "volumes")}. The '.Spotlight-V100' folder of each mounted volume ({string.Join(", ", mountedFixed)}) was read. No other path on those volumes was opened.");
 
         return dirs;
     }
@@ -430,16 +430,16 @@ internal static class MacSpotlightCollector
             var kind = TryReadIndexTable(storeDir, 5, true, moduleId, context, diag);
             if (tree is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{storeDir}' has no readable dbStr-4 index table, so the content-type tree is left out for this store.");
+                    $"{Sub}: '{storeDir}' has no readable content-type table (dbStr-4), so the content-type tree is left out for this store.");
             if (kind is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{storeDir}' has no readable dbStr-5 index table, so Kind is left out for this store.");
+                    $"{Sub}: '{storeDir}' has no readable file-kind table (dbStr-5), so Kind is left out for this store.");
             indexes = tree is null && kind is null ? null : new SpotlightStoreParser.IndexTables(tree, kind);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reading the attribute/category tables under '{storeDir}' failed ({ex.GetType().Name}) — this store directory skipped.");
+                $"{Sub}: could not read the attribute tables under '{storeDir}'. The error was {ex.GetType().Name}; this store folder is skipped.");
             return;
         }
 
@@ -471,16 +471,16 @@ $"{diag.StringsCapped:N0} string(s) over the length limit" + (diag.IdBudgetHit ?
                 generations.Add((generation, records));
         }
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: path-map entries from a generation whose parse stopped part-way are kept, as are the sibling generation and the entries already read. " +
+            $"{Sub}: partly read index data is kept. Path-map entries from a generation whose parse stopped part-way are kept, as are the sibling generation and the entries already read. " +
 "The check that an indexed file is still on disk does not follow symbolic links or network mount points; a directory swapped for a link between two components is not detected.");
         var before = facts.Count;
         facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations, ancestors, untrusted, volumeRooted: !perUser));
         if (facts.Skip(before).Any(f => f.Fields.ContainsKey("where_froms")))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: where_froms is download provenance decoded from the Spotlight metadata store. The OS records it at index time, and the store is a cache whose entries are evicted over time.");
+                $"{Sub}: download sources (where_froms) are decoded from the Spotlight metadata store. The OS records it at index time, and the store is a cache whose entries are evicted over time.");
         if (OsCatalogueSkipped + ThirdPartyToolkitToolsKept > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {OsCatalogueSkipped:N0} record(s) were excluded as system activity: operating-system catalogue entries, namely System Settings panes (com.apple.systempreference.prefpane) and Siri/Spotlight suggested actions written by com.apple.duetexpertd (public.item). " +
+                $"{Sub}: {OsCatalogueSkipped:N0} records were excluded as system activity. They are operating-system catalogue entries, namely System Settings panes (com.apple.systempreference.prefpane) and Siri/Spotlight suggested actions written by com.apple.duetexpertd (public.item). " +
 "The filter is on content type, not bundle id, so contacts, calendar events, notes, reminders and window tabs are kept in full. " +
 $"Per content type: {string.Join("; ", OsCatalogueSkippedByType.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"))}. " +
 "com.apple.help.topic (Apple Help articles) and com.apple.toolkit.tool (the stock Shortcuts action list) are also excluded; com.apple.toolkit.tool only when its action id starts with com.apple. or is.workflow. " +
@@ -488,7 +488,7 @@ $"A third-party app's action of the same type is kept ({ThirdPartyToolkitToolsKe
 
         if (NonHumanOwnedSkipped + discardNotes.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: records were excluded as system activity: the indexed file belongs to root or a daemon account (owner id below 500, or the unset or nobody value). " +
+                $"{Sub}: records of system-owned files were excluded as system activity. The indexed file belongs to root or a daemon account (owner id below 500, or the unset or nobody value). " +
 $"Set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : string.Join("; ", discardNotes))}; a further {NonHumanOwnedSkipped:N0} merged item(s) were excluded at the merge. " +
 "Records owned by a human account (id 500 or above) and records with no owner field are kept. Excluded records still serve as path ancestors for user files beneath them.");
     }
@@ -538,7 +538,7 @@ $"Set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : 
             // Fault isolation (gateway §3): this ONE generation's parse aborted — the sibling
             // generation and every other store directory are unaffected.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: parsing '{path}' stopped on a malformed store ({ex.GetType().Name}). Other sources are unaffected.");
+                $"{Sub}: could not finish reading '{path}'. The store is damaged ({ex.GetType().Name}). Other sources are unaffected.");
             return null;
         }
 
@@ -557,7 +557,7 @@ $"Set aside while parsing, per generation: {(discardNotes.Count == 0 ? "none" : 
             ? " Stopped at: " + string.Join("; ", c.OrderByDescending(k => k.Value).Take(5).Select(k => $"{k.Key} x{k.Value:N0}")) + "."
             : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: parsed '{path}'. {stats.BlocksDecoded:N0}/{stats.BlocksTotal:N0} data blocks decompressed " +
+            $"{Sub}: read the index file '{path}'. {stats.BlocksDecoded:N0}/{stats.BlocksTotal:N0} data blocks decompressed " +
 $"({stats.BlocksFailedDecompress:N0} failed, {stats.BlocksUnrecognizedMagic:N0} non-data blocks skipped). " +
 $"{stats.RecordsWalked:N0} record headers were walked and {stats.AncestorsRecorded:N0} (item, parent, name) triples fed the path map. " +
 $"{stats.RecordsParsed:N0} records were kept with a full property list ({stats.RecordsDiscarded:N0} more were set aside as system-owned), " +
@@ -1004,7 +1004,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: read '{path}' with the standard file API; this may update the file's access time.");
+                $"{Sub}: read the index file '{path}'. It was opened with the standard file API, which may update the file's access time.");
             long take = Math.Min(stream.Length, MaxStoreFileBytes);
             var buffer = new byte[take];
             int total = 0, n;
@@ -1016,7 +1016,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
         {
             // Gateway §8 ceiling #1: unelevated denial is disclosed as DENIED, never as empty.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reading '{path}' was denied (permission denied); this run is unelevated. This is a denial, not an empty result.");
+                $"{Sub}: could not read '{path}'; permission was denied. This run is unelevated. This is a denial, not an empty result.");
             return null;
         }
         catch (FileNotFoundException)
@@ -1027,7 +1027,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
         catch (IOException ex)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: reading '{path}' failed ({ex.GetType().Name}) — skipped, other files unaffected.");
+                $"{Sub}: could not read '{path}'. The error was {ex.GetType().Name}; skipped, other files are unaffected.");
             return null;
         }
     }

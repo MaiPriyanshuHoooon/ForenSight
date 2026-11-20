@@ -82,7 +82,7 @@ internal static class MacInstallLogCollector
         const string path = "/var/log/install.log";
         if (!File.Exists(path))
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubInstallLog}: '{path}' not present — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubInstallLog}: the install log '{path}' is not present; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -106,7 +106,7 @@ internal static class MacInstallLogCollector
 
         var facts = ParseInstallLogLines(moduleId, lines, path, out var totalMatched, out var droppedOldest);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} line(s) read matched an install or remove action; other lines are not reported. " +
+            $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} log lines were install or remove actions. Other lines are not reported. " +
 (droppedOldest > 0
     ? $"The limit is {MaxInstallLogFacts:N0} artefacts, so the oldest {droppedOldest:N0} matching line(s) were dropped and the timeline is truncated at its start."
     : "Every matching line fit under the limit."));
@@ -241,14 +241,14 @@ internal static class MacInstallLogCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubGatekeeper}: '{prefsPath}' unreadable/unparseable ({ex.GetType().Name}) — skipped.");
+                    $"{SubGatekeeper}: could not read '{prefsPath}'. The file is unreadable or damaged ({ex.GetType().Name}); skipped.");
             }
         }
 
         // Best-effort: the real per-app Gatekeeper assessment history. Root-owned/mode-0600 on a
         // live host (verified on this dev host) — elevation-gated, degrades cleanly.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"{SubGatekeeper}: 'authority' table read at privilege {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}. " +
+            $"{SubGatekeeper}: the 'authority' table was read with {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} access. " +
 "A permission denial on SystemPolicy is expected when unelevated; the table is then skipped.");
         var policyPath = Path.Combine(baseDir, "SystemPolicy");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(policyPath, scratchDir, moduleId, SubGatekeeper, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
@@ -261,12 +261,12 @@ internal static class MacInstallLogCollector
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubGatekeeper}: 'authority' query failed ({ex.GetType().Name}: {ex.Message}). The schema may differ on this macOS version. Skipped.");
+                    $"{SubGatekeeper}: could not read the 'authority' table. The query failed ({ex.GetType().Name}: {ex.Message}). The schema may differ on this macOS version. Skipped.");
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
             {
                 // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubGatekeeper}: '{policyPath}' skipped — {why}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubGatekeeper}: skipped the database '{policyPath}' — {why}");
             }
         }
 

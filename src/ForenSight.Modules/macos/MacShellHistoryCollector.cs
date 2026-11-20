@@ -89,7 +89,7 @@ internal static class MacShellHistoryCollector
 
         var lastWritten = TryGetLastWriteUtc(path);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: '{path}' holds no per-command timestamps. zsh writes them only when EXTENDED_HISTORY is set, and it was not set here, so the times cannot be recovered. " +
+            $"{Sub}: '{path}' has no time for each command. zsh writes them only when EXTENDED_HISTORY is set, and it was not set here, so the times cannot be recovered. " +
 $"The commands are in the order they were run ('sequence'), and all {facts.Count} were written on or before the file's last-write time" +
 (lastWritten is null ? "." : $" of {lastWritten:O}.") +
 " Command times can be checked against App Usage sessions, the OS Install Log and browser history.");

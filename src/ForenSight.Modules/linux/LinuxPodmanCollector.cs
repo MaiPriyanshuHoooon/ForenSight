@@ -56,8 +56,8 @@ internal static class LinuxPodmanCollector
         var delegateToLab = context.ModuleIdsInRun.Contains(ContainersLabOwnerModule);
         if (delegateToLab && records.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUpperLayer}: not collected here this run. '{ContainersLabOwnerModule}' is in this scan and reports the same upper-layer content, split into 'Podman Container Changes' (written) and 'Podman Deleted File (Whiteout)' (deleted). " +
-$"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper layer is collected here instead.");
+                $"{SubUpperLayer}: not collected here in this scan. 'Containers (Lab)' is in this scan and reports the same upper-layer content, split into 'Podman Container Changes' (written) and 'Podman Deleted File (Whiteout)' (deleted). " +
+$"Without 'Containers (Lab)' (Live Triage without --lab) the upper layer is collected here instead.");
 
         foreach (var rec in records)
         {
@@ -113,12 +113,12 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: querying ContainerState in '{dbPath}' failed ({ex.GetType().Name}). Running and exit-code state is omitted; identity data is unaffected.");
+                $"{SubContainer}: could not read the container state from '{dbPath}'. The ContainerState query failed ({ex.GetType().Name}). Running and exit-code state is omitted; identity data is unaffected.");
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
             // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubContainer}: '{dbPath}' skipped — {why}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{SubContainer}: skipped the state database '{dbPath}' — {why}");
         }
         return result;
     }
@@ -153,7 +153,7 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: '{path}' unreadable/malformed ({ex.GetType().Name}) — skipped.");
+                $"{SubContainer}: could not read '{path}'. The file is unreadable or damaged ({ex.GetType().Name}); skipped.");
             return new List<PodmanContainerRecord>();
         }
     }
@@ -217,7 +217,7 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubContainer}: OCI spec '{specPath}' unreadable/malformed ({ex.GetType().Name}) — process/mounts fields omitted.");
+                $"{SubContainer}: could not read the container settings file '{specPath}'. The file is unreadable or damaged ({ex.GetType().Name}); process and mount fields are omitted.");
         }
     }
 
@@ -304,7 +304,7 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUpperLayer}: walking '{diffDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubUpperLayer}: could not scan the folder '{diffDir}'. The error was {ex.GetType().Name}; skipped.");
         }
         return facts;
     }
@@ -334,7 +334,7 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubVolume}: listing '{volumesDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubVolume}: could not list the folder '{volumesDir}'. The error was {ex.GetType().Name}; skipped.");
         }
         return facts;
     }
@@ -345,9 +345,9 @@ $"Without '{ContainersLabOwnerModule}' (Live Triage without --lab) the upper lay
         var boltPath = Path.Combine(storageRoot, "libpod", "bolt_state.db");
         if (File.Exists(sqlPath))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Podman state DB: '{sqlPath}' is SQLite (podman 5 or later); queried for {statesFound} container(s)' running, exit-code, started and finished state (ContainerState.JSON). containers.json holds identity only.");
+                $"Podman state DB: read the state of {statesFound} containers from '{sqlPath}'. It is SQLite (podman 5 or later); the running, exit-code, started and finished state comes from ContainerState.JSON. containers.json holds identity only.");
         else if (File.Exists(boltPath))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Podman state DB: '{boltPath}' is BoltDB (podman 4 or earlier), a format that is not parsed. containers.json, images.json and layers.json still supply the container, image and layer data.");
+                $"Podman state DB: '{boltPath}' was not read. It is BoltDB (podman 4 or earlier), a format that is not parsed. containers.json, images.json and layers.json still supply the container, image and layer data.");
     }
 }

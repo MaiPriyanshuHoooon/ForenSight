@@ -97,13 +97,13 @@ internal static class QuickLookThumbnailCollector
         var dirs = FindCacheDirs(mountedRoot, out int deniedPaths);
         if (deniedPaths > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {deniedPaths} path(s) under '/private/var/folders' could not be listed (permission denied). " +
+                $"{Sub}: {deniedPaths} {(deniedPaths == 1 ? "location" : "locations")} under '/private/var/folders' could not be listed; permission was denied. " +
 "Accounts whose cache sits under a denied path are not covered by the counts below.");
         if (dirs.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId, deniedPaths > 0
-    ? $"{Sub}: no readable cache directory found under the mounted snapshot, and {deniedPaths} path(s) were denied. The result is inconclusive."
-    : $"{Sub}: no cache directory found under the mounted snapshot at '/private/var/folders/*/*/C/" + CacheRelativePath + "', and every candidate path was readable.");
+    ? $"{Sub}: no readable cache folder was found in the mounted snapshot, and {deniedPaths} path(s) were denied. The result is inconclusive."
+    : $"{Sub}: no cache folder was found in the mounted snapshot at '/private/var/folders/*/*/C/" + CacheRelativePath + "', and every candidate path was readable.");
             return Array.Empty<Fact>();
         }
 
@@ -114,7 +114,7 @@ internal static class QuickLookThumbnailCollector
             facts.AddRange(await ReadOneCacheAsync(moduleId, context, dir, mountPoint, scratchDir, ct));
         }
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: read {dirs.Count} local-account cache(s) inside the mounted snapshot; {facts.Count} thumbnail record(s) recovered " +
+            $"{Sub}: read {dirs.Count} local-account cache(s) inside the mounted snapshot. {facts.Count} thumbnail record(s) were recovered " +
 "(metadata only unless --lab, which also decodes bitmap bytes for rows whose source file is gone).");
         return facts;
     }
@@ -145,7 +145,7 @@ internal static class QuickLookThumbnailCollector
         // Gateway §13 requires naming every artifact opened, by path. Recorded here because the
         // immutable-open branch of BrowserSqliteAcquisition records nothing of its own.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: opened '{indexPath}' read-only inside a read-only snapshot mount, so its access time cannot change. The thumbnailed source files were not opened.");
+            $"{Sub}: opened the thumbnail index '{indexPath}' read-only. It sits inside a read-only snapshot mount, so its access time cannot change. The thumbnailed source files were not opened.");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(indexPath, scratchDir, moduleId, Sub, context.Footprint, ct, SqliteGuard.BudgetFor(context.LabMode));
         if (conn is null)
             return Array.Empty<Fact>(); // OpenAsync already disclosed why
@@ -157,13 +157,13 @@ internal static class QuickLookThumbnailCollector
         catch (SqliteException ex) when (!ct.IsCancellationRequested && ex.SqliteErrorCode is not (9 or 23))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{indexPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped, other caches unaffected.");
+                $"{Sub}: could not read the thumbnail index '{indexPath}'. The query failed ({ex.GetType().Name}: {ex.Message}); skipped, other caches are unaffected.");
             return Array.Empty<Fact>();
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested && SubArtifactRunner.HostileReason(ex) is { } why)
         {
             // Not under a SubArtifactRunner: disclose this store's stop here so the rest of the tier survives.
-            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: '{indexPath}' skipped — {why}");
+            context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: skipped the thumbnail index '{indexPath}' — {why}");
             return Array.Empty<Fact>();
         }
     }
@@ -308,7 +308,7 @@ $"(columns seen: {string.Join(", ", thumbCols)}). Schema mismatch; cache skipped
             if (++rowsSeen > RowCap)
             {
                 footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{cacheDir}' has more than the {RowCap:N0}-row limit this tier reads. The remaining rows were not examined, so the counts below cover part of this cache.");
+                    $"{Sub}: '{cacheDir}' has more records than the {RowCap:N0}-record limit. The remaining records were not examined, so the counts below cover part of this cache.");
                 break;
             }
             var srcPath = reader["src_path"] is DBNull ? null : reader["src_path"]?.ToString();

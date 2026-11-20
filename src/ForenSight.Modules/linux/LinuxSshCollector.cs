@@ -54,7 +54,7 @@ internal static class LinuxSshCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: sshd session events (Accepted, Failed, session opened and closed) are captured from the shared auth.log or secure text log (see the 'Auth/Sudo Log' artefacts of LinuxAuthCollector). " +
+            $"{Sub}: SSH sign-in events are reported under 'Auth/Sudo Log', not here. The sshd session events (Accepted, Failed, session opened and closed) are captured from the shared auth.log or secure text log. " +
 "A host with no separate sshd text log (systemd-only or journald-only) does not have them recovered here.");
 
         return facts;
@@ -141,7 +141,7 @@ internal static class LinuxSshCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{sshDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{Sub}: could not list the folder '{sshDir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -229,7 +229,7 @@ internal static class LinuxSshCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"{Sub}: could not read '{path}'. The error was {ex.GetType().Name}; skipped.");
             return null;
         }
     }

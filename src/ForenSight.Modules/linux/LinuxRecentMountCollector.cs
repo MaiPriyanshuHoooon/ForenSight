@@ -65,7 +65,7 @@ internal static class LinuxRecentMountCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubRecent}: '{path}' unreadable/malformed ({ex.GetType().Name}) — skipped.");
+                $"{SubRecent}: could not read '{path}'. The file is unreadable or damaged ({ex.GetType().Name}); skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -90,7 +90,7 @@ internal static class LinuxRecentMountCollector
             catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubRecent}: one bookmark entry in '{path}' failed to parse ({ex.GetType().Name}) — skipped, others unaffected.");
+                    $"{SubRecent}: one bookmark entry in '{path}' could not be read and was skipped. The parse error was {ex.GetType().Name}; others are unaffected.");
             }
         }
         return facts;
@@ -166,8 +166,8 @@ internal static class LinuxRecentMountCollector
                 var kept = users.Where(f => IsHumanUser(f.Fields, range.Value, shells)).ToList();
                 if (kept.Count < users.Count)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{SubAccounts}: {users.Count - kept.Count:N0} of {users.Count:N0} /etc/passwd account(s) were not reported as system or service accounts: " +
-$"not uid 0, not within /etc/login.defs UID_MIN..UID_MAX ({range.Value.UidMin}..{range.Value.UidMax}), no home directory under /home, and no shell listed in /etc/shells.");
+                        $"{SubAccounts}: {users.Count - kept.Count:N0} of {users.Count:N0} accounts in /etc/passwd were left out as system or service accounts. " +
+$"An account is kept when it is uid 0, is within /etc/login.defs UID_MIN..UID_MAX ({range.Value.UidMin}..{range.Value.UidMax}), has a home directory under /home, or has a shell listed in /etc/shells.");
                 facts.AddRange(kept);
             }
         }
@@ -183,8 +183,8 @@ $"not uid 0, not within /etc/login.defs UID_MIN..UID_MAX ({range.Value.UidMin}..
                 var kept = groups.Where(f => IsHumanGroup(f.Fields, range.Value)).ToList();
                 if (kept.Count < groups.Count)
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entries were not reported as system or service groups: " +
-$"no members and outside /etc/login.defs GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
+                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} groups in /etc/group were left out as system or service groups. " +
+$"They have no members and are outside /etc/login.defs GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
                 facts.AddRange(kept);
             }
         }
@@ -313,7 +313,7 @@ $"no members and outside /etc/login.defs GID_MIN..GID_MAX ({range.Value.GidMin}.
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{sub}: '{path}' unreadable ({ex.GetType().Name}) — skipped.");
+                $"{sub}: could not read '{path}'. The error was {ex.GetType().Name}; skipped.");
             return null;
         }
     }

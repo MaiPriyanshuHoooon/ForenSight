@@ -42,14 +42,14 @@ internal static class LinuxPodmanLabCollector
         var upperLayerIds = containers.Select(c => c.Layer).ToHashSet(StringComparer.Ordinal);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubLayerContent} / {SubImageBaseline}: the layer walk reports the container's writable upper layer separately from the files its image shipped with. " +
+            $"{SubLayerContent} / {SubImageBaseline}: container changes are reported separately from the files the image shipped with. " +
 $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is what the container changed; '{SubImageBaseline}' is what the image shipped.");
 
         // Logs are collected once, by the Live tier, under the same ruleset — see
         // LinuxDockerCollector.DiscloseLabLogsCoveredByLiveTier for why the second pass was removed.
         if (containers.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{LinuxPodmanCollector.SubLog}: not read again by the Lab tier; collected once by the Live 'Containers' module.");
+                $"{LinuxPodmanCollector.SubLog}: not read a second time in Lab Mode; collected once by the 'Containers' module.");
 
         // L-PODMAN-SCAFFOLD: each container's own OCI spec names its bind-mount destinations
         // (/etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc, plus any
@@ -98,13 +98,13 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
 
         if (scaffoldSuppressed > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer {(scaffoldSuppressed == 1 ? "entry was" : "entries were")} not reported. Each is a bind-mount destination named in the container's own OCI spec " +
+                $"{SubLayerContent}: {scaffoldSuppressed:N0} container {(scaffoldSuppressed == 1 ? "entry was" : "entries were")} left out. Each is a bind-mount destination named in the container's own OCI spec " +
 "(overlay-containers/<id>/userdata/config.json, mounts[].destination: typically /etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc and volume mounts) or a parent directory of one. " +
 "A write to a bind-mounted path goes to the mounted file or device, not this layer. A container with no readable config.json has nothing excluded by this rule.");
 
         if (suppressedImageBaseline > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubImageBaseline}: {suppressedImageBaseline:N0} {(suppressedImageBaseline == 1 ? "entry" : "entries")} across the layers {string.Join(", ", imageBaselineLayerIds)} {(suppressedImageBaseline == 1 ? "was" : "were")} not reported as '{SubImageBaseline}' artefacts. " +
+                $"{SubImageBaseline}: {suppressedImageBaseline:N0} {(suppressedImageBaseline == 1 ? "entry" : "entries")} across the layers {string.Join(", ", imageBaselineLayerIds)} {(suppressedImageBaseline == 1 ? "was" : "were")} left out of '{SubImageBaseline}'. " +
 "The kernel mounts an overlayfs lower (image) layer read-only to the running container, so it holds the vendor's own file tree. " +
 "The same test removes these entries from hashing (see 'File Hash' below).");
 
@@ -119,7 +119,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         // above, now reused here rather than a new one invented. A further 60 (here + volumes) were
         // empty files, whose hash is the fixed empty-file constant and can never match a known-bad set.
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entries and {fileHashSkippedEmpty:N0} empty file(s) (0 bytes) were excluded from hashing at collection and are not in facts.json. " +
+            $"File Hash: {fileHashSkippedLowerLayer:N0} image-layer entries and {fileHashSkippedEmpty:N0} empty files (0 bytes) were not hashed. They are not in facts.json. " +
 "The lower-layer test is the one 'Podman Image Baseline' applies: the entry sits in a read-only image layer. " +
 "A known-bad match inside a base image layer therefore does not surface in this pass; check the base image against its published digest if that is in scope. " +
 "Files in the container's writable upper layer or in a mounted volume are hashed and reported at any size.");
@@ -146,7 +146,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubLayerContent}: '{path}' unreadable/malformed ({ex.GetType().Name}) — layer chain not resolved.");
+                $"{SubLayerContent}: could not read '{path}'. The file is unreadable or damaged ({ex.GetType().Name}); the layer chain is not resolved.");
             return new List<string>();
         }
     }
@@ -168,7 +168,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubLayerContent}: walking '{diffDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubLayerContent}: could not scan the folder '{diffDir}'. The error was {ex.GetType().Name}; skipped.");
             return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0, 0);
         }
 
@@ -353,7 +353,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubVolumeContent}: walking '{volumesDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{SubVolumeContent}: could not scan the folder '{volumesDir}'. The error was {ex.GetType().Name}; skipped.");
         }
         return (facts, candidates, emptySkipped);
     }
@@ -372,7 +372,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
         if (knownBad.Sizes.Count > 0)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Containers Lab: operator-loaded known-bad hashset(s) enabled layer and volume content hashing; {knownBad.Sizes.Count} distinct file size(s) in the size prefilter.");
+                $"Containers (Lab): layer and volume files are hashed against the loaded known-bad sets. The operator-loaded hashset(s) enabled this; {knownBad.Sizes.Count} distinct file size(s) are in the size prefilter.");
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, candidates, knownBad.Sizes, context, ct));
         }
         if (knownBad.HasSizelessSet)
@@ -380,7 +380,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
             var alreadyHashed = hashFacts.Select(f => f.Fields["path"]).ToHashSet(StringComparer.Ordinal);
             var remaining = candidates.Where(c => !alreadyHashed.Contains(c.Path));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Containers Lab: a known-bad hashset without sizes was loaded, so every remaining layer and volume candidate is hashed, up to the per-file size limit.");
+                "Containers (Lab): every remaining layer and volume file is hashed. A known-bad hashset without sizes was loaded, so no size filter applies, up to the per-file size limit.");
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, remaining, sizeIndex: null, context, ct));
         }
         return hashFacts;

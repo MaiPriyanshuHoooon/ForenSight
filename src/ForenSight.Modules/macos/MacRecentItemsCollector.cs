@@ -59,7 +59,7 @@ internal static class MacRecentItemsCollector
             if (!Directory.Exists(sflDir))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{sflDir}' not present on this host — skipped.");
+                    $"{Sub}: the recent-items folder '{sflDir}' is not present on this host; skipped.");
                 return Array.Empty<Fact>();
             }
             // Targeted enumeration of ONE known artifact directory tree (Shared File List entries
@@ -73,7 +73,7 @@ internal static class MacRecentItemsCollector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{sflDir}' failed ({ex.GetType().Name}) — skipped.");
+                $"{Sub}: could not list the folder '{sflDir}'. The error was {ex.GetType().Name}; skipped.");
             return Array.Empty<Fact>();
         }
 
@@ -146,12 +146,12 @@ internal static class MacRecentItemsCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{file}' failed to read/parse ({ex.GetType().Name}) — skipped, other lists unaffected.");
+                    $"{Sub}: could not read '{file}'. Reading failed ({ex.GetType().Name}); skipped, other lists are unaffected.");
             }
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {files.Count} shared-file-list file(s) read across every .sfl2/.sfl3/.sfl4 generation (older generations hold entries the current list has dropped). " +
+            $"{Sub}: read {files.Count} shared-file-list {(files.Count == 1 ? "file" : "files")}. They span every .sfl2/.sfl3/.sfl4 generation (older generations hold entries the current list has dropped). " +
 $"{decoded} gave exact target paths from their embedded Apple bookmark data; {fallback} used filtered string-table recovery. " +
 "Per-entry access times are not recovered.");
 

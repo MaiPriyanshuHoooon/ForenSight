@@ -90,18 +90,18 @@ internal static class LinuxTextLogReader
             // permissions problem — mislabeling it as "likely permission-restricted" sends an
             // examiner chasing the wrong cause.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' exceeded the {maxFileBytes / (1024 * 1024):N0} MB read-size limit ({ex.Message}) and was skipped; a large log is a size issue, not a permissions problem.");
+                $"{sub}: '{path}' is over the {maxFileBytes / (1024 * 1024):N0} MB read-size limit and was skipped. Reported error: {ex.Message}. A large log is a size issue, not a permissions problem.");
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"{sub}: '{path}' unreadable ({ex.GetType().Name}); a permission restriction may apply." + (accessNote is null ? "" : $" {accessNote}") + " Skipped.");
+                $"{sub}: could not read '{path}'. The error was {ex.GetType().Name}; a permission restriction may apply." + (accessNote is null ? "" : $" {accessNote}") + " Skipped.");
             return null;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: read '{path}' with a standard file API; this may update access time on a strictatime mount." + (accessNote is null ? "" : $" {accessNote}"));
+            $"{sub}: read the log file '{path}'. It was opened with a standard file API, which may update its access time on a strictatime mount." + (accessNote is null ? "" : $" {accessNote}"));
 
         // S5: bound each line's length BEFORE it ever reaches a downstream regex — a real log line
         // never legitimately needs this many characters (see MaxLineLengthChars's doc); a crafted
@@ -117,12 +117,12 @@ internal static class LinuxTextLogReader
         }
         if (truncatedLineCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' had {truncatedLineCount:N0} line(s) over the {MaxLineLengthChars:N0}-character per-line limit; each was truncated to that length before parsing.");
+                $"{sub}: {truncatedLineCount:N0} long lines in '{path}' were shortened. Each was over the {MaxLineLengthChars:N0}-character per-line limit and was truncated to that length before parsing.");
 
         if (lines.Count > maxLines)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: '{path}' has {lines.Count:N0} lines, capped at {maxLines:N0}; the newest lines were kept and the oldest truncated first (the caller states whether rotated siblings were also read).");
+                $"{sub}: '{path}' was cut to its newest {maxLines:N0} lines. It has {lines.Count:N0} lines, and the oldest were truncated first (the caller states whether rotated siblings were also read).");
             return lines.TakeLast(maxLines).ToList();
         }
 
@@ -169,7 +169,7 @@ internal static class LinuxTextLogReader
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: read {result.Count} file(s): {(active?.Count ?? 0):N0} line(s) from '{activePath}' and {(rotated?.Count ?? 0):N0} line(s) from its newest rotation '{rotatedPath}'" + (rotated is null ? " (not present)" : "") + ". " +
+            $"{sub}: read {result.Count} log {(result.Count == 1 ? "file" : "files")}. {(active?.Count ?? 0):N0} lines came from '{activePath}' and {(rotated?.Count ?? 0):N0} lines from its newest rotation '{rotatedPath}'" + (rotated is null ? " (not present)" : "") + ". " +
 (olderPlain + olderGz > 0
     ? $"{olderPlain + olderGz} older rotated file(s) were not read ({olderPlain} plain-text, {olderGz} gzipped); events older than the two files read are not in this report."
     : "No older rotated files were present."));

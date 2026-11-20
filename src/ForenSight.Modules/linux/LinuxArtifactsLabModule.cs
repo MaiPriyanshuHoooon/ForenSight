@@ -53,7 +53,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Linux Lab Artifacts: skipped. Lab Mode is off. The journald, syslog and audit.log parse runs only with --lab.");
+                "Linux Artefacts (Lab) was skipped. Lab Mode is off; the journald, syslog and audit.log parse runs only with --lab.");
             return Array.Empty<Fact>();
         }
 

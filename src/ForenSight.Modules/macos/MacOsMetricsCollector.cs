@@ -35,7 +35,7 @@ internal static class MacOsMetricsCollector
         // sub-artifacts, and a host with no Wi-Fi interface would otherwise leave no privilege
         // record at all (that entry only fired inside the Wi-Fi sub-artifact).
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}.");
+            $"The scan started with {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} access.");
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
             () => CollectUsbDevicesAsync(moduleId, context, ct), ct);
@@ -63,7 +63,7 @@ internal static class MacOsMetricsCollector
     /// Same routing rule Windows and Linux follow — one module owns each artifact, no double-count.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts (macOS): active network connections and the external IP lookup are collected by 'Live System Artifacts & IoC Radar', and scheduled tasks and services by 'macOS Artifacts'. They are not repeated here.");
+            "OS Artefacts (macOS): some artefact types are collected by other modules. Active network connections and the external IP lookup are collected by 'Live System', and scheduled tasks and services by 'macOS Artefacts'. They are not repeated here.");
 
     // ---- USB / external-media history: persistent bookmark volumes + live hardware, joined on volume UUID ----
     private const int MaxVolumeHistoryEntries = 2_000;
@@ -176,7 +176,7 @@ internal static class MacOsMetricsCollector
         var storageDeviceFields = volumes.Any(v => v.Product is not null);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"USB Device History: {facts.Count} row(s). {counts.Persistent} persistent external volume(s) from Finder FavoriteVolumes bookmarks (one row per volume UUID, merged across .sfl2/.sfl3/.sfl4 and users), " +
+            $"USB Device History: {facts.Count:N0} {(facts.Count == 1 ? "artefact" : "artefacts")} collected. {counts.Persistent} persistent external volume(s) from Finder FavoriteVolumes bookmarks (one row per volume UUID, merged across .sfl2/.sfl3/.sfl4 and users), " +
 $"{joinedToPersistent} of them attached now (joined on volume UUID via SPStorageDataType), " +
 $"{attachedOnly} attached external volume(s) with no bookmark history, {unmatchedUsb} attached USB device(s) with no mounted volume. " +
 $"Excluded as system activity (counted, by the bookmark's own NSURL volume flags, not by name): {counts.DiskImage} disk-image or installer volume(s) or file(s), {counts.Internal} internal volume(s), " +
@@ -340,7 +340,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
         if (last is not null) row.F["last_connected"] = last;
         if (row.LastSeen is { } s2 && at is { Exact: true })
             note.Append($" Finder DateLastSeen {Iso(s2)} corroborates.");
-        log($"USB Device History: row for {vol.Mount} (volume UUID {vol.Uuid}, {vol.Bsd}): {note}");
+        log($"USB Device History: attach-time note for the drive mounted at {vol.Mount} (volume UUID {vol.Uuid}, {vol.Bsd}): {note}");
     }
 
 
@@ -394,7 +394,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"USB Device History: listing '{sflDir}' failed ({ex.GetType().Name}) — external-media history skipped for this user.");
+                    $"USB Device History: could not list the folder '{sflDir}'. The error was {ex.GetType().Name}; external-media history is skipped for this user.");
                 continue;
             }
 
@@ -407,7 +407,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
                     var items = AppleBookmark.ReadItems(bytes, out var overBudget);
                     if (overBudget)
                         context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"USB Device History: '{file}' is a keyed archive that exceeded the parse work budget (crafted or corrupt); per-item dates were skipped and bookmark blobs were read by the plain scan instead.");
+                            $"USB Device History: '{file}' was only partly read. This keyed archive exceeded the parse work budget (crafted or corrupt); per-item dates were skipped and bookmark blobs were read by the plain scan instead.");
                     if (items.Count == 0)
                         items = AppleBookmark.EnumerateBlobs(bytes).Select(b => new AppleBookmark.Item(b, null)).ToList();
                     foreach (var item in items)
@@ -460,7 +460,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"USB Device History: '{file}' failed to read/parse ({ex.GetType().Name}) — skipped.");
+                        $"USB Device History: could not read '{file}'. Reading failed ({ex.GetType().Name}); skipped.");
                 }
             }
         }
@@ -527,7 +527,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
         catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"USB Device History: ioreg IOUSBHostDevice output could not be parsed ({ex.GetType().Name}) — falling back to SPUSBDataType.");
+                $"USB Device History: the attached USB device list could not be read. The ioreg IOUSBHostDevice output could not be parsed ({ex.GetType().Name}); SPUSBDataType is used instead.");
         }
         return list;
     }
@@ -621,7 +621,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
     private static async Task<IReadOnlyList<Fact>> CollectLoggedOnUsersAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Recently Logged-On Users: `last` opens the utmpx/wtmp login records (read-only).");
+            "Recently Logged-On Users: the login records were read with the `last` command (read-only). It opens the utmpx/wtmp login records.");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/bin/last", Array.Empty<string>(),
             moduleId, "Recently Logged-On Users", context.Footprint, ct, DefaultTimeout);
@@ -666,7 +666,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Recently Logged-On Users: read {sessions.Count} login record(s) from `last`" +
+            $"Recently Logged-On Users: read {sessions.Count} login {(sessions.Count == 1 ? "record" : "records")} with `last`" +
 (unparsed > 0 ? $" ({unparsed} line(s) in an unrecognised format kept as raw text)" : "") +
 (truncated ? $"; output was limited to {MaxLoginRecords} record(s) and older records were not read" : "; the full retained history was read") +
 $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are summarised by a grouped row; none were removed. " +
@@ -851,7 +851,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
     private static async Task<IReadOnlyList<Fact>> CollectInstalledApplicationsAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Installed Applications: `system_profiler SPApplicationsDataType` reads each bundle's Info.plist and checks its code signature in /Applications; this may update file access times and add Unified Log entries.");
+            "Installed Applications: the app list was read with `system_profiler SPApplicationsDataType`. It reads each bundle's Info.plist and checks its code signature in /Applications; this may update file access times and add Unified Log entries.");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/sbin/system_profiler", new[] { "SPApplicationsDataType", "-json" },
             moduleId, "Installed Applications", context.Footprint, ct, InstalledAppsTimeout);
@@ -883,7 +883,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
             }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {facts.Count} record(s) reported, {dropped} excluded as system activity. " +
+            $"Installed Applications: {facts.Count} {(facts.Count == 1 ? "application" : "applications")} reported, {dropped} excluded as system activity. " +
 "Excluded: bundles under /System, /Library, /usr and /private (helpers, embedded agents, Xcode tools) and bundles with no version string (uninstaller stubs and cloud placeholders). " +
 "Only bundles under /Applications, a user's ~/Applications or a download folder are reported.");
 
@@ -980,7 +980,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
 
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Networks: privilege at time of attempt {(elevated ? "elevated (root)" : "unprivileged")}. " +
+            $"Saved Wi-Fi Networks: read with {(elevated ? "elevated (root)" : "unprivileged")} access. " +
 $"{preferred.Count} network(s) from `networksetup -listpreferredwirelessnetworks`, " +
 $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total " +
 "(the two sources are matched ignoring case and surrounding spaces; the store's exact spelling is shown where it has one).");
@@ -1082,20 +1082,20 @@ $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} d
             var history = MacWifiKnownNetworks.Read();
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 history.Count > 0
-    ? $"Saved Wi-Fi Networks: read connection history for {history.Count} network(s) from {path} (read-only). " +
+    ? $"Saved Wi-Fi Networks: read the connection history of {history.Count} {(history.Count == 1 ? "network" : "networks")} from {path} (read-only). " +
       "It records the last connection, whether the system or the user joined, the security type and the networks seen alongside. " +
       $"Keys present in this store: {string.Join(", ", MacWifiKnownNetworks.LastSeenKeys)}. " +
       "'first_seen_utc' is the earlier of the record's creation time and the earliest join the store keeps; it is not a first connection. " +
       "The store holds only the latest system join and user join ('auto_joined_utc', 'user_joined_utc'), so there is no connection count: 'channel_observations' counts channel sightings. " +
       "Current macOS does not keep the access point's BSSID here, so 'bssid' is empty unless an older entry carries one. " +
       "'networks seen alongside' lists the other networks in range at the same place."
-    : $"Saved Wi-Fi Networks: {path} exists but yielded no entries; connection-history columns are empty.");
+    : $"Saved Wi-Fi Networks: {path} has no entries. It exists but yielded none; connection-history columns are empty.");
             return history;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi Networks: could not read {path} ({ex.GetType().Name}). The store is readable only by root, so connection-history columns " +
+                $"Saved Wi-Fi Networks: could not read the connection history. {path} failed with {ex.GetType().Name}. The store is readable only by root, so connection-history columns " +
 "(first and last connected, auto-join, security type, nearby networks) are empty for this scan.");
             return new Dictionary<string, MacWifiKnownNetworks.WifiHistory>();
         }
@@ -1125,7 +1125,7 @@ $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} d
         if (!context.WifiPasswordsOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi passwords: not attempted: --wifi-passwords was not supplied. The read decrypts the System keychain, so it is opt-in. " +
+                "Saved Wi-Fi passwords: not read. The --wifi-passwords option was not supplied; the read decrypts the System keychain, so it is opt-in. " +
 "The 'password' column is empty; all other network columns are collected.");
             return passwords;
         }
@@ -1133,7 +1133,7 @@ $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} d
         if (!elevated)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi passwords: requested with --wifi-passwords but not attempted. " +
+                "Saved Wi-Fi passwords: not read. They were requested with --wifi-passwords but not attempted. " +
 $"Reading {SystemKeyPath} (the System keychain's master key) needs root and this scan is unprivileged. The 'password' column is empty.");
             return passwords;
         }
@@ -1152,7 +1152,7 @@ $"Reading {SystemKeyPath} (the System keychain's master key) needs root and this
             var missing = systemKey is null ? SystemKeyPath : SystemKeychainPath;
             var present = File.Exists(missing);
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi passwords: {missing} " +
+                $"Saved Wi-Fi passwords: not recovered. {missing} " +
 (present
     ? "exists but is unreadable even as root. On Apple Silicon with FileVault the keychain master key is sealed in the Secure Enclave, so Wi-Fi keys cannot be recovered offline there. (Intel Macs without FileVault read SystemKey and recover the keys.)"
     : "is missing from a fixed OS location.") +
@@ -1180,7 +1180,7 @@ $"Reading {SystemKeyPath} (the System keychain's master key) needs root and this
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi passwords: decrypted the System keychain in-process from two read-only reads ({SystemKeychainPath} and {SystemKeyPath}), with no authorisation dialogs. " +
+            $"Saved Wi-Fi passwords: the System keychain was decrypted to read them. The decryption ran in-process from two read-only reads ({SystemKeychainPath} and {SystemKeyPath}), with no authorisation dialogs. " +
 $"Found {wifiItems} AirPort network-password item(s) across {ssids.Count} saved network(s); recovered {decrypted} cleartext key(s). " +
 "Only AirPort items were decrypted. Keys show in cleartext on screen and are masked in the CSV and JSON exports. " +
 "Behaviour on Apple Silicon with FileVault enabled is unverified.");
@@ -1296,7 +1296,7 @@ $"Found {wifiItems} AirPort network-password item(s) across {ssids.Count} saved 
         catch (UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "OS Install Info: install-date marker unreadable (permission denied).");
+                "OS Install Info: could not read the install-date marker. Permission was denied.");
         }
 
         var facts = new List<Fact>

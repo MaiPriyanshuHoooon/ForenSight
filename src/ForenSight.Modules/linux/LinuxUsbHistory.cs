@@ -364,7 +364,7 @@ internal static class LinuxUsbHistory
                 if (limited.Hit) skipped.Add(name + " (byte budget, read partially)");
                 text += fileLines;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{sub}: read '{f}' with the standard file API ({(name.EndsWith(".gz", StringComparison.Ordinal) ? "gzip-decompressed in memory" : "plain text")}); " +
+                    $"{sub}: read the log file '{f}'. It was opened with the standard file API ({(name.EndsWith(".gz", StringComparison.Ordinal) ? "gzip-decompressed in memory" : "plain text")}); " +
 $"{fileLines:N0} USB or storage kernel or udisks line(s) kept from the time range before the journal begins. This may update access time on a strictatime mount.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -374,7 +374,7 @@ $"{fileLines:N0} USB or storage kernel or udisks line(s) kept from the time rang
         }
         if (skipped.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: text logs not read in full: {string.Join(", ", skipped)}. xz, bz2 and zst rotations have no decoder here; others hit the {TextByteBudget / (1024 * 1024):N0} MB budget or were unreadable.");
+                $"{sub}: some text logs were not read in full: {string.Join(", ", skipped)}. xz, bz2 and zst rotations have no decoder here; others hit the {TextByteBudget / (1024 * 1024):N0} MB budget or were unreadable.");
         // Text logs have no boot id: each kernel "Linux version" banner starts a new boot, in time order across files.
         var boot = 0;
         var ordered = lines.Select((l, i) => (l, i)).Where(x => x.l.Boot == "text").OrderBy(x => x.l.Time).ToList();
