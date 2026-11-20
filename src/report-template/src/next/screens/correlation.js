@@ -130,12 +130,12 @@ function build(host, app, facts, routeId) {
   const cx = { showFinding: (id) => { const f = byId.get(id); if (!f) return; let r = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); if (!r) { if (!visible(f)) clearFilters(); state.open.add(f.group); renderMain(); r = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`); } if (r) { if (openId !== f.id) expand(f, r); landOn(r.closest(".fitem")); } } };
   // one finding open at a time, in place under its row
   let openId = null, openPanel = null;
-  function collapse() { if (!openPanel) return; tipHide(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
+  function collapse() { if (!openPanel) return; tipHide(); openPanel.strip?.stop(); openPanel.node.remove(); openPanel.row?.setAttribute("aria-expanded", "false"); openPanel = null; openId = null; }
   function expand(f, rowEl) {
     collapse(); openId = f.id; state.sel = f.id;
     const body = panelBody(f, true), node = el("div", { class: "fpanel" }, body.node);
     rowEl.closest(".fitem").appendChild(node); rowEl.setAttribute("aria-expanded", "true");
-    openPanel = { node, row: rowEl }; requestAnimationFrame(() => body.strip?.draw());
+    openPanel = { node, row: rowEl, strip: body.strip }; requestAnimationFrame(() => body.strip?.draw());
   }
   const toggle = (f, rowEl) => (openId === f.id ? collapse() : expand(f, rowEl));
   document.addEventListener("keydown", escClose); host._offEsc = () => document.removeEventListener("keydown", escClose);
@@ -170,7 +170,7 @@ function build(host, app, facts, routeId) {
 
   // ---- groups and rows ----
   function renderMain() {
-    const reopen = openId; openPanel = null; openId = null; clear(mainHost);
+    const reopen = openId; openPanel?.strip?.stop(); openPanel = null; openId = null; clear(mainHost);
     if (noFindings) { mainHost.appendChild(verdictCard()); return; }
     const shown = findings.filter(visible);
     if (!shown.length) { mainHost.appendChild(el("div", { class: "card empty" }, ["No correlated findings match these filters. ", el("button", { class: "link", onClick: clearFilters }, "Clear Filters")])); return; }
