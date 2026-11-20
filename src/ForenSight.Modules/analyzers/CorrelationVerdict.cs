@@ -79,7 +79,7 @@ internal static class CorrelationVerdict
         new("wallet-present", Money, 'P', 2, "Crypto Wallet Found", "wallet-used"),
         new("fin-number", Money, 'X', 3, "Card or Bank Numbers in User Files"),
         new("hash-match", Content, 'H', 10, "File Matches a Loaded Hash List"),
-        new("flagged-act", Content, 'A', 6, "Flagged File Downloaded, Opened or Shared"),
+        new("flagged-act", Content, 'A', 6, "Matched File Downloaded, Opened or Shared"),
         new("keyword", Content, 'X', 4, "Keyword Found in Documents or Searches"),
         new("enc-archive", Content, 'P', 2, "Password-Protected Archive"),
         new("yara@concealment", Hide, 'H', 8, "File Matches a YARA Rule"),
