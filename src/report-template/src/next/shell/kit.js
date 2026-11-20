@@ -73,7 +73,7 @@ function open({ label, title, sub, body, foot, onClose }) {
   const opener = document.activeElement, scrim = el("div", { class: "scrim" });
   const s = el("aside", { class: "sheet pre anim", role: "dialog", "aria-modal": "true", "aria-label": label ?? title, tabindex: "-1" }, [
     el("div", { class: "sheet-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "t-title3 sheet-title" }, ct(title)), sub ? el("div", { class: "t-subhead c-3 sheet-sub" }, ct(sub)) : null]),
-      el("button", { class: "btn round", "data-close": "", "aria-label": "Close details", onClick: () => close() }, icon("x"))]),
+      el("button", { class: "btn round", "data-close": "", "aria-label": "Close Details", onClick: () => close() }, icon("x"))]),
     el("div", { class: "sheet-body" }, body),
     foot ? el("div", { class: "sheet-foot" }, foot) : null,
   ]);
@@ -103,7 +103,7 @@ export function sevPill(tier, kind, text) {
 /** Zoom/reset/expand cluster used by every chart card. h: { zin, zout, reset, expand } callbacks. */
 export function vizTools(h) {
   const b = (n, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, icon(n));
-  const zin = b("zoomIn", "Zoom in", h.zin), zout = b("zoomOut", "Zoom out", h.zout), reset = b("reset", "Reset view", h.reset), exp = b("expand", "Expand", h.expand);
+  const zin = b("zoomIn", "Zoom In", h.zin), zout = b("zoomOut", "Zoom Out", h.zout), reset = b("reset", "Reset View", h.reset), exp = b("expand", "Expand", h.expand);
   return { node: el("div", { class: "viz-tools", role: "toolbar", "aria-label": "Chart view" }, [zin, zout, reset, exp]), zin, zout, reset, exp };
 }
 
@@ -111,7 +111,7 @@ export function vizTools(h) {
 export function sectionNav(sections) {
   const main = el("div", { class: "layout2-main" }, sections.map((s) => { s.el.id = s.id; s.el.style.scrollMarginTop = "calc(var(--toolbar-h) + 24px)"; return s.el; }));
   const links = sections.map((s, i) => el("a", { href: `#${s.id}`, "aria-current": String(i === 0), onClick: (e) => { e.preventDefault(); s.el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); links.forEach((a) => a.setAttribute("aria-current", String(a === e.currentTarget))); } }, s.label));
-  const toc = el("nav", { class: "toc no-print", "aria-label": "On this page" }, [el("h2", {}, "On this page"), ...links]);
+  const toc = el("nav", { class: "toc no-print", "aria-label": "On This Page" }, [el("h2", {}, "On This Page"), ...links]);
   const layout = el("div", { class: "layout2" }, [main, toc]);
   if (typeof IntersectionObserver === "function") {
     const io = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) links.forEach((a) => a.setAttribute("aria-current", String(a.getAttribute("href") === `#${en.target.id}`))); }), { rootMargin: "-20% 0px -70% 0px" });
@@ -140,7 +140,7 @@ export function activityCalendar(dayCounts, opts = {}) {
   const counts = dayCounts instanceof Map ? dayCounts : new Map(Array.isArray(dayCounts) ? dayCounts : Object.entries(dayCounts ?? {}));
   const days = [...counts.keys()].sort(), first = days[0], last = days[days.length - 1];
   const root = el("div", { class: "acal" });
-  if (!days.length) { root.appendChild(el("p", { class: "empty-state" }, "No dated activity.")); root.select = () => {}; return root; }
+  if (!days.length) { root.appendChild(el("p", { class: "empty-state" }, "No dated activity recorded.")); root.select = () => {}; return root; }
   const vals = [...counts.values()].filter((n) => n > 0).sort((a, b) => a - b), act = days.filter((d) => counts.get(d) > 0);
   const q = (p) => vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] ?? 1, cuts = [q(.25), q(.5), q(.75), q(.92)];
   const level = (n) => (n <= 0 ? 0 : cuts.findIndex((c) => n <= c) + 1 || 5), ALPHA = [0, 22, 40, 60, 80, 100];
@@ -158,27 +158,27 @@ export function activityCalendar(dayCounts, opts = {}) {
   let gapDay = null, gapN = 0;
   act.forEach((d, i) => { if (i) { const g = (Date.parse(d) - Date.parse(act[i - 1])) / DAYMS - 1; if (g >= 7 && g > gapN) { gapN = g; gapDay = d; } } });
   const busiest = act.reduce((b, d) => (counts.get(d) > (counts.get(b) ?? 0) ? d : b), act[0]);
-  const flags = (d) => [spike.has(d) ? "Far above the usual for this machine" : null, night.has(d) ? "Mostly between 00:00 and 05:59" : null, d === gapDay ? `First activity after ${gapN} quiet days` : null, d === first ? "First record on this machine" : null].filter(Boolean);
+  const flags = (d) => [spike.has(d) ? "Far above the usual level for this machine" : null, night.has(d) ? "Mostly between 00:00 and 05:59" : null, d === gapDay ? `First activity after ${gapN} quiet days` : null, d === first ? "First activity on this machine" : null].filter(Boolean);
   const mondayOf = (t) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAYMS;
   let end = Date.parse(`${opts.end ?? last}T00:00:00Z`), sel = opts.selected ?? null;
   const head = el("div", { class: "acal-head no-print" }), grid = el("div", { class: "acal-grid", role: "grid", "aria-label": opts.label ?? "Activity by day" }), months = el("div", { class: "acal-months", "aria-hidden": "true" }), strip = el("div", { class: "acal-strip" });
   const legend = el("div", { class: "acal-legend" }, [opts.ring ? el("span", { class: "acal-key" }, [el("i", { class: "ringkey" }), "Ring: day with a finding"]) : null, el("span", { class: "grow" }), el("span", {}, "Less"), ...[1, 2, 3, 4, 5].map((l) => el("i", { style: `--a:${ALPHA[l]}%` })), el("span", {}, "More")]);
-  const cyc = new Map(), chipFor = (mark, label, list) => list.length ? el("button", { type: "button", class: "chip acal-note", title: "Jump to the next one", onClick: () => { const k = cyc.get(label) ?? 0; cyc.set(label, k + 1); root.select(list[k % list.length]); } }, [mark ? el("i", { class: `mk ${mark}`, "aria-hidden": "true" }) : null, label]) : null;
+  const cyc = new Map(), chipFor = (mark, label, list) => list.length ? el("button", { type: "button", class: "chip acal-note", title: "Jump to the next day", onClick: () => { const k = cyc.get(label) ?? 0; cyc.set(label, k + 1); root.select(list[k % list.length]); } }, [mark ? el("i", { class: `mk ${mark}`, "aria-hidden": "true" }) : null, label]) : null;
   const notes = el("div", { class: "acal-notes no-print" }, [
     chipFor("", `Busiest day, ${shortDay(busiest)}`, [busiest]),
     chipFor("spike", `${fmtN(spike.size)} unusually busy day${spike.size === 1 ? "" : "s"}`, [...spike]),
     chipFor("night", `${fmtN(night.size)} late-night day${night.size === 1 ? "" : "s"}`, [...night]),
     gapDay ? chipFor("", `Back after ${fmtN(gapN)} quiet days, ${shortDay(gapDay)}`, [gapDay]) : null,
-    days.length > 1 ? chipFor("", `First record, ${shortDay(first)}`, [first]) : null].filter(Boolean));
+    days.length > 1 ? chipFor("", `First activity, ${shortDay(first)}`, [first]) : null].filter(Boolean));
   const hourGrid = () => {
     if (!patTot) return null;
     const mx = Math.max(...pat.flat(), 1), cells = [], ord = [1, 2, 3, 4, 5, 6, 0];
     let bw = 0, bh = 0, bv = -1; pat.forEach((r, w) => r.forEach((v, h) => { if (v > bv) { bv = v; bw = w; bh = h; } }));
     ord.forEach((w) => { cells.push(el("span", { class: "hg-wd" }, WD3[w])); pat[w].forEach((v, h) => cells.push(el("span", { class: "hg-c", "data-w": w, "data-h": h, style: `--a:${v ? Math.max(10, Math.round(v / mx * 100)) : 0}%` }))); });
     cells.push(el("span", {}), ...Array.from({ length: 24 }, (_, h) => el("span", { class: "hg-h" }, h % 6 === 0 ? String(h).padStart(2, "0") : "")));
-    const g = el("div", { class: "hg-grid", role: "img", "aria-label": "Acts by weekday and hour" }, cells);
-    tip.bind(g, ".hg-c", (c) => ({ title: `${WD3[+c.dataset.w]} ${String(c.dataset.h).padStart(2, "0")}:00`, rows: [["Recorded acts", fmtN(pat[+c.dataset.w][+c.dataset.h])]] }));
-    return el("div", { class: "acal-hours" }, [el("div", { class: "acal-qh" }, [el("b", {}, "When this person is at the machine"), el("span", { class: "c-3" }, `Most active ${WD3[bw]} ${String(bh).padStart(2, "0")}:00. ${Math.round(nightTot / patTot * 100)}% of acts fall between 00:00 and 05:59.`)]), g]);
+    const g = el("div", { class: "hg-grid", role: "img", "aria-label": "Activity by weekday and hour" }, cells);
+    tip.bind(g, ".hg-c", (c) => ({ title: `${WD3[+c.dataset.w]} ${String(c.dataset.h).padStart(2, "0")}:00`, rows: [["Recorded Actions", fmtN(pat[+c.dataset.w][+c.dataset.h])]] }));
+    return el("div", { class: "acal-hours" }, [el("div", { class: "acal-qh" }, [el("b", {}, "Activity by Hour"), el("span", { class: "c-3" }, `Most active ${WD3[bw]} ${String(bh).padStart(2, "0")}:00. ${Math.round(nightTot / patTot * 100)}% of recorded actions fall between 00:00 and 05:59.`)]), g]);
   };
   root.append(head, notes, el("div", { class: "acal-body" }, [el("div", { class: "acal-wd", "aria-hidden": "true" }, ["Mon", "", "Wed", "", "Fri", "", ""].map((d) => el("span", {}, d))), el("div", { class: "acal-main" }, [months, grid])]), legend, hourGrid() ?? "", strip);
   const drawStrip = () => {
@@ -190,8 +190,8 @@ export function activityCalendar(dayCounts, opts = {}) {
   function draw() {
     const start = mondayOf(end) - 52 * 7 * DAYMS, from = start, to = end;
     head.replaceChildren(el("span", { class: "t-subhead c-2" }, `${isoOf(from)} to ${isoOf(to)}`), el("span", { class: "grow" }),
-      el("button", { type: "button", class: "btn", disabled: isoOf(from) <= first ? "" : null, onClick: () => { end -= 364 * DAYMS; opts.onPage?.(isoOf(end)); draw(); } }, "Earlier year"),
-      el("button", { type: "button", class: "btn", disabled: isoOf(to) >= last ? "" : null, onClick: () => { end = Math.min(Date.parse(`${last}T00:00:00Z`), end + 364 * DAYMS); opts.onPage?.(isoOf(end)); draw(); } }, "Later year"));
+      el("button", { type: "button", class: "btn", disabled: isoOf(from) <= first ? "" : null, onClick: () => { end -= 364 * DAYMS; opts.onPage?.(isoOf(end)); draw(); } }, "Earlier Year"),
+      el("button", { type: "button", class: "btn", disabled: isoOf(to) >= last ? "" : null, onClick: () => { end = Math.min(Date.parse(`${last}T00:00:00Z`), end + 364 * DAYMS); opts.onPage?.(isoOf(end)); draw(); } }, "Later Year"));
     const cells = [], lab = [];
     for (let i = 0; i < 53 * 7; i++) {
       const t = start + i * DAYMS, day = isoOf(t), n = counts.get(day) ?? 0, inWin = t <= end, col = Math.floor(i / 7);
@@ -206,7 +206,7 @@ export function activityCalendar(dayCounts, opts = {}) {
   }
   const pick = (day, e) => { sel = day; grid.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); grid.querySelector(`[data-day="${day}"]`)?.classList.add("sel"); drawStrip(); opts.onDay?.(day, counts.get(day) ?? 0, e); };
   grid.addEventListener("click", (e) => { const c = e.target.closest("[data-day]"); if (c && c.tagName === "BUTTON") pick(c.dataset.day, e); });
-  tip.bind(grid, "[data-day]", (c) => { const day = c.dataset.day, n = counts.get(day) ?? 0; return { title: longDay(day), rows: [...(opts.tip?.(day, n) ?? [["Activity", n ? `${fmtN(n)} acts` : "no records"]]), ...flags(day).map((t) => [t, ""])] }; });
+  tip.bind(grid, "[data-day]", (c) => { const day = c.dataset.day, n = counts.get(day) ?? 0; return { title: longDay(day), rows: [...(opts.tip?.(day, n) ?? [["Activity", n ? `${fmtN(n)} actions` : "None recorded"]]), ...flags(day).map((t) => [t, ""])] }; });
   root.select = (day) => { if (day) { const t = Date.parse(`${day}T00:00:00Z`); if (t > end || t < mondayOf(end) - 52 * 7 * DAYMS) { end = Math.min(Date.parse(`${last}T00:00:00Z`), t + 26 * 7 * DAYMS); draw(); } } pick(day, null); };
   draw();
   return root;

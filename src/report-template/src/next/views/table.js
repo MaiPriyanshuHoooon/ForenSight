@@ -101,7 +101,7 @@ export function mountTable(host, app, opts) {
 
   // ---- controls ----
   const status = el("span", { class: "vw-status", "aria-live": "polite" }, "");
-  const clearBtn = btn("Clear filters", null, () => { sort = null; query = ""; searchIn.value = ""; for (const c of colState.values()) Object.assign(c.state, newColumnState()); refilter(); }, "ghost");
+  const clearBtn = btn("Clear Filters", null, () => { sort = null; query = ""; searchIn.value = ""; for (const c of colState.values()) Object.assign(c.state, newColumnState()); refilter(); }, "ghost");
   clearBtn.hidden = true;
 
   // The top bar owns the time-zone switch; tables only re-render when it changes.
@@ -113,9 +113,9 @@ export function mountTable(host, app, opts) {
   const searchBox = el("label", { class: "vw-search no-print" }, [icon("search", 14), searchIn]);
   let debounce = 0;
   searchIn.addEventListener("input", () => { clearTimeout(debounce); const go = () => { query = searchIn.value.trim().toLowerCase(); refilter(); }; if (facts.length > 1500) debounce = setTimeout(go, 160); else go(); });
-  const noiseCb = el("input", { type: "checkbox", "aria-label": "Show system-noise facts" });
+  const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artefacts excluded as system activity" });
   noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; refilter(); });
-  const noiseToggle = noiseCount ? el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseCount)} system-noise fact(s) hidden by default`]) : null;
+  const noiseToggle = noiseCount ? el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseCount)} excluded as system activity`]) : null;
   // one string per row: every field in raw, UTC and zone spelling (like main); long fields are checked lazily
   const rowText = (e) => (e.st ??= [subArtifact, ...allKeys.flatMap((c) => { const v = e.fact.Fields?.[c] ?? ""; return typeof v === "string" && v.length > SEARCH_LONG ? [] : instantSearchSpellings(v); })].join(" ").toLowerCase());
   const rowMatches = (e, q) => rowText(e).includes(q) || allKeys.some((c) => { const v = e.fact.Fields?.[c]; return typeof v === "string" && v.length > SEARCH_LONG && v.toLowerCase().includes(q); });
@@ -128,7 +128,7 @@ export function mountTable(host, app, opts) {
   };
   const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows().map((f) => ({ ...f, Fields: Object.fromEntries(Object.entries(f.Fields ?? {}).map(([k, v]) => [k, mask(k, v)])) })), null, 2), "application/json");
 
-  const dl = btn("Download", "download", () => menu(dl, [[`CSV, ${fmtN(matched.length)} rows`, doCsv], [`JSON, ${fmtN(matched.length)} rows`, doJson]]));
+  const dl = btn("Download", "download", () => menu(dl, [[`CSV (${fmtN(matched.length)} rows)`, doCsv], [`JSON (${fmtN(matched.length)} rows)`, doJson]]));
   dl.setAttribute("aria-haspopup", "menu");
   const me = { label: subArtifact, rows: () => matched.length, csv: doCsv, json: doJson };
   if (!document.documentElement.dataset.printMode) viewExport.cur = me; // print-root copies must not hijack the toolbar export
@@ -142,7 +142,7 @@ export function mountTable(host, app, opts) {
   const pgBtn = (label, aria, fn) => { const b = el("button", { type: "button", class: "vw-btn", "aria-label": aria }, label); b.addEventListener("click", fn); return b; };
   const pgFirst = pgBtn("« First", "First page", () => setPage(0)), pgPrev = pgBtn("‹ Prev", "Previous page", () => setPage(page - 1)), pgNext = pgBtn("Next ›", "Next page", () => setPage(page + 1)), pgLast = pgBtn("Last »", "Last page", () => setPage(Infinity));
   const foot = el("div", { class: "vw-foot no-print", role: "navigation", "aria-label": "Pages" }, [pgFirst, pgPrev, pgLabel, pgNext, pgLast]);
-  status.title = dated ? "Newest first unless sorted" : "Collector order unless sorted";
+  status.title = dated ? "Newest first unless sorted" : "Collection order unless sorted";
   const root = el("div", { class: "vw-table" }, [scroll, foot]);
 
   let popover = null;
@@ -179,7 +179,7 @@ export function mountTable(host, app, opts) {
       if (state.from != null) a.value = ymd(state.from); if (state.to != null) z.value = ymd(state.to);
       a.addEventListener("input", () => { state.from = a.value ? new Date(`${a.value}T00:00:00`).getTime() : null; apply(); }); // whole days on the browser clock, like main
       z.addEventListener("input", () => { state.to = z.value ? new Date(`${z.value}T23:59:59.999`).getTime() : null; apply(); });
-      parts.push(el("h5", {}, "From (your clock)"), a, el("h5", {}, "To"), z);
+      parts.push(el("h5", {}, "From"), a, el("h5", {}, "To"), z);
     } else {
       const has = el("input", { type: "text", placeholder: "Contains" }), not = el("input", { type: "text", placeholder: "Does not contain" });
       has.value = state.has; not.value = state.not;
@@ -187,7 +187,7 @@ export function mountTable(host, app, opts) {
       not.addEventListener("input", () => { state.not = not.value.trim().toLowerCase(); apply(); });
       parts.push(has, not);
     }
-    parts.push(el("div", { class: "row2" }, [btn("Reset column", null, () => { Object.assign(state, newColumnState()); if (sort?.col === c) sort = null; closePop(); refilter(); }, "ghost")]));
+    parts.push(el("div", { class: "row2" }, [btn("Reset Column", null, () => { Object.assign(state, newColumnState()); if (sort?.col === c) sort = null; closePop(); refilter(); }, "ghost")]));
     popover = el("div", { class: "vw-pop", role: "dialog", "aria-label": `Filter ${labels[ci]}` }, parts);
     popover._anchor = anchor;
     document.body.appendChild(popover);
@@ -208,7 +208,7 @@ export function mountTable(host, app, opts) {
       const fOn = cs && isActive(cs.kind, cs.state);
       const fb = cs ? el("button", { type: "button", class: fOn ? "on" : "", "aria-label": `Filter ${labels[i]}`, "aria-pressed": String(!!fOn) }, [icon("filter", 13)]) : null;
       fb?.addEventListener("click", () => openFilter(i, fb));
-      const rz = el("span", { class: "rz", "aria-hidden": "true", title: "Drag to resize, double-click to fit" });
+      const rz = el("span", { class: "rz", "aria-hidden": "true", title: "Drag to resize. Double-click to fit." });
       const k = i + sevOffset, setW = (w) => { widths[k] = Math.max(70, Math.min(900, Math.round(w))); applyWidths(); savedWidths.set(wKey, widths.slice()); };
       rz.addEventListener("pointerdown", (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -302,10 +302,10 @@ export function mountTable(host, app, opts) {
     const f = facts[0];
     const nice = (l) => l.replace(/^Macos\b/, "macOS").replace(/^Ios\b/, "iOS");
     const kv = el("div", { class: "vw-flow" }, columns.filter((c) => !blank(f.Fields?.[c])).map((c) => { const t = cellText(c, f.Fields[c]); return el("section", { class: `vw-card${t.length > 600 ? " wide" : ""}`, style: "--min:280px" }, [el("h3", {}, nice(labels[columns.indexOf(c)])), el("p", { class: `ss-prose${MONO_RE.test(String(f.Fields[c])) ? " mono" : ""}` }, t.length > 1500 ? t.slice(0, 1500) : t)]); }));
-    host.append(kv, btn("Open full record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
+    host.append(kv, btn("Open Full Record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
   } else host.append(root);
-  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every row, so not shown as columns: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Each stays in the record drawer.`));
-  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Empty on nearly every row, so not shown as columns: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Each stays in the record drawer and in exports.`));
+  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Identical on every row: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Shown in Artefact Details.`));
+  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Shown in Artefact Details and exports.`));
   refilter();
   const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
   const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; syncPager(); renderRows(true); };

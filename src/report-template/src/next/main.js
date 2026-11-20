@@ -25,14 +25,14 @@ async function boot() {
   link.rel = "icon"; link.type = "image/png"; link.href = logoUrl; document.head.appendChild(link);
   const root = document.getElementById("app");
   const shell = await readInjectedData();
-  if (!shell) return card(root, false, "Template preview: no data injected", "The forensight-data script tag still holds its placeholder, so there is no scan to render.");
+  if (!shell) return card(root, false, "No scan data in this file", "The report template has no scan data. Generate a report from a completed scan.");
   try {
     const app = await createApp(shell);
     const host = mountShell(root, app);
     startRouter(host, app);
     requestAnimationFrame(() => setTimeout(() => app.pictures().catch(() => {}), 0)); // fills the Gallery sidebar entry after first paint
   } catch (error) {
-    card(root, true, "This report could not be rendered", "The scan data is present in this file but the report failed to build from it, so nothing below can be read as a finding, not even an absence of one. The complete record is in facts.json beside this report.", String(error?.message ?? error));
+    card(root, true, "Unable to load this report", "The report data is damaged. The full record is in facts.json.", String(error?.message ?? error));
   }
 }
 boot();

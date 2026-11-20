@@ -10,8 +10,9 @@ import { MERGED_HIT_SUBS } from "../screens/gallery-model.js";
 import { archetypeFor } from "./registry.js";
 import { withToc } from "./toc.js";
 import { HIT_SUBS, hitsOf, imageFactsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
+import { displayName, reasonText } from "../shell/names.js";
 
-const plural = (n) => `${fmtN(n)} ${n === 1 ? "record" : "records"}`;
+const plural = (n) => `${fmtN(n)} ${n === 1 ? "artefact" : "artefacts"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
@@ -19,10 +20,10 @@ function brief(sub) {
   const b = Object.hasOwn(briefs, sub) ? briefs[sub] : null;
   if (!b) return null;
   return el("div", {}, [el("p", { class: "vw-sub", style: "margin:-8px 0 16px" }, b.summary), el("details", { class: "vw-brief" }, [
-    el("summary", {}, [icon("chevR", 14), "About this artifact"]),
+    el("summary", {}, [icon("chevR", 14), "About This Artefact Type"]),
     el("div", { class: "vw-brief-body" }, [
-      el("div", {}, [el("h4", {}, "What you will see"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
-      el("div", {}, [el("h4", {}, "Why it matters"), el("p", {}, b.matters)]),
+      el("div", {}, [el("h4", {}, "Data Recorded"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
+      el("div", {}, [el("h4", {}, "Investigative Relevance"), el("p", {}, b.matters)]),
     ]),
   ])]);
 }
@@ -38,19 +39,19 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   let dead = false;
 
   const head = el("div", { class: "vw-head" }, [
-    el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", {}, subArtifact)]),
+    el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", { title: subArtifact }, displayName(subArtifact))]),
     el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? plural(stat.count) : "")]),
   ]);
   const tools = el("div", { class: "vw-tools-line" });
   tools.style.display = "contents";
-  page.append(head, el("p", { class: "vw-status" }, "Loading records…"));
+  page.append(head, el("p", { class: "vw-status" }, "Loading artefacts…"));
 
   (async () => {
     let facts;
     try { facts = await app.subFacts(moduleId, subArtifact); }
     catch (err) {
       if (dead) return;
-      page.replaceChildren(head, note("bad", "warn", el("b", {}, "This artifact's data could not be read. "), `The report data for ${mod?.DisplayName ?? moduleId} failed to decode (${err?.message ?? err}). An empty page here would be misleading, so nothing is shown. The records are intact in facts.json beside this file.`));
+      page.replaceChildren(head, note("bad", "warn", el("b", {}, "Unable to load this artefact type. "), `The report data for ${mod?.DisplayName ?? moduleId} is damaged (${err?.message ?? err}). The full record is in facts.json.`));
       return;
     }
     if (dead) return;
@@ -59,19 +60,17 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     right.append(tools);
     const count = right.querySelector(".vw-count");
     const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
-    count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} hits` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
+    count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     const b = brief(subArtifact);
     if (b) page.appendChild(b);
-    if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "This module did not run. "), mod.IncompleteReason ?? "Nothing here was collected, so an empty page does not mean the machine is clean."));
-    else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "This module ran incomplete. "), mod.IncompleteReason));
+    if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artefact type."));
+    else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
-    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The remaining ${fmtN(tr.Total - tr.Carried)} are in facts.json beside this file, complete and unmodified. This exhibit carries a fixed number of facts per sub-artifact so it stays openable. The cap is ABSOLUTE: no table exceeds it, findings included. Facts scored Medium or above, and every Critical finding, get FIRST CLAIM on this table's budget, most severe first, newest first within a tier, so unflagged facts are only shown once every finding already is, and a table whose findings alone exceed the cap is trimmed from its least severe, oldest end.`));
+    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json. Findings are listed first, most severe first.`));
 
     if (facts.length === 0) {
-      page.appendChild(el("div", { class: "vw-empty" }, [mod?.NotRun ? null : el("h3", {}, "Ran, and collected nothing"), // the warn note above already says "did not run"
-        el("p", {}, mod?.NotRun ? "The module was not part of this scan." : "The module ran and found no records for this artifact. That is a real result, not an error."),
-        briefs[subArtifact]?.matters ? el("p", { style: "margin-top:8px" }, briefs[subArtifact].matters) : null]));
+      if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artefacts recorded for this artefact type.")])); // the Not run note above already covers it
       return;
     }
 
@@ -79,8 +78,8 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
     const noiseN = facts.filter((f) => f.Fields?.noise_class).length;
     let showNoise = false;
-    const noiseCb = el("input", { type: "checkbox", "aria-label": "Show system-noise facts" });
-    const noiseToggle = el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseN)} system-noise fact(s) hidden by default`]);
+    const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artefacts excluded as system activity" });
+    const noiseToggle = el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseN)} excluded as system activity`]);
     noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; show("view"); });
     // archetype views get the default (noise-hidden) set; the table applies the same rule itself, with search overriding it
     const ctxOf = () => ({ facts: showNoise || !noiseN ? facts : facts.filter((f) => !f.Fields?.noise_class), subArtifact, moduleId, mod, stat });
@@ -89,11 +88,11 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       current?.destroy?.(); stage.replaceChildren(); current = null;
       if (which === "gallery") {
         tools.replaceChildren();
-        try { current = mountHitsGallery(stage, app, galleryFacts); } catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "The gallery could not be drawn. "), String(e?.message ?? e))); }
+        try { current = mountHitsGallery(stage, app, galleryFacts); } catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "Unable to draw the gallery. "), String(e?.message ?? e))); }
       } else if (which === "view" && arche) {
         tools.replaceChildren(...(noiseN ? [noiseToggle] : []));
         try { current = arche.mod.mount(stage, app, ctxOf()); }
-        catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "This view could not be drawn. "), String(e?.message ?? e))); current = null; }
+        catch (e) { stage.appendChild(note("bad", "warn", el("b", {}, "Unable to draw this view. "), String(e?.message ?? e))); current = null; }
       } else current = mountTables(stage, app, subArtifact, facts, tools);
     };
     const isHitSub = HIT_SUBS.has(subArtifact), imgFacts = imageFactsOf(facts);
@@ -101,7 +100,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     galleryFacts = isHitSub ? facts : imgFacts;
     if (arche || gallery) {
       const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
-      const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Hits gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show as");
+      const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Matches Gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show As");
       right.appendChild(s.node);
       await show(start);
     } else await show("table");

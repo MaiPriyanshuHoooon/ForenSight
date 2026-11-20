@@ -98,7 +98,7 @@ function hexViewer(f) {
   ]));
   if (f.hex_preview) {
     rows.push(el("p", { class: "px-3 pb-2 text-[11px] text-text-muted" },
-      "First bytes only. The body is NOT rendered as text and NOT carried in this report — the SHA-256 above identifies it in full."));
+      "First bytes only. The body is not shown as text or carried in this report. The SHA-256 above identifies it."));
   }
 
   return panel("Binary / Encrypted Blob — Hex View", badges, el("div", {}, rows));
@@ -257,10 +257,10 @@ function plaintextViewer(f, text) {
   const clean = text.replace(CONTROL_CHARS, "");
   const notes = [];
   if (isOcr) {
-    notes.push("Machine transcription. Characters may be misread; treat the text as an investigative lead, not a verbatim quotation.");
+    notes.push("Machine transcription. Characters may be misread; verify against the original image.");
   }
   if (f.truncated === "True") {
-    notes.push("This body was capped at extraction. The remainder of the file was not read into the report.");
+    notes.push("The text was capped at extraction. The rest of the file is not included.");
   }
 
   return panel(isOcr ? "OCR Transcription" : "Document Text", badges, el("div", {}, [

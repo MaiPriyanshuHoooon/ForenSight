@@ -29,25 +29,25 @@ function encryption(facts, modules) {
     const F = f.Fields ?? {}, where = val(F.volume) ?? val(F.path) ?? "this machine";
     covered.add(where);
     const text = f.SubArtifact === "Running Encryptor Process" ? `An encryption program is running (${val(F.process_name) ?? "unnamed"}). Data may be encrypting now; acquire RAM before powering off.`
-      : f.SubArtifact === "On-Disk FDE Signature" ? `A full-disk-encryption signature was read from the disk header of ${where}. Seize the disk and expect it to be unreadable without the key.`
+      : f.SubArtifact === "On-Disk FDE Signature" ? `A Full-Disk Encryption (FDE) signature was found in the disk header of ${where}. Contents are unreadable without the key.`
       : `Full-disk encryption is active on ${where}${val(F.os_provider) ? ` (${F.os_provider})` : ""}. If it is unlocked, acquire RAM now.`;
-    lines.push({ text, tier: "critical", tag: "Full-disk encryption", href: subHref(f) });
+    lines.push({ text, tier: "critical", tag: "Full-Disk Encryption", href: subHref(f) });
   }
   const sub = (name) => facts.filter((f) => f.ModuleId === ENC && f.SubArtifact.startsWith(name));
   const containers = [...sub("Encrypted Container"), ...sub("Potential Encrypted Container")];
   if (containers.length) {
     const sure = containers.filter((f) => f.Severity === "High").length;
-    lines.push({ text: `${plural(containers.length, "encrypted container")} found${sure ? `, ${fmtN(sure)} confirmed by the container tool's own history` : ""}; the rest are guesses from file contents. Contents stay unreadable without the key.`, tier: worst(containers.map(severityTier)), tag: "Container", href: subHref(containers[0]) });
+    lines.push({ text: `${plural(containers.length, "encrypted container")} found${sure ? `, ${fmtN(sure)} confirmed by the container tool's history` : ""}; the rest were identified from file contents only. Contents are unreadable without the key.`, tier: worst(containers.map(severityTier)), tag: "Container", href: subHref(containers[0]) });
   }
   const files = [...sub("EFS Encrypted File"), ...sub("Encrypted Archive")];
-  if (files.length) lines.push({ text: `${plural(files.length, "encrypted file or archive", "encrypted files and archives")} found.`, tier: worst(files.map(severityTier)), tag: "Encrypted file", href: subHref(files[0]) });
+  if (files.length) lines.push({ text: `${plural(files.length, "encrypted file or archive", "encrypted files and archives")} found.`, tier: worst(files.map(severityTier)), tag: "Encrypted File", href: subHref(files[0]) });
   // OS volume state (BitLocker / FileVault / LUKS) that no Critical line above already reports
   const seen = new Set();
   for (const f of withSub(facts, "crossplatform.encryption", "FDE Volume State")) {
     const F = f.Fields ?? {}, where = val(F.volume) ?? "a volume", key = `${F.os_provider}|${where}`;
     if (seen.has(key) || (F.fde_active === "true" && covered.has(where))) continue;
     seen.add(key);
-    lines.push({ text: `${val(F.os_provider) ?? "Disk encryption"} is ${F.fde_active === "true" ? "on" : "off"} for ${where}.`, tier: null, tag: "Disk encryption state", href: subHref(f) });
+    lines.push({ text: `${val(F.os_provider) ?? "Disk encryption"} is ${F.fde_active === "true" ? "on" : "off"} for ${where}.`, tier: null, tag: "Disk Encryption State", href: subHref(f) });
   }
   return section("encryption", "Encryption", lines, ok ? "none" : "unassessed");
 }
@@ -69,13 +69,13 @@ function liveThreats(facts, modules) {
     const text = name.startsWith("Known-Bad") ? `${plural(group.length, "known-bad program")} running on this machine, for example ${val(F.path) ?? "an unnamed image"}.`
       : name === "C2 Endpoint Match" ? `${plural(group.length, "live connection")} to a known-bad endpoint, for example ${val(F.remote_address) ?? "an unnamed address"}${val(F.owner_command) ? ` from ${F.owner_command}` : ""}.`
       : `${plural(group.length, "live indicator")} (${name}).`;
-    lines.push({ text, tier: "critical", tag: "Live indicator", href: subHref(group[0]) });
+    lines.push({ text, tier: "critical", tag: "Live Indicator", href: subHref(group[0]) });
   }
   for (const [sub, one, many] of [["YARA Hit", "YARA rule match", "YARA rule matches"], ["Hash Match", "file matching the known-bad hash list", "files matching the known-bad hash list"], ["Hash Match (Conflict)", "hash match that conflicts with the known-good list", "hash matches that conflict with the known-good list"]]) {
     const group = facts.filter((f) => f.SubArtifact === sub && f.Severity !== "CriticalIoc");
-    if (group.length) lines.push({ text: `${plural(group.length, one, many)} found.`, tier: worst(group.map(severityTier)), tag: "Scanner match", href: subHref(group[0]) });
+    if (group.length) lines.push({ text: `${plural(group.length, one, many)} found.`, tier: worst(group.map(severityTier)), tag: "Indicator Match", href: subHref(group[0]) });
   }
-  return section("threats", "Live threats", lines, ok ? "none" : "unassessed");
+  return section("threats", "Live Indicators", lines, ok ? "none" : "unassessed");
 }
 
 /** Counts per triage group, then the top findings by severity; the posture finding is counted but shown in its own section. */
@@ -87,21 +87,21 @@ function correlated(findings, hasEngine) {
   }
   lines.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier]);
   const top = real.filter((f) => f.rule !== POSTURE).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || a.id.localeCompare(b.id)).slice(0, TOP_FINDINGS);
-  for (const f of top) lines.push({ text: f.title, tier: f.tier, tag: "Top finding", finding: f.id });
-  return section("correlated", "Correlated findings", lines, hasEngine ? "none" : "unassessed");
+  for (const f of top) lines.push({ text: f.title, tier: f.tier, tag: "Top Finding", finding: f.id });
+  return section("correlated", "Correlated Findings", lines, hasEngine ? "none" : "unassessed");
 }
 
 function posture(findings, coverage, names) {
   const f = findings.find((x) => x.rule === POSTURE);
   if (!f) {
     const rule = parseRules(coverage).find((r) => r.rule_id === POSTURE);
-    return section("posture", "Concealment posture", [], rule && !NOT_EVALUABLE.test(rule.status) ? "none" : "unassessed");
+    return section("posture", "Concealment Posture", [], rule && !NOT_EVALUABLE.test(rule.status) ? "none" : "unassessed");
   }
   const F = f.fact.Fields ?? {};
-  const lines = [{ text: `Concealment indicators across the machine add up to a score of ${val(F.posture_score) ?? "unknown"}. ${f.title}`, tier: f.tier, tag: "Posture", finding: f.id }];
+  const lines = [{ text: `Concealment indicators add up to a score of ${val(F.posture_score) ?? "unknown"}. ${f.title}`, tier: f.tier, tag: "Posture", finding: f.id }];
   f.steps.forEach((s) => lines.push({ text: `${s.step}${s.item ? `: ${s.item}` : ""}`, tier: f.tier, tag: "Signal", finding: f.id, sub: true }));
   const missed = (val(F.not_examined) ?? "").split(",").map((s) => s.trim()).filter(Boolean).map(names);
-  return section("posture", "Concealment posture", lines, "none", missed.length ? `Not examined for this score: ${missed.join(", ")}.` : null);
+  return section("posture", "Concealment Posture", lines, "none", missed.length ? `Not examined for this score: ${missed.join(", ")}.` : null);
 }
 
 function offHost(facts, hasEngine) {
@@ -110,21 +110,21 @@ function offHost(facts, hasEngine) {
     const F = f.Fields ?? {}, kind = KIND_NAME[F.item_kind] ?? val(F.item_kind) ?? "item";
     return { text: `A ${kind} named ${val(F.item) ?? "unnamed"}${val(F.location) ? ` at ${F.location}` : ""} is not on this disk${val(F.reason) ? `: ${F.reason.replace(/[.\s]+$/, "")}` : ""}.`, tier: null, tag: "Not scored", term: val(F.item) ?? val(F.source_path) ?? "Off-host Evidence", sourcePath: val(F.source_path) };
   });
-  return section("offhost", "Evidence not on this disk", lines, hasEngine ? "none" : "unassessed", "Seize or request before leaving.");
+  return section("offhost", "Evidence Not on This Disk", lines, hasEngine ? "none" : "unassessed", "Seize or request before leaving.");
 }
 
 function notExamined(modules, truncations, posture) {
   const lines = [];
   for (const m of modules.filter((x) => !x.IsAnalyzer && (x.NotRun || x.IncompleteReason))) {
-    lines.push({ text: `${m.DisplayName ?? m.Id} ${m.NotRun ? "did not run" : "did not finish"}: ${String(m.IncompleteReason ?? "").replace(/^Not run: /, "")}`, tier: null, tag: m.NotRun ? "Did not run" : "Failed", href: `#module-${slug(m.Id)}` });
+    lines.push({ text: `${m.DisplayName ?? m.Id}: ${m.NotRun ? "Not run" : "Completed with errors"}. ${String(m.IncompleteReason ?? "").replace(/^Not run: /, "").replace(/^./, (c) => c.toUpperCase())}`, tier: null, tag: m.NotRun ? "Not Run" : "Completed With Errors", href: `#module-${slug(m.Id)}` });
   }
   const cut = truncations.filter((t) => t.Total > t.Carried);
   if (cut.length) {
     const rows = cut.reduce((n, t) => n + t.Total - t.Carried, 0);
-    lines.push({ text: `${plural(cut.length, "table")} trimmed by the report's volume budget, ${plural(rows, "row")} left out of this file (all are in facts.json): ${cut.slice(0, 4).map((t) => `${t.SubArtifact} ${fmtN(t.Carried)} of ${fmtN(t.Total)}`).join("; ")}${cut.length > 4 ? `; and ${cut.length - 4} more` : ""}.`, tier: null, tag: "Trimmed", href: "#scan-integrity" });
+    lines.push({ text: `${plural(cut.length, "table")} partly shown, ${plural(rows, "row")} held in facts.json only: ${cut.slice(0, 4).map((t) => `${t.SubArtifact} ${fmtN(t.Carried)} of ${fmtN(t.Total)}`).join("; ")}${cut.length > 4 ? ` and ${cut.length - 4} more` : ""}.`, tier: null, tag: "Partly Shown", href: "#scan-integrity" });
   }
   if (posture.note) lines.push({ text: posture.note, tier: null, tag: "Posture", href: "#correlation" });
-  return section("notexamined", "Not examined", lines, "none");
+  return section("notexamined", "Not Examined", lines, "none");
 }
 
 /** The six sections in order, from the payload's facts, resolved modules and truncations. */

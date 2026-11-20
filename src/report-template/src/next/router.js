@@ -1,10 +1,10 @@
 // Hash router: '#/dashboard', '#/m/<moduleId>/<sub>', '#/search/<term>'... Screens come from screens/*.js (dynamic registry), sub-artifact pages from views/page.js.
 import { el, clear, onDisplayTimezoneChange } from "../modules/dom.js";
 import { icon } from "./shell/icons.js";
+import { SCREEN_NAMES as NAMES } from "./shell/names.js";
 
 const screens = import.meta.glob("./screens/*.js");
 const pageMods = import.meta.glob("./views/page.js");
-const NAMES = { constellation: "Constellation", dashboard: "Dashboard", correlation: "Correlation", gallery: "Gallery", story: "Story", machine: "Machine summary", activity: "Activity", network: "Network", critical: "Critical hits", malware: "Malware detection", integrity: "Scan integrity", search: "Filter search", device: "Device summary", calls: "Calls", "call-network": "Call network", money: "Money in and out" };
 
 const parse = () => {
   let raw = "";
@@ -36,12 +36,12 @@ export function startRouter(host, app) {
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
         const mod = pageMods["./views/page.js"] && (await pageMods["./views/page.js"]());
-        if (!mod?.mountSubArtifact) return notice("Sub-artifact pages are not built yet", `${s[2]} (${s[1]}) will open here once views/page.js exists.`);
+        if (!mod?.mountSubArtifact) return notice("Artefact page not available", `${s[2]} (${s[1]}) cannot be opened in this report.`);
         return mod.mountSubArtifact(host.page, app, s[1], s[2]);
       }
       const key = head === "m" ? "module" : head;
       const loader = screens[`./screens/${key}.js`];
-      if (!loader) return notice(`${NAMES[key] ?? key} is not built yet`, "This screen is still being built; its data is in the report and in facts.json.");
+      if (!loader) return notice(`${NAMES[key] ?? key} not available`, "This screen is not part of this report. The data is in facts.json.");
       return (await loader()).mount(host.page, app, { args: s.slice(1) });
     };
     try {
@@ -51,8 +51,8 @@ export function startRouter(host, app) {
     } catch (e) {
       if (my !== seq) return;
       clear(host.page);
-      // a corrupt island must say so on screen: an empty view reads exactly like a module that collected nothing
-      host.page.appendChild(notice("This page could not be built", "Its data failed to decode or render, so nothing here can be read as a finding, not even an absence of one. The complete record is in facts.json beside this report.", String(e?.message ?? e)));
+      // a damaged data block must say so on screen: an empty view reads like a module that collected nothing
+      host.page.appendChild(notice("Unable to load this page", "The report data is damaged. The full record is in facts.json.", String(e?.message ?? e)));
     }
     if (keepY != null) { window.scrollTo(0, keepY); return; }
     requestAnimationFrame(() => window.scrollTo(0, 0));   // after the page's first layout, not a forced one

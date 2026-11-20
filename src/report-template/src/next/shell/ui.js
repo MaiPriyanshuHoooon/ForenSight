@@ -31,7 +31,7 @@ export const seg = (opts, get, set) => {
 };
 
 /** Sortable, filterable, paged table. cols: [{label, get(row) -> sortable value, cell?(row) -> node|string, num?}] */
-export function miniTable(cols, rows, { page = 25, onRow, searchText, empty: emptyText = "Nothing to show." } = {}) {
+export function miniTable(cols, rows, { page = 25, onRow, searchText, empty: emptyText = "No rows recorded." } = {}) {
   let sort = null, dir = 1, q = "", p = 0;
   const host = el("div", {}), info = el("span", { class: "t-footnote c-3" }), body = el("tbody"), pager = el("div", { class: "flex gap2", style: "justify-content:flex-end;margin-top:10px" });
   const search = searchText ? el("input", { type: "search", placeholder: "Filter this table", "aria-label": "Filter this table", class: "theme-pick", style: "width:220px", onInput: (e) => { q = e.target.value.toLowerCase(); p = 0; draw(); } }) : null;

@@ -24,9 +24,10 @@ export function findingsOf(facts) {
 /** counts for buildVerdict's no-verdict hero, from real findings only. */
 export function heroCounts(app, facts) {
   const { hits, corr, by } = findingsOf(facts), chk = indicatorCheck(app.footprint, facts);
+  const crit = facts.filter((f) => severityTier(f) === "critical").length; // includes encryption and live-indicator items
   const device = app.meta.EvidenceSource?.Kind === "iPhone" ? "iPhone" : "Android phone";
-  return { critical: by.critical, findings: corr.length, noVerdict: { device, critical: by.critical, findings: corr.length, line: "ForenSight does not score a phone seizure. These are the analyzers' own counts of keyword and pattern hits.", check: chk ? { clean: "Spyware indicator check: no match. This is not a statement that the phone is uncompromised.", hit: `Spyware indicator check: ${fmtN(chk.hits.length)} known-indicator match(es).`, "not-run": "Spyware indicator check: not run." }[chk.state] : null,
-    meters: ["critical", "high", "medium", "low"].map((t) => ({ name: `${t[0].toUpperCase()}${t.slice(1)} hits`, n: by[t], of: hits.length, tier: t, go: "#/critical" })) } };
+  return { critical: crit, findings: corr.length, noVerdict: { device, critical: crit, findings: corr.length, line: "No Triage Assessment is computed for phones. Counts are the analysers' keyword and pattern matches.", check: chk ? { clean: "Spyware indicator check: no match. This does not rule out spyware.", hit: `Spyware indicator check: ${fmtN(chk.hits.length)} indicator ${chk.hits.length === 1 ? "match" : "matches"}.`, "not-run": "Spyware indicator check: not run." }[chk.state] : null,
+    meters: ["critical", "high", "medium", "low"].map((t) => ({ name: `${t[0].toUpperCase()}${t.slice(1)} matches`, n: by[t], of: hits.length, tier: t, go: "#/critical" })) } };
 }
 
 /** The numbered tiles of "What needs a look first": High and Medium findings grouped by what they found, worst and largest first. */
@@ -37,9 +38,9 @@ export function lookFirst(app, facts) {
     const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f };
     o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } const sa = f.Fields?.sourceSubArtifact ?? f.SubArtifact; o.src.set(sa, (o.src.get(sa) ?? 0) + 1); g.set(k, o);
   }
-  const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => app.openRecord(o.f, { title: o.f.SubArtifact }), t: o.t }));
+  const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t[0].toUpperCase()}${o.t.slice(1)} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => app.openRecord(o.f, { title: o.f.SubArtifact }), t: o.t }));
   const m = corr.filter((f) => RANK[severityTier(f)] >= 1);
-  if (m.length) { const kinds = new Set(m.map((f) => String(f.Fields?.title ?? "").replace(/:.*/, ""))); tiles.push({ title: [...kinds][0] || "Correlated findings", why: `${fmtN(m.length)} correlated finding${m.length === 1 ? "" : "s"} to review`, go: () => app.go("#/correlation"), t: "medium" }); }
+  if (m.length) { const kinds = new Set(m.map((f) => String(f.Fields?.title ?? "").replace(/:.*/, ""))); tiles.push({ title: [...kinds][0] || "Correlated Findings", why: `${fmtN(m.length)} correlated finding${m.length === 1 ? "" : "s"} to review`, go: () => app.go("#/correlation"), t: "medium" }); }
   tiles.sort((a, b) => RANK[b.t] - RANK[a.t]);
   const rows = tiles.slice(0, 8);
   return { counts: { high: hits.filter((f) => severityTier(f) === "high").length, medium: hits.filter((f) => severityTier(f) === "medium").length }, list: rows.length ? el("ol", { class: "order", style: "margin:0;padding:0" }, rows.map((a, i) => el("li", {}, el("button", { type: "button", class: "otile", onClick: a.go }, [el("span", { class: "n" }, String(i + 1)), el("b", {}, a.title), el("span", { class: "d" }, a.why)])))) : null };
@@ -55,15 +56,15 @@ export function trio(app, facts, ds) {
   if (TX.length) {
     const by = new Map(); o.forEach((x) => { const r = by.get(x.b) ?? { b: x.b, n: 0, a: 0 }; r.n++; r.a += x.a; by.set(x.b, r); });
     const top = [...by.values()].sort((a, b) => b.a - a.a).slice(0, 4), mx = Math.max(1, ...top.map((r) => r.a)), ipo = i.filter((x) => /IPO/i.test(x.b));
-    out.push(card("Money in and out", `Bank and UPI texts, ${fmtN(TX.length)} transactions.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(inr(sum(o)), "out"), stat(inr(sum(i)), "in"), stat(o.length, "debits"), stat(i.length, "credits")]),
-      group("Where money out went, by sender", top.map((r) => mrow(r.b, `${inr(r.a)} out`, r.n, () => app.go("#/money"), r.a / mx))),
-      foot(`Loosely read from message text: credits can include refunds${ipo.length ? `, and ${fmtN(ipo.length)} of the ${fmtN(i.length)} are IPO notices (${inr(sum(ipo))})` : ""}.`)]), goBtn("#/money", "Open Money", app)));
+    out.push(card("Financial Activity", `${fmtN(TX.length)} transactions from bank and UPI texts.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(inr(sum(o)), "out"), stat(inr(sum(i)), "in"), stat(o.length, "debits"), stat(i.length, "credits")]),
+      group("Money Out by Sender", top.map((r) => mrow(r.b, `${inr(r.a)} out`, r.n, () => app.go("#/money"), r.a / mx))),
+      foot(`Read from message text. Credits can include refunds${ipo.length ? `, and ${fmtN(ipo.length)} of the ${fmtN(i.length)} are IPO notices (${inr(sum(ipo))})` : ""}.`)]), goBtn("#/money", "Open Financial Activity", app)));
   }
   if (!ds.empty && ds.CALLS.length) {
     const per = new Map(); for (const e of ds.CALLS) { const r = per.get(e.p) ?? { p: e.p, n: 0, m: 0, t: 0 }; r.n++; r.t += e.u; if (e.d === 2) r.m++; per.set(e.p, r); }
     const top = [...per.values()].sort((a, b) => b.n - a.n).slice(0, 4), mx = top[0].n, miss = ds.CALLS.filter((e) => e.d === 2).length, uns = [...per.values()].filter((r) => !ds.PP[r.p].saved);
-    out.push(card("Calls", `${fmtN(ds.CALLS.length)} calls over ${fmtN(per.size)} people.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(ds.CALLS.length - miss, "answered or made"), stat(miss, "missed"), stat(hm(ds.CALLS.reduce((s, e) => s + e.u, 0)), "talk time"), stat(uns.length, "not in contacts")]),
-      group("Most frequent", top.map((r) => mrow(ds.PP[r.p].l, `${fmtN(r.m)} missed · ${hm(r.t)} talk`, r.n, () => openPerson(app, ds, r.p), r.n / mx)))]), goBtn("#/calls", "Open Calls", app)));
+    out.push(card("Call Logs", `${fmtN(ds.CALLS.length)} calls over ${fmtN(per.size)} people.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(ds.CALLS.length - miss, "answered or made"), stat(miss, "missed"), stat(hm(ds.CALLS.reduce((s, e) => s + e.u, 0)), "talk time"), stat(uns.length, "not in contacts")]),
+      group("Most Frequent", top.map((r) => mrow(ds.PP[r.p].l, `${fmtN(r.m)} missed · ${hm(r.t)} talk`, r.n, () => openPerson(app, ds, r.p), r.n / mx)))]), goBtn("#/calls", "Open Call Logs", app)));
   }
   // the report may carry only the newest rows of a big table; the true total is in the truncation list
   const real = (name, n) => app.truncations?.find((t) => t.SubArtifact === name)?.Total ?? n;
@@ -74,7 +75,7 @@ export function trio(app, facts, ds) {
     const top = [...ch].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] ?? 1, groups = facts.filter((f) => f.SubArtifact === "WhatsApp Group Summary").length, kept = src.length, all = real(lead, kept);
     const stats = wa.length ? [stat(real("WhatsApp Messages", wa.length), "WhatsApp"), stat(ch.size, "chats"), stat(groups, "groups"), stat(real("Messages", sms.length), "SMS")] : [stat(real("Messages", sms.length), "SMS"), stat(ch.size, "senders and chats")];
     out.push(card("Messages", `${fmtN(real("WhatsApp Messages", wa.length) + real("Messages", sms.length))} messages across ${wa.length ? "WhatsApp and SMS" : "SMS"}.`, el("div", {}, [el("div", { class: "acal-notes" }, stats),
-      group(wa.length ? "Busiest WhatsApp chats" : "Busiest SMS senders and chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, lead)), n / mx))), all > kept ? foot(`Chats are ranked from the ${fmtN(kept)} newest of ${fmtN(all)} ${wa.length ? "WhatsApp messages" : "SMS"} this report carries; the rest are in facts.json.`) : null].filter(Boolean)), goBtn(sub(facts, lead), wa.length ? "Open WhatsApp messages" : "Open Messages", app)));
+      group(wa.length ? "Busiest WhatsApp chats" : "Busiest SMS senders and chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, lead)), n / mx))), all > kept ? foot(`Ranked from the ${fmtN(kept)} newest of ${fmtN(all)} ${wa.length ? "WhatsApp messages" : "SMS"} in this report. The rest are in facts.json.`) : null].filter(Boolean)), goBtn(sub(facts, lead), wa.length ? "Open WhatsApp Messages" : "Open Messages", app)));
   }
   return out;
 }
@@ -86,20 +87,20 @@ export function trio2(app, facts) {
   if (use.length) {
     const by = new Map(); for (const f of use) { const k = f.Fields?.application || f.Fields?.package; if (!k) continue; const r = by.get(k) ?? { k, n: 0, s: 0 }; r.n++; r.s += Number(f.Fields.duration_seconds) || 0; by.set(k, r); }
     const top = [...by.values()].sort((a, b) => b.s - a.s).slice(0, 4), mx = Math.max(1, top[0]?.s ?? 1), t = use.map((f) => ms(f.Fields?.start_utc)).filter((x) => x <= scanEnd && x > 0), span = t.length ? `${day(Math.min(...t))} to ${day(Math.max(...t))}` : "";
-    out.push(card("App usage", `${fmtN(real("App Usage", use.length))} sessions over ${fmtN(by.size)} apps${span ? `, ${span}` : ""}.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(hm(use.reduce((x, f) => x + (Number(f.Fields?.duration_seconds) || 0), 0)), "in front"), stat(by.size, "apps")]),
-      group("Most time in front", top.map((r) => mrow(r.k, `${hm(r.s)} in front`, r.n, () => app.go(sub(facts, "App Usage")), r.s / mx)))]), goBtn(sub(facts, "App Usage"), "Open App usage", app)));
+    out.push(card("App Usage", `${fmtN(real("App Usage", use.length))} sessions over ${fmtN(by.size)} apps${span ? `, ${span}` : ""}.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(hm(use.reduce((x, f) => x + (Number(f.Fields?.duration_seconds) || 0), 0)), "in foreground"), stat(by.size, "apps")]),
+      group("Most Time in Foreground", top.map((r) => mrow(r.k, `${hm(r.s)} in foreground`, r.n, () => app.go(sub(facts, "App Usage")), r.s / mx)))]), goBtn(sub(facts, "App Usage"), "Open App Usage", app)));
   }
   if (media.length) {
     const by = new Map(); for (const f of media) { const k = f.Fields?.album || "No album"; by.set(k, (by.get(k) ?? 0) + 1); }
     const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0][1], vid = media.filter((f) => /^video/i.test(f.Fields?.mime_type ?? "")).length, shot = media.filter((f) => /screenshot/i.test(f.Fields?.album ?? "")).length;
     out.push(card("Media", `${fmtN(real("Media", media.length))} pictures and videos listed.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(media.length - vid, "pictures"), stat(vid, "videos"), stat(shot, "screenshots")]),
-      group("Biggest albums", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Media")), n / mx)))]), goBtn(sub(facts, "Media"), "Open Media", app)));
+      group("Largest Albums", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Media")), n / mx)))]), goBtn(sub(facts, "Media"), "Open Media", app)));
   }
   if (con.length && out.length) { // iPhone keeps its own layout: contacts only join the apps and media row
     const num = con.filter((f) => f.Fields?.phone_numbers).length, star = con.filter((f) => f.Fields?.starred === "true").length, by = new Map(); con.forEach((f) => { const k = f.Fields?.account_type || "Unknown"; by.set(k, (by.get(k) ?? 0) + 1); });
     const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0][1];
     out.push(card("Contacts", `${fmtN(real("Contacts", con.length))} address-book entries.`, el("div", {}, [el("div", { class: "acal-notes" }, [stat(num, "with a number"), stat(star, "starred")]),
-      group("Where they are stored", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Contacts")), n / mx)))]), goBtn(sub(facts, "Contacts"), "Open Contacts", app)));
+      group("Account Type", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, "Contacts")), n / mx)))]), goBtn(sub(facts, "Contacts"), "Open Contacts", app)));
   }
   return out;
 }

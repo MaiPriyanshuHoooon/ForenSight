@@ -206,9 +206,9 @@ public sealed class ReportGeneratorTests
         Assert.Contains("ScanTemplateId", template);
         Assert.Contains("TargetPath", template);
         Assert.Contains(ScanSettings.StateInert, template);
-        Assert.Contains("Scan settings", template);
-        Assert.Contains("Items processed", template);
-        Assert.Contains("Duration", template); // the redesigned Scan integrity page labels the elapsed wall-clock time "Duration"
+        Assert.Contains("Scan Settings", template);
+        Assert.Contains("Items Processed", template);
+        Assert.Contains("Duration", template); // the Scan Integrity page labels the elapsed wall-clock time "Duration"
     }
 
     [Fact]
@@ -348,11 +348,11 @@ public sealed class ReportGeneratorTests
         Assert.Contains("analyzers.correlation", template);
         foreach (var subArtifact in new[] { "Correlated Finding", "Activity Day", "Correlation Coverage" })
             Assert.Contains(subArtifact, template);
-        Assert.Contains("Machine summary", template); // sentence case in the redesigned shell
-        Assert.Contains("Story", template); // the storyline became the Story page (#/story)
+        Assert.Contains("System Summary", template); // sidebar label for #/machine
+        Assert.Contains("Timeline", template); // the storyline is the Timeline page (#/story)
         Assert.Contains("Endpoints", template); // "Network endpoints" became the Endpoints section of the Network page
         Assert.Contains("Checks: ", template);
-        Assert.Contains("Correlation records", template);
+        Assert.Contains("Correlation Records", template);
         Assert.Contains("not checked", template);
     }
 
@@ -400,7 +400,7 @@ public sealed class ReportGeneratorTests
         Assert.Contains("RAM Capture Manifest", template);
         Assert.Contains("Kernel code loaded", template);
         Assert.Contains("Download memory image", template);
-        Assert.Contains("Footprint disclosure", template);
+        Assert.Contains("Scan Activity Log", template);
         // The isRamManifestSubArtifact dispatch key — proves main.js actually branches into this
         // dedicated renderer for the module rather than falling back to the generic table.
         Assert.Contains("crossplatform.ramacquisition", template);
