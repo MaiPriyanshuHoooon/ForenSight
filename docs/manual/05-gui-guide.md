@@ -1,137 +1,171 @@
 # 5 — GUI guide
 
-The desktop application is built with **Avalonia UI** (XAML + MVVM) and is a **thin shell over the
-same CLI-callable registry**. Anything the GUI can do, the CLI can do. There are no divergent code
-paths, and no logic exists only in the UI.
+The desktop application is built with **Avalonia UI** (XAML + MVVM) and is a thin shell over the
+same CLI-callable registry. Every GUI action maps to a CLI invocation, and no logic exists only in the interface.
 
-Theme: **v2 "Dark Glass"** — the single locked design system in `UI.md`, shared with the HTML report.
+Theme: **v2 "Dark Glass"**, the single locked design system in `UI.md`, shared with the HTML report.
 
 ---
 
-## 5.0 Launching it — elevated
+## 5.0 Launching it elevated
 
-ForenSight is an elevated-only tool, and nothing on macOS stops it starting without root: the licence
-gate reads the storage-controller serial fine as an ordinary user. An unprivileged scan then finishes
-cleanly, reports no error, and returns names-only rows for every root-gated artefact — a saved Wi-Fi
-table listing 63 SSIDs with no connection history against any of them reads as a machine that never
-connected to anything. The gap is recorded in `footprint.json`, and the Modules screen carries an
-amber banner saying so before the scan starts; it disappears when the run is elevated.
+ForenSight is an elevated-only tool. Nothing on macOS stops it starting without root, because the licence
+check reads the storage-controller serial as an ordinary user. An unprivileged scan finishes
+without error and returns names-only rows for every root-gated artefact. For example, a saved Wi-Fi
+table can list 63 SSIDs with no connection history against any of them. The Scan Activity Log records the gap,
+and the Modules screen shows an
+amber banner ("Not running as administrator. Some artefacts will be incomplete.") before the scan starts. The banner disappears when the run is elevated.
 
 ```bash
-tools/run-gui-elevated.sh                 # build as you, launch as root
+tools/run-gui-elevated.sh                 # build as the current user, launch as root
 tools/run-gui-elevated.sh -c Release
 tools/run-gui-elevated.sh --no-build
 ```
 
-Do **not** run `sudo dotnet run`. That executes the whole SDK as root and leaves root-owned `obj/`
-and `bin/` trees in the checkout, which breaks every ordinary build afterwards. The script builds as
-the invoking user and elevates only the launch, and it preserves `HOME` — `sudo`'s `env_reset` can
-point it at `/var/root`, and the GUI's default output folder is `<Desktop>/ForenSight-Reports`, so
-reports would land somewhere Finder never shows you. On Windows, launch `ForenSight.Gui.exe` with
+Do not run `sudo dotnet run`. It runs the whole SDK as root and leaves root-owned `obj/`
+and `bin/` trees in the checkout, which break every ordinary build afterwards. The script builds as
+the invoking user and elevates only the launch. It preserves `HOME`, because the `env_reset` setting in `sudo` can
+point `HOME` at `/var/root`, and the GUI's default output folder is `<Desktop>/ForenSight-Reports`, so
+reports would land where Finder does not show them. On Windows, launch `ForenSight.Gui.exe` with
 "Run as administrator".
 
 **Full Disk Access is a separate grant, and root does not bypass it on macOS.** Safari history,
-Messages, Mail, `TCC.db` and quarantine stay unreadable without it. Grant it to your terminal
+Messages, Mail, `TCC.db` and quarantine data stay unreadable without it. Grant it to the terminal
 (System Settings → Privacy & Security → Full Disk Access), quit and reopen the terminal, then launch
-from there — the child process inherits the grant through responsible-process attribution.
+from there. The child process inherits the grant through responsible-process attribution.
 
 ---
 
-## 5.1 The six screens
+## 5.1 The screens
 
-### 1 — Template selector
+The left panel lists five numbered steps under **New Scan** (Case, Evidence Source, Modules, Scan, Report)
+and three entries under **Application** (Licence, Updates, Settings). The panel also shows the case number,
+the host name and the Licence status.
 
-Choose a scan template, enter the **case number**, and pick the output directory.
+### 1. Case
 
-The case number is validated as you type, against `ForenSight.Core.CaseNumber` — **the same
-implementation the CLI uses**. A rule enforced on two surfaces from two copies is a rule that drifts,
-and "the GUI accepted this but the CLI rejected it" is exactly the inconsistency an investigator
-would later have to explain in court. There is one implementation, and a test pins that the GUI
+The page is headed **New Case**: enter the case number and the report folder.
+
+The case number is validated as it is typed, against `ForenSight.Core.CaseNumber`, the same
+implementation the CLI uses. One implementation serves both surfaces, so the GUI and the CLI cannot
+accept different case numbers. A test pins that the GUI
 reports exactly what the shared rule says.
 
-**Time zone** sets the zone the report opens in. It defaults to this machine's own zone, which in
+**Report Time Zone** sets the zone the report opens in. It defaults to this computer's own zone, which in
 live triage is the examined machine. Type to search any IANA zone, for example "Kolkata" or "London".
-Each zone shows its UTC offset, and its summer offset where it has one. The offsets come from tz data built into ForenSight, so listing them reads nothing on the machine. You can also type an id such as `Europe/London` without picking it from the list. Text that names no known zone shows an error and blocks the next step; it never falls back silently. Three entries are pinned at the top: the system zone, UTC, and
-India (Asia/Kolkata). This is display only: the report can switch to UTC at any time, and the
-collected timestamps stay UTC on disk. It is the GUI mirror of the CLI's `--timezone`.
+Each zone shows its UTC offset, and its summer offset where it has one. The offsets come from tz data built into ForenSight, so listing them reads nothing on the machine. An id such as `Europe/London` can also be typed without picking it from the list. Text that names no known zone shows an error and blocks the next step; the GUI does not substitute another zone. Three entries are pinned at the top: the system zone, UTC, and
+India (Asia/Kolkata). The setting changes the display only: the report can switch to UTC at any time, and the
+collected timestamps stay UTC on disk. It matches the CLI's `--timezone`.
 
-**Save case database (.sqlite) with the report** is ticked by default. It writes `case.sqlite` beside
-the report, holding the same facts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
+**Report Folder** is the only location the scan writes to.
 
-### 2 — OS and scope selection
+**Save Case Database** is ticked by default. It saves `case.sqlite` in the report folder with the same artefacts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
 
-Confirm the detected host OS and pick the target volume or path.
+### 2. Evidence Source
 
-The GUI **never hardcodes an OS check**. It renders what the registry exposes for the detected host
-OS, the licence tier and the live-vs-offline target. A module unsupported here simply is not
-offered — the filtering happens once, in the registry.
+Choose **Live Triage** (reads high-value locations on scene) or **Lab** (deeper analysis later at the lab),
+then the target.
 
-### 3 — Module toggles
+- **This Computer**: the operating system is detected automatically. Under **Volumes to Include**, select the disks to scan (**Select All** selects every disk).
+- **Connected Phone**: lists phones connected over USB (**Refresh** re-reads the list). **Phone Setup · Checked Live** shows the Android or iPhone preparation checks, and **Changes This Scan Makes to the Phone** lists every change the scan makes. An iPhone with an encrypted backup needs the **Existing Backup Password**, held in memory for the scan only and not written to the report or logs. Without it, the scan returns device information, apps and crash reports only.
 
-Every module the registry exposed, with its opt-in flags.
+The GUI never hardcodes an OS check. It renders what the registry exposes for the detected host
+OS, the licence tier and the live-versus-offline target. A module unsupported on this host is not
+offered. The filtering happens once, in the registry.
 
-Modules are grouped by mode using each module's own `LabOnly` property rather than by
-pattern-matching on module ids — so adding a Lab module cannot silently leave it mis-grouped.
+### 3. Modules
+
+Every module the registry exposed, each with a switch and its opt-in options. **Select All** toggles the
+whole list. Lab modules are grouped under **Lab**.
+
+Modules are grouped by mode using each module's own `LabOnly` property and not by
+pattern-matching on module ids, so a new Lab module cannot be grouped wrongly.
+
+The page also holds:
+
+- **Malware Detection**: a switch with a description ("Hashes files, excludes known operating system files, then checks the rest against known-bad hash lists and YARA rules. Also flags files whose content type does not match the file name."), plus its scope options.
+- **Reference Data and Performance**: callouts for missing reference data and for the performance setting, each with an **Open Details** control.
+- **Scan Limits**: **Only activity from the last N days** (the CLI `--since`) and **Cap each table at N rows** (the CLI `--report-fact-cap`). The page states that older activity is excluded from the report.
 
 Opt-in capabilities that carry a real cost (RAM capture, BitLocker recovery key, active network
-sweep, external IP) are presented with that cost stated, not buried in a tooltip.
+sweep, external IP) show that cost beside the switch.
 
-### 4 — Live scan view
+### 4. Scan
 
 Real-time progress while the scan runs.
 
 | Element | Behaviour |
 |---|---|
-| Phase | The current stage — Collection, Analysis, Report Generation, Complete |
-| Artefacts | Facts collected so far |
-| Hits | Findings so far, updating as each fact is matched |
-| Log stream | Footprint entries as they are recorded |
-| Facts grid | Collected facts, pollable mid-scan |
+| Phase | The current stage: Collection, Analysis, Report Generation, Complete |
+| Artefacts per Module | Artefacts collected so far, per module (a module shows **Waiting** until it starts) |
+| Findings So Far | Findings so far, updating as each artefact is scored |
+| Progress Log | Scan Activity Log entries as they are recorded |
+| Current Activity | The module running now, with **Show Details** and **Hide Details** |
+| Skip | Skips the running module. The screen shows "Skipping. Waiting for the module to stop." until it stops |
+| Stop Scan | Stops the whole scan |
 
-**The progress bar is genuinely indeterminate** — a horizontal marquee. There are no artificial
-delays, no hardcoded percentages, and no implied total when the item count is not known up front.
-A progress bar that claims to know how long a forensic scan will take is lying, and a report built
-on a tool that lies about small things is easier to attack on the large ones.
+The progress bar is indeterminate: a horizontal marquee. It uses no artificial
+delays, no hardcoded percentages and no implied total when the item count is not known up front.
 
-**Performance note from the design system:** any surface that live-updates during a scan — the log
-stream, the running counters, the progress panel — uses a solid-ish fill with **no**
+**Performance note from the design system:** any surface that updates live during a scan (the progress log,
+the running counters, the progress panel) uses a solid fill with no
 `backdrop-filter`. Blur is for static chrome only (sidebar, header, modals, non-live dashboard
-cards). Compositing a blur on every frame of a streaming log is what makes a UI stutter.
+cards), because blur on every frame of a streaming log makes the interface stutter.
 
-### 5 — Licensing tab
+### 5. Report
 
-Licence status, bound fingerprint, this host's live fingerprint, tier, expiry and entitled modules —
-the same information as `triage license status`, from the same code.
+The page is headed **Report Ready**, with the Triage Assessment, the recommended actions and the report location.
 
-### 6 — Result handoff
+| Element | Content |
+|---|---|
+| Artefacts Collected, Findings, Scan Time | The scan's totals |
+| Triage Assessment | The assessment value, its score "of 100" and its **Basis** |
+| Recommended Actions | The next steps on scene |
+| Saved To | The report folder, the only location the scan wrote to |
+| Open Report, Open Output Folder, Start New Scan | Open the report, open the case folder, or return to step 1 |
 
-Where the report landed, with buttons to open the report and its folder.
-
-**"Open folder" points at the case folder**, derived from the report path the run actually wrote —
+**Open Output Folder** opens the case folder, derived from the report path the run actually wrote and
 not from the directory the operator picked. The scan nests its exhibit under `<output>/<case-number>/`,
-so a button pointing at the parent would land the investigator one level above their own case.
+so a button pointing at the parent folder would open one level above the case.
+
+### Licence
+
+Licence status, the drive the licence is bound to, this host's live fingerprint, tier, expiry and entitled modules.
+These are the same details as `triage license status`, from the same code. **Generate Request…**
+writes a request for the medium running ForenSight, **Import Licence…** installs a licence file, and
+**View Licence** on the left panel opens this screen.
+
+### Updates
+
+Installs an offline update bundle (**Install Update Bundle…**: the `.zip`, `.manifest` and `.manifest.sig` files) and
+switches between installed versions (**Roll Back**). The page does not use the network.
+
+### Settings
+
+Shows this computer's logical cores and memory, the **Performance** preset (Auto unless a preset is saved), the
+**Colour Theme** (applies to the application only; the report has its own theme switch) and the **Reference Data** folder in use.
+Presets and the colour theme are stored on the tool medium, not on the examined computer.
 
 ---
 
-## 5.2 Live facts grid
+## 5.2 Live artefacts grid
 
-The GUI hands `ScanRunner` its own fact store so the store outlives the call and can be polled
-mid-scan. That caller then owns disposal. Every CLI path constructs the store inside `ScanRunner`,
-uses it, and wipes it at the end of the method — the store is **ephemeral in both cases**; only its
+The GUI hands `ScanRunner` its own artefact store so that the store outlives the call and can be polled
+during the scan. The GUI then owns disposal. Every CLI path constructs the store inside `ScanRunner`,
+uses it, and wipes it at the end of the method. The store is ephemeral in both cases; only its
 lifetime differs.
 
 ---
 
 ## 5.3 Design system
 
-`UI.md` is a **locked token source**. Colours, blur values and hover timings are not invented ad hoc.
+`UI.md` is a locked token source. Colours, blur values and hover timings are fixed in it.
 
-- **Severity has four fixed tiers** with fixed colours, used identically everywhere — badges, chart
-  segments, table flags. Never recoloured per component.
+- **Severity has four fixed tiers** with fixed colours, used identically everywhere: badges, chart
+  segments and table flags. No component recolours them.
 - **`backdrop-filter` is for static chrome only** (see above).
-- **Fonts are self-hosted** `.woff2` / embedded resources — Inter and JetBrains Mono. No Google
-  Fonts, no CDN. *Declaring a font without confirming it actually renders was a real bug in a prior
-  build*, so rendering is verified, not assumed.
+- **One typeface** is used for text and values: SF Pro (system font) on macOS, and Inter (bundled) on Windows and Linux.
+  No web fonts load from a network. The bundled font's rendering is verified.
 - **The HTML report carries a `@media print` fallback** that flattens glass, blur and glow for clean
   evidence-document export.
 
@@ -139,9 +173,9 @@ lifetime differs.
 
 ## 5.4 What the GUI cannot do
 
-Nothing, by design. Every GUI action maps to a CLI invocation of the same registry. If a capability
-exists in one and not the other, that is a bug.
+The GUI has no capability that the CLI lacks. If a capability
+exists in one and not the other, that is a defect.
 
-The reverse is not true in practice: DEV/LAB licence commands (`keygen-dev`, `issue-dev`,
-`resign-acquirers`) are CLI-only, because they are provisioning operations rather than examination
-ones.
+The reverse holds in practice: the DEV/LAB licence commands (`keygen-dev`, `issue-dev`,
+`resign-acquirers`) are CLI-only, because they are provisioning operations and not examination
+operations.

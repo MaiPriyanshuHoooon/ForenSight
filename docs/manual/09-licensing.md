@@ -68,7 +68,7 @@ stick, an external SSD and an internal disk all bind the same way. **One licence
 
 | Tier | Modules |
 |---|---|
-| **LIVE** | Every Live-triage module — OS metrics, file categorisation, browser, encryption, live IOC, deleted files, Windows/macOS/Linux artifacts, Windows event logs, Linux containers — **plus RAM capture**, because memory is volatile and exists only on scene |
+| **LIVE** | Every Live-triage module — OS metrics, file categorisation, browser, encryption, live IOC, deleted files, Windows/macOS/Linux artefacts, Windows event logs, Linux containers — **plus RAM capture**, because memory is volatile and exists only on scene |
 | **LAB** | Everything in LIVE, plus the Lab-mode modules: content extraction/OCR, carving, and every `*.lab` deep parser |
 
 Licences issued before 0.9.5 name `FULL` (= LAB) or `STANDARD` (= LIVE); both still resolve. Only
@@ -87,7 +87,7 @@ Offline, by email, in two commands. The vendor side and the ledger are in
 
 **Run this FROM THE DEVICE FORENSIGHT WILL LIVE ON.** The licence binds to the storage medium the
 binary is running from at that moment. Run it from a laptop's internal disk and the licence binds to
-the laptop, and your stick will be refused on every machine. The command prints the medium it
+the laptop, and the USB stick is refused on every machine. The command prints the medium it
 resolved to, and what that means, before it writes anything — read it.
 
 ```bash
@@ -101,10 +101,10 @@ is not in it and cannot be recovered from it. Email it to the vendor.
 
 If the controller serial cannot be read, the command **refuses to write a request** and says so.
 It never substitutes another disk's serial or a placeholder: doing that would mint a licence bound to
-the wrong device, and that exact fallback shipped twice before (§9.4).
+the wrong device.
 
 The vendor returns a `license.forensight`. Drop it in the **ForenSight folder** on the same medium —
-beside the OS folders, not inside one — and confirm with `license status` (§9.3). The GUI looks
+beside the OS folders, not inside one — and confirm with `license status` (section 9.3). The GUI looks
 there first; a licence an older build copied beside the binary is still found. Done — it never needs a network again.
 
 There is deliberately **no nonce** in the request. Offline issuance has no replay channel: a request

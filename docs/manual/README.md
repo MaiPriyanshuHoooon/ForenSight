@@ -19,8 +19,8 @@ reference material second, assurance material last.
 | Document | Read it when |
 |---|---|
 | [01 — Installation](01-installation.md) | Preparing the tool medium for the first time |
-| [02 — Quick start](02-quick-start.md) | Running your first scan |
-| [03 — Concepts](03-concepts.md) | Understanding facts, modules, findings and severity |
+| [02 — Quick start](02-quick-start.md) | Running a first scan |
+| [03 — Concepts](03-concepts.md) | Artefacts, modules, findings and severity |
 
 ### Using the tool
 
@@ -45,7 +45,7 @@ reference material second, assurance material last.
 | Document | Read it when |
 |---|---|
 | [12 — Forensic soundness](12-forensic-soundness.md) | Preparing to testify, or evaluating the tool for adoption |
-| [13 — Validation and testing](13-validation-and-testing.md) | Validating the tool for your own environment |
+| [13 — Validation and testing](13-validation-and-testing.md) | Validating ForenSight for a specific environment |
 | [14 — Release packaging](14-release-packaging.md) | Cutting a release — what must be in the bundle, per OS |
 | [15 — Bundling Tesseract](15-bundling-tesseract.md) | Preparing a USB stick — provisioning the OCR binary per OS/arch |
 | [16 — The signing station](16-signing-station.md) | **Vendor only** — running the offline machine that mints customer licences |
@@ -97,12 +97,12 @@ Raw volume and sector reads are preferred over standard file APIs wherever feasi
 
 **3. Offline-first.** Licensing, report generation and every module work with zero network
 connectivity. No CDN, no web fonts, no external request anywhere in the shipped product. The one
-exception is `--external-ip`, which is opt-in, off by default, and disclosed in the footprint log
+exception is `--external-ip`, which is opt-in, off by default, and recorded in the Scan Activity Log
 both when used **and when deliberately not used**.
 
-**4. Honest footprint disclosure.** Where zero-footprint is not achievable — loading a memory
+**4. Honest disclosure of side effects.** Where zero-footprint is not achievable — loading a memory
 acquisition driver, mounting a snapshot, the Windows prefetch entry created merely by running the
-executable — it is documented in the report rather than hidden. **The footprint log is a deliverable,
+executable — it is documented in the report rather than hidden. **The Scan Activity Log (`footprint.json`) is a deliverable,
 not a debug artefact.**
 
 ---
@@ -114,15 +114,15 @@ Each scan writes into `<--output>/<case-number>/`:
 | File | What it is |
 |---|---|
 | `report.html` | The exhibit. Self-contained; opens offline in any browser |
-| `facts.json` | **The complete record** — never truncated, never capped. JSON Lines: one fact per line, so `wc -l` is the fact count and `grep`/`jq -c` stream it |
-| `footprint.json` | Every side effect the run caused, including what it chose not to do |
+| `facts.json` | **The complete record** — never truncated, never capped. JSON Lines: one artefact per line, so `wc -l` is the artefact count and `grep`/`jq -c` stream it |
+| `footprint.json` | Every side effect the run caused, including capabilities it did not use (the Scan Activity Log) |
 | `carved/` | Carved file bodies, if `--carve-unallocated` or `--carve-whole-disk` |
 | `content-index.fts.db` | Encrypted searchable index, if `--export-index` |
 | `*.png` | Desktop screenshot, if `--screenshot` |
 | Memory image | If `--capture-ram` — written here or to external media, never the target |
 
 `report.html` prints as a **summary** by default; a full-record print of a real scan runs to roughly
-1,700 pages. The summary therefore cites the complete record by fact count and SHA-256 — hashed
+1,700 pages. The summary therefore cites the complete record by artefact count and SHA-256 — hashed
 **after** the write, from the bytes actually on disk — so a reviewer can verify the exhibit refers to
 a file that genuinely exists.
 

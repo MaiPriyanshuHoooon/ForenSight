@@ -8,7 +8,7 @@
 *degrade to empty and disclose, never throw* — so a broken collector and a correct-but-empty
 collector produce identical findings sections.
 
-**Always read `footprint.json` before concluding an artefact was absent.**
+**Always read the Scan Activity Log (`footprint.json`) before concluding an artefact was absent.**
 
 ```bash
 python3 -c "
@@ -49,7 +49,7 @@ They are **different** and not interchangeable.
 | Safari, `TCC.db`, `knowledgeC.db`, other users' folders, `~/Library/Mail` | **Full Disk Access** |
 | FSEvents, raw device reads, RAM state | **root** |
 
-Grant FDA: System Settings → Privacy & Security → Full Disk Access → **+** → add your terminal or
+Grant FDA: System Settings → Privacy & Security → Full Disk Access → **+** → add the terminal or
 IDE → toggle on → **quit and reopen that app completely** (⌘Q). The permission applies only to a
 freshly launched process, which is the most common reason "I granted it and nothing changed".
 
@@ -78,7 +78,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 
 ---
 
-## 10.3 A module returned no facts
+## 10.3 A module returned no artefacts
 
 | Check | How |
 |---|---|
@@ -87,7 +87,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 | Is it Lab-only? | `crossplatform.carving`, `crossplatform.contentextraction`, `*.artifacts.lab` need `--lab` |
 | Does it need a second flag? | Content extraction needs `--content-extraction`; carving needs `--carve-unallocated` (free space) or `--carve-whole-disk` (everything) |
 | Does it read `--target` at all? | **Most modules do not** — see below |
-| Permissions? | §10.2 |
+| Permissions? | Section 10.2 |
 | Does the artefact exist? | Verify by hand at its documented location |
 
 ### The `--target` misunderstanding
@@ -132,7 +132,7 @@ for k,v in collections.Counter(x['Fields'].get('matchedValue') for x in f).most_
 " facts.json
 ```
 
-If the top matched values are ordinary English words, you have this bug:
+If the top matched values are ordinary English words, this bug is present:
 
 **`RegexOptions.IgnoreCase` is forced on regex lists.** `\b[A-Z]{6}[A-Z0-9]{2}\b` matches every
 eight-letter word. On a real scan that single pattern produced **39,225 findings** — `Messages`,
@@ -144,8 +144,8 @@ label. The corrected list produced **56**.
 | Symptom | Control |
 |---|---|
 | Long historic tail | `--since <days>` — tags stale, hides behind a toggle, **drops nothing** |
-| Huge report file | `--report-fact-cap <n>` (default 5000). Medium-and-above are exempt |
-| Known-good noise | Provision `hashsets/known-good/` — hits suppress |
+| Huge report file | `--report-fact-cap <n>` (default 5,000). The limit applies to every table; findings are kept first, and all rows remain in `facts.json` |
+| Known-good files in results | Provision `hashsets/known-good/` — hits suppress |
 
 ---
 
@@ -160,7 +160,7 @@ label. The corrected list produced **56**.
 ```
 
 With no comma the whole line — hash *and* filename — is tested as hex, fails, and the entry is
-dropped. Verify by the **loaded entry count in the footprint**, not the line count in the file.
+dropped. Verify by the **loaded entry count in the Scan Activity Log**, not the line count in the file.
 
 Then check the chain:
 
@@ -199,7 +199,7 @@ inside a deflated ZIP is not present in the bytes being scanned.
 | Both flags | `--lab` **and** `--content-extraction` |
 | `--target` | Must point at the documents. This module is the one that walks it |
 | Extension | Must be in the supported set |
-| Container validity | A `.doc` that is not valid OLE2 is skipped with a footprint entry naming the exception |
+| Container validity | A `.doc` that is not valid OLE2 is skipped with a Scan Activity Log entry naming the exception |
 | OCR only | Needs the vendored `tesseract`/`pdfium` sidecar. Absent ⇒ Tier-1 parsing still runs |
 
 ---
@@ -209,7 +209,7 @@ inside a deflated ZIP is not present in the bytes being scanned.
 Everything goes to stderr; exit code 1. **Nothing else is written** — an unhandled exception would
 let the OS crash reporter write a file onto the target.
 
-A **partial `footprint.json`** may still exist. It discloses every side effect up to the moment the
+A **partial `footprint.json`** may still exist. It records every side effect up to the moment the
 run stopped and marks the run incomplete. **Retain it with the case.**
 
 ```
@@ -228,7 +228,7 @@ run-stamp folder.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Browser hangs or refuses | Report too large | `--report-fact-cap 1000`. A full-system scan once produced a 177 MB report no browser could open |
-| Blank page | Corrupt output | Check the exit code and the footprint |
+| Blank page | Corrupt output | Check the exit code and the Scan Activity Log |
 | Missing styling | — | Should be impossible: everything is inlined. Report as a bug |
 
 ---
@@ -250,7 +250,7 @@ Validated as a **path segment**, identically by CLI and GUI from one implementat
 ## 10.11 Diagnostic one-liners
 
 ```bash
-# module and sub-artifact inventory
+# module and artefact-type inventory
 python3 -c "
 import json,collections,sys
 f=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; b=collections.defaultdict(collections.Counter)

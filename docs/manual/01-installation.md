@@ -1,8 +1,8 @@
 # 1 — Installation
 
 ForenSight ships as a **per-OS self-contained single-file binary**. There is no runtime to install
-on the target and no universal binary that detects its platform at launch — you carry the build for
-the OS you are examining.
+on the target and no universal binary that detects its platform at launch. The examiner carries the build for
+the OS under examination.
 
 ---
 
@@ -15,8 +15,7 @@ the OS you are examining.
 | `osx-x64` | macOS 11 Big Sur or later, Intel |
 | `linux-x64` | glibc-based distributions, kernel 4.15+ |
 
-Build only the runtimes you will actually deploy. A `win-x64` binary is inert on macOS by design —
-it is not a fallback.
+Build only the runtimes that will be deployed. A `win-x64` binary is inert on macOS by design and is not a fallback.
 
 ---
 
@@ -49,14 +48,14 @@ The GUI (`src/ForenSight.Gui`) publishes the same way.
 
 ## 1.3 Preparing the tool medium
 
-ForenSight is designed to run **from removable media** — a USB stick or external SSD carried to the
+ForenSight runs **from removable media**: a USB stick or external SSD carried to the
 scene. The licence binds to that medium's storage-controller serial, so the layout matters.
 
 ```
 <TOOL MEDIUM ROOT>/
 ├── triage                          the binary (forensight.exe on Windows)
 ├── license.forensight              the signed, host-bound licence
-└── sidecar/                        everything the analyzers read
+└── sidecar/                        everything the analysers read
     ├── keywords/                   *.txt — one term per line
     ├── keywords-regex/             *.txt — one pattern per line
     ├── hashsets/
@@ -71,11 +70,10 @@ scene. The licence binds to that medium's storage-controller serial, so the layo
     └── templates/                  triage_profile.json — scan-template override
 ```
 
-`--sidecar <path>` points at this tree. It defaults to the binary's own directory, which is what you
-want when the binary sits at the medium root.
+`--sidecar <path>` points at this tree. It defaults to the binary's own directory, which suits a binary at the medium root.
 
-**Every sidecar folder is optional.** A missing folder disables that tier with a footprint-logged
-skip; it is never an error. See [07 — Sidecar provisioning](07-sidecar-provisioning.md).
+**Every sidecar folder is optional.** A missing folder disables that tier and the Scan Activity Log records the
+skip. It is never an error. See [07 — Sidecar provisioning](07-sidecar-provisioning.md).
 
 ---
 
@@ -84,16 +82,16 @@ skip; it is never an error. See [07 — Sidecar provisioning](07-sidecar-provisi
 ### Windows
 
 Run **as Administrator** for raw-volume artefacts: `$MFT`, `$UsnJrnl`, deleted-file recovery,
-registry hive files, RAM capture. Unelevated, those modules disclose the limitation and return empty
-— they do not fail the run.
+registry hive files, RAM capture. Without elevation, those modules record the limitation and return no artefacts.
+The run does not fail.
 
-> **Footprint note.** On Windows, merely *running* the executable creates a Prefetch entry and may
-> add a `USBSTOR` entry for the tool medium itself. This is unavoidable and is **disclosed in every
-> report's footprint log**.
+> **Scan Activity Log note.** On Windows, running the executable creates a Prefetch entry and may
+> add a `USBSTOR` entry for the tool medium itself. Neither can be avoided. Every
+> report's Scan Activity Log records both.
 
 ### macOS
 
-Two *different* permissions are involved, and they are not interchangeable:
+Two different permissions apply, and they are not interchangeable:
 
 | Needed for | Grant |
 |---|---|
@@ -101,22 +99,22 @@ Two *different* permissions are involved, and they are not interchangeable:
 | FSEvents (`/System/Volumes/Data/.fseventsd`), raw device reads, RAM state | **root** |
 
 **Full Disk Access** — System Settings → Privacy & Security → Full Disk Access → **+** → add the
-terminal or IDE you launch from → toggle on → **quit and reopen that application completely**. The
+terminal or IDE that launches ForenSight → toggle on → **quit and reopen that application completely**. The
 permission applies only to a freshly launched process.
 
 **Full Disk Access does not grant root.** `/System/Volumes/Data/.fseventsd` is mode `700` owned by
-`root:wheel`; FDA provides TCC exemptions, not POSIX overrides. FSEvents needs `sudo`, full stop.
+`root:wheel`; FDA provides TCC exemptions, not POSIX overrides. FSEvents needs `sudo`.
 
-Verify FDA is live before scanning:
+Verify that Full Disk Access is active before scanning:
 
 ```bash
-ls ~/Library/Safari/History.db   # readable ⇒ FDA is active in this process
+ls ~/Library/Safari/History.db   # readable: Full Disk Access is active in this process
 ```
 
 ### Linux
 
 Run as **root** for `/var/log/audit`, raw block devices, other users' home directories and LiME
-module loading. Unprivileged runs collect what is world-readable and disclose the rest.
+module loading. Unprivileged runs collect what is world-readable and record the rest as not read.
 
 ---
 
@@ -126,13 +124,13 @@ module loading. Unprivileged runs collect what is world-readable and disclose th
 triage list-modules
 ```
 
-Prints the host OS and every module the registry exposes for it. On macOS you should see 11 modules;
-Windows- and Linux-only modules are correctly absent — the registry filters by detected host OS, and
-the UI never hardcodes an OS check.
+Prints the host OS and every module the registry exposes for it. Modules for other operating systems
+are absent: the registry filters by detected host OS, and
+the interface never hardcodes an OS check.
 
 ```bash
 triage license status --license ./license.forensight
 ```
 
-Prints the host fingerprint, licence validity, tier, expiry and entitled module list. **A scan
-refuses to run without a valid licence** — there is no degraded free tier.
+Prints the host fingerprint, licence validity, tier, expiry and entitled module list. A scan
+refuses to run without a valid licence. There is no free tier.

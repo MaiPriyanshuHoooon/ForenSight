@@ -4,9 +4,9 @@ Six ideas. Everything else in ForenSight follows from them.
 
 ---
 
-## 3.1 Facts
+## 3.1 Artefacts
 
-A **fact** is one structured observation. It is the only unit of data in the system.
+An **artefact** is one structured observation: one collected row. It is the only unit of data in the system. The code and the `facts.json` file name call it a *fact*.
 
 ```jsonc
 {
@@ -21,59 +21,58 @@ A **fact** is one structured observation. It is the only unit of data in the sys
 | Field | Meaning |
 |---|---|
 | `ModuleId` | Which module produced it |
-| `SubArtifact` | The named evidence type — this drives the report's navigation |
+| `SubArtifact` | The artefact type (the named evidence kind). It drives the report's navigation |
 | `Classification` | `SystemContextMetric` (baseline) or `ThreatAnomaly` (a scored finding) |
 | `Fields` | Free-form ordered key/values. Values may be null |
-| `Severity` | **`null` for every collector-produced fact, without exception** |
+| `Severity` | `null` for every artefact a module collects, without exception |
 
-That last row is the load-bearing one. See §3.3.
+The last row governs the scoring model. See section 3.3.
 
 ---
 
 ## 3.2 Modules and sub-modules
 
-A **module** is one registry entry — one CLI id, one GUI checkbox. A **sub-module** (called a
-*sub-artifact* everywhere in the code and the report) is one named evidence type inside it.
+A **module** is one registry entry: one CLI id, one GUI checkbox. An **artefact type** (called a
+*sub-artifact* in the code and in `facts.json`) is one named evidence kind inside it.
 
 ```
 crossplatform.osmetrics                    ← module: one id, one checkbox
-├── OS Install Info                        ← sub-artifact
+├── OS Install Info                        ← artefact type
 ├── User Accounts
 ├── Installed Applications
 └── USB Device History
 ```
 
-The report's three-level navigation is generated **from the data**, not from a hardcoded list. A
-module that starts emitting a new sub-artifact name appears in the report automatically.
+The report's navigation is generated from the data, not from a hardcoded list. A
+module that emits a new artefact type appears in the report automatically.
 
-### Collectors versus analyzers
+### Modules versus analysers
 
-| | Collector | Analyzer |
+| | Module (collector) | Analyser |
 |---|---|---|
-| Reads | The target system | Facts already collected, plus local sidecar files |
-| Emits | Neutral facts | Facts **with a severity** |
+| Reads | The target system | Artefacts already collected, plus local sidecar files |
+| Emits | Neutral artefacts | Findings: artefacts **with a severity** |
 | Knows about the OS | Yes — runtime-gated | No — entirely OS-agnostic |
 | Touches the target | Yes | **Never** |
 
 ---
 
-## 3.3 The collector/analyzer split
+## 3.3 The module and analyser split
 
-**A collector never assigns a severity. An analyzer never touches the target.**
+**A module never assigns a severity. An analyser never touches the target.**
 
-This is the most important rule in the codebase, and it is not stylistic.
+This rule governs the whole design.
 
-`crossplatform.encryption` reports *"FileVault is active on disk1s2"*. That is an observation, and
-it is true regardless of what anyone thinks it means. `analyzers.encryption` separately decides that
-active full-disk encryption is **Critical-FDE**. Two consequences follow:
+`crossplatform.encryption` records *"FileVault is active on disk1s2"*. That is an observation.
+`analyzers.encryption` separately scores active full-disk encryption as **Critical-FDE**. Two consequences follow:
 
-1. **The scoring rules are an auditable artefact separate from the evidence.** You can change the
-   severity map, re-run the analyzers over `facts.json`, and get new findings **without re-touching
+1. **The scoring rules are auditable separately from the evidence.** The severity map can change,
+   the analysers can re-run over `facts.json`, and new findings result **without re-reading
    the disk**.
-2. **A defence expert can challenge the scoring without challenging the collection.** Arguing that a
-   severity is wrong does not put the underlying observation in question.
+2. **A defence expert can challenge the scoring without challenging the collection.** A dispute over
+   a severity does not put the underlying observation in question.
 
-If a collector could score, those two properties would be gone.
+If a module could score, neither property would hold.
 
 ---
 
@@ -84,22 +83,21 @@ Four tiers, fixed. Never add a fifth.
 | Tier | Meaning |
 |---|---|
 | **Low** | Contextual |
-| **Medium** | Notable — a keyword hit, an unverified PII shape |
-| **High** | Confirmed — a checksum-validated identifier, a known-bad hash, a YARA hit |
+| **Medium** | Notable: a keyword match, an unverified personal-data pattern |
+| **High** | Confirmed: a checksum-validated identifier, a known-bad hash match, a YARA match |
 | **Critical** | Immediate operator attention |
 
-Critical carries **three distinct finding classes on the same tier** — they render in the same colour
+Critical carries **two finding classes on the same tier**. They render in the same colour
 but stay separable in the report and its charts:
 
 | Class | Emitted by | For |
 |---|---|---|
 | `CriticalFde` | `analyzers.encryption` | Active FDE, or a running encryptor, on-scene |
-| `CriticalIoc` | `analyzers.liveioc` | A **live** indicator — known-bad image running, or an ESTABLISHED C2 socket |
+| `CriticalIoc` | `analyzers.liveioc` | A live indicator match: a known-bad image running, or an ESTABLISHED socket to a known-bad endpoint |
 
 The Medium→High promotion is always a **checksum**, never a heuristic: Luhn for cards, Base58Check
-and bech32 for Bitcoin, EIP-55 for Ethereum. A shape match alone is Medium. That is the difference
-between *"this looks like a card number"* and *"this is a card number"*, and the report keeps them
-apart.
+and bech32 for Bitcoin, EIP-55 for Ethereum. A pattern match alone is Medium. The report keeps
+"matches the shape of a card number" apart from "passes the card-number checksum".
 
 ---
 
@@ -107,7 +105,7 @@ apart.
 
 | | Live Triage (default) | Lab Mode (`--lab`) |
 |---|---|---|
-| Where | On-scene | At HQ |
+| Where | On scene | At HQ |
 | Budget | Minutes | Hours |
 | File bodies | Metadata, headers, bounded samples | Full parsing, OCR |
 | Deleted data | Surviving metadata | Carving raw bytes |
@@ -116,15 +114,14 @@ apart.
 Lab Mode is **additive** — it runs everything Live Triage runs, then more.
 
 The heaviest capabilities are **double-gated**: `--lab` plus a second explicit flag. `--lab` is a
-mode an operator sets once for a class of work; it must not silently imply "OCR every image" or
-"write a database of evidence content to disk". Each of those is its own decision.
+mode set once for a class of work. It does not imply OCR of every image or
+writing a database of evidence content to disk. Each is a separate operator decision.
 
 ---
 
-## 3.6 The footprint log
+## 3.6 The Scan Activity Log
 
-`footprint.json` records **every side effect the run caused, and every capability it declined to
-use**. It is a deliverable, not a debug file.
+The **Scan Activity Log** (the file `footprint.json`) records every side effect the run caused and every capability it left unused. It is a deliverable, not a debug file.
 
 | Recorded | Example |
 |---|---|
@@ -133,21 +130,20 @@ use**. It is a deliverable, not a debug file.
 | Network emissions | 254 UDP datagrams on `192.168.1.0/24` for the ARP sweep |
 | Promoted reads | *"promoted `wallet.dat` (65,536 bytes) to a full-content read for MD5/SHA-256"* |
 | Skipped tiers | *"YARA tier skipped — no binary/rules under the sidecar"* |
-| **Deliberate non-actions** | *"external IP was deliberately not sought"* |
+| Capabilities not used | *"external IP lookup not made"* |
 | Unavoidable traces | The Windows Prefetch entry created by running the executable |
 
-That second-to-last row matters more than it looks. Recording that the tool **chose not** to make a
-network request is what lets an examiner state under oath that no egress occurred — rather than
-merely observing that no egress was logged.
+The record of capabilities not used matters. A recorded decision not to make a
+network request lets an examiner state under oath that no egress occurred, rather than
+stating only that none was logged.
 
 ### Why an empty result is ambiguous without it
 
-This codebase's correctness rule is *degrade to empty and disclose, never throw*. A useful rule with
-one dangerous consequence: **a broken collector and a correct-but-empty collector look identical.**
-No exception, no failed test, just "nothing found" — which is a legitimate forensic result.
+A module that cannot read its source returns no artefacts and records why, instead of failing.
+The consequence is that a module that failed to read and a module that read and found nothing both show no artefacts.
 
-The footprint log is what tells them apart. A module that found nothing says so; a module that
-*could not look* says that instead, and names the reason.
+The Scan Activity Log separates the two. A module that found nothing says so. A module that
+could not read its source says that instead, and names the reason.
 
 ---
 
