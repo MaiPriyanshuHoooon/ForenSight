@@ -124,7 +124,7 @@ function build(host, app, facts, routeId) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title }) : null;
     const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, fieldOf("Accounts", f.who.join(", ") || "Not recorded")]);
     const node = el("div", { class: "fpanel-body" }, [meta, strip?.node, el("h4", { class: "sheet-h" }, "Steps in Time Order"), stepsList(f), ...othersList(f),
-      el("div", { class: "fpanel-foot no-print" }, [el("button", { type: "button", class: "btn primary", onClick: () => app.go(`#/story/${encodeURIComponent(f.id)}`) }, ["Show in Timeline", ico("chev", 14)]), el("span", { class: "t-footnote c-3" }, `Rule ${f.rule}${f.ruleSource ? ` · HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}` : ""}`)]),
+      el("div", { class: "fpanel-foot no-print" }, [el("span", { class: "t-footnote c-3" }, `Rule ${f.rule}${f.ruleSource ? ` · HQ pack ${f.ruleSource.replace(/^hq-pack:/, "")}` : ""}`)]),
       el("p", { class: "t-footnote c-3 print-only" }, `Rule ${f.rule}`)]);
     return { node, strip };
   }
