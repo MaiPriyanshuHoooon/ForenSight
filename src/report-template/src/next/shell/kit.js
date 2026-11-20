@@ -61,10 +61,12 @@ export function menu(anchor, items) {
 let cur = null;
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+// holds the page at its current dim for one frame so a sheet swapped for an artefact view (or back) does not flash the page
+const still = () => { const p = document.querySelector(".page"); if (!p) return; p.style.transition = "none"; requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = ""; })); };
 function close(instant) {
   if (!cur) return;
   const { s, scrim, opener, onClose } = cur; cur = null; tip.hide();
-  const done = () => { s.remove(); scrim.remove(); document.body.classList.remove("has-sheet"); opener?.focus?.(); onClose?.(); };
+  const done = () => { s.remove(); scrim.remove(); if (instant) still(); document.body.classList.remove("has-sheet"); opener?.focus?.({ preventScroll: true }); onClose?.(); };
   if (instant) return done();
   s.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 300);
 }
@@ -108,7 +110,7 @@ function save() {
   if (!cur) return undefined;
   const { stack, onClose } = cur; stack.at(-1).scroll = cur.s.querySelector(".sheet-body").scrollTop;
   const keep = stack.map((v) => ({ ...v }));
-  return () => { const [first, ...rest] = keep; open({ ...first, onClose }); cur.stack = [{ ...first }, ...rest.map((v) => ({ ...v }))]; paint(); };
+  return () => { const [first, ...rest] = keep; still(); const s = open({ ...first, onClose }); s.classList.remove("pre"); cur.scrim.classList.add("in"); cur.stack = [{ ...first }, ...rest.map((v) => ({ ...v }))]; paint(); };
 }
 export const sheet = { open, push, close, back: pop, save, depth: () => cur?.stack.length ?? 0 };
 document.addEventListener("keydown", (e) => {
