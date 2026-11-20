@@ -54,7 +54,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         ModuleLoad.VolumeScan | (context.RecoverMemorySwapFilesOptIn ? ModuleLoad.BulkOutput : ModuleLoad.None);
 
     public string Id => "windows.artifacts.lab";
-    public string DisplayName => "Windows Lab";
+    public string DisplayName => "Windows Artefacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 

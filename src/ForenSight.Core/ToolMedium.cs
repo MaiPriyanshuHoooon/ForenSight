@@ -63,7 +63,7 @@ public static class ToolMedium
             ? "Not an update-managed medium"
             : string.Equals(currentVersion, runningVersion, StringComparison.OrdinalIgnoreCase)
                 ? "Matches the running build"
-                : $"MISMATCH — pointer names {currentVersion}, this report was produced by {runningVersion}";
+                : $"Mismatch: the pointer names {currentVersion}; this report was produced by {runningVersion}";
 
     /// <summary>A pointer value is a directory name under versions/ and nothing else — never a path.</summary>
     private static bool IsSafeVersionName(string name) =>

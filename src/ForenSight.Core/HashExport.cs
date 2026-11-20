@@ -56,10 +56,10 @@ internal static class HashExport
             "NTFS $MFT (Deleted)" => Obj($"deleted file body ({Get("hash_source") ?? "recovered content"})", Get("path"), Get("hashed_bytes"),
                 $"$MFT record {Get("record_number")} ({Get("file_name")})"),
             "Amcache" when Hex(Get("sha1"), 40) is { } sha1 =>
-                new Row("SHA-1 recorded by Windows Amcache (first 31,457,280 bytes of the file, not computed by ForenSight)",
+                new Row("SHA-1 recorded by Windows Amcache (first 31,457,280 bytes of the file, not computed by this scan)",
                     Get("path"), Get("size_bytes"), null, null, null, null, sha1),
-            "RAM Capture Manifest" => Obj("RAM image written by this run", Get("destination_path"), Get("byte_count")),
-            "Page & Hibernation Files — Export" => Obj("copy of a page/hibernation file, exported into this output folder", Get("exported_relative_path"),
+            "RAM Capture Manifest" => Obj("RAM image written by this scan", Get("destination_path"), Get("byte_count")),
+            "Page & Hibernation Files — Export" => Obj("copy of a page or hibernation file, exported into this output folder", Get("exported_relative_path"),
                 Get("byte_count"), Get("source_path") is { } src ? $"copy of {src}" : null),
             _ when fact.ModuleId == "crossplatform.carving" && fact.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal) =>
                 Obj("carved file body, written into this output folder", Get("relative_path"), Get("size_bytes"),
@@ -130,7 +130,7 @@ internal static class HashExport
                     var stream = new FileStream(Path.Combine(dir, FileNameFor(fact.ModuleId)), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
                     w = (new StreamWriter(stream, new UTF8Encoding(false)), new HashSet<string>(StringComparer.Ordinal));
                     writers[fact.ModuleId] = w;
-                    w.Writer.Write("Sub-Artifact,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
+                    w.Writer.Write("Artefact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
                         (knownBadColumn ? ",Known-Bad Match" : "") + "\r\n");
                 }
                 line.Clear();
@@ -171,30 +171,30 @@ internal static class HashExport
     {
         var excludedTotal = outcome.Excluded.Values.Sum();
         var left = excludedTotal == 0
-            ? "No hash-bearing fact was left out."
-            : $"{excludedTotal:N0} hash-bearing fact(s) were left out because their digest is not ForenSight's own hash of a file or " +
-              "byte object, or restates one already listed: " +
+            ? "No artefact with a hash was left out."
+            : $"{excludedTotal:N0} artefact{(excludedTotal == 1 ? "" : "s")} with a hash {(excludedTotal == 1 ? "was" : "were")} left out because the digest is not this scan's own hash of a file or " +
+              "byte object, or repeats one already listed: " +
               string.Join("; ", outcome.Excluded.Select(e => $"{e.Key} = {e.Value:N0}")) + ".";
         if (outcome.RowsByModule.Count == 0)
-            return $"{FolderName}/ NOT written: no fact in this run's final fact list carries an MD5 or SHA-256 of a file or byte " +
+            return $"{FolderName}/ not written: no artefact in the final list carries an MD5 or SHA-256 of a file or byte " +
                    $"object, so there was nothing to export and no empty folder was created. {left}";
-        return $"{FolderName}/ written: {outcome.RowsByModule.Count:N0} CSV file(s) plus {ReadmeFileName} — " +
-               string.Join("; ", outcome.RowsByModule.Select(r => $"{FileNameFor(r.Key)} = {r.Value:N0} row(s)")) + ". " +
-               "Built from the same final fact list as facts.json (after system-noise removal, before the report budget), from " +
-               "digests the modules already computed during the scan: nothing on the target was opened again to write them. One row " +
-               "per object and digest, de-duplicated within each module; the same file can appear in more than one module's CSV. " +
+        return $"{FolderName}/ written: {outcome.RowsByModule.Count:N0} CSV files plus {ReadmeFileName}: " +
+               string.Join("; ", outcome.RowsByModule.Select(r => $"{FileNameFor(r.Key)} = {r.Value:N0} rows")) + ". " +
+               "Built from the same final list as facts.json (after system activity was excluded, before the report size limit), from " +
+               "digests the modules already computed during the scan. Nothing on the target was opened again to write them. One row " +
+               "per object and digest, without repeats within a module; the same file can appear in more than one module's CSV. " +
                "Apart from the Amcache SHA-1 (recorded by Windows over the first 31,457,280 bytes of the file, in its own SHA-1 column and " +
-               "labelled so in Object Hashed), these are ForenSight's own reads of each object during the scan, with the access-time " +
-               "posture disclosed elsewhere in this log, NOT an image or volume hash. A cell starting with '=', '+', '-', '@', tab or CR is prefixed with an " +
+               "labelled so in Object Hashed), each digest is this scan's own read of the object, with the access-time " +
+               "handling stated elsewhere in this log. It is not an image or volume hash. A cell starting with '=', '+', '-', '@', tab or CR is prefixed with an " +
                $"apostrophe so a spreadsheet does not run it as a formula. Every CSV is listed in {ScanRunner.HashManifestFileName}. {left}";
     }
 
     private const string Readme =
         "ForenSight hashes/ folder\r\n" +
         "One CSV per module that hashed at least one object during this scan, named <module-id>.csv.\r\n" +
-        "Columns: Sub-Artifact, Object Hashed, File Path, File Size (bytes), MD5, SHA-256, Record / Container; windows.artifacts.csv adds SHA-1 (after SHA-256) and the carving and hash-match analyzer CSVs add Known-Bad Match.\r\n" +
-        "\"Object Hashed\" says what the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into this output folder (a carved body, a RAM image, an exported page/hibernation copy). For those, File Path is where this run wrote it.\r\n" +
-        "Apart from the Amcache SHA-1 (next line), every digest is ForenSight's own read of the object during the scan, with the same access-time posture disclosed in footprint.json. They are NOT a hash of a disk or volume image, and a live file that changes after it was read will hash differently later.\r\n" +
+        "Columns: Artefact Type, Object Hashed, File Path, File Size (bytes), MD5, SHA-256, Record / Container. windows.artifacts.csv adds SHA-1 (after SHA-256). The carving and hash-match analyser CSVs add Known-Bad Match.\r\n" +
+        "\"Object Hashed\" says what the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into this output folder (a carved body, a RAM image, an exported page/hibernation copy). For those, File Path is where this scan wrote it.\r\n" +
+        "Apart from the Amcache SHA-1 (next line), every digest is ForenSight's own read of the object during the scan, with the same access-time posture disclosed in footprint.json. They are not a hash of a disk or volume image, and a live file that changes after it was read will hash differently later.\r\n" +
         "Every digest is ForenSight's own except the Amcache SHA-1, which Windows recorded over the first 31,457,280 bytes of the file; its Object Hashed says so. SSH key fingerprints and digests of the operator's own inputs are not listed; footprint.json counts what was left out.\r\n" +
         "Each object is one row per module. The same file can appear in more than one module's CSV.\r\n" +
         "A cell that starts with = + - @ tab or CR is prefixed with ' so a spreadsheet shows it instead of running it as a formula.\r\n" +

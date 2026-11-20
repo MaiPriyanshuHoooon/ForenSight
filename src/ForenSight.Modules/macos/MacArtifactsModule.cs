@@ -27,7 +27,7 @@ namespace ForenSight.Modules.MacOS;
 public sealed class MacArtifactsModule : ICollectorModule
 {
     public string Id => "macos.artifacts";
-    public string DisplayName => "macOS Live";
+    public string DisplayName => "macOS Artefacts";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 

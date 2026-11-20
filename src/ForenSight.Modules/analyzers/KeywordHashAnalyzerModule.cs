@@ -28,7 +28,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         f.ModuleId == "crossplatform.deletedfiles" && f.SubArtifact.EndsWith("(Deleted)", StringComparison.Ordinal);
 
     public string Id => "analyzers.keywordhash";
-    public string DisplayName => "Keyword Hits";
+    public string DisplayName => "Keyword Matches";
 
     // Bounded excerpt length for a matched value landing in a finding's Fields — a user regex
     // list can carry a greedy pattern that spans a huge chunk of a large text field; capping here

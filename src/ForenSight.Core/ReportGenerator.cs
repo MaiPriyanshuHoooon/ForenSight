@@ -188,7 +188,7 @@ public static class ReportGenerator
         if (tokenCount != 1)
             throw new InvalidOperationException(
                 $"Report template must contain '{DataToken}' exactly once but found {tokenCount}. " +
-                "Rebuild it per Resources/README.md.");
+                "Rebuild the template as described in Resources/README.md.");
 
         // Module order is first-seen fact order, which is collection order — the same order the
         // sidebar and every chart already narrate in. Not sorted.
@@ -316,7 +316,7 @@ public static class ReportGenerator
         var assembly = typeof(ReportGenerator).Assembly;
         using var stream = assembly.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException(
-                $"Embedded report template '{ResourceName}' not found. Rebuild it per Resources/README.md.");
+                $"Unable to load the embedded report template '{ResourceName}'. Rebuild the template as described in Resources/README.md.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

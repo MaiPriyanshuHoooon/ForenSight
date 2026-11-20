@@ -48,7 +48,7 @@ public sealed record DeviceTarget(TargetKind Kind, string Identifier)
         error = null;
         if (string.IsNullOrWhiteSpace(spec))
         {
-            error = "a device is required, as android:<serial> or ios:<udid> (run 'triage devices' to list them).";
+            error = "A device is required, as android:<serial> or ios:<udid>. Run 'triage devices' to list them.";
             return null;
         }
         spec = spec.Trim();
@@ -60,12 +60,12 @@ public sealed record DeviceTarget(TargetKind Kind, string Identifier)
             (kind, id) = (TargetKind.IosDevice, spec[IosPrefix.Length..]);
         else
         {
-            error = $"'{spec}' is not a device. Use android:<serial> or ios:<udid> (run 'triage devices' to list them).";
+            error = $"'{spec}' is not a device. Use android:<serial> or ios:<udid>. Run 'triage devices' to list them.";
             return null;
         }
         if (!IsSafeIdentifier(id))
         {
-            error = $"'{id}' is not a valid device identifier: use the serial/UDID exactly as 'triage devices' prints it.";
+            error = $"'{id}' is not a valid device identifier. Use the serial or UDID exactly as 'triage devices' prints it.";
             return null;
         }
         return new DeviceTarget(kind, id);

@@ -34,7 +34,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
 
     public string Id => "linux.artifacts.lab";
-    public string DisplayName => "Linux Lab";
+    public string DisplayName => "Linux Artefacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 

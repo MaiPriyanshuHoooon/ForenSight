@@ -49,20 +49,20 @@ public static class CaseNumber
     public static string? Validate(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
-            return "A case number is required to continue.";
+            return "Enter a case number to continue.";
 
         if (value.IndexOfAny(IllegalCharacters) >= 0 || value.Any(char.IsControl))
-            return $"Invalid format — these characters are not allowed:  {IllegalCharactersDisplay}";
+            return $"Invalid format. These characters are not allowed:  {IllegalCharactersDisplay}";
 
         var trimmed = value.Trim();
 
         if (trimmed.All(c => c == '.'))
-            return "A case number cannot be '.' or '..' — it names the folder the report is written into.";
+            return "A case number cannot be '.' or '..'. It names the report folder.";
 
         // Windows silently strips a trailing dot/space from a path segment, so "2026-CF-42." would
         // create a folder the operator can no longer address by the name they typed.
         if (trimmed.EndsWith('.'))
-            return "A case number cannot end with '.' — it names the folder the report is written into.";
+            return "A case number cannot end with '.'. It names the report folder.";
 
         if (ReservedDeviceNames.Contains(trimmed))
             return $"'{trimmed}' is a reserved device name and cannot be used as a folder name.";

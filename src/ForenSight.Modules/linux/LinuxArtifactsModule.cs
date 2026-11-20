@@ -24,7 +24,7 @@ namespace ForenSight.Modules.Linux;
 public sealed class LinuxArtifactsModule : ICollectorModule
 {
     public string Id => "linux.artifacts";
-    public string DisplayName => "Linux Live";
+    public string DisplayName => "Linux Artefacts";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 

@@ -104,8 +104,8 @@ public static class ContentSignalStage
                     ["text_content"] = body[..LowSignalExcerptChars],
                     ["truncated"] = "True",
                     ["body_trimmed_reason"] =
-                        "structured/config file that produced no keyword, regex or PII hit — the full text was " +
-                        "read and matched, only the stored copy is shortened",
+                        "structured or configuration file with no keyword or pattern match. The full text was " +
+                        "read and matched; only the stored copy is shortened",
                 };
                 result.Add(fact with { Fields = fields });
                 continue;
@@ -118,19 +118,16 @@ public static class ContentSignalStage
         {
             var breakdown = string.Join(", ", droppedByFormat.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
             footprint.Record(FootprintKind.Other, "crossplatform.contentextraction",
-                $"Content Extraction: {droppedByFormat.Values.Sum()} extracted file(s) were dropped from the exhibit " +
-                $"({breakdown}) — each one sits inside a dependency/build/cache directory AND produced no keyword, " +
-                "regex or PII hit. Every file was still opened, read and matched; suppression is by demonstrated " +
-                "outcome, never by file type or location alone, so a planted artifact in such a directory that " +
-                "matches anything is always kept and shown.");
+                $"Content Extraction: {droppedByFormat.Values.Sum()} extracted files were left out of the report " +
+                $"({breakdown}). Each is in a dependency, build or cache folder and has no keyword or pattern match. " +
+                "Every file was still opened, read and matched. A file in such a folder that matches anything is kept.");
         }
 
         if (trimmed > 0)
             footprint.Record(FootprintKind.Other, "crossplatform.contentextraction",
-                $"Content Extraction: {trimmed} structured/config file(s) that produced no hit had their STORED body " +
-                $"shortened to {LowSignalExcerptChars} characters (~{charsReclaimed:N0} characters not embedded in the " +
-                "report). Matching ran over the full extracted text before this trim, so no detection was lost — " +
-                "this only keeps lockfiles and generated config out of the exhibit body.");
+                $"Content Extraction: {trimmed} structured or configuration files with no match had their stored text " +
+                $"shortened to {LowSignalExcerptChars} characters (about {charsReclaimed:N0} characters not in the " +
+                "report). Matching ran over the full text before the trim, so no match was lost.");
 
         return result;
     }

@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Analyzers;
 public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
 {
     public string Id => "analyzers.osartifacts";
-    public string DisplayName => "Artifact Risk";
+    public string DisplayName => "Artefact Risk";
 
     // TCC services that grant reach over the whole machine rather than one device or folder.
     // Full Disk Access and Accessibility are the two that matter most: the first reads every user
