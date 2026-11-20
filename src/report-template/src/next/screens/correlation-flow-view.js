@@ -21,30 +21,33 @@ function wrap(text, px, size, max) {
       lines.push(word.slice(0, lo)); word = word.slice(lo);
     }
     const next = cur ? `${cur} ${word}` : word;
-    if (w(next) <= px) cur = next; else { lines.push(cur); cur = word; }
+    if (w(next) <= px) cur = next; else { if (cur) lines.push(cur); cur = word; }
   }
   if (cur) lines.push(cur);
   if (lines.length > max) { const keep = lines.slice(0, max); keep[max - 1] = ellipsize(mctx, lines.slice(max - 1).join(" "), px); return keep; }
   return lines;
 }
-const BW = 200, BH = 54, GAP = 56, X0 = 16, Y0 = 18, LBL = 2;
+const BW = 200, GAP = 56, X0 = 16, Y0 = 18;
 /** Natural size of the strip: it is drawn at this size and never shrunk. */
-export const flowSize = (acts) => ({ w: X0 * 2 + acts.length * BW + Math.max(0, acts.length - 1) * GAP, h: Y0 + BH + 34 });
+export const flowSize = (acts, bh) => ({ w: X0 * 2 + acts.length * BW + Math.max(0, acts.length - 1) * GAP, h: Y0 + bh + 34 });
 
 /** ctx: stepOn(s), stepTitle(f, s), openStep(f, s), focusAct(f, act), moduleName(id). One box per distinct act in step order, plain arrows between; returns the svg. */
 export function drawFlow(f, ctx) {
   FAM = getComputedStyle(document.body).fontFamily;
-  const acts = groupActs(f.steps, stepName, ctx.factOf && ((s) => ctx.factOf(f, s))), { w: W, h: H } = flowSize(acts), col = SEV[f.tier];
+  const acts = groupActs(f.steps, stepName, ctx.factOf && ((s) => ctx.factOf(f, s))), col = SEV[f.tier];
+  // every label shows in full: wrap to as many lines as it needs and size all boxes to the longest
+  const titles = acts.map((a, i) => (a.steps.length === 1 ? ctx.stepTitle(f, a.steps[0]) : `${a.name}${a.n > 1 ? ` ×${a.n}` : ""}`)), wrapped = titles.map((t) => wrap(t, BW - 38, 12, Infinity));
+  const BH = Math.max(54, 24 + 14 * Math.max(...wrapped.map((l) => l.length), 1)), { w: W, h: H } = flowSize(acts, BH);
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Flow strip: ${ctx.title ?? f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const cy = Y0 + BH / 2;
   acts.forEach((a, i) => {
     const x = X0 + i * (BW + GAP), on = a.steps.some(ctx.stepOn), g = S("g", { opacity: on ? 1 : 0.25 }), one = a.steps.length === 1;
-    const title = one ? ctx.stepTitle(f, a.steps[0]) : `${a.name}${a.n > 1 ? ` ×${a.n}` : ""}`;
+    const title = titles[i], lines = wrapped[i];
     g.append(S("rect", { x, y: Y0, width: BW, height: BH, rx: 8, fill: "var(--fill-1, var(--fill-2))", stroke: "var(--hairline-strong)" }));
-    const lines = wrap(title, BW - 38, 12, LBL), t = S("text", { x: x + 10, y: cy - (lines.length > 1 ? 4 : -4), fill: "var(--label-1)", "font-size": 12 });
+    const t = S("text", { x: x + 10, y: cy - ((lines.length - 1) * 7) + 4, fill: "var(--label-1)", "font-size": 12 });
     t.appendChild(S("tspan", { fill: "var(--label-3)" }, `${i + 1}  `));
-    lines.forEach((l, li) => t.appendChild(S("tspan", li ? { x: x + 24, dy: 14 } : {}, l)));
+    lines.forEach((l, li) => t.appendChild(S("tspan", li ? { x: x + 24, dy: 14 } : {}, li < lines.length - 1 ? `${l} ` : l)));
     g.appendChild(t);
     g.appendChild(S("text", { x: x + BW / 2, y: Y0 + BH + 18, fill: "var(--label-3)", "font-size": 10.5, "text-anchor": "middle" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)));
     if (i < acts.length - 1) {
