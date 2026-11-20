@@ -1,4 +1,4 @@
-import { TIER_LABEL, fullWhen, shortWhen } from "./correlation-ui.js";
+import { TIER_LABEL, fullWhen, shortWhen, leaf, ABSENT } from "./correlation-ui.js";
 
 // Flow tab: module → record → the chain of items the records connect, for the selected finding (ported from demo v3).
 
@@ -15,7 +15,7 @@ export const ICON_PATHS = {
   log: "M5 3h14v18H5Z M8 8h8 M8 12h8 M8 16h5",
 };
 const KIND_NAME = { website: "Website", file: "File", program: "Program", registry: "Registry key", endpoint: "Network address", account: "Account", container: "Encrypted container", device: "Removable device", log: "Event log" };
-const KEY_NAME = { Path: "file", Sha1: "hash", Vol: "volume", Endpoint: "address", Pid: "process", Sid: "account", Name: "name", Group: "group", Actor: "actor", Parent: "parent program", Target: "target", NameSize: "name and size", Fingerprint: "device", User: "account", Code: "code", Url: "web address", Payee: "payee", Folder: "folder", Account: "account" };
+const KEY_NAME = { Path: "file", Sha1: "hash", Vol: "volume", Endpoint: "address", Pid: "process", Sid: "account", Name: "name", Group: "group", Actor: "actor", Parent: "parent program", Target: "target", NameSize: "name and size", Fingerprint: "device", User: "account", Code: "code", Url: "web address", Payee: "payee", Folder: "folder", Account: "account", "Account inside session": "account" };
 /** The plain link words for one join key; a Name link between two account steps is an account name. */
 const keyWords = (k, s, prev) => (k === "Name" && prev && kindOf(s) === "account" && kindOf(prev) === "account" ? "account name" : KEY_NAME[k] ?? String(k).toLowerCase());
 /** Steps in time order (undated last, rule order kept for ties); each step keeps its own node. */
@@ -38,14 +38,22 @@ export function kindOf(s) {
 
 const nodeId = (s) => (s.item && s.item !== "-" && s.item !== "(item not recorded)" ? s.item : s.join_value || s.step);
 
-/** The link recorded on step s, in words; prev is the step before it in rule order. */
+/** The shared value a link names, in the words a person would use: the file, the account, the process. */
+function linkValue(s) {
+  const k = String(s.join_key ?? "").split("+")[0], v = s.join_value;
+  if (/^(Sid|User|Account|Name|Account inside session)$/.test(k)) return ABSENT(v) || /^S-1-/.test(v) ? s.account : String(v).replace(/^name:/, "").split("|").slice(0, 2).join(" / ");
+  if (/^(Path|Folder)$/.test(k) && !ABSENT(v)) { const l = leaf(v), it = leaf(s.item ?? ""); return it.toLowerCase() === l.toLowerCase() ? it : l; }
+  return ABSENT(v) ? null : String(v);
+}
+/** The link recorded on step s, in words ("same file: p5tool"); null when the step links to nothing. prev is the step before it in rule order. */
 export function verbOf(s, prev) {
-  const key = s.join_key ? String(s.join_key).split("+").map((k) => `same ${keyWords(k, s, prev)}`).join(" and ") : "same value";
+  const val = linkValue(s), withVal = (w) => (val ? `${w}: ${val}` : w);
+  const key = s.join_key ? String(s.join_key).split("+").map((k) => `same ${keyWords(k, s, prev)}`).join(" and ") : null;
   switch (s.link_type) {
-    case "identity": case "value": return key;
-    case "record": return "named in the artefact";
-    case "sidebyside": return "same account, close in time";
-    default: return "next step";
+    case "identity": case "value": return withVal(key ?? "same value");
+    case "record": return key ? withVal(key) : s.process ? `names ${leaf(s.process)}` : "same artefact";
+    case "sidebyside": return `${withVal("same account")}, close in time`;
+    default: return null;
   }
 }
 
@@ -75,7 +83,7 @@ export function itemRows(findings, id) {
   return [["Item", id], ["Type", KIND_NAME[kind] ?? "Item"], ["First seen", first == null ? NO_TIME : shortWhen(first)], ["Artefacts", [...subs].join(", ")], ["Correlated findings", [...names].join(", ")]];
 }
 
-export function stepRows(f, s, quiet) {
+export function stepRows(f, s, quiet, moduleName = (m) => m) {
   return [
     ["When", s.act_utc ? fullWhen(s.act_utc) : NO_TIME],
     ["Severity", TIER_LABEL[f.tier]],
@@ -85,9 +93,8 @@ export function stepRows(f, s, quiet) {
     ["Account", s.account],
     ["Artefacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
     ["Hour", quiet ? "Outside this machine's usual active hours" : null],
-    ["Source", `${s.module} › ${s.sub_artifact}`],
-    ["Link", s.link_type ? `${verbOf(s, f.steps[f.steps.indexOf(s) - 1])}${s.dashed ? " (matched on a shared value)" : ""}` : "First step"],
-    ["Correlated finding", f.title],
+    ["Source", `${moduleName(s.module)} › ${s.sub_artifact}`],
+    ["Link", verbOf(s, f.steps[f.steps.indexOf(s) - 1]) ?? (f.steps.indexOf(s) === 0 ? "First step" : null)],
   ];
 }
 
