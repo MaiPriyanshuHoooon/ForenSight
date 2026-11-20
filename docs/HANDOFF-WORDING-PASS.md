@@ -32,7 +32,7 @@ template (≈490 screenshots, 0 console errors) — outputs in `/Volumes/exFAT/F
    only new scans show the new text.
 6. **Perf quiet re-measure** — driver and spliced reports ready in `/Volumes/exFAT/ForenSight-runs/perf-r11/`
    (`run-matrix.sh`, `driver/perf.mjs`, `agg.mjs`). Re-check the +2-point Constellation drift CPU and +45 ms
-   category zoom on a quiet Mac. Clean up `git worktree remove /Volumes/exFAT/ForenSight-runs/perf-r11/wt-before`.
+   category zoom on a quiet Mac. (The `wt-before` checkout was removed; the spliced before/a940/final reports are kept.)
 7. **Phase 7 deliverables:** finish §4 (redundancies) and §5 (open questions) below, then return to
    `docs/HANDOFF-ROUND11.md` §3 items 1–9 (minus item 4, done).
 
