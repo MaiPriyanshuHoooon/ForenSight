@@ -13,7 +13,6 @@ const KF_MAX = 6;
 const tierVar = (V) => (V.tier === "SEIZE" ? "var(--sev-critical)" : V.tier === "REVIEW" ? "var(--sev-medium)" : V.tier === "LOW" ? "var(--sev-low)" : "var(--label-3)");
 const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const h4 = (t) => el("h4", {}, t);
-const kvRows = (rows) => el("dl", { class: "dl" }, rows.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))]));
 const fieldOf = (f, keys) => { for (const k of keys) { const v = f.Fields?.[k]; if (v != null && v !== "" && v !== "None") return String(v); } return ""; };
 /** Finding id -> the finding's fields (title, rule_id, steps), from the Correlated Finding facts. */
 export const findingMap = (facts) => new Map((facts ?? []).filter((f) => f.SubArtifact === "Correlated Finding" && f.Fields?.finding_id).map((f) => [f.Fields.finding_id, f.Fields]));
