@@ -36,7 +36,7 @@ export function buildEndpoints(facts) {
   return { conns, flags, pairs };
 }
 
-export const progOf = (F) => (ABSENT(F.owner_command) ? (ABSENT(F.pid) ? "owner not resolved" : `pid ${F.pid}`) : F.owner_command);
+export const progOf = (F) => (ABSENT(F.owner_command) ? (ABSENT(F.pid) ? "Program not identified" : `Process ${F.pid}`) : F.owner_command);
 
 
 /** Map columns: programs left (most remotes first), remotes right in left order, one "listening" node per program. */
