@@ -529,7 +529,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- wheel over the module area steps to the next or previous module: one step per gesture, then a short lock
   let wheelAcc = 0, wheelLock = false;
   root.addEventListener("wheel", (e) => {
-    if (scene !== "overview" && cur && e.target.closest(".cn-card") && cards.length && cards.some((c) => c.el.classList.contains("more"))) { e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return; wheelLock = true; setTimeout(() => { wheelLock = false; }, 220); pageCards(e.deltaY > 0 ? 1 : -1); return; }
+    if (scene !== "overview" && cur && e.target.closest(".cn-card") && cards.length && cards.some((c) => c.el.classList.contains("more"))) { e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return; wheelLock = true; setTimeout(() => { wheelLock = false; }, 220); pageCards(e.deltaY > 0 ? 7 : -7); return; }
     if (scene === "overview" || !cur || e.target.closest(".cn-panel, .cn-tlc, .cn-dockw, .cn-menu, .cn-card, .cn-fanhit, .cn-item")) return;
     if (e.clientX > modMetrics().colX - 12) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return;
@@ -550,7 +550,11 @@ export function mount(host, app, { args = [] } = {}) {
   const iconFor = (g) => GROUPS.find((x) => x.id === g)?.icon ?? "doc";
   const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--label-3)");   // unscored is neutral grey, never a severity colour
   let cardOff = 0;
-  function pageCards(d) { const was = cardOff; cardOff += d; if (!cur) return; const keep = selSub; buildModule(cur, true); if (cardOff !== was) { if (keep) selectSub(keep); } }
+  // page the artifact-type cards; a no-op at either end, and an open artifact list is rebuilt after the cards are, so the scene never loses it
+  function pageCards(d) {
+    if (!cur) return; const n = cur.subs.filter((s) => subCount(cur, s) > 0).length, next = clamp(cardOff + d, 0, Math.max(0, n - 7)); if (next === cardOff) return;
+    const keep = selSub; clearFan(); cardOff = next; buildModule(cur, true); if (keep) selectSub(keep);
+  }
   let cards = [], linkSvg = null, fanSvg = null, items = [], orbEl = null, saved = null, fan = null, previewing = false, hvT = 0;
   function openModule(m) {
     if (scene !== "overview") return;
