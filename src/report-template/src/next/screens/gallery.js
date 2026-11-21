@@ -22,13 +22,14 @@ export async function mount(host, app) {
   let pics;
   try { pics = await app.pictures(); } catch (e) { host.replaceChildren(pageHead("Media Gallery"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, `Unable to load the media gallery. ${e?.message ?? e}`))); return {}; }
   const { tiles, facts } = pics, open = opener(app);
-  host.replaceChildren(pageHead("Media Gallery", "Pictures that contain a matched value. The value is outlined where its position was recorded."));
+  host.replaceChildren(pageHead("Media Gallery"));
   if (!tiles.length) { host.appendChild(card("Media Gallery", null, empty("No pictures with matched values recorded."))); return {}; }
 
   const count = (fn) => tiles.filter(fn).length;
   const sevs = ["critical", "high", "medium", "low"].map((t) => [t, count((i) => i.tier === t)]).filter(([, n]) => n);
   const kinds = [...tiles.reduce((m, i) => { i.kinds.forEach((k) => m.set(k, (m.get(k) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]);
   const srcs = [...tiles.reduce((m, i) => { new Set(i.srcs.map((s) => s.mod)).forEach((k) => m.set(k, (m.get(k) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]);
+  host.firstChild.replaceWith(pageHead("Media Gallery", `${fmtN(tiles.length)} ${tiles.length === 1 ? "picture holds" : "pictures hold"} ${fmtN(facts)} ${facts === 1 ? "match" : "matches"}${sevs.length ? `: ${sevs.map(([t, n]) => `${fmtN(n)} ${SEV[t]}`).join(", ")}` : ""}.`));
   const st = { sev: new Set(), kind: new Set(), src: new Set(), q: "", loc: false, sort: "sev", lim: PAGE };
   const root = el("div", { class: "hg-host gl-grid", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
   const redo = () => { st.lim = PAGE; draw(); };
@@ -39,7 +40,7 @@ export async function mount(host, app) {
   host.append(el("div", { class: "gl-bar" }, [
     group("Severity", sevs.map(([t, n]) => [t, n, SEV[t]]), st.sev), group("Type", kinds.slice(0, 12), st.kind), group("Source", srcs, st.src),
     el("div", { class: "gl-row" }, [...(locN ? [chip("Highlighted Location Only", false, (on) => { st.loc = on; redo(); }, locN)] : []), el("span", { class: "grow" }), status, el("span", { class: "gl-k" }, "Sort"), sortSeg.node, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile size").node, searchBox((q) => { st.q = q; redo(); }, "Search file or value")])].filter(Boolean)),
-  root, el("p", { class: "av-meta gl-foot" }, `${fmtN(tiles.length)} tiles from ${fmtN(facts)} matches. One tile per matched value; its strip scrolls through every picture containing it.`));
+  root);
   const clampRO = lineClamp();
 
   const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
