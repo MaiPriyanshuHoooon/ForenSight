@@ -12,6 +12,7 @@ import { icon } from "../shell/icons.js";
 import { pageHead, empty, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
 import { networkMap } from "./machine-net.js";
+import { tipHide } from "./evkit.js";
 
 // raw owner placeholders read as plain names
 const progOf = (F) => { const n = rawProg(F); return n === "owner not resolved" ? "Program not identified" : n.replace(/^pid (\d+)$/, "Process $1"); };
@@ -42,7 +43,7 @@ export async function mount(host, app, { args = [] } = {}) {
   // ---- endpoints ----
   if (E.conns.length) {
     const flagOf = (f) => { const fl = E.flags.get(f.Fields.remote_address); const fd = String(f.Fields.finding_refs ?? "").split(",").map((r) => byId.get(r)).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; return fl ? { tier: fl.tier, text: fl.what, fd } : fd ? { tier: fd.tier, text: heading(fd), fd } : null; };
-    const openConn = (f) => { const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: srcLine(f), body: [
+    const openConn = (f) => { tipHide(); const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: srcLine(f), body: [
       kvRows([["Flag", m?.text],  ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ...Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k) && k !== "owner_status" && !(k === "remote_address" && isListen(F))).map(([k, v]) => [LABEL[k] ?? fieldLabelFor(k), k === "state" ? stateWord(v) : fieldValueFor(k, v)])])],
       foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(cards.byId.get(m.fd.id)?.id ?? m.fd.id)}`); } }, "Open Correlated Finding") : null }); };
     const flagged = E.conns.filter((f) => flagOf(f));
