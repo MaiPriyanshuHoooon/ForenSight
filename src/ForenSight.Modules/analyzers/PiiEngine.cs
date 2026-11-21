@@ -388,14 +388,14 @@ internal static class PiiEngine
     // 13-19 total digits across up to 4 grouped runs — the shape of every major card network.
     // Luhn (Checksums.Luhn) is the real Step-2 confirmation; this is Stage-1 shape only.
     private static readonly Regex CardPattern = new(
-        @"\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}\b",
+        @"(?<![0-9A-Za-z/])(?<![0-9A-Fa-f][.\-])\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}(?![0-9A-Za-z])(?!\.\d)(?!-[0-9A-Fa-f])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
     // American Express is written 4-6-5, not 4-4-4-n, so the pattern above cannot match a grouped
     // Amex number at all — "3782 822463 10005" was silently invisible. Its own IIN (34/37) and exact
     // 15-digit length are baked into the pattern, so it is specific on its own.
     private static readonly Regex AmexCardPattern = new(
-        @"\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b",
+        @"(?<![0-9A-Za-z/])(?<![0-9A-Fa-f][.\-])3[47]\d{2}[ -]?\d{6}[ -]?\d{5}(?![0-9A-Za-z])(?!\.\d)(?!-[0-9A-Fa-f])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
     // Aadhaar (India), 12 digits, first digit 2-9, conventionally printed in 4-4-4 groups. Accepts
@@ -427,6 +427,10 @@ internal static class PiiEngine
     // Luhn on their own — the regex has no way to see the "-a5ba-..." that follows and marks it a
     // GUID, not a card. This is value-based (not a field-name list) so it protects every field,
     // present and future, that happens to carry a GUID — provider_guid just made it visible.
+    private static readonly Regex CardWords = new(
+        @"\b(?:card|visa|master\s?card|amex|rupay|maestro|discover|credit|debit|cc|ccn|cvv|cvc|expiry|exp)\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, MatchTimeout);
+
     private static readonly Regex GuidPattern = new(
         @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
@@ -589,6 +593,12 @@ internal static class PiiEngine
                 // fixture, never an issued account number.
                 if (IsPlaceholderDigitRun(m.Value))
                     continue;
+                // A bare ungrouped run that fails Luhn with no card word beside it is a counter or id, not a card; grouped runs stay (OCR misreads).
+                if (!Checksums.Luhn(m.Value) && !m.Value.Any(c => c is ' ' or '-') && !PiiPatterns.HasNearby(text, m.Index, m.Length, CardWords))
+                {
+                    PiiPatterns.CountShapeRejected();
+                    continue;
+                }
                 cardClaimed.Add((m.Index, m.Index + m.Length));
                 hits.Add(new PiiHit(PiiKind.CreditCard, m.Value, m.Index, Checksums.Luhn(m.Value)));
             }
@@ -634,7 +644,14 @@ internal static class PiiEngine
             // composed solely of [1-9a-f] across 26+ positions does not occur.
             if (IsAllHexadecimal(m.Value))
                 continue;
-            hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Base58CheckBitcoin(m.Value)));
+            // A run inside a base64 blob is never an address; a checksum-failing run of 10+ lowercase letters is prose glued to a digit ("1Specifyingimportsandexports").
+            var btcValid = Checksums.Base58CheckBitcoin(m.Value);
+            if (PiiPatterns.InBase64Blob(text, m.Index, m.Length) || (!btcValid && PiiPatterns.HasLowerRun(m.Value, 10)))
+            {
+                PiiPatterns.CountShapeRejected();
+                continue;
+            }
+            hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, btcValid));
         }
 
         foreach (var m in text.Contains(Bech32Prefix, StringComparison.OrdinalIgnoreCase) ? SafeMatches(BtcBech32Pattern, text) : NoMatches)

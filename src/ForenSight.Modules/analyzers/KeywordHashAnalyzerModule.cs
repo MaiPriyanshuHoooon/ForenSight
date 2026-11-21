@@ -172,6 +172,24 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         ["dns_server"] = PiiKind.IpAddress,
     };
 
+    private static readonly System.Text.RegularExpressions.Regex TokenRegistryPath = new(
+        @"[/\\]BraveWallet[/\\]\d+(?:\.\d+)+[/\\]", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly System.Text.RegularExpressions.Regex TokenIconName = new(
+        @"^[1-9A-HJ-NP-Za-km-z]{32,44}\.(?:png|svg|webp)$", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    /// <summary>True for a wallet address that names a public token: any address under the browser wallet's versioned component folder, or a pathless Solana mint used as an image file name. The user's own wallet data lives outside that folder.</summary>
+    private static bool IsTokenRegistryAsset(Fact fact, string fieldName, string value, PiiKind kind)
+    {
+        if (kind is not (PiiKind.SolanaAddress or PiiKind.EthereumAddress or PiiKind.BitcoinAddress or PiiKind.TronAddress)) return false;
+        var path = SourcePath(fact);
+        try
+        {
+            if ((path is not null && TokenRegistryPath.IsMatch(path)) || TokenRegistryPath.IsMatch(value)) return true;
+            return kind == PiiKind.SolanaAddress && path is null && fieldName == "file_name" && TokenIconName.IsMatch(value);
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return false; }
+    }
+
     /// <summary>True when this hit is the field reporting what it exists to report.</summary>
     internal static bool IsFieldsOwnIdentifier(string fieldName, PiiKind kind) =>
         FieldDeclaredKind.TryGetValue(fieldName, out var declared) && declared == kind;
@@ -292,6 +310,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
             using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
             var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
+            PiiPatterns.ResetShapeRejected();
             var knownPublic = KnownPublicValues.Load(context, Id);
             var docNoise = NoiseClassifier.DocumentPathIsNoise(context.SidecarBaseDirectory);
             SidecarPaths.DiscloseUnsupportedSeize(context.Footprint, Id, context.SidecarBaseDirectory);
@@ -323,6 +342,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var mismatchNeverCandidate = new Dictionary<string, (string? Sha256, string Reason)>();
             var versionIpv4Skipped = 0;
             var declaredKindSkipped = 0;
+            var tokenRegistrySkipped = 0;
             var phoneIdentifierSkipped = new System.Collections.Concurrent.ConcurrentDictionary<(string, string), int>();
             var guidFragmentsSkipped = 0;
             var vendorAddressesSkipped = 0;
@@ -477,6 +497,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             if (IsPhoneRecordIdentifier(fact, fieldName, hit.Kind))
                             {
                                 phoneIdentifierSkipped.AddOrUpdate((fact.SubArtifact, fieldName), 1, (_, n) => n + 1);
+                                continue;
+                            }
+                            if (IsTokenRegistryAsset(fact, fieldName, value, hit.Kind))
+                            {
+                                tokenRegistrySkipped++;
                                 continue;
                             }
                             var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue), outsideHome);
@@ -705,6 +730,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Keyword/Hash: {versionIpv4Skipped:N0} IPv4-shaped values in version fields were not reported as IP addresses.");
+
+            if (tokenRegistrySkipped > 0)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: {tokenRegistrySkipped:N0} wallet-address-shaped values in browser-wallet token registries or token icon file names were not reported.");
+
+            if (PiiPatterns.ShapeRejected > 0)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword/Hash: {PiiPatterns.ShapeRejected:N0} values were not reported because their shape matched a counter, version, hash suffix or encoded blob: card-length digit runs failing Luhn, unlabelled passport-shaped tokens, version-numbered names and wallet-shaped runs inside base64.");
 
             if (vendorAddressesSkipped > 0)
             {

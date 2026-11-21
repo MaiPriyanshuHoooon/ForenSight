@@ -53,6 +53,47 @@ internal static class PiiPatterns
 
     // ---- shared reject helpers -----------------------------------------------------------------
 
+    private static long shapeRejected;
+
+    /// <summary>Values the shape rules below refused, read once per scan for the footprint.</summary>
+    internal static long ShapeRejected => Interlocked.Read(ref shapeRejected);
+    internal static void ResetShapeRejected() => Interlocked.Exchange(ref shapeRejected, 0);
+    internal static void CountShapeRejected() => Interlocked.Increment(ref shapeRejected);
+
+    /// <summary>True when a word from <paramref name="words"/> sits within 40 characters of the match.</summary>
+    internal static bool HasNearby(string text, int index, int length, Regex words)
+    {
+        var s = Math.Max(0, index - 40);
+        var e = Math.Min(text.Length, index + length + 40);
+        try { return words.IsMatch(text.AsSpan(s, e - s)); }
+        catch (RegexMatchTimeoutException) { return true; } // a timeout keeps the hit
+    }
+
+    /// <summary>True when the match sits inside a 64+ character run of base64 characters that also holds '+' or '='.</summary>
+    internal static bool InBase64Blob(string text, int index, int length)
+    {
+        static bool B64(char c) => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=';
+        var l = index; var r = index + length;
+        while (l > 0 && index - l < 200 && B64(text[l - 1])) l--;
+        while (r < text.Length && r - index - length < 200 && B64(text[r])) r++;
+        return r - l >= 64 && text.AsSpan(l, r - l).IndexOfAny('+', '=') >= 0;
+    }
+
+    /// <summary>True when the value holds a run of at least <paramref name="n"/> lowercase ASCII letters.</summary>
+    internal static bool HasLowerRun(string value, int n)
+    {
+        var run = 0;
+        foreach (var c in value)
+        {
+            run = char.IsAsciiLetterLower(c) ? run + 1 : 0;
+            if (run >= n) return true;
+        }
+        return false;
+    }
+
+    private static readonly Regex PassportWords =
+        Rx(@"passport|travel\s+doc|nationality|immigration|<<", ignoreCase: true);
+
     /// <summary>All-one-digit filler ("000000000000000", "11:11:11:11:11:11"). Correctly shaped and
     /// correctly lengthed, never issued to anybody — the same class <see cref="PiiEngine"/> already
     /// rejects for phones and cards, applied to the numeric shapes added here.</summary>
@@ -69,6 +110,12 @@ internal static class PiiPatterns
         }
         return false;
     }
+
+    /// <summary>Counts a shape-rule refusal and returns false, so a rule can end with "|| Rejected()".</summary>
+    private static bool Rejected() { CountShapeRejected(); return false; }
+
+    /// <summary>A real 32-byte base58 key carries both upper and lower case; an all-lowercase run is a base36 token.</summary>
+    private static bool HasBothCases(string v) => v.Any(char.IsAsciiLetterUpper) && v.Any(char.IsAsciiLetterLower);
 
     /// <summary>Broadcast/unset MAC values: all-zero and all-FF are placeholders every OS writes for
     /// "no address", not a device that was ever on a network.</summary>
@@ -196,9 +243,9 @@ internal static class PiiPatterns
         try
         {
             return
-        Regex.IsMatch(context, @"(?<!/)/" + Regex.Escape(value), RegexOptions.CultureInvariant, MatchTimeout)
+        Regex.IsMatch(context, @"(?<![/\\])[/\\]" + Regex.Escape(value), RegexOptions.CultureInvariant, MatchTimeout)
         || Regex.IsMatch(context,
-            @"(?:version|ver|build|rev|jvm)[\s:=\-]*v?" + Regex.Escape(value), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, MatchTimeout);
+            @"(?:version|(?<![a-z])ver|(?-i:Ver)|build|(?<![a-z])rev|jvm|(?<![A-Za-z0-9])v)[\s:=\-]*v?" + Regex.Escape(value), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, MatchTimeout);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -297,7 +344,9 @@ internal static class PiiPatterns
         new(PiiKind.Cvv, Rx(@"\bcvv2?\s*(?:code)?\s*[:=]?\s*[0-9]{3,4}\b", ignoreCase: true), Prefilter: "cvv"),
 
         // Indian passport: a letter (I/O/Q/X/Z are not issued), then 7 digits with a non-zero last.
-        new(PiiKind.Passport, Rx(@"\b[A-PR-WY][1-9][0-9]\s?[0-9]{4}[1-9]\b"), HumanTextOnly: true, MinLength: 8, MinDigits: 7),
+        // Unlabelled shape: not part of a hyphenated GUID, a prefetch hash suffix or a path segment, and a passport word must sit beside it.
+        new(PiiKind.Passport, Rx(@"(?<![\w\-./\\{])[A-PR-WY][1-9][0-9]\s?[0-9]{4}[1-9](?![\w\-]|\.\w)"), HumanTextOnly: true, MinLength: 8, MinDigits: 7,
+            AcceptInContext: (_, c, _) => PassportWords.IsMatch(c) || Rejected()),
         new(PiiKind.Passport, Rx(@"\bpassport\s*(?:no\.?|number|#)?\s*[:=]?\s*(?-i:[A-Z0-9]{6,9})\b", ignoreCase: true),
             Prefilter: "passport"),
 
@@ -347,8 +396,8 @@ internal static class PiiPatterns
         // Bitcoin/Ethereum/Tron are untouched — real checksums, and their detectors claim the span
         // first; they only LOOK affected because the report labels all four chains 'CRYPTO'.
         new(PiiKind.SolanaAddress, Rx(@"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b"),
-            Checksum: Checksums.Ed25519IsOnCurve, Accept: Checksums.Base58Is32Bytes,
-            AcceptInContext: NotEmbeddedInUrl, MinLength: 32),
+            Checksum: Checksums.Ed25519IsOnCurve, Accept: v => Checksums.Base58Is32Bytes(v) && HasBothCases(v),
+            AcceptInContext: (v, c, f) => NotEmbeddedInUrl(v, c, f) && (c.IndexOf(v, StringComparison.Ordinal) is var i && (i < 0 || !InBase64Blob(c, i, v.Length)) || Rejected()), MinLength: 32),
 
         // Tron uses Bitcoin's base58check with a 0x41 version byte, so the existing validator
         // applies unchanged; the leading 'T' is that version byte's base58 rendering.
@@ -543,6 +592,8 @@ internal static class PiiPatterns
 
     private static bool AcceptIpv4(string v, string c, string field)
     {
+        // A name field holding only a dotted quad is a version-numbered folder or file, not an address.
+        if (c == v && field.EndsWith("name", StringComparison.OrdinalIgnoreCase)) return Rejected();
         if (!field.Contains("version", StringComparison.OrdinalIgnoreCase)) return IsCredibleIpv4(v, c);
         if (IsCredibleIpv4(v, c)) VersionIpv4Rejected++;
         return false;
