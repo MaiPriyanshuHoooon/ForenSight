@@ -175,7 +175,7 @@ internal static class MacDeletedCollector
         // comparable read in this codebase discloses regardless of result.
         var fda = ProbeFullDiskAccess();
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Full Disk Access was checked before snapshot recovery. APFS FileVault snapshot mount-and-diff: probed Full Disk Access via a 16-byte read of " +
+            "Full Disk Access was checked before snapshot recovery. APFS FileVault snapshot mount-and-diff: checked Full Disk Access with a 16-byte read of " +
             $"'/Library/Application Support/com.apple.TCC/TCC.db' — result: " +
             $"{(fda == true ? "granted" : fda == false ? "denied" : "inconclusive")}.");
         // Settled on real hardware (§11 amendment): SIP does NOT block this mount, but Full Disk

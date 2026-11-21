@@ -284,7 +284,7 @@ internal static class WindowsLiveIocCollector
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Windows services were not listed (access denied). Enumeration of '{servicesPath}' was refused ({ex.GetType().Name}).");
+                $"Windows services were not listed (access denied). Listing of '{servicesPath}' was refused ({ex.GetType().Name}).");
             yield break;
         }
 
@@ -335,7 +335,7 @@ internal static class WindowsLiveIocCollector
                 $"Scheduled tasks were not listed by Live System; another module reports them. '{ScheduledTaskOwnerModule}' is also " +
                 "in this scan and reports the same tasks from the task XML itself, with the author, registration " +
                 "date, description, enabled state, trigger summary, command, arguments and working directory that " +
-                "this schtasks pass cannot see. On the measured host both surfaces returned an identical set of " +
+                "this schtasks pass cannot see. On the host checked, both surfaces returned an identical set of " +
                 "236 tasks. Look under its 'Scheduled Tasks' artifact. Run this module without " +
                 $"'{ScheduledTaskOwnerModule}' and the schtasks surface is collected here instead — nothing is " +
                 "lost, only de-duplicated.");
@@ -409,7 +409,7 @@ internal static class WindowsLiveIocCollector
         if (headerRows > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{headerRows:N0} repeated header line(s) in the scheduled-task list were skipped. " +
-                "schtasks emits a header per task folder, not once per run; each one previously became a " +
+                "schtasks records a header per task folder, not once per run; each one previously became a " +
                 $"scheduled-task artifact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
         return facts;
     }

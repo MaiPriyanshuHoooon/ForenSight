@@ -411,7 +411,7 @@ public static class ScanRunner
             // How many collectors may run at once, and why — decided once, disclosed once (§3.2). One media probe feeds both caps.
             var media = maxParallelModules is null || workerThreads is null
                 ? await ProbeMediaAsync(rotationalMediaProbe, target, footprint, cancellationToken)
-                : (Rotational: null, Detail: "not probed: both caps were given by the operator");
+                : (Rotational: null, Detail: "not checked: both caps were given by the operator");
             var parallel = ResolveParallelCap(maxParallelModules, media.Rotational, media.Detail);
             var workers = ResolveWorkers(workerThreads, media.Rotational, media.Detail);
             int? workerCap = workerThreads is null ? null : workers.Cap;

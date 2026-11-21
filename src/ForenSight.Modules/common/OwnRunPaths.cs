@@ -61,7 +61,7 @@ internal sealed class OwnRunPaths
             $"('{string.Join("' / '", _outputRoots)}'), which includes this run's .forensight-scratch working copies. " +
             "It is written by ForenSight during this run — a sibling module's " +
             "RAM image, carved files or working copies — so it is ForenSight reading itself back, not evidence. " +
-            "Directories were pruned whole, so their contents were never enumerated or opened.");
+            "Directories were pruned whole, so their contents were never listed or opened.");
     }
 
     private static bool IsUnderOrEqual(string path, string root) =>

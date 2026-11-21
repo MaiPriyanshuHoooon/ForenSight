@@ -48,7 +48,7 @@ public static class ScanSettings
                 ? On("Find Encrypted Files",
                     "The File Types walk also read the encryption attribute, the archive encryption flag and the entropy of large unclassified files.")
                 : Off("Find Encrypted Files",
-                    "No file body was read to test for encryption and no entropy was measured. This scan cannot show whether encrypted files are present."),
+                    "No file body was read to test for encryption and no entropy was calculated. This scan cannot show whether encrypted files are present."),
 
             (context.BitLockerRecoveryKeyOptIn, windows) switch
             {
@@ -65,7 +65,7 @@ public static class ScanSettings
             (context.ActiveNetworkSweepOptIn, context.LabMode) switch
             {
                 (true, true) => Inert("Local Network Sweep",
-                    "The option was set but has no effect in Lab Mode. A Lab target is a mounted image or export, so a sweep would probe the examiner's own network. No packet was sent."),
+                    "The option was set but has no effect in Lab Mode. A Lab target is a mounted image or export, so a sweep would check the examiner's own network. No packet was sent."),
                 (true, false) => On("Local Network Sweep",
                     "One UDP datagram was sent to each candidate host on eligible interfaces so this host's network stack would resolve them. Other machines on the segment can observe these packets. Each subnet scanned is listed in the Scan Activity Log."),
                 (false, _) => Off("Local Network Sweep",

@@ -284,7 +284,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
         footprint.Record(FootprintKind.Other, "analyzers.carvedname",
             $"Carved File Naming merge: {naming.Count:N0} naming rows were merged onto their carved object. {namedKept:N0} carves gained the deleted file's name, path and date; {namedSystem:N0} carves belonged to a deleted file excluded as system activity and were removed with it; {refused:N0} carves carry 'name not attributed' with the reason kept; {multiCopy:N0} named rows stand for several identical copies and say which copy the name fits; " +
             $"{knownBad:N0} known-bad-hash carves were kept although their record is system activity; {unmatched:N0} naming rows matched no carve. " +
-            "Correlation covers NTFS only; ext4 and APFS deleted-record modules emit no block extents.");
+            "Correlation covers NTFS only; ext4 and APFS deleted-record modules record no block extents.");
         return result;
     }
 

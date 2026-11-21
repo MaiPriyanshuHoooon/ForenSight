@@ -86,7 +86,7 @@ internal static class HighValueHashTargets
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"File Hash: high-value directory '{root}' could not be enumerated — {ex.GetType().Name}: {ex.Message}. " +
+                    $"File Hash: high-value directory '{root}' could not be listed — {ex.GetType().Name}: {ex.Message}. " +
                     "No file in it was hashed or matched.");
             }
         }

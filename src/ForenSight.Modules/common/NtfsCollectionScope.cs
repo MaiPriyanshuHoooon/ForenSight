@@ -240,14 +240,14 @@ public sealed class NtfsCollectionScope
     public string Describe(string subArtifact, int kept)
     {
         if (WholeVolume)
-            return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the entire volume; " +
+            return $"{subArtifact}: collection scope — {Reason}. This walk listed the entire volume; " +
                    $"nothing was excluded by scope. {kept:N0} record{(kept == 1 ? "" : "s")} collected.";
 
         var roots = new List<string> { "\\ (files sitting directly at the volume root)" };
         roots.AddRange(_topLevelDirectories.Select(d => "\\" + d));
         roots.AddRange(WindowsSubtrees.Select(s => "\\" + s));
 
-        return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the following roots, and " +
+        return $"{subArtifact}: collection scope — {Reason}. This walk listed the following roots, and " +
                $"nothing else: {string.Join(", ", roots)}. The top-level directories in that list are the ones " +
                $@"present on the volume when the walk ran; any other top-level directory is in scope too, " +
                $@"including one that has itself been deleted and survives only as an $MFT record — the trees " +
@@ -264,7 +264,7 @@ public sealed class NtfsCollectionScope
                "update caches), the Store package payload, or NTFS's own $Extend metadata tree — and were not collected: they are not in facts.json and not in the report. That is a declared " +
                "collection scope, not a suppression rule: it was fixed before the volume was read, it is " +
                "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
-               "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
+               "not looked at. Re-run with --all-filesystem-records to list the whole volume." +
                (Unlocated > 0
                    ? $" A further {Unlocated:N0} record{(Unlocated == 1 ? "" : "s")} carry no resolved path; they were kept, since an " +
                      "unlocated record cannot be shown to be outside the scope and dropping it would turn a " +

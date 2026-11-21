@@ -76,7 +76,7 @@ internal static class ActiveNetworkSweep
         if (context.LabMode)
             return Skip(context, moduleId,
                 "non-live target — Lab Mode targets a mounted image/export, not the live host; sweeping " +
-                "would probe the examiner's own LAN and misattribute discovered devices to the seized device");
+                "would check the examiner's own LAN and misattribute discovered devices to the seized device");
 
         var (targets, subnets, sawTooWide, sawNoHostRange) = forcedEnumeration is not null
             ? forcedEnumeration()
@@ -86,12 +86,12 @@ internal static class ActiveNetworkSweep
         {
             if (sawTooWide)
                 return Skip(context, moduleId,
-                    "prefix too wide — every eligible interface's subnet is wider than /24 (would emit too " +
+                    "prefix too wide — every eligible interface's subnet is wider than /24 (would record too " +
                     "many packets); refused, not attempted");
             if (sawNoHostRange)
                 return Skip(context, moduleId,
                     "no usable host range — every eligible interface's subnet is /31 or /32 (point-to-point " +
-                    "sized, no other host addresses to probe)");
+                    "sized, no other host addresses to check)");
             return Skip(context, moduleId,
                 "no eligible interface — no Up Ethernet/Wi-Fi interface with a non-link-local IPv4 " +
                 "/24-to-/30 address was found (VPN/tunnel/virtual interfaces are never eligible, allowlist, " +
@@ -110,21 +110,21 @@ internal static class ActiveNetworkSweep
         if (attempted == 0)
             return Skip(context, moduleId,
                 "no datagram attempted — the local IP stack refused to create the UDP socket (sandbox/" +
-                "entitlement denial, or IPv4 unavailable) or the run was cancelled before the first probe; " +
-                "zero addresses were probed, so nothing was emitted onto the LAN and no device in this pass " +
+                "entitlement denial, or IPv4 unavailable) or the run was cancelled before the first check; " +
+                "zero addresses were checked, so nothing was sent onto the LAN and no device in this pass " +
                 "may be attributed to the sweep");
 
         var subnetList = string.Join(", ", subnets.Select(s => s.ToString()));
         context.Footprint.Record(FootprintKind.Network, moduleId,
             $"Network sweep ran on {subnetList}. {attempted} address{(attempted == 1 ? " was" : "es were")} " +
-            $"probed on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram{(accepted == 1 ? "" : "s")} were " +
+            $"checked on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram{(accepted == 1 ? "" : "s")} were " +
             $"accepted by the local IP stack and {attempted - accepted} were refused by it (EHOSTUNREACH/ENOBUFS " +
             "— the normal result when a neighbour entry for that address already exists but is unresolved, e.g. " +
             "from an earlier sweep in this same investigation). Each attempted address causes the local IP " +
-            "stack to solicit that address unless the send failed before reaching the wire, so probed addresses " +
+            "stack to ask for that address unless the send failed before reaching the wire, so checked addresses " +
             "are potentially observable by anything on that LAN segment. No reverse-DNS or other name " +
             "resolution was performed. This also causes the seized host's own ARP/neighbour cache to gain or " +
-            $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address{(attempted == 1 ? "" : "es")} " +
+            $"refresh an entry — resolved or (incomplete) — for each of the {attempted} checked address{(attempted == 1 ? "" : "es")} " +
             $"across {subnetList}; any entry left (incomplete) is a non-answering address ForenSight itself " +
             "created and is not evidence of prior target activity. Any device tagged active_sweep in the " +
             "resulting artifacts is one that first appeared in the cache during or after this window — that is " +

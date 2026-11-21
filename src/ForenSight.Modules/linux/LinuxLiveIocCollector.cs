@@ -539,7 +539,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     "Live System: nearby Wi-Fi networks were read from NetworkManager's saved scan list ('nmcli dev wifi list --rescan no'). " +
-"'--rescan no' stops nmcli sending probe frames from the host. The list is what the host last scanned and may be out of date; an empty or short list does not show that no networks were in range. " +
+"'--rescan no' stops nmcli sending probe requests from the host. The list is what the host last scanned and may be out of date; an empty or short list does not show that no networks were in range. " +
 "NetworkManager older than 1.12 does not accept '--rescan'; the 'iw ... scan dump' fallback then applies.");
 
                 foreach (var line in stdout.Split('\n'))
@@ -608,7 +608,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Live System: nearby Wi-Fi networks were read from the kernel's saved scan results for '{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', not 'iw ... scan', which would send probe frames). " +
+            $"Live System: nearby Wi-Fi networks were read from the kernel's saved scan results for '{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', not 'iw ... scan', which would send probe requests). " +
 "The list may be out of date; an empty list does not show that no networks were in range.");
 
         foreach (var r in LinuxLiveIocParsers.ParseIwScan(scanOut))
@@ -660,7 +660,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
                 // mean the host is unfiltered, and this branch returns without reading netfilter.
                 if (status.Contains("inactive", StringComparison.OrdinalIgnoreCase))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        "Live System: the firewall rules were not listed. ufw reports 'inactive', so the netfilter backend was not enumerated. Rules set directly with nftables or iptables, by firewalld or by a container runtime may still be in force; 'inactive' describes ufw only.");
+                        "Live System: the firewall rules were not listed. ufw reports 'inactive', so the netfilter backend was not listed. Rules set directly with nftables or iptables, by firewalld or by a container runtime may still be in force; 'inactive' describes ufw only.");
                 return facts;
             }
 
@@ -716,7 +716,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
                     ["backend"] = "iptables",
                     ["chain"] = EncryptionScan.Sanitize(chain),
                     ["default_policy"] = EncryptionScan.Sanitize(policy),
-                    ["scope"] = "default chain policies only — individual rules are not enumerated in v1",
+                    ["scope"] = "default chain policies only — individual rules are not listed in v1",
                 }));
 
         return facts;

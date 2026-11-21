@@ -103,7 +103,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
     private static Task<string> ProbeAcquirerAsync(CollectionContext context, CancellationToken ct) =>
         context.HostOs == HostOs.MacOS
             ? Task.FromResult(
-                "RAM: acquirer probe — n/a by design: no macOS RAM acquirer is provided. System Integrity Protection, " +
+                "RAM: acquirer check — n/a by design: no macOS RAM acquirer is provided. System Integrity Protection, " +
                 "Secure Boot and kext deprecation leave no user-loadable memory driver on Apple Silicon. " +
                 "The logical volatile-state collection runs instead.")
             : MemoryAcquirerRunner.ProbeAcquirerAsync(
@@ -199,7 +199,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         // the single least-reversible thing ForenSight does, so it is stated every time it happens.
         context.Footprint.Record(FootprintKind.Other, Id,
             "On Windows, memory (RAM) is captured with ForenRam, ForenSight's own kernel-mode driver. It is not a third-party " +
-            "acquirer. It makes no network connection of any kind, emits no telemetry and writes no vendor " +
+            "acquirer. It makes no network connection of any kind, records no telemetry and writes no vendor " +
             "metadata file. What it does do to the target is affirmative and disclosed: the loader unpacks the " +
             "signed .sys it carries as a resource into its own off-target working directory, registers it as a " +
             "kernel service, starts it, captures, then stops the service, deregisters it and deletes the unpacked " +
@@ -222,7 +222,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "and the hive's last-written timestamp advances — the SYSTEM hive is itself evidence, so this is " +
             "a permanent, forensically-recoverable modification to it, and an opposing examiner will find " +
             "'forenram' there; (2) merely executing the acquirer creates a Prefetch entry " +
-            "(C:\\Windows\\Prefetch\\FORENRAM*.pf) on the target; (3) the driver load emits kernel image-load " +
+            "(C:\\Windows\\Prefetch\\FORENRAM*.pf) on the target; (3) the driver load logs kernel image-load " +
             "ETW, a Microsoft-Windows-CodeIntegrity/Operational record, Sysmon Event 6 where present, and " +
             "will be seen — and probably alerted on — by any installed EDR, creating records on the target; " +
             "(4) a failed service start logs System Event ID 7000. None of these can be avoided by any tool " +

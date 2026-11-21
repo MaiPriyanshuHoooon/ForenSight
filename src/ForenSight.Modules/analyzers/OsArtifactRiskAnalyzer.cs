@@ -272,7 +272,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
             // same in a report. Verified on a real host that is genuinely used around the clock —
             // its quietest hour still held 12% of peak activity, so nothing qualified.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Off-hours activity: assessed across {sessions.Count} app-usage sessions; no hour was unusual for this device. Every hour holds at least {QuietHourShare:P0} of the busiest hour (peak {busiest} sessions), so hour of day gives no signal. This is a measured result, not a rule that failed to run.");
+                $"Off-hours activity: assessed across {sessions.Count} app-usage sessions; no hour was unusual for this device. Every hour holds at least {QuietHourShare:P0} of the busiest hour (peak {busiest} sessions), so hour of day gives no signal. This is a checked result, not a rule that failed to run.");
             yield break;
         }
 
@@ -303,7 +303,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                                    $"({busiest} sessions). The {group.Key.Hour:00}:00 hour holds {perHour[group.Key.Hour]}, " +
                                    $"under {QuietHourShare:P0} of the peak, across {sessions.Count} sessions total.",
                     ["quiet_hours_for_this_machine"] = quietHourList,
-                    ["scoring_note"] = "Unusual hours measured against this device's own recorded hours, in its set time zone.",
+                    ["scoring_note"] = "Unusual hours compared with this device's own recorded hours, in its set time zone.",
                 },
                 Severity.Medium);
         }

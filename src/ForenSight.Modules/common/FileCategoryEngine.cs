@@ -577,7 +577,7 @@ internal static class FileCategoryEngine
     {
         var fallbacks = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "File Categories: first-stage matching reads file names only. Stage-1 name/path matching enumerates directory entries only " +
+            "File Categories: first-stage matching reads file names only. Stage-1 name/path matching lists directory entries only " +
             "(filename, size, timestamps read from directory metadata) and never opens a file " +
             "body — atime is never touched by Stage-1, and this module always reads a candidate's " +
             "accessed_utc from directory metadata before Stage-2 opens it, so a reported accessed_utc " +
@@ -586,7 +586,7 @@ internal static class FileCategoryEngine
             "signature, reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
             "codebase (the same unbuilt-machinery gap the Browser Artifacts module already discloses), " +
             "so this Stage-2 read (and the ZIP central-directory read below) goes through a standard " +
-            "file-open, with the following measured per-OS effect on atime: on Windows it may update " +
+            "file-open, with the following per-OS effect on access time: on Windows it may update " +
             "atime unless NtfsDisableLastAccessUpdate is set on the host; on Linux it opens with " +
             "O_NOATIME so atime is not updated by this read, " +
             $"except {fallbacks:N0} file{(fallbacks == 1 ? "" : "s")} this run that fell back to a normal open since the " +
@@ -596,8 +596,8 @@ internal static class FileCategoryEngine
             "file's access time before reading it, so the reported value is the pre-scan one, but the " +
             "target's on-disk atime may change as a result of this scan. Disclosed here rather than " +
             "hidden. Additionally: recursive walks use " +
-            "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
-            "read is silently skipped by the .NET enumerator during the walk — it is not " +
+            "a setting that skips unreadable folders, so any subdirectory this process cannot " +
+            "read is silently skipped by the folder walk during the walk — it is not " +
             "individually named in this Scan Activity Log, so this report cannot claim exhaustive " +
             "coverage of every subdirectory under a walked root. Additionally: every '.zip' file " +
             "this walk touches (matched or not) has its ZIP central directory read to list entry " +

@@ -46,7 +46,7 @@ internal static class BrowserWalletExtensions
             "file is never created/opened) via a hand-rolled reader; atime is preserved under the " +
             "default relatime/noatime mount policy most macOS/Linux volumes use, with a possible " +
             "touch on a strictatime-mounted volume or on Windows without NtfsDisableLastAccessUpdate " +
-            "set. Value scanning is a bounded regex/JSON heuristic over the recovered records, not a " +
+            "set. Value scanning is a bounded regex/JSON match over the recovered records, not a " +
             "per-wallet-version structured schema parse.");
 
         if (profiles.Count == 0)

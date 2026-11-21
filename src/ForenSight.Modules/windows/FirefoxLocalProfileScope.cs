@@ -35,7 +35,7 @@ internal static class FirefoxLocalProfileScope
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"The Users folder could not be listed, so the Firefox local-profile rule excluded nothing. Could not enumerate '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
+                $"The Users folder could not be listed, so the Firefox local-profile rule excluded nothing. Could not list '{usersDir}' ({ex.GetType().Name}) — the rule contributes " +
                 "nothing this run rather than guessing at which users exist.");
             return Array.Empty<string>();
         }

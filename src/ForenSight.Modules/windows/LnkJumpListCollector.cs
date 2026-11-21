@@ -158,27 +158,27 @@ internal static class LnkJumpListCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{LnkSub}: shortcut targets were checked against this computer's own disk. The target is this machine's own boot volume, so each parsed LNK's " +
-                "'target_status' was probed against this live filesystem with File.GetAttributes — a " +
+                "'target_status' was checked against this live filesystem — a " +
                 "real metadata read of a path chosen by seized-media content, which may update that " +
                 "path's last-access time depending on OS/mount policy. A LNK target path is " +
-                "attacker-controllable, so probing is restricted to local fixed/removable " +
+                "attacker-controllable, so checking is restricted to local fixed/removable " +
                 "drive-letter paths: UNC ('\\\\server\\share'), mapped network drives, and non-rooted " +
-                "paths are never probed, since opening them would make this machine transmit to a " +
+                "paths are never checked, since opening them would make this machine transmit to a " +
                 "destination named by the evidence (an SMB/WebDAV connect, and on Windows an NTLM " +
-                $"credential exchange). Probing also stops after {MaxTargetProbes} probes or " +
+                $"credential exchange). Checking also stops after {MaxTargetProbes} checks or " +
                 $"{TargetProbeTotalBudget.TotalMinutes:0} minutes in this run, whichever comes first. " +
-                "Every LNK that was not probed for any of these reasons carries " +
+                "Every LNK that was not checked for any of these reasons carries " +
                 "target_status='undeterminable' with the reason in 'target_status_note' — it is never " +
                 "reported as 'missing'.");
             return;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{LnkSub}: no shortcut target was checked for existence. 'target_status' was not probed for any LNK in this run. The only existence " +
+            $"{LnkSub}: no shortcut target was checked for existence. 'target_status' was not checked for any LNK in this run. The only existence " +
             "check available is host-rooted (it tests this examiner process's own live filesystem view " +
-            "via File.GetAttributes) and the requested target " +
+            "in this way) and the requested target " +
             $"('{context.TargetPath}') is not this machine's own boot volume — there is no raw " +
-            "target-volume existence-probe capability for an arbitrary path. Every LNK therefore " +
+            "target-volume existence-check capability for an arbitrary path. Every LNK therefore " +
             "carries target_status='undeterminable' rather than an 'exists'/'missing' verdict that " +
             "would describe the examiner's machine instead of the evidence.");
     }
@@ -369,7 +369,7 @@ internal static class LnkJumpListCollector
             // Isolate this ONE container from the rest (§4.3) — a hostile/corrupt CFB directory
             // must not stop the whole JumpList tier.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{AutoDestSub}: {Path.GetFileName(file)} was only partly read. It failed mid-enumeration ({ex.GetType().Name}) — " +
+                $"{AutoDestSub}: {Path.GetFileName(file)} was only partly read. It failed mid-listing ({ex.GetType().Name}) — " +
                 "partial results kept, other containers unaffected.");
         }
         return facts;
@@ -465,17 +465,17 @@ internal static class LnkJumpListCollector
     private static string? NotProbedReason(CollectionContext context, string? targetPath, ProbeBudget budget)
     {
         if (targetPath is null)
-            return "Target not probed: no target path was recovered from this shortcut.";
+            return "Target not checked: no target path was recovered from this shortcut.";
 
         if (!WindowsHiveAccess.IsTargetHostBootVolume(
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
-            return "Target not probed: the scanned volume is not this machine's boot volume.";
+            return "Target not checked: the scanned volume is not this machine's boot volume.";
 
         if (!IsProbeableLocalPath(targetPath))
-            return "Target not probed: the path is a network share or not a local drive path.";
+            return "Target not checked: the path is a network share or not a local drive path.";
 
         if (!budget.TryConsume())
-            return "Target not probed: the existence-probe limit for this scan was reached.";
+            return "Target not checked: the existence-check limit for this scan was reached.";
 
         return null;
     }

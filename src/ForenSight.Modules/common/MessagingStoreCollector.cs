@@ -170,7 +170,7 @@ internal static class MessagingStoreCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubArtifact}: the size of '{path}' could not be fully measured ({ex.GetType().Name}: {ex.Message}). The reported size is a lower bound.");
+                $"{SubArtifact}: the size of '{path}' could not be fully sized ({ex.GetType().Name}: {ex.Message}). The reported size is a lower bound.");
         }
 
         return (total, newest == DateTime.MinValue ? null : newest.ToString("O"));

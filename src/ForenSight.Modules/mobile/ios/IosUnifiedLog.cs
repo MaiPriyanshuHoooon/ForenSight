@@ -184,7 +184,7 @@ internal static class IosUnifiedLog
             {
                 var r = await ProcessRunner.RunAsync(logBinary, args, moduleId, PhoneFacts.UnifiedLogEvents, footprint, ct, timeout, stdoutLineSink: line => AddLine(pass, acc, line, before));
                 if (r.ExitCode != 0)
-                    notes[pass][i] = $" 'log show'{where} exited {r.ExitCode} — parsing whatever it emitted.";
+                    notes[pass][i] = $" 'log show'{where} exited {r.ExitCode} — parsing whatever it printed.";
             }
             catch (TimeoutException) { notes[pass][i] = $" Stopped by timeout{where} after {timeout.TotalSeconds:0} s — only that slice's oldest rows were read{(acc.Last is { } l ? $", its coverage ends at {l.ToUniversalTime():O}" : "")}."; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)

@@ -187,7 +187,7 @@ internal static class DocumentRoots
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: the whole of --target '{home}' was walked, but the user document root(s) " +
-                $"under it were enumerated first — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
+                $"under it were listed first — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
                 "nothing is excluded, nothing is capped and no file is read twice. The picture folders lead, so a " +
                 "photo held in both Pictures and a synced cloud folder is filed under Pictures, and the results an " +
                 "examiner reads first are the ones most probably to matter.");

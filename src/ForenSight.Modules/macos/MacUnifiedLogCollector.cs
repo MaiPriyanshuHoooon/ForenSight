@@ -171,7 +171,7 @@ internal static class MacUnifiedLogCollector
             var r = await ProcessRunner.RunAsync(LogBinary, new[] { "show", "--style", "ndjson", "--predicate", pass.Predicate },
                 moduleId, sub, context.Footprint, ct, pass.Timeout, stdoutLineSink: acc.AddLine);
             if (r.ExitCode != 0)
-                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass ended with an error. 'log show' exited with code {r.ExitCode}; whatever it emitted was read. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
+                context.Footprint.Record(FootprintKind.Other, moduleId, $"{sub}: the '{pass.Name}' pass ended with an error. 'log show' exited with code {r.ExitCode}; whatever it printed was read. {Truncate(EncryptionScan.Sanitize(r.StdErr))}");
         }
         catch (TimeoutException) { timedOut = true; }
         catch (OperationCanceledException)
@@ -209,7 +209,7 @@ internal static class MacUnifiedLogCollector
             : "";
         return
             $"{sub}: {factCount:N0} {(factCount == 1 ? "artifact was" : "artifacts were")} produced from the unified log. {passCount} concurrent curated 'log show --style ndjson' pass(es) ran, at most {cap} at a time (no log collect, no --info or --debug), and matched {s.Rows:N0} row(s): " +
-            $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event, user, outcome and target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
+            $"{s.Rows:N0} = {factCount:N0} recorded + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event, user, outcome and target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
             $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock, sleep and wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
             $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched but unrecognised row(s) dropped; {s.Skipped:N0} skipped (crash record with no report path); " +
             $"{s.Malformed:N0} malformed line(s); {s.Exceptions:N0} per-row exception(s) isolated. Per event: {perEvent}. " +
@@ -220,7 +220,7 @@ internal static class MacUnifiedLogCollector
             (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per artifact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
             (sub == LabSub ? "" :
             $"Sudo limit: a successful 'sudo' command was not observed in the unified log on {osVersion} (only failures appeared), so missing Sudo Command rows do not show that sudo was not used; " +
-            "see the shell-history artifact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe and is not filtered. ") +
+            "see the shell-history artifact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege check and is not filtered. ") +
             "Clauses not yet observed against real log data (written from documentation, so a zero count is unverified): " +
             (sub == LabSub
                 ? "USB mass storage, network share, browser Safe Storage keychain prompts, firewall denials. "

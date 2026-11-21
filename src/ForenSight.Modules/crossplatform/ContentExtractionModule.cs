@@ -121,8 +121,8 @@ public sealed class ContentExtractionModule : ICollectorModule
         var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Document and image files were opened read-only to extract text. Opening supported document/image bodies under '{context.TargetPath}' with " +
-            "read-only shared handles (FileAccess.Read); mtime/ctime never mutated. Per-OS atime effect " +
-            "(measured, same posture as File Category/File Hash reads): on Linux these opens use O_NOATIME " +
+            "read-only shared handles (read-only access); mtime/ctime never mutated. Per-OS atime effect " +
+            "(same as File Category and File Hash reads): on Linux these opens use O_NOATIME " +
             "so atime is not updated (a per-run fallback count for the rare ownership/CAP_FOWNER exception " +
             "is logged below); on Windows atime may update unless NtfsDisableLastAccessUpdate is set on the " +
             "host; on macOS (APFS/HFS+) there is no O_NOATIME equivalent and a read updates access time " +
@@ -508,7 +508,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         currentSha is null ? "unreadable at copy time"
         : outcome is null || outcome.Kind == LeaderOutcomeKind.Transient ? "first copy did not extract without error"
         : currentSha != plannedSha ? "copy changed since the identity pass"
-        : currentSha != outcome.Sha256 ? "first copy's emitted digest differs"
+        : currentSha != outcome.Sha256 ? "first copy's recorded digest differs"
         : null;
 
     /// <summary>What the first copy of a content produced, so its repeats can mirror it: kept rows, rows all withheld as textless, or a result that may clear on retry.
@@ -642,7 +642,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             var breakdown = string.Join(", ", droppedByFormat.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{droppedByFormat.Values.Sum()} files held no text and have no artifact. They were opened and yielded no text, so no " +
-                $"artifact was emitted for them ({breakdown}). These were read successfully and simply contain no " +
+                $"artifact was recorded for them ({breakdown}). These were read successfully and simply contain no " +
                 "readable text (e.g. a photo with no writing in it) — files that could not be read are kept and " +
                 "reported instead, so this figure never hides a coverage gap.");
         }
@@ -818,7 +818,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "not what a person wrote. On Windows this costs nothing at all, and that is why it is allowed " +
                 "rather than merely fast: a Document Content row under those roots is already classified by " +
                 "Vendor folder rule and dropped non-rescuably, so the walk was reading, OCR-ing and hashing files " +
-                "whose rows are deleted before the report is written. Measured on the real host that " +
+                "whose rows are deleted before the report is written. On a real host the earlier " +
                 "justified this: 7,586 OCR spawns produced 91 surviving image rows, and 81.2% of those " +
                 "spawns were outside the user's own folders. Not skipped: /usr/local and /opt " +
                 "on Linux, where locally installed software is exactly where a planted binary blends in; " +
@@ -837,7 +837,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             footprint.Record(FootprintKind.Other, moduleId,
                 $"System-generated folders were not read. Kernel pseudo-filesystem root(s) under '{targetPath}' were not traversed " +
                 $"at all — {string.Join(", ", prunedPseudoFs)}. These are synthetic, process-generated on every " +
-                "read, contain no user documents by construction, and enumerating a live PID's transient entries " +
+                "read, contain no user documents by construction, and listing a live PID's transient entries " +
                 "can race the kernel (this is what caused the IOException below on a prior run). Point --target " +
                 "directly at one of them to override.");
 

@@ -153,7 +153,7 @@ public sealed class CarvingModule : ICollectorModule
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
                     $"File carving was refused so the evidence disk is not overwritten. Carving refused: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
-                    "space being recovered, and 30% of a measured Linux carve was ForenSight re-finding its own output. " +
+                    "space being recovered, and 30% of one Linux carve was ForenSight re-finding its own output. " +
                     "Re-run with --output on other media (e.g. the ForenSight USB). Nothing was carved and no carved/ folder was created.");
                 var refused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
                 {
@@ -474,16 +474,16 @@ public sealed class CarvingModule : ICollectorModule
         summary.Add(surfaceRow);
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"{FootprintLabel}: only aligned positions on the disk were checked for file starts. Headers are probed only at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
-            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false)." +
-            (extentMode && strideBytes != SignatureCarver.SectorBytes ? " Free extents whose length is not a whole number of clusters (and unpartitioned gaps) are probed at 512-byte steps instead. " : " ") +
+            $"{FootprintLabel}: only aligned positions on the disk were checked for file starts. Headers are checked only at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
+            "start on such a boundary is never checked (unaligned hits are almost always false)." +
+            (extentMode && strideBytes != SignatureCarver.SectorBytes ? " Free extents whose length is not a whole number of clusters (and unpartitioned gaps) are checked at 512-byte steps instead. " : " ") +
             "Formats not carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
 
         context.Footprint.Record(FootprintKind.Other, Id,
             $"{rows.Count:N0} carved files were kept and saved to '{carvedDir}'" +
             (reassembled > 0
                 ? $", of which {reassembled} were reassembled from non-adjacent fragments (bifragment carve). " +
-                  "Every reassembly was confirmed by the format's own CRC-32 before being emitted."
+                  "Every reassembly was confirmed by the format's own CRC-32 before being kept."
                 : ". No object required reassembly.") +
             " Formats carrying no checksum able to confirm a join (everything except PNG) are never stitched — for those a fragmented file still recovers only its " +
             "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
@@ -501,7 +501,7 @@ public sealed class CarvingModule : ICollectorModule
 
         double Sec(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Time spent carving, by step. Carving timing: sweep+structural validation {Sec(scanTicks):0.0}s (time spent inside the carver's own enumeration), " +
+            $"Time spent carving, by step. Carving timing: sweep+structural validation {Sec(scanTicks):0.0}s (time spent inside the carver's own listing), " +
             $"hash pass {Sec(hashTicks):0.0}s ({hashPassBytes:N0} byte(s) read and SHA-256/MD5 hashed across every validated object, kept or dropped), " +
             $"known-file (NSRL/hashset) lookup {Sec(nsrlTicks):0.0}s, picture/EXIF decode {Sec(decodeTicks):0.0}s, write {Sec(writeTicks):0.0}s " +
             $"({writtenBytes:N0} byte(s) written to '{carvedDir}'). {heldBodies:N0} object(s) of {MaxHeldBodyBytes / (1024 * 1024)} MB or less were held in memory from the hash pass and decoded/written from it " +
@@ -789,7 +789,7 @@ public sealed class CarvingModule : ICollectorModule
             }
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Disk reads were adjusted to the disk's block size. Reads to '{path}' are widened to its {aligned.BlockSize:N0}-byte device block size " +
-                "(probed, not assumed). A raw device rejects any read whose offset or length is not a block " +
+                "(read from the device, not assumed). A raw device rejects any read whose offset or length is not a block " +
                 "multiple, and the scan resumes at natural offsets — unwidened, the first such read aborts the " +
                 "whole carve mid-scan.");
             long alignedLen = DeviceLength.Probe(aligned, out var alignedSrc);

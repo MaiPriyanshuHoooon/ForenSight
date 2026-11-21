@@ -74,7 +74,7 @@ internal static class BrowserHomes
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Home directory discovery: could not enumerate sibling user homes — {ex.GetType().Name}: {ex.Message}.");
+                $"Home directory discovery: could not list sibling user homes — {ex.GetType().Name}: {ex.Message}.");
         }
         return found;
     }
@@ -122,7 +122,7 @@ internal static class BrowserHomes
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Home directory discovery: could not enumerate '{root}' — {ex.GetType().Name}: {ex.Message}.");
+                    $"Home directory discovery: could not list '{root}' — {ex.GetType().Name}: {ex.Message}.");
             }
         }
         return found;

@@ -592,7 +592,7 @@ internal static class CorrelationTable
                 "A key added by the account owner.",
                 "A key added by an administrator or a provisioning tool.",
             },
-            Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire as no macOS module emits authorized_keys.",
+            Note: "The link is the key fingerprint both records name. The sign-in must be to the account whose home holds the authorized_keys file, and only sign-ins after the file change count. The file change time can be set by its owner, so it is a lead and not proof of when the key was added. The key counts only when that change is before the sign-in and within 30 days of it, and not when the same key already signed in earlier. Any later edit refreshes the time of every key in the file. An entry with no file time does not start the rule. The macOS half cannot fire as no macOS module records authorized_keys.",
             AnchorAccount: true),
 
         new("COR-P2PSHARE-01", "Match in File-Sharing Folder", Triage.Removable,

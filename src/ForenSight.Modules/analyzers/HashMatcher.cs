@@ -65,7 +65,7 @@ internal sealed class HashMatcher : IDisposable
             footprint.Record(FootprintKind.Other, moduleId,
                 "Keyword/Hash: known-good sets were not consulted in Live Triage. These are the hashsets/known-good sets, e.g. NSRL. " +
                 "Known-bad matching is unaffected. Consequence: no file is suppressed as known-good, so a stock " +
-                "binary showing a heuristic signal (e.g. running from Temp) is reported rather than silenced. " +
+                "binary showing a warning sign (e.g. running from Temp) is reported rather than silenced. " +
                 "Lab Mode consults them.");
         foreach (var set in HashsetLoader.LoadAll(sidecarBaseDirectory, footprint, digests, moduleId))
         {

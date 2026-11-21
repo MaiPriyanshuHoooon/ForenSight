@@ -343,7 +343,7 @@ internal static class LinuxDeletedCollector
             "or more surviving names after the file_type check and were reported as " +
             "path_confidence=name_ambiguous (file_name and full_path left null — never guessed) rather than " +
             "one name picked arbitrarily. A transaction-adjacency tiebreaker for these collisions is deferred " +
-            "pending this measured rate.");
+            "pending a count of how often it happens.");
 
         // Every inode the chain walk can ever visit as a path COMPONENT: something's parent, or something
         // that recorded a "..". Only these need directory-name resolution, which keeps the per-leaf views

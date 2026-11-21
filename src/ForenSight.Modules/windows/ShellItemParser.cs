@@ -71,7 +71,7 @@ internal static class ShellItemParser
         if (type is >= 0x30 and <= 0x3F or 0xB1)
             return ParseFileEntry(item, type, nameStart: 14,
                 note: type == 0xB1
-                    ? "type 0xB1 treated as a FileEntry-shaped item on the documented 0x3X heuristic — lower confidence, unverified against a real host sample."
+                    ? "type 0xB1 treated as a FileEntry-shaped item on the documented 0x3X rule — lower confidence, unverified against a real host sample."
                     : null);
         if (type == 0x74)
             // Vista+ delegate item wrapping a nested shell item; 6/33 of the verification host's bag

@@ -98,7 +98,7 @@ internal static class MemoryAcquirerRunner
                 "failure. On Windows it is the normal expected state, but for a different reason than the other " +
                 "platforms: the Windows acquirer is ForenSight's own driver (ForenRam, native/winram), not a " +
                 "third-party binary — there is no vendor and no EULA — but it is a Windows kernel binary that " +
-                "cannot be produced by the macOS/Linux .NET build, so it is not embedded as a resource. It must " +
+                "cannot be produced by the macOS/Linux build, so it is not embedded as a resource. It must " +
                 "be built on Windows and placed on the sidecar under 'acquirers/'. A separate provisioning step " +
                 "is still required: whoever prepares the sidecar must hash the exact forenram_<arch>.exe they " +
                 "built and record that digest into the signed acquirer manifest (Licensing.AcquirerManifest) " +
@@ -145,7 +145,7 @@ internal static class MemoryAcquirerRunner
 
         var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression, imageOverRamBytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"RAM capture space check. RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
+            $"RAM capture space check. RAM≈{Gib(ramBytes)} (size check: {ramSource}), " +
             $"required≈{Gib(capacity.RequiredBytes)}, destination free={Gib(freeBytes)} → {capacity.Verdict}.");
         if (capacity.Verdict == CapacityVerdict.HardRefuse)
         {
@@ -183,7 +183,7 @@ internal static class MemoryAcquirerRunner
             if (embedded is null && sidecarPath is null)
                 return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is absent: neither the embedded resource " +
                        $"'{spec.EmbeddedResourceName}' nor the sidecar path '{spec.SidecarRelativePath}' is present. " +
-                       "The probe read only; nothing was extracted, executed or loaded.";
+                       "The check read only; nothing was extracted, executed or loaded.";
 
             // Hash the SOURCE bytes: the runner hashes its extracted copy of these same bytes, and a probe
             // that wrote a copy first would put a file on disk for no gain.
@@ -195,7 +195,7 @@ internal static class MemoryAcquirerRunner
             var location = embedded is not null ? $"embedded resource '{spec.EmbeddedResourceName}'" : sidecarPath!;
             return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is present at {location}, sha256={sha256}, " +
                    $"signed-manifest verification {(cleared ? "PASSED" : "FAILED")}: {detail} " +
-                   "The probe read only; nothing was extracted, executed or loaded.";
+                   "The check read only; nothing was extracted, executed or loaded.";
         }
     }
 

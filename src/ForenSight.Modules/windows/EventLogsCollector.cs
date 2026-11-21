@@ -456,7 +456,7 @@ internal static class EventLogsCollector
     /// A single logon writes 4624 (logon), then 4672 (special privileges assigned) an instant later
     /// for any account with admin-equivalent rights, then 4634/4647 when the session ends. They are
     /// four steps of one act, and Windows itself ties them together with a Logon ID — the same shape
-    /// as auditd's (timestamp, serial), and keyed on the OS's own identifier rather than a heuristic.
+    /// as auditd's (timestamp, serial), and keyed on the OS's own identifier rather than a guess.
     /// Measured on the real Windows 11 host: 7,900 lifecycle records for 2,016 sessions, 3.9x.
     ///
     /// 4625 (failed logon) and 4648 (explicit-credential logon) are deliberately NOT merged. A failed
@@ -761,7 +761,7 @@ internal static class EventLogsCollector
                 "script across up to 50 records and names the split itself — ScriptBlockId identifies the " +
                 "script, MessageNumber the fragment's place in it, MessageTotal how many there are — so the " +
                 "fragments are reassembled in MessageNumber order into one readable script_text, keyed on the " +
-                "OS's own identifier rather than a heuristic. The merged row carries fragment_count and " +
+                "OS's own identifier rather than a guess. The merged row carries fragment_count and " +
                 "record_count, brackets the script with first/last_event_utc, and keeps every other field of " +
                 "every record it absorbed. Where the log had already wrapped and fragments are gone, the row " +
                 "is still reported and fragments_missing names exactly which numbers are absent — a partial " +

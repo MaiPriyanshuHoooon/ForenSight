@@ -78,7 +78,7 @@ internal static class VpnConfigCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubArtifact}: '{root}' could not be enumerated — {ex.GetType().Name}: {ex.Message}.");
+                    $"{SubArtifact}: '{root}' could not be listed — {ex.GetType().Name}: {ex.Message}.");
                 continue;
             }
 

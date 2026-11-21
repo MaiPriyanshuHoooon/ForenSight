@@ -576,7 +576,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
 
         if (records.Count > 0 && !records.Any(r => r.Properties.Count > 0))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried a recognisable property. No artifacts were emitted from this file.");
+                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried a recognisable property. No artifacts were recorded from this file.");
 
         return records;
     }

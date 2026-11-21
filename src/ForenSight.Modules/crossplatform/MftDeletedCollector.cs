@@ -410,7 +410,7 @@ internal static class MftDeletedCollector
             $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a sparse hole (the body " +
             $"cannot be reconstructed, so any digest would be of something that never existed on disk), " +
             $"{hashTally.OverCap:N0} larger than the {ContentHashCapBytes / (1024 * 1024)}MB cap, and " +
-            $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is emitted only for the " +
+            $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is recorded only for the " +
             "complete body: a partial digest matches nothing in any hashset and would read as a failed " +
             "lookup rather than as the absent measurement it is. These digests are what let the known-bad " +
             "hashset and the Medium+ survival clause reach this artifact at all — before them, a deleted " +
@@ -846,7 +846,7 @@ internal static class MftDeletedCollector
                 $", and {ancestryBroken:N0} since the parent is indexed but rejected (its record was reused for another " +
                 "folder) or a directory further up the chain could not be reached. A deleted parent at recorded sequence + 1 is " +
                 "accepted, since NTFS bumps the sequence when a record is freed; a journal level must match the exact " +
-                "(record, sequence) the child recorded. No partial path is ever emitted: naming a surviving ancestor alone would " +
+                "(record, sequence) the child recorded. No partial path is ever recorded: naming a surviving ancestor alone would " +
                 "place the file somewhere it never was. Unlocated records still report file_name and parent_record. " +
                 (journal is not null
                     ? $"{deletedTimesFilled:N0} record(s) received a deleted_utc from a journal FILE_DELETE record, matched on the " +

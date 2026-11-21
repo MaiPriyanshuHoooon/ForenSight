@@ -67,8 +67,8 @@ internal static class PathLocality
         {
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{subArtifact}: '{path}' is a network path recorded in a target configuration file. It was not " +
-                "probed — testing a UNC/URI path recorded on the target would make this host resolve and authenticate to " +
-                "a remote server, emitting credentials and revealing that this machine was examined. " +
+                "checked — testing a UNC/URI path recorded on the target would make this host resolve and authenticate to " +
+                "a remote server, sending credentials and revealing that this machine was examined. " +
                 "Its presence is reported; whether it currently resolves is unknown. A recorded " +
                 "remote path is itself a lead: the data is on a share or server that needs separate legal process.");
             return null;

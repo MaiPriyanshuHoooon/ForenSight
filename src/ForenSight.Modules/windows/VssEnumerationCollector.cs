@@ -89,7 +89,7 @@ internal static class VssEnumerationCollector
             // host instead of failing silently.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: the shadow-copy catalogue could not be read. '{catalogPath}' ({bytes.Length:N0} bytes) did not parse — {result.Reason}. Zero " +
-                "artifacts emitted; never a fabricated entry. Diagnostic — first " +
+                "artifacts recorded; never a fabricated entry. Diagnostic — first " +
                 $"{result.DiagnosticHexDump!.Length / 2} byte(s) of the catalogue as hex, for offset " +
                 $"correction against a real host: {result.DiagnosticHexDump}");
 
@@ -104,8 +104,8 @@ internal static class VssEnumerationCollector
                 $"{Sub}: extra diagnostic detail for the unreadable shadow-copy catalogue. Block headers: {VssCatalogParser.DescribeBlockHeaders(bytes)}. " +
                 $"Non-zero census: {VssCatalogParser.DescribeNonZeroCensus(bytes)}. " +
                 $"Whole-buffer GUID scan: {VssCatalogParser.DescribeIdentifierGuidOffsets(bytes)}. " +
-                $"$DATA attribute (via WindowsRawVolumeReader.ExplainCompression, the same $MFT record " +
-                $"TryReadFile already resolved — resident data would show as 'no non-resident unnamed " +
+                $"$DATA attribute (from the same $MFT record " +
+                $"already found — resident data would show as 'no non-resident unnamed " +
                 $"$DATA', ruled out here since 65,536 bytes cannot fit resident): " +
                 $"{raw.ExplainCompression(moduleId, context, catalogPath)}.");
 

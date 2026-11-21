@@ -362,7 +362,7 @@ internal static class IosSysdiagnose
             if (texts.Count == 0) { D($"{PhoneFacts.RunningProcesses}: ps.txt {Where(Kind.Ps)}."); return; }
             ps = IosParsers.RunningProcesses(moduleId, texts[0].Lines, texts[0].File);
             facts.AddRange(ps.Rows);
-            D($"{PhoneFacts.RunningProcesses}: found at {texts[0].File}; {ps.Lines:N0} process line{(ps.Lines == 1 ? "" : "s")} at capture, every one emitted with a path_class ({string.Join(", ", ps.ByClass.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}"))}); " +
+            D($"{PhoneFacts.RunningProcesses}: found at {texts[0].File}; {ps.Lines:N0} process line{(ps.Lines == 1 ? "" : "s")} at capture, every one recorded with a path_class ({string.Join(", ", ps.ByClass.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key}"))}); " +
               $"{ps.Malformed:N0} line{(ps.Malformed == 1 ? "" : "s")} not understood. Stock rows are excluded later as system activity unless an indicator match keeps them; jailbreak components are never stock.");
         });
 
@@ -400,7 +400,7 @@ internal static class IosSysdiagnose
                 var notes = new List<string>();
                 var rows = IosParsers.ProcessActivity(moduleId, log.Path, log.Rel, ps?.StockNames ?? new HashSet<string>(), ps?.AllNames ?? new HashSet<string>(), notes, ct, out var distinct, out var removed);
                 facts.AddRange(rows);
-                D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process{(distinct == 1 ? "" : "es")} → {rows.Count:N0} row{(rows.Count == 1 ? "" : "s")} emitted, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
+                D($"{PhoneFacts.ProcessActivity}: found at {log.Rel}; {string.Join(" | ", notes)}. {distinct:N0} distinct process{(distinct == 1 ? "" : "es")} → {rows.Count:N0} row{(rows.Count == 1 ? "" : "s")} recorded, none removed here; {removed:N0} carry runs_at_stock_path=true (same name running at a stock path in ps.txt" +
                   $"{(ps is null ? " — ps.txt was not available, so none could be flagged" : "")}); those rows are excluded later as system activity unless an indicator match keeps them. This drop is decided by process name: a name that ps.txt also shows at a non-stock path is never treated as stock. The bundle id is never used as a stock signal.");
             }
         });

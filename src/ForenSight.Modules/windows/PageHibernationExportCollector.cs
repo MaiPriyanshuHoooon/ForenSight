@@ -208,7 +208,7 @@ internal static class PageHibernationExportCollector
                 if (byteCount != sourceStream.Length)
                 {
                     var reason = $"export produced {byteCount:N0} bytes but the source stream reports " +
-                                 $"{sourceStream.Length:N0} — refusing rather than emit a truncated file " +
+                                 $"{sourceStream.Length:N0} — refusing rather than record a truncated file " +
                                  "masquerading as complete.";
                     context.Footprint.Record(FootprintKind.Other, moduleId, $"{Sub}: {candidate.FileName} was not exported. '{candidate.FileName}' {reason}");
                     facts.Add(RefusalFact(moduleId, candidate.FileName, candidate.AbsolutePath, reason));

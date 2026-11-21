@@ -105,7 +105,7 @@ internal static class ZipEntryScanner
                 ["nested_archive_count"] = nestedArchives.Count.ToString(),
                 ["nested_contents_examined"] = nestedArchives.Count > 0 ? "False" : null,
                 ["nested_note"] = nestedArchives.Count > 0
-                    ? "Contains nested archives; their entries were not enumerated."
+                    ? "Contains nested archives; their entries were not listed."
                     : null,
             });
         }

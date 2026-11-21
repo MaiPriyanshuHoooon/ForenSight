@@ -62,7 +62,7 @@ internal static class TorrentResumeCollector
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubArtifact}: '{directory}' could not be enumerated — {ex.GetType().Name}: {ex.Message}. No {store.Client} torrent was read from it.");
+                    $"{SubArtifact}: '{directory}' could not be listed — {ex.GetType().Name}: {ex.Message}. No {store.Client} torrent was read from it.");
                 continue;
             }
 

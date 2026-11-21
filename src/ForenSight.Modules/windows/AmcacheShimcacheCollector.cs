@@ -276,7 +276,7 @@ internal static class AmcacheShimcacheCollector
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{ShimcacheSub}: the 'executed' marker is an estimate on all {facts.Count:N0} entries. executed_heuristic is a heuristic — Windows 10 " +
+                $"{ShimcacheSub}: the 'executed' marker is an estimate on all {facts.Count:N0} entries. executed_heuristic is an estimate — Windows 10 " +
                 "signals execution with the last 4 bytes of the opaque trailing data == 1, not a real bitfield " +
                 "like Windows 8.x's InsertFlags. Treat it as supporting evidence only, per Mandiant/EZ. This " +
                 "sentence used to be repeated verbatim in a 'ceiling' column on every row; a limitation of the " +

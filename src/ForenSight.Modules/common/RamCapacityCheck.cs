@@ -99,9 +99,9 @@ internal static class RamCapacityCheck
         }
 
         return (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
-            "GC.TotalAvailableMemoryBytes fallback — the authoritative OS RAM-size probe was unavailable or returned " +
+            "Runtime memory-limit fallback — the authoritative OS RAM-size check was unavailable or returned " +
             "an implausible value on this host; this value can under-report physical RAM under a cgroup/container " +
-            "memory limit, so treat it as a lower bound rather than a measured hardware capacity");
+            "memory limit, so treat it as a lower bound rather than the hardware capacity");
     }
 
     public static bool IsPlausible(long ramBytes) =>

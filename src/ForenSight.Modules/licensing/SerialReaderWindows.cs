@@ -85,7 +85,7 @@ internal static class SerialReaderWindows
             footprint.Record(FootprintKind.Other, "licensing",
                 "Reading the device serial starts PowerShell, which writes to the target, over and above the " +
                 "spawn recorded separately below. Verified by NTFS change-journal census on Windows 11 " +
-                "(2026-08-16), per run: AMSI script-policy probe files '%LOCALAPPDATA%\\Temp\\" +
+                "(2026-08-16), per run: AMSI script-policy check files '%LOCALAPPDATA%\\Temp\\" +
                 "__PSScriptPolicyTest_<random>.ps1/.psm1' are created and then deleted (deletion leaves " +
                 "a record in '$Extend\\$Deleted' and in the change journal — deleted is not erased), and " +
                 "'%LOCALAPPDATA%\\Microsoft\\Windows\\PowerShell\\StartupProfileData-NonInteractive' is " +

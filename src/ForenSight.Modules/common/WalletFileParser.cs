@@ -204,7 +204,7 @@ internal static class WalletFileParser
 
         if (labelsTruncated)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not emitted as Artifacts.");
+                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not recorded as Artifacts.");
 
         var facts = new List<Fact>
         {
@@ -250,7 +250,7 @@ internal static class WalletFileParser
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Wallet deep parse: '{path}' is a legacy Berkeley DB wallet.dat — record counts below " +
-            "are a bounded byte-pattern heuristic over the raw page data (marker-string occurrence " +
+            "are a bounded byte-pattern estimate over the raw page data (marker-string occurrence " +
             "counting), not a real B-tree page walk; no address/label extraction is attempted for " +
             "this backend in v1.");
 
@@ -269,7 +269,7 @@ internal static class WalletFileParser
                 ["keymeta_record_count_heuristic"] = Count("keymeta").ToString(),
                 ["has_defaultkey_heuristic"] = (Count("defaultkey") > 0).ToString(),
                 ["name_record_count_heuristic"] = Count("name").ToString(),
-                ["note"] = "byte-pattern marker heuristic, not a Berkeley DB page-format parse",
+                ["note"] = "byte-pattern marker estimate, not a Berkeley DB page-format parse",
             }),
         };
         return facts;

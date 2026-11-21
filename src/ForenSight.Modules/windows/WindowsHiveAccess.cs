@@ -214,7 +214,7 @@ internal static class WindowsHiveAccess
             return; // live triage on this same machine — the host's own tree legitimately IS the target's
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: folders were listed on this computer, not on the target volume. Directory enumeration of '{enumeratedRoot}' is host-rooted (built from this " +
+            $"{sub}: folders were listed on this computer, not on the target volume. Directory listing of '{enumeratedRoot}' is host-rooted (built from this " +
             $"process's own special folders), not from the requested target ('{context.TargetPath}'). " +
             "This collector has no raw target-volume directory-listing capability (only already-known-" +
             "path file reads can go raw) — so when the target is not this machine's own boot volume, " +

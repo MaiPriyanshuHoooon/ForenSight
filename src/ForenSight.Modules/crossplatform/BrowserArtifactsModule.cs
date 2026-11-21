@@ -71,7 +71,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "profile instead (see BrowserSqliteAcquisition).");
 
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Visit times from every browser share one column (visit_time_utc). Every browser's history visit time is emitted under one key, " +
+            "Visit times from every browser share one column (visit_time_utc). Every browser's history visit time is recorded under one key, " +
             "'visit_time_utc', so a table holding several browsers has one consistent time column " +
             "instead of Safari rows appearing undated beside Chromium rows. The underlying columns " +
             "differ in meaning and that difference is not visible per row, so it is stated here: for " +

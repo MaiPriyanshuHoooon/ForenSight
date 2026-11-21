@@ -57,7 +57,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         // home, of which the old single-home scope reported only one.
         context.Footprint.Record(FootprintKind.Other, Id,
             "Linux Artifacts: every user home in the system user list was covered. This applies to Shell History, SSH, the per-user parts of Persistence (systemd user units, XDG autostart, shell profiles) and recently-used.xbel in Recent/Mount. " +
-"The 'Home directory discovery' entries above list the homes enumerated. An account whose home directory was deleted leaves no per-user artifacts.");
+"The 'Home directory discovery' entries above list the homes found. An account whose home directory was deleted leaves no per-user artifacts.");
 
         var facts = new List<Fact>();
 

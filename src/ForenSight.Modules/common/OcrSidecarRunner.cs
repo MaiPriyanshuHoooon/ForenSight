@@ -323,7 +323,7 @@ internal static class OcrSidecarRunner
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Content Extraction: {Path.GetFileName(imagePath)} was not read for text because it appears to hold none. OCR of '{imagePath}' was screened out: a {ScreeningLongEdge}px " +
                     $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
-                    "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
+                    "OCR'd at full resolution. Basis: a photograph costs ~7x more to OCR than the " +
                     "same canvas as a document, and yields nothing. Disclosed ceiling: an image whose only " +
                     "text is too small to survive the downscale is screened out here and its text is not " +
                     "recovered. Any single recognised character is enough to send an image to the full pass.");
@@ -355,7 +355,7 @@ internal static class OcrSidecarRunner
                     "format — the sidecar tesseract build does not honour '-c tessedit_create_tsv=1'. This is a " +
                     "provisioning/compatibility fault, not an image with no text; no transcription was recorded " +
                     $"rather than a silently empty one. First bytes: '{Truncate(stdout.TrimStart(), 120)}'.");
-                return new OcrResult(null, null, false, "tesseract did not emit TSV output (sidecar binary incompatible)");
+                return new OcrResult(null, null, false, "tesseract did not produce TSV output (sidecar binary incompatible)");
             }
 
             var (capped, truncated) = ContentExtraction.CapText(text);

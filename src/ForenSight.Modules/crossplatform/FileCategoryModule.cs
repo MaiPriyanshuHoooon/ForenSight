@@ -166,7 +166,7 @@ public sealed class FileCategoryModule : ICollectorModule
                     context.Footprint.Record(FootprintKind.Other, Id,
                         $"Files in important folders were not hashed against the size-less list. The high-value directory sweep contributed {highValue.Count:N0} candidate(s) for " +
                         "the size-prefiltered pass, but they were not handed to the size-less pass. A " +
-                        "size-less hashset cannot prefilter, so doing so would open every one of them — measured at " +
+                        "size-less hashset cannot prefilter, so doing so would open every one of them — about " +
                         "6.12 GB on a real host. Those files were therefore not hashed against the size-less set(s) " +
                         "and a non-match for them is not a clearance. Re-run with --lab --hash-all to include them.");
 

@@ -483,7 +483,7 @@ internal static class SqliteDeletedRecords
         if (bytes.Length < 32)
             return new WalMeasurement(true, size, 0, 0,
                 "the -wal file shrank between the size sample and the read (a live browser checkpoint-truncated it); " +
-                "no frames were measured and this is not a zero-recovery result");
+                "no frames were counted and this is not a zero-recovery result");
 
         long magic = ReadUInt32BE(bytes, 0);
         if (magic != 0x377f0682 && magic != 0x377f0683)

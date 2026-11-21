@@ -62,7 +62,7 @@ public sealed class MacArtifactsModule : ICollectorModule
         // findings in the same review pass; upgrade if multi-user coverage becomes evidentially
         // load-bearing on a real multi-account target.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "macOS Artifacts: only the current user's home folder was covered. This applies to Persistence, Execution Usage, TCC, Recent Items and Shell History. Other local accounts are not enumerated, so the output is not full-host coverage.");
+            "macOS Artifacts: only the current user's home folder was covered. This applies to Persistence, Execution Usage, TCC, Recent Items and Shell History. Other local accounts are not listed, so the output is not full-host coverage.");
 
         var facts = new List<Fact>();
 
