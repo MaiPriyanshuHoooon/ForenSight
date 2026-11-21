@@ -19,9 +19,10 @@ const chosen = new Map(); // remembered View/Table choice per sub-artifact for t
 function brief(sub) {
   const b = Object.hasOwn(briefs, sub) ? briefs[sub] : null;
   if (!b) return null;
-  return el("div", {}, [el("p", { class: "vw-sub", style: "margin:-8px 0 16px" }, b.summary), el("details", { class: "vw-brief" }, [
+  return el("div", {}, [el("details", { class: "vw-brief" }, [
     el("summary", {}, [icon("chevR", 14), "About This Artifact Type"]),
     el("div", { class: "vw-brief-body" }, [
+      el("p", { class: "lead" }, b.summary),
       el("div", {}, [el("h4", {}, "Data Recorded"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
       el("div", {}, [el("h4", {}, "Investigative Relevance"), el("p", {}, b.matters)]),
     ]),
