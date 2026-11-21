@@ -10,7 +10,6 @@ const RULE_STAGE = [["COR-DROPPER", "Arrived"], ["COR-FLAGIN", "Arrived"], ["COR
 const GROUP_STAGE = { Hiding: "Hid", Accounts: "Account", Internet: "Connected", Removable: "Moved", Execution: "Ran", Matches: "Opened", Crypto: "Opened" };
 const stageOf = (f) => RULE_STAGE.find(([p]) => f.rule.startsWith(p))?.[1] ?? GROUP_STAGE[f.group] ?? "Ran";
 const nameOf = (f) => { const m = /:\s*(.+?)(?:\s\(|\s—|$)/.exec(f.title); return base(m ? m[1] : f.title) || f.title; };
-const short = (t) => t.split(/\s+/).slice(0, 8).join(" ");
 /** A correlated finding linked by program name only: many different names means a weak link. */
 const lowConf = (f) => f.rule === "COR-CHAIN-01" && new Set(f.steps.filter((s) => s.item).map((s) => base(s.item).toUpperCase())).size > 3;
 
@@ -31,7 +30,7 @@ function headline(f) {
   if (is("COR-ACCTABUSE")) return `Account ${n} created, added to Administrators`;
   if (is("COR-REMOTERUN")) return "Remote session ran new programs";
   if (is("COR-C2ORIGIN")) return `Connected to listed address ${n}`;
-  if (is("COR-SVCUSER")) return `Service set to start from a user folder: ${n}`;
+  if (is("COR-SVCUSER")) return `${n} set to start as a service from a user folder`;
   if (is("COR-TASKUSER")) return `Scheduled task runs ${n}`;
   if (is("COR-USBOUT")) return "Files copied to a USB drive";
   if (is("COR-USBRUN")) return `Ran ${n} from a USB drive`;
@@ -50,7 +49,7 @@ function headline(f) {
 export function buildStory(facts) {
   const list = facts.filter((f) => f.ModuleId === "analyzers.correlation" && f.SubArtifact === "Correlated Finding").map(parseFinding)
     .filter((f) => !f.rule.startsWith("COR-UNLINKED") && !f.rule.startsWith("COR-POSTURE"));
-  list.forEach((f) => { f.t0 = ms(f.first); f.t1 = ms(f.last); f.stage = stageOf(f); f.line = short(headline(f)); f.low = lowConf(f); });
+  list.forEach((f) => { f.t0 = ms(f.first); f.t1 = ms(f.last); f.stage = stageOf(f); f.line = headline(f); f.low = lowConf(f); });
   list.sort((a, b) => (a.t0 ?? Infinity) - (b.t0 ?? Infinity));
   return list;
 }
