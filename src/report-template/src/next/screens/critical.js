@@ -88,10 +88,9 @@ let printNow = false;
 
 export function mount(host, app, { args = [] } = {}) {
   hostOs = app.meta?.HostOs;
-  let alive = true, redraw = null, galView = null;
+  let alive = true, redraw = null;
   // print shows every hit, not 5 per group
-  let undo = null;
-  const before = () => { printNow = true; undo = galView?.(); redraw?.(); }, after = () => { printNow = false; undo?.(); redraw?.(); };
+  const before = () => { printNow = true; redraw?.(); }, after = () => { printNow = false; redraw?.(); };
   window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
   clear(host);
   host.appendChild(el("div", { class: "card empty" }, "Loading findings…"));
@@ -100,8 +99,8 @@ export function mount(host, app, { args = [] } = {}) {
     clear(host);
     const seen = new Set();   // identical headline, kind and tier is one finding
     const hits = facts.filter((f) => { if (TIERS[severityTier(f)] < 2) return false; const k = `${f.SubArtifact}|${severityTier(f)}|${headline(f)}`; return seen.has(k) ? false : (seen.add(k), true); }), names = { get: moduleLabel };
-    const headR = el("div", { class: "flex gap2", style: "align-items:center" }), galHost = el("div", { class: "no-print", hidden: true }), listWrap = el("div", {});
-    host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, [el("h1", {}, "Critical Findings"), el("p", { id: "cf-sub" })]), headR]));
+    const listWrap = el("div", {});
+    host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, [el("h1", {}, "Critical Findings"), el("p", { id: "cf-sub" })])]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }
     const nC = hits.filter((f) => severityTier(f) === "critical").length;
     host.querySelector("#cf-sub").textContent = `${fmt(hits.length)} ${hits.length === 1 ? "finding" : "findings"}${nC ? `: ${fmt(nC)} Critical, ${fmt(hits.length - nC)} High` : " rated High"}.`;
@@ -132,17 +131,10 @@ export function mount(host, app, { args = [] } = {}) {
     const sevs = [{ key: "all", label: "All", n: rows.length }, ...(nCrit ? [{ key: "critical", label: "Critical", n: nCrit, dot: "critical" }] : []), { key: "high", label: "High", n: rows.length - nCrit, dot: "high" }].filter((x) => x.n);
     const chips = el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, used.length > 1 ? used.map(([id, t]) => { const c = chip(t, false, (on) => { st.grp = on ? id : null; chips.querySelectorAll(".chip").forEach((x) => { if (x !== c) x.setAttribute("aria-pressed", "false"); }); render(); }, gcount(id)); return c; }) : []);
     listWrap.append(el("div", { class: "filters crit-filters" }, [sevs.length > 2 ? seg(sevs, "all", (k) => { st.sev = k; render(); }, "Severity").node : null, chips]), list);
-    host.append(listWrap, galHost);
+    host.append(listWrap);
     const want = rows.find((r) => String(r.i) === args[0]); if (want) open.add(want.g);   // the group of a finding opened from the Evidence Map shows in full
     render(); redraw = render;
     if (want) setTimeout(() => landOn(host.querySelector(`[data-hi="${want.i}"]`)), 120);
-    // Matches gallery: every Medium, High and Critical match as a tile, drawn on first use
-    let gal = null, view = "list";
-    headR.appendChild(seg([{ key: "list", label: "List" }, { key: "gallery", label: "Matches Gallery" }], "list", async (k) => {
-      view = k; listWrap.hidden = k !== "list"; galHost.hidden = k !== "gallery";
-      if (k === "gallery" && !gal) { const m = await import("../views/archetypes/hits-gallery.js"); gal = m.mountHitsGallery(galHost, app, facts); }
-    }, "Show As").node);
-    galView = () => { listWrap.hidden = false; return () => { listWrap.hidden = view !== "list"; }; };
   }
   return { unmount() { alive = false; window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); } };
 }
