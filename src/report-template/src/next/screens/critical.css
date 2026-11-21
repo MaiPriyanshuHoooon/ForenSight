@@ -1,0 +1,2 @@
+/* Critical Findings: rows carry no colour strip; severity lives in the pill */
+.crow .dz-ins { grid-template-columns: minmax(0, 1fr) auto; }

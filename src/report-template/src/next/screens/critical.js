@@ -2,6 +2,7 @@
 import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl, sevPill } from "./evkit.js";
 import "./dossier.css";
+import "./critical.css";
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import { inPlace } from "../shell/ui.js";
@@ -51,13 +52,16 @@ function groupOf(f) {
   if (f.Severity === "CriticalIoc" || f.ModuleId === "analyzers.liveioc") return "live";
   if (s === "PII Hit") return SECRET.test(e) ? "secret" : SEED.test(e) ? "seed" : "pii";
   if (s === "Crypto Address Watchlist Hit") return "watch";
-  if (s === "Hash Match" || s === "Regex Hit") return SECRET.test(f.Fields?.listName ?? "") ? "secret" : "watch";
+  if (s === "Hash Match" || s === "Regex Hit" || s === "Keyword Hit") return SECRET.test(f.Fields?.listName ?? "") ? "secret" : "watch";
   if (s === "Privacy Grant Risk") return "grant";
   if (s === "Correlated Finding") return "corr";
   return "other";
 }
 const pick = (F, ...k) => { for (const x of k) if (F[x] != null && F[x] !== "" && F[x] !== "None") return String(F[x]); return ""; };
-const val = (v) => { const t = String(v).replace(/\s+/g, " ").trim(); return t.length > 48 ? `${t.slice(0, 45)}…` : t; };
+const val = (v) => String(v).replace(/\s+/g, " ").trim();
+const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "") || String(p);
+// the first path in a command line, quoted or bare; a cron schedule field like */17 is not a path
+const pathIn = (s) => /"([^"]+)"/.exec(s)?.[1] ?? /(?<![^\s"'])((?:[A-Za-z]:\\|\/)[^\s"']+)/.exec(s)?.[1] ?? "";
 const home = (p) => String(p).replace(/^\/Users\/[^/]+|^\/home\/[^/]+|^[A-Za-z]:\\Users\\[^\\]+/, "~");
 /** One line as [before, matched value, after]: what it is, the value found, and where. The value is shown as stored, like main's tables. */
 function headParts(f) {
@@ -65,7 +69,11 @@ function headParts(f) {
   switch (f.SubArtifact) {
     case "PII Hit": return [`${ENTITY[F.entityType] ?? lbl(F.entityType ?? "Personal data")} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
     case "Regex Hit": return [`Pattern match on ${F.listName ? `“${F.listName}”` : "a pattern"} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
-    case "Hash Match": return [`Indicator match${file ? `: ${file}` : ""}`, "", path ? ` in ${home(path)}` : ""];
+    case "Hash Match": return [`${file || "A file"} matches a known-bad hash list${F.listOrSet ? ` (${F.listOrSet})` : ""}`, "", path ? ` — ${home(dirOf(path))}` : ""];
+    case "Keyword Hit": return ["Keyword ", pick(F, "matchedValue") && val(pick(F, "matchedValue")), `${F.listName ? ` from list ${F.listName}` : ""}${path ? ` found in ${home(path)}` : ""}`];
+    case "Persistence Path Evasion": { const s = pick(F, "subject"), t = pathIn(s); return [t ? `${baseName(t)} set to start from ${home(dirOf(t))}` : `Startup entry in an unusual folder: ${val(s)}`, "", ""]; }
+    case "Suspicious Command Behaviour": { const cmd = String(F.subject ?? "").split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#")); return ["Suspicious startup command ", cmd ? val(cmd) : "", ""]; }
+    case "C2 Endpoint Match": return [pick(F, "owner_command") ? `${pick(F, "owner_command")} connected to a known command server ` : "Connection to a known command server ", pick(F, "remote_address"), ""];
     case "Crypto Address Watchlist Hit": return [`${F.chain ? `${F.chain} address ` : "Address "}`, pick(F, "address") && val(pick(F, "address")), " matches the loaded address list"];
     case "Privacy Grant Risk": return [`${baseName(pick(F, "client_app", "client")) || "An app"} can use ${pick(F, "capability_granted", "service").split(" — ")[0] || "a protected resource"}`, "", ""];
     case "Active Full-Disk Encryption": return [`Full-disk encryption is active${F.volume ? ` on ${volumeLabel(F.volume, hostOs)}` : ""}`, "", ""];
@@ -75,7 +83,7 @@ function headParts(f) {
   return [pick(F, "subject", "process_name", "remote_address", "path", "note") ? `${f.SubArtifact}: ${pick(F, "subject", "process_name", "remote_address", "path", "note")}` : f.SubArtifact, "", ""];
 }
 const headline = (f) => headParts(f).join("");
-const basis = (f) => { const F = f.Fields ?? {}; return pick(F, "severity_basis") || (f.SubArtifact === "Privacy Grant Risk" ? pick(F, "reach", "scope") : "") || pick(F, "listName", "listOrSet", "findingClass"); };
+const basis = (f) => { const F = f.Fields ?? {}; return pick(F, "severity_basis") || (f.SubArtifact === "Privacy Grant Risk" ? pick(F, "reach", "scope") : "") || pick(F, "listName", "listOrSet"); };
 
 /** Every High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index for #/critical/<index>. */
 export function criticalItems(facts, os) {
@@ -110,7 +118,6 @@ export function mount(host, app, { args = [] } = {}) {
     const row = ({ f, t, i }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {};
       return el("div", { class: "crow dz-irow", "data-hi": String(i) }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
         el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. ${f.SubArtifact === "Correlated Finding" ? "Open in Correlated Findings" : "Open Details"}.`, onClick: () => (f.SubArtifact === "Correlated Finding" && F.finding_id ? app.go(`#/correlation/${encodeURIComponent(F.finding_id)}`) : app.openRecord(f, { title: f.SubArtifact, siblings })) }, [
-          el("span", { class: "sevfill", style: `background:var(--sev-${t})`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical · Encryption" : f.Severity === "CriticalIoc" ? "Critical · Live Indicator" : t }),
           el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
             el("div", { class: "why", title: b ? `Severity basis (${t}): ${b}` : "" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
           sevPill(f)])]); };
