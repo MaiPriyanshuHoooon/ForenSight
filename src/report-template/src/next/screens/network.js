@@ -52,7 +52,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const remotes = new Set(E.conns.filter((f) => !isListen(f.Fields)).map((f) => f.Fields.remote_address)), progs = new Set(E.conns.map((f) => progOf(f.Fields)));
     const stat = (n, one, many) => el("span", { class: "chip" }, [el("b", { class: "num" }, fmtN(n)), n === 1 ? one : many]);
     const stats = el("div", { class: "acal-notes" }, [stat(E.conns.length, "socket", "sockets"), stat(remotes.size, "remote address", "remote addresses"), stat(progs.size, "program", "programs"), stat(flagged.length, "flagged connection", "flagged connections")]);
-    sections.push(sect("endpoints", "Endpoints", "Programs and the addresses they connected to.", el("div", {}, [stats, networkMap(E, flagOf, openConn), el("div", { style: "padding-top:var(--s3);display:flex;gap:var(--s3);flex-wrap:wrap" }, [tb, openAll(E.conns[0], `Open All ${fmtN(E.conns.length)} Connections`)]), table])));
+    sections.push(sect("endpoints", "Endpoints", "Programs and the addresses they connected to.", el("div", {}, [stats, networkMap(E, flagOf, openConn), el("div", { style: "margin-top:var(--s3);display:flex;gap:var(--s3);flex-wrap:wrap" }, [tb, openAll(E.conns[0], `Open All ${fmtN(E.conns.length)} Connections`)]), table])));
   }
 
   // ---- Wi-Fi ----
@@ -63,15 +63,15 @@ export async function mount(host, app, { args = [] } = {}) {
     const rows = sorted.slice(0, 8).map((f) => { const F = f.Fields, d = day(seenAt(f));
       return row(el("b", { class: "w6", style: "color:var(--label-1)" }, cleanText(F.ssid ?? "Unnamed network")), F.security_type ?? F.network_type ?? "", d ? el("small", {}, `Last connected ${d}`) : null,
         () => sheet.open({ title: cleanText(F.ssid ?? "Network"), sub: "Saved Wi-Fi network", body: [kvRows(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !/password/i.test(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)]))], foot: openAll(f, "Open Saved Wi-Fi Networks") })); });
-    const body = [wifi.length ? el("div", {}, rows) : null, wifi.length > 8 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s2) 0 0" }, `Showing the 8 most recent of ${fmtN(wifi.length)}.`) : null,
+    const body = [wifi.length ? el("div", {}, rows) : null, wifi.length > 8 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `Showing the 8 most recent of ${fmtN(wifi.length)}.`) : null,
       vis.length ? el("p", { class: "t-subhead c-2", style: "margin:var(--s3) 0 0" }, `${plural(vis.length, "network")} in range at the time of the scan.`) : null,
-      el("div", { style: "padding-top:var(--s3);display:flex;gap:var(--s3);flex-wrap:wrap" }, [openAll(wifi[0], `Open All ${fmtN(wifi.length)} Saved Networks`), openAll(vis[0], `Open ${fmtN(vis.length)} Visible Networks`)])].filter(Boolean);
+      el("div", { style: "margin-top:var(--s3);display:flex;gap:var(--s3);flex-wrap:wrap" }, [openAll(wifi[0], `Open All ${fmtN(wifi.length)} Saved Networks`), openAll(vis[0], `Open ${fmtN(vis.length)} Visible Networks`)])].filter(Boolean);
     sections.push(sect("wifi", "Wi-Fi Networks", "Saved networks.", el("div", { class: "card" }, body)));
   }
 
   // ---- external IP ----
   const ext = subFacts("External IP");
-  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([, v]) => !ABSENT(v)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3" }, `${fmtN(ext.length)} artefacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
+  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([, v]) => !ABSENT(v)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `${fmtN(ext.length)} artefacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
 
   // ---- other records ----
   const other = OTHER.map(([name, keys, what]) => {
