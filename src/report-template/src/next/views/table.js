@@ -7,8 +7,14 @@ import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../.
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
 import { severityTier } from "../../modules/theme.js";
 import { openRecord, prettyEnum } from "./drawer.js";
-import { menu } from "../shell/kit.js";
+import { menu, landOn } from "../shell/kit.js";
 import { viewExport } from "../shell/viewexport.js";
+
+// one-shot target from a link ("Open in Table"): the next table holding this artifact pages to it, scrolls it to the top and highlights it
+let landTarget = null, landT = 0;
+export const landInTable = (f) => { landTarget = f; clearTimeout(landT); landT = setTimeout(() => { landTarget = null; }, 8000); };
+export const hasLandTarget = (sub) => landTarget?.SubArtifact === sub;
+const sameFact = (a, b) => a === b || (a?.SubArtifact === b?.SubArtifact && a?.ModuleId === b?.ModuleId && JSON.stringify(a?.Fields) === JSON.stringify(b?.Fields));
 
 const savedWidths = new Map(); // column widths the operator dragged, kept per sub-artifact for the session
 
@@ -245,7 +251,7 @@ export function mountTable(host, app, opts) {
       const num = infer[ci]?.kind === "number";
       cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${monoCol[ci] ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, t.length > 300 ? t.slice(0, 300) : t));
     });
-    const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", style: `top:${i * ROW_H}px;width:${total()}px` }, cells);
+    const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", "data-i": String(i), style: `top:${i * ROW_H}px;width:${total()}px` }, cells);
     const open = () => openRecord(app, f, { siblings: matched.map((m) => m.fact) });
     row.addEventListener("click", () => { if (!window.getSelection().toString()) open(); });
     row.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
@@ -259,6 +265,11 @@ export function mountTable(host, app, opts) {
     pgFirst.disabled = pgPrev.disabled = page === 0; pgNext.disabled = pgLast.disabled = page >= pc - 1;
   }
   function setPage(n) { page = Math.min(Math.max(0, n), pageCount() - 1); syncPager(); scroll.scrollTop = 0; renderRows(true); root.scrollIntoView({ block: "nearest" }); }
+  // pages to row i, puts it just under the sticky header, then lands the page on it (top of the view, 1 s highlight)
+  function landAt(i) {
+    const p = Math.floor(i / PAGE_SIZE), k = i % PAGE_SIZE; if (p !== page) { page = p; syncPager(); }
+    requestAnimationFrame(() => { scroll.scrollTop = k * ROW_H; renderRows(true); landOn(body.querySelector(`[data-i="${k}"]`)); });
+  }
   let lastKey = "";
   function renderRows(force) {
     const rows = view(), n = rows.length;
@@ -307,6 +318,7 @@ export function mountTable(host, app, opts) {
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Identical on every row: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Shown in Artifact Details.`));
   if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Shown in Artifact Details and exports.`));
   refilter();
+  if (landTarget) { const t = landTarget, i = matched.findIndex((e) => sameFact(e.fact, t)); if (i >= 0) { landTarget = null; landAt(i); } }
   const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
   const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; syncPager(); renderRows(true); };
   window.addEventListener("beforeprint", onBefore); window.addEventListener("afterprint", onAfter);

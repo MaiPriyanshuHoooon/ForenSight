@@ -5,7 +5,7 @@ import { el, icon, seg, sevPill } from "./ui.js";
 import { fmtN } from "../../modules/dom.js";
 import { highestSeverityTier } from "../../modules/theme.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
-import { mountTable } from "./table.js";
+import { mountTable, hasLandTarget } from "./table.js";
 import { MERGED_HIT_SUBS } from "../screens/gallery-model.js";
 import { archetypeFor } from "./registry.js";
 import { withToc } from "./toc.js";
@@ -99,7 +99,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const gallery = (isHitSub && hitsOf(facts).length > 0) || imgFacts.length > 0; // every Medium+ hit as a tile; any other sub-artifact carrying pictures gets a Photos gallery
     galleryFacts = isHitSub ? facts : imgFacts;
     if (arche || gallery) {
-      const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
+      const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" || hasLandTarget(subArtifact) ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
       const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Matches Gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show As");
       right.appendChild(s.node);
       await show(start);

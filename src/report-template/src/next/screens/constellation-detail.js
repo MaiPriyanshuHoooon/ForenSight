@@ -2,6 +2,7 @@
 import { el, fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
 import { XML_RE, xmlRows } from "../views/drawer.js";
+import { landInTable } from "../views/table.js";
 import { cleanText } from "../shell/text.js";
 import { icon } from "../shell/icons.js";
 import { tierOf, factTime } from "./constellation-model.js";
@@ -74,7 +75,7 @@ export function rowPanelFor({ cur, app, nav }, { f, sub }) {
   const tier = tierOf(f), story = factStory(f, { sub, moduleName: cur.name, app }).filter(Boolean), pic = photoBlock(f, sub);
   if (pic) story.splice(2, 0, pic);
   const i = nav ? nav.index(f) : -1, n = nav ? nav.count() : 0, step = (d) => { if (nav && i + d >= 0 && i + d < n) { refocus = true; nav.go(i + d); } };
-  const body = el("div", { class: "pb", tabindex: "-1" }, [...story, el("div", { class: "row" }, [el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artifact type" }, ["Open in Table", icon("external")])])]);
+  const body = el("div", { class: "pb", tabindex: "-1" }, [...story, el("div", { class: "row" }, [el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artifact type", onClick: () => landInTable(f) }, ["Open in Table", icon("external")])])]);
   const onKey = (e) => { const k = e.key; if (e.target.closest("input, textarea, a, summary")) return; if (k === "ArrowUp" || k === "ArrowLeft") { e.preventDefault(); step(-1); } else if (k === "ArrowDown" || k === "ArrowRight") { e.preventDefault(); step(1); } };
   body.addEventListener("keydown", onKey);
   if (refocus) { refocus = false; requestAnimationFrame(() => body.focus({ preventScroll: true })); }
