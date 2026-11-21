@@ -53,6 +53,17 @@ How to analyse and restructure any report screen or module so that an investigat
 15. **A summary shows everything its detail has.** If a card summarises a panel's reasons, it lists every reason; it never drops some silently.
 16. **Wide one-line hover cards.** Every hover card is wide enough that each row reads on one line.
 17. **Fix the class.** One reported defect means sweeping every screen for the same defect.
+18. **Never reveal the engine.** No rule ids (`COR-…`), HQ pack names, "rules checked / not checked", unlinked "single signals" or any coverage of what the engine tried. These are backend internals; they stay in data only.
+19. **One card per item.** Every finding about the same file, program or account is one card, merged across rules and groups and placed in the group of its most severe finding. Two cards that differ only in a step ("downloaded" vs "opened") are duplicates. A reference to the same finding is listed once in any detail.
+20. **Lead with the evidence.** The real fact is the headline of a detail ("sync-notes.txt — keyword 'dead drop' on list financial-crime-terms"), at the same text size as the rows around it. Remove supporting sections the reader does not need (Sources, Modules, Assessment Area, Points).
+21. **One way to open a thing.** If clicking an item opens the artefact, there is no separate "Open Artefact" button.
+22. **Explain the meaning, then the mechanics.** A correlated finding opens with one short plain summary that joins the steps into what they mean ("svchost-update.exe was set to start automatically and ran 6 times"). No heading tag, path or jargon in that line. Flows read as plain-sentence stories with the time gap on each arrow; graphs show labelled relationships ("starts", "ran as"), never unlabelled links.
+23. **Collapse repeats, keep the times.** The same act many times is one row with a count and a date range; expanding it shows an aligned When / Event / Recorded In table.
+24. **Easy professional English.** Short sentences and common words, the way a professional tool writes; never casual, never formal-complex ("ran", not "was executed").
+25. **No redundant views.** A second view that repeats another screen's content (Timeline's Investigation view repeated Correlated Findings) is removed, along with buttons that only lead to it.
+26. **Fixed-size, balanced cards.** A card keeps its natural size even with little data; it never stretches to fill a row. Blocks move to the shorter column so no large empty area is left. Words of the same role (verdict tiers) render at one size.
+27. **Calm motion.** A highlight lasts 1 s. Landing scrolls to the top but never past the natural end of the content (no added blank space). A panel-to-panel hand-over and Back swap content in place, with no fade or slide. No clutter lines between unrelated items.
+28. **Readable artefact detail.** Raw XML, JSON or hex never shows as the value; decode it into labelled rows.
 
 ## 3. Procedure when the operator names a module or screen
 
@@ -117,9 +128,13 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] No caveats, suggestions, control hints or descriptions
 - [ ] No "…" on key information
 - [ ] Module display names only
-- [ ] Every link lands at the top with a 3 s highlight; nested panels have Back
+- [ ] Every link lands at the top (never past the content end) with a 1 s highlight; nested panels have Back; panel hand-overs do not fade
 - [ ] Every number/criterion opens its items; items deduped, grouped, linked to the artefact
 - [ ] Wide one-line hover cards; summaries list everything their detail has
 - [ ] Charts: axis titles, clip, wheel zoom, hand-drag pan, solo legend, one-line tooltips, zoomed window lists its actions
 - [ ] Counts as cards; aligned, equal-height cards; item-level hover
 - [ ] The same defect class fixed on every screen
+- [ ] No rule ids, rule coverage or engine internals visible
+- [ ] One card per item; references deduped; one way to open a thing
+- [ ] Meaning-first plain summary; repeats collapsed with times; raw XML decoded
+- [ ] Easy professional English; fixed-size balanced cards; no redundant views
