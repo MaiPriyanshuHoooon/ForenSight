@@ -157,7 +157,8 @@ export function networkMap(E, flagOf, open) {
     cal = calm(G, { settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
     new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }).observe(host);
     host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); });
-    host.addEventListener("pointerleave", () => { tipHide(); });
+    host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } });
+    addEventListener("scroll", () => { if (hov) { hov = null; animate(); } tipHide(); }, { capture: true, passive: true });
     host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
     let t;
     new ResizeObserver(() => { if (!host.clientWidth) return; size(); clearTimeout(t); t = setTimeout(() => { if (Math.abs(host.clientWidth - lastW) > 8) build(); }, 200); }).observe(host);
