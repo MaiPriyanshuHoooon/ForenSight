@@ -29,12 +29,12 @@
   --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(255, 69, 58, .35) 3px 6px);
 
   --sev-low: #30d158;
-  --sev-medium: #ffd60a;
-  --sev-high: #ff9f0a;
+  --sev-medium: #eee617;
+  --sev-high: #ff6f1c;
   --sev-critical: #ff453a;
   --sev-low-fill: rgba(48, 209, 88, .15);
-  --sev-medium-fill: rgba(255, 214, 10, .14);
-  --sev-high-fill: rgba(255, 159, 10, .16);
+  --sev-medium-fill: rgba(238, 230, 23, .14);
+  --sev-high-fill: rgba(255, 111, 28, .16);
   --sev-critical-fill: rgba(255, 69, 58, .19);
 
   --mat-chrome: rgba(9, 18, 36, .78);

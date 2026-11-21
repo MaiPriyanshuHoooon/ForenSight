@@ -30,12 +30,12 @@
   --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(215, 0, 21, .25) 3px 6px);
 
   --sev-low: #248a3d;                          /* Apple accessible light variants: legible as text on paper */
-  --sev-medium: #a86a00;
-  --sev-high: #c93400;
+  --sev-medium: #857500;
+  --sev-high: #cc4600;
   --sev-critical: #d70015;
   --sev-low-fill: rgba(36, 138, 61, .11);
-  --sev-medium-fill: rgba(200, 140, 0, .14);
-  --sev-high-fill: rgba(201, 52, 0, .1);
+  --sev-medium-fill: rgba(133, 117, 0, .14);
+  --sev-high-fill: rgba(204, 70, 0, .11);
   --sev-critical-fill: rgba(215, 0, 21, .1);
 
   --mat-chrome: rgba(231, 226, 215, .9);       /* sidebar: a darker sheet of the same paper */

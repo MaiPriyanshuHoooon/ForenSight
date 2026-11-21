@@ -31,12 +31,12 @@
 
   /* severity: four tiers only, identical in pills, bars, dots, rows */
   --sev-low: #5fd3a6;
-  --sev-medium: #f3c24f;
-  --sev-high: #ff8c4a;
+  --sev-medium: #e8d94b;
+  --sev-high: #ff7a3d;
   --sev-critical: #ff4d5e;
   --sev-low-fill: rgba(95, 211, 166, .15);
-  --sev-medium-fill: rgba(243, 194, 79, .15);
-  --sev-high-fill: rgba(255, 140, 74, .16);
+  --sev-medium-fill: rgba(232, 217, 75, .15);
+  --sev-high-fill: rgba(255, 122, 61, .16);
   --sev-critical-fill: rgba(255, 77, 94, .18);
 
   /* App Usage categories (UI.md section 8): six fixed hues, none shared with a severity tier */

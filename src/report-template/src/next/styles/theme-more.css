@@ -8,8 +8,8 @@
   --label-2: rgba(224, 230, 242, .70);
   --label-3: rgba(212, 220, 236, .66);
   --label-4: rgba(212, 220, 236, .32);
-  --sev-low: #30d158; --sev-medium: #ffd60a; --sev-high: #ff9f0a; --sev-critical: #ff453a;
-  --sev-low-fill: rgba(48, 209, 88, .15); --sev-medium-fill: rgba(255, 214, 10, .14); --sev-high-fill: rgba(255, 159, 10, .16); --sev-critical-fill: rgba(255, 69, 58, .19);
+  --sev-low: #30d158; --sev-medium: #eee617; --sev-high: #ff6f1c; --sev-critical: #ff453a;
+  --sev-low-fill: rgba(48, 209, 88, .15); --sev-medium-fill: rgba(238, 230, 23, .14); --sev-high-fill: rgba(255, 111, 28, .16); --sev-critical-fill: rgba(255, 69, 58, .19);
   --hatch-ioc: repeating-linear-gradient(135deg, var(--sev-critical) 0 3px, rgba(255, 69, 58, .35) 3px 6px);
   --tint: #3d9bff; --tint-strong: #78b9ff; --tint-fill: rgba(61, 155, 255, .18); --tint-ring: rgba(80, 165, 255, .6); --tint-fill-weak: rgba(61, 155, 255, .08); --tint-edge: rgba(80, 165, 255, .36);
 }

@@ -58,10 +58,19 @@
 | `--glow-blue-lighter` | `#93c5fd` | Lightest glow step |
 | `--secondary-violet` | `#a78bfa` | Secondary gradient partner, chart series |
 | `--success-emerald` | `#10b981` | Clean / verified / no findings |
-| `--warning-amber` | `#f59e0b` | Medium severity |
-| `--high-rose` | `#f43f5e` | High severity |
-| `--critical-red` | `#ef4444` | **Critical tier only** — reserved for the single most severe flag category, visually distinct from ordinary High |
-| `--low-slate` | `#64748b` at 40% fill | Low / informational severity |
+| `--warning-amber` | `#f59e0b` | Chart series colour only (the series order in §8). Never a severity colour. |
+| `--low-slate` | `#64748b` at 40% fill | Chart series colour only (§8). Unscored artifacts use the neutral label grey, never a severity colour. |
+
+**Severity tokens (live values, 2026-11-21).** The report reads `--sev-*` and `--sev-*-fill` from the active theme. Medium and High differ by at least 33° of hue so they never read as the same colour, and High stays a clear step away from Critical.
+
+| Tier | Token | Blue and More themes | Default dark | Paper (print) | Hue (blue) |
+|---|---|---|---|---|---|
+| Low | `--sev-low` | `#30d158` | `#5fd3a6` | `#248a3d` | 135° |
+| Medium | `--sev-medium` | `#eee617` | `#e8d94b` | `#857500` | 58° |
+| High | `--sev-high` | `#ff6f1c` | `#ff7a3d` | `#cc4600` | 22° |
+| Critical | `--sev-critical` | `#ff453a` | `#ff4d5e` | `#d70015` | 3° |
+
+Fills: `--sev-low-fill` 15%, `--sev-medium-fill` 14%, `--sev-high-fill` 16% and `--sev-critical-fill` 19% of the tier colour on dark themes; 11% to 14% on Paper. Critical keeps its two classes (encryption, live indicator) on the one tier. Unscored artifacts are drawn in `--label-3` grey, so green means a real Low score only.
 
 ### Text
 | Token | Value |
@@ -70,7 +79,7 @@
 | `--text-secondary` | `#cbd5e1` |
 | `--text-muted` | `#64748b` |
 
-**Severity color rule (unchanged principle):** severity maps to the same color everywhere — badges, rings, chart segments, table flags. Never recolor per component. Four tiers now: Low (slate) → Medium (amber) → High (rose) → Critical (red).
+**Severity color rule (unchanged principle):** severity maps to the same color everywhere — badges, rings, chart segments, table flags. Never recolor per component. Four tiers now: Low (green) → Medium (yellow) → High (orange) → Critical (red). Unscored is neutral grey.
 
 ### 1a. Light variant — "Light Glass" (v2.6, 2026-10-11)
 
