@@ -89,3 +89,5 @@
 .cor-members li { margin: 2px 0; }
 .cev > li.cev-head { border-top: 0; padding: var(--s3) var(--s2) var(--s1); font-size: var(--fs-footnote); font-weight: 600; color: var(--label-3); letter-spacing: .02em; }
 .cev > li.cev-head:not(:first-child) { border-top: 1px solid var(--hairline-strong); margin-top: var(--s2); }
+.gv-frame { position: relative; }
+.gv-zoom { position: absolute; top: 10px; right: 10px; z-index: 2; background: color-mix(in srgb, var(--fill-2) 80%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }

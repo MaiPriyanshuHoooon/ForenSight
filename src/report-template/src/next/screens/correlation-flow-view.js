@@ -1,5 +1,5 @@
 // Flow strip for one finding: one box per distinct act in step order, with its count and date range. Drawn at 100%, never scaled down; it pans by drag or scroll.
-import { S, SEV, tipShow, tipHide, el, seg } from "./evkit.js";
+import { S, SEV, tipShow, tipHide, el, seg, ico } from "./evkit.js";
 import { NO_TIME } from "../../modules/correlation-flow.js";
 import { ellipsize } from "../../modules/correlation-ui.js";
 import { groupActs, rangeText, listMechs, actSentence, gapText } from "../../modules/correlation-acts.js";
@@ -78,17 +78,22 @@ export function flowCard(f, ctx) {
   wrapEl.addEventListener("pointermove", (e) => { if (pan) { wrapEl.scrollLeft = pan.l - (e.clientX - pan.x); wrapEl.scrollTop = pan.t - (e.clientY - pan.y); } });
   const end = () => { pan = null; wrapEl.classList.remove("ev-panning"); };
   wrapEl.addEventListener("pointerup", end); wrapEl.addEventListener("pointercancel", end);
-  const tool = (label, fn) => el("button", { type: "button", class: "btn ghost", style: "display:none", onClick: fn }, label);
-  const tools = [tool("Zoom In", () => fg?.zoom(1.3)), tool("Zoom Out", () => fg?.zoom(1 / 1.3)), tool("Reset", () => fg?.reset())];
-  const stop = () => { fg?.stop(); fg = null; };
+  // the graph's zoom group floats in its frame's top-right corner, in the same style as the other charts' zoom controls
+  const tool = (icon, label, fn) => el("button", { type: "button", title: label, "aria-label": label, onClick: fn }, [ico(icon)]);
+  let frame = null;
+  const stop = () => { fg?.stop(); fg = null; frame?.remove(); frame = null; };
   const draw = () => {
     tipHide(); stop();
-    tools.forEach((t) => { t.style.display = mode === "graph" ? "" : "none"; }); wrapEl.hidden = mode === "graph";
-    if (mode === "graph") { fg = forceGraph(f, ctx); box.appendChild(fg.node); fg.start(); return; }
+    wrapEl.hidden = mode === "graph";
+    if (mode === "graph") {
+      fg = forceGraph(f, ctx);
+      frame = el("div", { class: "gv-frame" }, [fg.node, el("div", { class: "viz-tools gv-zoom" }, [tool("plus", "Zoom In", () => fg?.zoom(1.3)), tool("minus", "Zoom Out", () => fg?.zoom(1 / 1.3)), tool("reset", "Reset", () => fg?.reset())])]);
+      box.appendChild(frame); fg.start(); return;
+    }
     wrapEl.replaceChildren(drawFlow(f, { ...ctx, width: () => wrapEl.clientWidth })); wrapEl.scrollTo(0, 0); lastW = wrapEl.clientWidth;
   };
   const sw = seg([{ key: "strip", label: "Story" }, { key: "graph", label: "Graph" }], mode, (k) => { mode = k; draw(); }, "View");
-  const box = el("div", { class: "fstrip-box no-print" }, [el("div", { class: "fstrip-head" }, [el("h4", { class: "sheet-h" }, "What Happened"), el("span", { class: "flex gap2", style: "align-items:center" }, [...tools, sw.node])]), wrapEl]);
+  const box = el("div", { class: "fstrip-box no-print" }, [el("div", { class: "fstrip-head" }, [el("h4", { class: "sheet-h" }, "What Happened"), sw.node]), wrapEl]);
   // a resized panel re-wraps the story
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (mode === "strip" && wrapEl.isConnected && Math.abs(wrapEl.clientWidth - lastW) > 24) draw(); }).observe(wrapEl);
   return { node: box, draw, stop };
