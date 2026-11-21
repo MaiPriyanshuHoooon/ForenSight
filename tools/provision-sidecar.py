@@ -545,7 +545,9 @@ LEA_REGEX_LISTS = {
 # 'by <name>' needs an @ sigil (prose: 'followed by the'); separators stay on one line ([ \\t], never \\s).
 (?-i:\\b(?:instagram|insta|ig|telegram|snapchat|snap|twitter|tiktok|discord|signal|whatsapp)[ \\t]*(?:id|handle|user(?:name)?)?[ \\t]*[:@=][ \\t]*@?[A-Za-z0-9._]{3,30}\\b)
 \\b(?:liked|followed|shared|messaged|posted|commented)\\s+by\\s+@[A-Za-z0-9._]{3,30}\\b
-(?m)(?:^[ \\t]*user(?:name)?[ \\t]*[:=][ \\t]*@?|\\buser(?:name)?[ \\t]*[:=][ \\t]*@)[A-Za-z0-9._]{3,30}\\b
+# Form (a) also needs the handle to END the line: "    user: users.find(u => ...)" (code) and
+# "User: What should we work on next?" (a dialogue transcript) matched on a real Mac sweep.
+(?m)(?:(?<=^[ \\t]*)user(?:name)?[ \\t]*[:=][ \\t]*@?(?!(?:none|null|nil|true|false|undefined)[ \\t]*\\r?$)[A-Za-z0-9._]{3,30}(?=[ \\t]*\\r?$)|\\buser(?:name)?[ \\t]*[:=][ \\t]*@[A-Za-z0-9._]{3,30}\\b)
 """,
 
 }
