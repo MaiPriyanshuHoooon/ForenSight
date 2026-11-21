@@ -8,8 +8,8 @@ This standard covers every sentence and label an investigator reads: the HTML re
 
 - Write neutral, factual, third-person text. Never use "you", "your", "we", "the tool", "let's", or an exclamation mark.
 - Write instructions in the imperative: "Keep the device powered on." "Record the wallet addresses."
-- Use the active voice with a clear subject. Use the present tense for results ("3 findings link 9 artefacts") and the past tense for actions taken ("The scan read 412 files").
-- Use British/Indian spelling: artefact, organisation, colour, analyse, analyser, licence (noun), recognise, behaviour, favourite, catalogue.
+- Use the active voice with a clear subject. Use the present tense for results ("3 findings link 9 artifacts") and the past tense for actions taken ("The scan read 412 files").
+- Use British/Indian spelling, with one exception: write **artifact**, never "artifact" (operator, 2026-11-21). Otherwise British: organisation, colour, analyse, analyser, licence (noun), recognise, behaviour, favourite, catalogue.
 - Don't use all-caps for emphasis ("ZERO", "NEVER", "NOT"). The fixed status values (SEIZE, REVIEW ON SCENE, LOW PRIORITY, LICENCE REFUSED) and the print stamps (PARTIAL EXHIBIT, SUMMARY EXHIBIT) stay in capitals.
 - Don't put developer references in user text: no `Gateway #`, `§`, `CLAUDE.md`, milestone codes (W2, P5, B2c, Q7), build history ("Before 2026-09-18…"), or raw enum and field names (`Sid`, `Sha1`, `IncompleteReason`).
 - Expand every acronym on first use in each view: "Full-Disk Encryption (FDE)". Common terms (USB, PDF, URL, IP address) need no expansion.
@@ -17,7 +17,7 @@ This standard covers every sentence and label an investigator reads: the HTML re
 
 ## 2. No intent, no opinion
 
-State what the artefact **records**, never why a person did it.
+State what the artifact **records**, never why a person did it.
 
 | Don't write | Write |
 |---|---|
@@ -40,12 +40,12 @@ Use instead: records, shows an entry for, matches, lists, contains, was recorded
 
 | Concept | Term | Replaces (never shown) |
 |---|---|---|
-| One collected row | **artefact** ("17,700 artefacts collected") | fact, record (as a count of rows), item |
-| An evidence kind (Prefetch, Shell History) | **artefact type** | sub-artifact, artifact |
+| One collected row | **artifact** ("17,700 artifacts collected") | artifact, fact, record (as a count of rows), item |
+| An evidence kind (Prefetch, Shell History) | **artifact type** | sub-artifact, artifact type |
 | A unit that collects | **module** | collector |
 | A unit that scores | **analyser** | analyzer |
-| An artefact the analysers scored with a severity | **finding** | hit (for a scored item) |
-| Linked artefacts that describe one act | **correlated finding**, made of numbered **steps** | chain, island, flow |
+| An artifact the analysers scored with a severity | **finding** | hit (for a scored item) |
+| Linked artifacts that describe one act | **correlated finding**, made of numbered **steps** | chain, island, flow |
 | What joins two steps | **link**: "same file path", "same hash", "same user account" | join key, raw key names |
 | A match against a loaded list or rule | **indicator match** | IoC hit, watchlist hit |
 | A keyword or pattern match in content | **keyword match**, **pattern match** | hit |
@@ -57,7 +57,7 @@ Use instead: records, shows an entry for, matches, lists, contains, was recorded
 | The level of a finding | **severity**: Low, Medium, High, Critical | tier (in prose) |
 | How well a finding is validated | **confidence** | — |
 | A correlation or scoring rule | **rule** (ID + plain name: "COR-ACCTABUSE-01 Account Abuse") | playbook |
-| The module or file an artefact came from | **source** | — |
+| The module or file an artifact came from | **source** | — |
 | A module's end state | **Completed**, **Completed with errors**, **Stopped by operator**, **Not run** (with its reason) | did not finish cleanly, incomplete, ran to completion |
 | Encoded report data (error messages only) | **report data** | island |
 
@@ -78,7 +78,7 @@ File and data names keep their names: `facts.json`, `footprint.json`, `case.sqli
 
 The sidebar captions are **Modules** and **Analysers**. Routes don't change.
 
-**Artefact-type names** are data keys and are never renamed at source. Where a name is unclear or misspelt, one display-alias map shows a clean name in its place; the key stays in exports and tooltips.
+**Artifact-type names** are data keys and are never renamed at source. Where a name is unclear or misspelt, one display-alias map shows a clean name in its place; the key stays in exports and tooltips.
 
 ## 5. Structure — say each fact once
 
@@ -108,11 +108,11 @@ When one point appears in two places, keep the better place and delete the other
 
 > **Scanned** · **Not Scanned** (what, and why) · **Method** · **Engine and Rule Version** (or "Not recorded") · **Result** · **Limitations**
 
-**Artefact descriptions** (`sub-artifact-briefs.json`) always use three parts:
+**Artifact descriptions** (`sub-artifact-briefs.json`) always use three parts:
 
 | Part | JSON key | Content |
 |---|---|---|
-| **Description** | `summary` | One sentence: what the artefact is |
+| **Description** | `summary` | One sentence: what the artifact is |
 | **Data Recorded** | `shows` | A list of short noun phrases |
 | **Investigative Relevance** | `matters` | One neutral sentence on what it can establish, with no motive |
 
@@ -121,7 +121,7 @@ When one point appears in two places, keep the better place and delete the other
 ## 7. Constraints on rewriting
 
 - **Layout is frozen (operator, 2026-11-20).** Card positions, card sizes, the large SEIZE card and the large keywords stay exactly as they are; this standard changes words, not layout. Repeats and filler inside a card are deleted, and long paragraphs shrink to one short sentence. The only approved structural changes are listed in `docs/HANDOFF-WORDING-PASS.md` §3, plus any module the operator names for a redesign round, which follows `docs/REPORT-REDESIGN-PRINCIPLES.md`.
-- **Plain wording on findings screens.** On the Dashboard, Correlated Findings, Flow strip and Timeline, a step says what happened in plain words: the rule's step name ("Account created", "Signed in", "Program ran", "Set to start automatically"), not the artefact-type name ("Account Changes", "Logon Events"). The sidebar and artefact pages keep the standard artefact-type names examiners search for (Prefetch, ShellBags, UserAssist).
+- **Plain wording on findings screens.** On the Dashboard, Correlated Findings, Flow strip and Timeline, a step says what happened in plain words: the rule's step name ("Account created", "Signed in", "Program ran", "Set to start automatically"), not the artifact-type name ("Account Changes", "Logon Events"). The sidebar and artifact pages keep the standard artifact-type names examiners search for (Prefetch, ShellBags, UserAssist).
 - **Tone reference.** Write the way a commercial triage product presents findings: short labels, one-line facts, no explanation an investigator does not need to act. Prefer common words ("move funds", not "transact").
 
 - Never change evidence: paths, hashes, timestamps, rule IDs, field values or anything extracted from the device.
