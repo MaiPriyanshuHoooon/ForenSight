@@ -15,8 +15,21 @@ export function forceGraph(f, ctx) {
   // fed by ctx.relations(f): { center: {id, label, kind}, nodes: [{id, label, kind, step?}], links: [{source, target, verb}] }; the item sits in the middle, what points to it around it
   const rel = ctx.relations(f), nodes = new Map(), links = rel.links.map((l) => ({ ...l, f: f.id }));
   [rel.center, ...rel.nodes].forEach((n) => nodes.set(n.id, { ...n, fs: new Set([f.id]), label: String(n.label).slice(0, 44) }));
-  const ring = rel.nodes.length, R = 190;
-  nodes.forEach((n, id) => { if (id === rel.center.id) { n.hx = n.hy = 0; return; } const i = rel.nodes.findIndex((x) => x.id === id), a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, ring); n.hx = Math.cos(a) * R * 1.25; n.hy = Math.sin(a) * R * 0.8; });
+  const ring = rel.nodes.length, R = 190, topic = (rel.centers?.length ?? 1) > 1;
+  if (!topic) nodes.forEach((n, id) => { if (id === rel.center.id) { n.hx = n.hy = 0; return; } const i = rel.nodes.findIndex((x) => x.id === id), a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, ring); n.hx = Math.cos(a) * R * 1.25; n.hy = Math.sin(a) * R * 0.8; });
+  else {
+    // each member gets its own neighbourhood: members apart, nodes that point at one member on its outer side, nodes shared by members between them
+    const N = rel.centers.length, RM = 330, ang = rel.centers.map((_, i) => Math.PI + (i * 2 * Math.PI) / N), cpos = ang.map((a) => [Math.cos(a) * RM, Math.sin(a) * RM * 0.6]);
+    const mine = rel.centers.map(() => 0), shared = { n: 0 };
+    rel.centers.forEach((c, i) => { const n = nodes.get(c.id); [n.hx, n.hy] = cpos[i]; });
+    const own = rel.centers.map((_, i) => rel.nodes.filter((n) => n.members?.length === 1 && n.members[0] === i && n.mc == null));
+    nodes.forEach((n) => {
+      if (n.mc != null) return;
+      const ms = n.members ?? [0];
+      if (ms.length === 1) { const i = ms[0], k = own[i].length, j = own[i].findIndex((x) => x.id === n.id), a = ang[i] + (j - (k - 1) / 2) * 0.8; n.hx = cpos[i][0] + Math.cos(a) * 210; n.hy = cpos[i][1] + Math.sin(a) * 210 * 0.8; mine[i]++; }
+      else { const mx = ms.reduce((t, i) => t + cpos[i][0], 0) / ms.length, my = ms.reduce((t, i) => t + cpos[i][1], 0) / ms.length; n.hx = mx; n.hy = my + (shared.n % 2 ? 1 : -1) * (80 + 70 * Math.floor(shared.n / 2)); shared.n++; }
+    });
+  }
   nodes.forEach((n) => { n.x = n.hx ?? 0; n.y = n.hy ?? 0; });
   const host = el("div", { class: "gv-host cor-graph", hidden: "" });
   const PAD = 70, SANS = FONT_STACK;
@@ -28,7 +41,7 @@ export function forceGraph(f, ctx) {
   // opens framed on every node with a margin for the labels, zoomed in up to 2.5x
   function fitSel() {
     const ns = G.graphData().nodes, x0 = Math.min(...ns.map((n) => n.x)), x1 = Math.max(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)), y1 = Math.max(...ns.map((n) => n.y));
-    const k = Math.max(0.2, Math.min(2.5, host.clientWidth / Math.max(1, x1 - x0 + 220), host.clientHeight / Math.max(1, y1 - y0 + 130)));
+    const k = Math.max(0.2, Math.min(2.5, host.clientWidth / Math.max(1, x1 - x0 + 340), host.clientHeight / Math.max(1, y1 - y0 + 150)));
     G.zoom(k, 0); G.centerAt((x0 + x1) / 2, (y0 + y1) / 2, 0);
   }
   const fit = () => setTimeout(fitSel, 60);
@@ -112,7 +125,7 @@ export function forceGraph(f, ctx) {
       });
     }
     host.__fg = G; // test hook: the drag check reads node positions
-    G.d3Force("charge").strength(-90); G.d3Force("link").distance(170).strength(0.3);
+    G.d3Force("charge").strength(topic ? -260 : -90); G.d3Force("link").distance(topic ? 240 : 170).strength(0.3);
     let ns = [];
     const home = (a) => ns.forEach((n) => { if (n.fx != null || cal?.hot) return; n.vx += ((n.hx ?? 0) - n.x) * a * 0.25; n.vy += ((n.hy ?? 0) - n.y) * a * 0.25; });
     home.initialize = (n) => { ns = n; };
