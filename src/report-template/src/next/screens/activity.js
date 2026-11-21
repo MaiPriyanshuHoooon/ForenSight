@@ -82,14 +82,16 @@ export async function mount(host, app, { args = [] } = {}) {
     return { svg, lim };
   }
   const usbSheet = (u) => sheet.open({ title: u.dev, sub: "USB device", body: [kvRows([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Mounted at", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", u.first ? when(u.first) : "no time recorded"], ["Last removed", u.removed ? when(u.removed) : null]]), u.times.length ? h4("Every Connection Time") : null, u.times.length ? preBox(u.times.slice(0, 200).map((t) => when(t))) : null] });
+  let xs = null; const offX = () => { xs?.remove(); xs = null; };
   function usb() {
+    offX();
     if (!P.usb.length) return usbHost.replaceChildren(empty("No USB device history recorded."));
     const list = P.usb.filter((u) => !u.first || inR(u.last ?? u.first));
     const chart = usbBars(list);
     const tools = vizTools({
       zin: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = (b - a) / 4; uz = { a: c - hw, b: c + hw }; usb(); },
       zout: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = b - a; uz = { a: Math.max(chart.lim.lo, c - hw), b: Math.min(chart.lim.hi, c + hw) }; usb(); },
-      reset: () => { uz = null; usb(); }, expand: () => tools.node.closest(".card-like").classList.toggle("viz-expanded") });
+      reset: () => { uz = null; usb(); }, expand: () => { const c = tools.node.closest(".card-like"), on = c.classList.toggle("viz-expanded"); offX(); if (on) { xs = el("div", { class: "scrim in", style: "z-index:49", onClick: () => { c.classList.remove("viz-expanded"); offX(); } }); document.body.append(xs); } } });   // a click outside the expanded card closes it
     const conn = list.some((u) => u.count), rem = list.some((u) => u.removed), dropped = [conn ? null : "Connections", rem ? null : "Last removed"].filter(Boolean);
     usbHost.replaceChildren(el("div", { class: "card card-like" }, [chart ? el("div", { style: "margin-bottom:16px" }, [el("div", { class: "flex between", style: "margin-bottom:8px" }, [el("span", { class: "t-subhead c-2" }, "When Each Device Was Connected"), tools.node]), chart.svg]) : el("p", { class: "note", style: "margin-bottom:12px" }, "No connection time recorded for these devices."), miniTable([
       { label: "Device", get: (u) => u.dev.toLowerCase(), cell: (u) => el("b", { class: "w5" }, u.dev) },
@@ -154,5 +156,5 @@ export async function mount(host, app, { args = [] } = {}) {
   redraw(); calendar();
   if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
   void SYSTEM_ACCT;
-  return {};
+  return { unmount: offX };
 }
