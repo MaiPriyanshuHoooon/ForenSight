@@ -1,13 +1,11 @@
 // Record drawer: glass sheet floating over content; Esc closes; decoded + raw per field; prev/next through siblings.
+import { buildCards } from "../screens/correlation-cards.js";
 import { el, icon, sevPill, isScored, tipHide, PREVIEW_KEY, previewEl } from "./ui.js";
 import { fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
 import { severityTier } from "../../modules/theme.js";
 import { zoomImage, zoomButton } from "./lightbox.js";
 import { moduleLabel } from "../shell/names.js";
-import { parseFinding } from "../../modules/correlation.js";
-import { parseRules } from "../../modules/correlation-summary.js";
-import { describe } from "../../modules/correlation-display.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -32,14 +30,12 @@ export const prettyEnum = (v) => (typeof v === "string" && ENUM_RE.test(v) ? (EN
 function citedBy(app, f) {
   const refs = String(f.Fields?.finding_refs ?? "").split(",").filter(Boolean);
   if (!refs.length || f.SubArtifact === "Correlated Finding") return null;
-  const list = el("div", { class: "vw-cited-l" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited By"), list]);
-  Promise.all([app.subFacts?.("analyzers.correlation", "Correlated Finding"), app.subFacts?.("analyzers.correlation", "Correlation Coverage")]).then(([fs, cov]) => {
-    // the same "<Rule Name> — <object>" title the Correlated Findings page shows
-    const rules = parseRules(cov?.[0]), nameOf = (id) => rules.find((r) => r.rule_id === id)?.name;
-    const byId = new Map(fs.map((x) => { const p = parseFinding(x); return [p.id, describe(p, nameOf).title]; }));
-    const found = refs.filter((r) => byId.has(r));
-    if (!found.length) return;
-    list.replaceChildren(...found.map((id) => el("a", { class: "vw-cited-a", href: `#/correlation/${encodeURIComponent(id)}`, onClick: () => closeRecord(true) }, `${String(byId.get(id)).slice(0, 80)} \u203a`)));
+  const list = el("div", { class: "cited-g" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited By"), list]);
+  // the same one-line summary the Correlated Findings page shows for the merged card
+  app.allFacts().then((facts) => {
+    const { byId } = buildCards(facts), cards = [...new Map(refs.filter((r) => byId.has(r)).map((r) => [byId.get(r).id, byId.get(r)])).values()];
+    if (!cards.length) return;
+    list.replaceChildren(...cards.map((c) => el("a", { class: "cited-row link-row", href: `#/correlation/${encodeURIComponent(c.id)}`, onClick: () => closeRecord(true) }, c.d.summary)));
     box.hidden = false;
   }).catch(() => {});
   return box;

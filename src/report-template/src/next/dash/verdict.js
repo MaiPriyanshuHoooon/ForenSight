@@ -7,6 +7,7 @@ import { cleanText } from "../shell/text.js";
 import { matchText, objectName } from "../../modules/correlation-display.js";
 import { moduleLabel, displayName } from "../shell/names.js";
 import { subRoute } from "../shell/sidebar.js";
+import { buildCards } from "../screens/correlation-cards.js";
 
 const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}`;
 const TIER = { SEIZE: "Seize", REVIEW: "Review on scene", LOW: "Low priority", UNKNOWN: "Unrecognised" };
@@ -35,8 +36,10 @@ function makeCtx(app, V, facts) {
 
 const detailOf = (ctx, id, ids, rows) => reasonDetail(ctx.V, { reason_id: id, finding_ids: ids, rows }, ctx.byId, ctx.hitOf);
 const headingOf = (ctx, id, fallback, ids) => headingFor(id, fallback, ids, ctx.byId);
-const findingLabel = (ctx, id) => { const F = ctx.byId.get(id), k = flagKind(F); return k ? `${k.action} Matches ${k.list}: ${hitDetail(k, ctx.hitOf(id, k))}` : F?.title ? cleanText(cleanTitle(F.title)) : "Open Finding"; };
-const findingBtn = (ctx, id) => el("button", { class: "btn", style: "margin:4px 8px 4px 0;white-space:normal;height:auto;min-height:34px;text-align:left;justify-content:flex-start;padding-top:6px;padding-bottom:6px", onClick: () => { sheet.close(true); ctx.app.go(`#/correlation/${encodeURIComponent(id)}`); } }, findingLabel(ctx, id));
+// the merged Correlated Findings card an id belongs to; its summary is the page's own wording
+const cardOf = (ctx, id) => buildCards(ctx.facts).byId.get(id) ?? null;
+const findingLabel = (ctx, id) => { const c = cardOf(ctx, id); if (c?.d?.summary) return c.d.summary; const F = ctx.byId.get(id), k = flagKind(F); return k ? `${k.action} Matches ${k.list}: ${hitDetail(k, ctx.hitOf(id, k))}` : F?.title ? cleanText(cleanTitle(F.title)) : "Open Finding"; };
+const findingBtn = (ctx, id) => el("button", { type: "button", class: "cited-row link-row", title: "Open this finding", onClick: () => { sheet.close(true); ctx.app.go(`#/correlation/${encodeURIComponent(cardOf(ctx, id)?.id ?? id)}`); } }, findingLabel(ctx, id));
 
 // polls for a table row holding the text after a page change, then lands on it
 function landRow(text) { let n = 0; const iv = setInterval(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes(text)); if (row) { clearInterval(iv); landOn(row); } else if (++n > 25) clearInterval(iv); }, 200); }
@@ -55,7 +58,9 @@ function citedRow(ctx, g, text) {
 }
 /** Example Artefacts: the cited values grouped by module and artefact type, each value once. */
 function citedBlocks(ctx, ind) {
-  const { groups, total } = groupCited(ind?.cited);
+  const g0 = groupCited(ind?.cited), seen = new Set();
+  // one row per artefact across every group
+  const groups = g0.groups.map((g) => ({ ...g, items: g.items.filter((t) => { const k = cleanText(t).toLowerCase(); return !seen.has(k) && seen.add(k); }) })).filter((g) => g.items.length), total = seen.size;
   return groups.length ? [h4(`Example Artefacts (${fmtN(total)})`), ...groups.map((g) => el("div", { class: "cited-g" }, [el("div", { class: "cited-h" }, `${moduleLabel(g.module)} \u203a ${displayName(g.sub)}`), ...g.items.map((t) => citedRow(ctx, g, t))]))] : [];
 }
 
@@ -70,12 +75,12 @@ function evidenceOf(ctx, id) {
 /** The view behind one reason or one criterion: the evidence first, then each linked finding once, then the artefacts it was found in. */
 function indicatorView(ctx, ind, { t = (x) => x } = {}) {
   const all = [...new Set(ind?.finding_ids ?? [])], seen = new Set(), ids = [], lead = new Map();
-  for (const id of all) { const label = findingLabel(ctx, id); if (seen.has(label)) continue; seen.add(label); ids.push(id); const e = evidenceOf(ctx, id); if (e && !lead.has(e.text)) lead.set(e.text, e); }
+  for (const id of all) { const key = cardOf(ctx, id)?.id ?? findingLabel(ctx, id); if (seen.has(key)) continue; seen.add(key); ids.push(id); const e = evidenceOf(ctx, id); if (e && !lead.has(e.text)) lead.set(e.text, e); }
   const shown = ids.slice(0, 10), more = ids.length - shown.length;
   const evidence = [...lead.values()].map((e) => (e.hit ? el("button", { type: "button", class: "cited-row link-row ev-lead", title: "Open this artefact", onClick: () => openFrom(ctx, e.hit) }, e.text) : el("div", { class: "cited-row ev-lead" }, e.text)));
   return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: evidence.length ? null : detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
     ...(evidence.length ? [el("div", { class: "cited-g" }, evidence)] : []),
-    ...(shown.length ? [h4("Correlated Findings"), el("div", {}, shown.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
+    ...(shown.length ? [h4("Correlated Findings"), el("div", { class: "cited-g" }, shown.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
     ...citedBlocks(ctx, ind)] };
 }
 const indOf = (V, id) => V.lenses.flatMap((l) => l.indicators.map((x) => ({ x, l }))).find((p) => p.x.id === id);
@@ -115,7 +120,7 @@ export function reasonItems(ctx) {
 
 function decidedSheet(ctx, notExamined, focus) {
   const { V } = ctx, t = c2Once(), sub = [`Score ${V.score} of 100`, V.override ? "Live indicator match" : V.seizeMatch ? "Indicator match" : null].filter(Boolean).join(" · ");
-  const areas = V.lenses.flatMap((l) => [el("div", { style: "display:flex;justify-content:space-between;gap:16px;margin:14px 0 6px;font-weight:560" }, [el("span", {}, t(l.name)), el("span", { class: "num c-3" }, l.state === "unassessed" ? "not assessed" : `${l.score} of 20${l.raw > l.score ? ", capped" : ""}`)]), criteriaRows(ctx, l, t)]);
+  const areas = V.lenses.flatMap((l) => [el("div", { class: "sheet-area" }, [el("span", {}, t(l.name)), el("span", { class: "num c-3" }, l.state === "unassessed" ? "not assessed" : `${l.score} of 20${l.raw > l.score ? ", capped" : ""}`)]), criteriaRows(ctx, l, t)]);
   const gaps = el("div", { class: "inset t-subhead", "data-gaps": "" }, notExamined.map((x) => el("div", { class: "inset-row c-2" }, t(cleanText(x)))));
   const s = sheet.open({ title: "How the Assessment Was Reached", sub, body: [
     h4("Assessment Areas"), ...areas,
