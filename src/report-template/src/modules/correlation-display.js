@@ -3,6 +3,7 @@ import { timeOrder } from "./correlation-flow.js";
 import { fmtInstant } from "./dom.js";
 import { parseFinding } from "./correlation.js";
 import { groupActs, listMechs, whenPhrase, canonAccount } from "./correlation-acts.js";
+import { traceKeys, topicGroups, stemTokens } from "./correlation-topic.js";
 
 // Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artefact's fields); never from the engine's prose title.
 
@@ -164,6 +165,7 @@ const remoteAcct = (m) => accountsOf({ accounts: m.steps.map((s) => s.account).f
  * getFact(f, s) returns the cited artefact for a step or null; factOf(f, s) its fields (source words); ruleName(id) the coverage name, used only for an unmapped rule.
  */
 export function describe(f, ruleName, getFact = () => null, factOf = null) {
+  if (f.topic) return describeTopic(f, ruleName, getFact, factOf);
   if (f.rule === "COR-POSTURE-01") {
     const names = uniq(f.steps.map(postureShort)), head = names.slice(0, 4), list = `${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`;
     return { title: `${RULE_INFO[f.rule].meaning}${DASH}${list}`, summary: `Tools that hide activity or data were found: ${list}.`, path: "", posture: true, same: `posture|${names.join(",").toLowerCase()}` };
@@ -192,10 +194,52 @@ export function describe(f, ruleName, getFact = () => null, factOf = null) {
     else out.push(x.t);
   }
   const list = out.length > 4 ? [...out.slice(0, 3), `${out.length - 3} other findings are linked`] : out;
+  const fr = [...by.values()];
   const subject = members.every((m) => m.rule === first.m.rule) && first.info?.subject ? first.info.subject(first.c) : subj || "This item";
   const meaning = first.info ? (typeof first.info.meaning === "function" ? first.info.meaning(first.c) : first.info.meaning) : ruleTitle(f.rule, ruleName(f.rule) ?? f.shortName);
   const stages = [...new Set(f.steps.map((s) => STAGE[s.step]).filter(Boolean))];
-  return { title: `${meaning}${subj ? DASH + subj : ""}`, summary: `${subject} ${joinWords(list)}.`, path, match: first.mm, same: f.rule === "COR-CHAIN-01" ? `chain|${[...stages].sort().join(",")}|${subj.toLowerCase()}` : undefined };
+  return { title: `${meaning}${subj ? DASH + subj : ""}`, summary: `${subject} ${joinWords(list)}.`, subject, clauses: joinWords(list), fr, path, match: first.mm, same: f.rule === "COR-CHAIN-01" ? `chain|${[...stages].sort().join(",")}|${subj.toLowerCase()}` : undefined };
+}
+
+const NUM = ["", "", "Two", "Three", "Four", "Five", "Six"];
+const EXEC = /\.(exe|dll|bat|cmd|ps1|vbs|scr|com|msi|jar|sh|py|app)$/i;
+const PLURAL = (t) => t.replace(/^was\b/, "were").replace(/^is\b/, "are").replace(/^has\b/, "have");
+const LINK_PHRASE = { hash: () => "with the same hash", name: (l) => `named like ${l.show}`, folder: (l) => `dropped in ${l.show}`, source: (l) => `from the same download source (${l.show})`, session: () => "that ran in the same remote session" };
+const LINK_ORDER = ["hash", "name", "folder", "source", "session"];
+
+/** A topic card: one short line about the topic, then one line per member (lead first). */
+function describeTopic(f, ruleName, getFact, factOf) {
+  const cards = f.topic.cards, descs = cards.map((c) => describe(c, ruleName, getFact, factOf)), by = new Map();
+  for (const d of descs) for (const x of d.fr) { const at = by.get(x.k); if (!at) by.set(x.k, { ...x }); else if (x.k === "ran") at.n += x.n; }
+  const ran = by.get("ran"), rem = by.get("remote"), out = [];
+  for (const x of by.values()) {
+    if (x.k === "remote" && ran) continue;
+    if (x.k === "ran") out.push(`ran ${x.n > 0 ? times(x.n) : ""}${rem ? `, including during a remote session by ${rem.acct || "a remote user"}` : ""}`.trim());
+    else if (x.k === "remote") out.push(`ran during a remote session by ${x.acct || "a remote user"}`);
+    else out.push(PLURAL(x.t));
+  }
+  const kinds = LINK_ORDER.filter((k) => f.topic.links.some((l) => l.kind === k)), phrase = kinds.map((k) => LINK_PHRASE[k](f.topic.links.find((l) => l.kind === k))).join(" and ");
+  const names = descs.map((d) => d.subject), noun = names.every((n) => EXEC.test(n) || !/\.[a-z]{2,4}$/i.test(n)) ? "programs" : "files";
+  const list = out.length > 4 ? [...out.slice(0, 3), `${out.length - 3} other findings are linked`] : out;
+  const head = descs[0];
+  return { ...head, title: `${head.title} and ${cards.length - 1} more`, summary: `${NUM[cards.length] ?? cards.length} ${noun} ${phrase} ${joinWords(list)}.`, members: descs.map((d, i) => ({ name: d.subject, line: `${i ? "Also: " : ""}${d.subject} — ${d.clauses}` })) };
+}
+
+/** Cards joined by a shared trace become one topic card (the most severe card leads); ctx: rowsOf(card) -> the artefacts citing it. Returns { list, alias }. */
+export function mergeTopics(list, ctx) {
+  const info = list.map((c) => {
+    const m = c.members?.[0] ?? MEMBER_FIELDS(c), account = ACCOUNT_RULES.has(m.rule) || m.rule === "COR-POSTURE-01", o = objectOf(m), key = objectKey(m);
+    return { name: account ? null : key?.name ?? (o.obj || null), path: o.path };
+  });
+  const groups = topicGroups(list, (c, i) => traceKeys(info[i].name, info[i].path, ctx.rowsOf(c)));
+  const drop = new Set(), alias = new Map();
+  for (const g of groups) {
+    const cards = g.idx.map((i) => list[i]), lead = cards[0];
+    const snaps = cards.map((c, i) => { c.steps.forEach((s) => { s.member = i; }); return { ...c, steps: c.steps.slice(), ids: c.ids ? [...c.ids] : [c.id] }; });
+    lead.topic = { cards: snaps, links: g.links.map((l) => ({ ...l, a: g.idx.indexOf(l.a), b: g.idx.indexOf(l.b) })) };
+    cards.slice(1).forEach((c) => { absorb(lead, c); alias.set(c.id, lead.id); (lead.ids ??= [lead.id]).push(...(c.ids ?? [c.id])); drop.add(c); for (const [from, to] of alias) if (to === c.id) alias.set(from, lead.id); });
+  }
+  return { list: list.filter((c) => !drop.has(c)), alias };
 }
 
 /** The key two findings share when they name the same object and say the same thing. */
