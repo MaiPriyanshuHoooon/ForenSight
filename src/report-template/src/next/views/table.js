@@ -2,7 +2,7 @@
 import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, PREVIEW_KEY } from "./ui.js";
 import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange, instantSearchSpellings } from "../../modules/dom.js";
 import { collectColumns, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
-import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../../modules/column-filters.js";
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
 import { severityTier } from "../../modules/theme.js";
@@ -49,7 +49,7 @@ const csvCell = (v) => { let s = blank(v) ? "" : String(v); if (/^[=+\-@\t\r]/.t
 /** Mounts the table into `host`; the CSV/JSON/row-count line goes into opts.controls (the page head) when given. opts: { facts, subArtifact, stem, controls, onChange(count) } -> { destroy, matched() } */
 export function mountTable(host, app, opts) {
   const { facts, subArtifact } = opts;
-  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c) && !PREVIEW_KEY.test(c)); // preview keys stay in exports and search
+  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c) && !isHiddenField(c) && !PREVIEW_KEY.test(c)); // preview keys stay in exports and search
   const constant = facts.length < 2 ? [] : populated.filter((c) => {
     const seen = new Set();
     for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) return false; seen.add(v); if (seen.size > 1) return false; }

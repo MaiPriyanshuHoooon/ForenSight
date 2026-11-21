@@ -2,7 +2,7 @@
 import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildConclusions } from "../../modules/machine-conclusions.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
-import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
 import { cleanText } from "../shell/text.js";
 import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
@@ -27,7 +27,7 @@ export async function mount(host, app, { args = [] } = {}) {
   const one = (name) => subs(name)[0]?.Fields ?? null;
   const toSub = (f) => { sheet.close(true); app.go(subRoute(f.ModuleId, f.SubArtifact)); };
   const openPage = (f) => (app.index.get(f.ModuleId)?.has(f.SubArtifact) ? el("button", { type: "button", class: "btn primary grow", onClick: () => toSub(f) }, `Open ${f.SubArtifact}`) : null);
-  const fields = (F) => kvRows(Object.entries(F).filter(([, v]) => !ABSENT(v)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)]));
+  const fields = (F) => kvRows(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)]));
   const sections = [];
 
   // ---- identity ----

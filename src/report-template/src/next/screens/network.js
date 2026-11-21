@@ -3,7 +3,7 @@ import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildEndpoints, isListen, progOf, hostOf, placeOf } from "../../modules/correlation-endpoints.js";
 import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
-import { fieldLabelFor, fieldValueFor } from "../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
 import { cleanText } from "../shell/text.js";
 import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
@@ -62,7 +62,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const sorted = wifi.slice().sort((a, b) => String(seenAt(b)).localeCompare(String(seenAt(a))));
     const rows = sorted.slice(0, 8).map((f) => { const F = f.Fields, d = day(seenAt(f));
       return row(el("b", { class: "w6", style: "color:var(--label-1)" }, cleanText(F.ssid ?? "Unnamed network")), F.security_type ?? F.network_type ?? "", d ? el("small", {}, `Last connected ${d}`) : null,
-        () => sheet.open({ title: cleanText(F.ssid ?? "Network"), sub: "Saved Wi-Fi network", body: [kvRows(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !/password/i.test(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)]))], foot: openAll(f, "Open Saved Wi-Fi Networks") })); });
+        () => sheet.open({ title: cleanText(F.ssid ?? "Network"), sub: "Saved Wi-Fi network", body: [kvRows(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k) && !/password/i.test(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)]))], foot: openAll(f, "Open Saved Wi-Fi Networks") })); });
     const body = [wifi.length ? el("div", {}, rows) : null, wifi.length > 8 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `Showing the 8 most recent of ${fmtN(wifi.length)}.`) : null,
       vis.length ? el("p", { class: "t-subhead c-2", style: "margin:var(--s3) 0 0" }, `${plural(vis.length, "network")} in range at the time of the scan.`) : null,
       el("div", { style: "margin-top:var(--s3);display:flex;gap:var(--s3);flex-wrap:wrap" }, [openAll(wifi[0], `Open All ${fmtN(wifi.length)} Saved Networks`), openAll(vis[0], `Open ${fmtN(vis.length)} Visible Networks`)])].filter(Boolean);
@@ -71,7 +71,7 @@ export async function mount(host, app, { args = [] } = {}) {
 
   // ---- external IP ----
   const ext = subFacts("External IP");
-  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([, v]) => !ABSENT(v)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `${fmtN(ext.length)} artefacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
+  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `${fmtN(ext.length)} artefacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
 
   // ---- other records ----
   const other = OTHER.map(([name, keys, what]) => {

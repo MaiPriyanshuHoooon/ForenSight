@@ -2,7 +2,7 @@
 import { el, PREVIEW_KEY, fmtBytes } from "../ui.js";
 import { opener, card } from "../kit.js";
 import { fmtInstant, isInstant } from "../../../modules/dom.js";
-import { fieldLabelFor, fieldValueFor } from "../../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../../modules/field-labels.js";
 
 const TF = new Set(["true", "false", "yes", "no", "enabled", "disabled", "on", "off"]);
 const POS = new Set(["true", "yes", "enabled", "on"]);
@@ -12,7 +12,7 @@ const show = (k, v) => { const sz = /^(\d+(?:\.\d+)?)\s*([KMGT])B?$/i.exec(Strin
 export const viable = (facts) => facts.length === 1; // several records read better as a table
 /** Splits a record's non-empty fields into the spec sheet's groups; shared with the app cards so both show every field. */
 export function specGroups(f) {
-  const entries = Object.entries(f.Fields ?? {}).filter(([k, v]) => v != null && v !== "" && !PREVIEW_KEY.test(k));
+  const entries = Object.entries(f.Fields ?? {}).filter(([k, v]) => v != null && v !== "" && !isHiddenField(k) && !PREVIEW_KEY.test(k));
   const short = entries.filter(([, v]) => String(v).length <= 60 && !String(v).includes("\n"));
   return { entries, dates: short.filter(([, v]) => isInstant(v)), flags: short.filter(([, v]) => TF.has(String(v).toLowerCase())), rest: short.filter(([, v]) => !isInstant(v) && !TF.has(String(v).toLowerCase())), longs: entries.filter(([, v]) => String(v).length > 60 || String(v).includes("\n")) };
 }
