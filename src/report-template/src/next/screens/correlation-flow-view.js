@@ -27,16 +27,18 @@ function wrap(text, px, size, max) {
   if (lines.length > max) { const keep = lines.slice(0, max); keep[max - 1] = ellipsize(mctx, lines.slice(max - 1).join(" "), px); return keep; }
   return lines;
 }
-const BW = 190, GAP = 112, X0 = 16, Y0 = 16, ROW = 56;
+const MINBW = 190, GAP = 112, X0 = 16, Y0 = 16, ROW = 56;
 
 /** ctx: width() (the room to draw in), stepOn(s), openStep(f, s), focusAct(f, act), factOf(f, s). One box per distinct act in time order: its date, then a short sentence; arrows carry the wait between boxes. Long stories wrap onto further rows at 100%. */
 export function drawFlow(f, ctx) {
   FAM = getComputedStyle(document.body).fontFamily;
   const acts = groupActs(f.steps, stepName, ctx.factOf && ((s) => ctx.factOf(f, s))), col = SEV[f.tier];
+  // as many boxes per row as fit; every box takes an equal share of the row, so the rows fill the panel
+  const avail = Math.max(MINBW, (ctx.width?.() || 960) - X0 * 2), per = Math.max(1, Math.floor((avail + GAP) / (MINBW + GAP))), rows = Math.ceil(acts.length / per);
+  const BW = Math.floor((avail - (per - 1) * GAP) / per);
   const texts = acts.map(actSentence), wrapped = texts.map((t) => wrap(t, BW - 24, 12.5, Infinity));
-  const BH = Math.max(66, 38 + 15 * Math.max(...wrapped.map((l) => l.length), 1)), avail = (ctx.width?.() || 960) - X0 * 2;
-  const per = Math.max(1, Math.floor((avail + GAP) / (BW + GAP))), rows = Math.ceil(acts.length / per), cols = Math.min(per, acts.length);
-  const W = X0 * 2 + cols * BW + (cols - 1) * GAP, H = Y0 * 2 + rows * BH + (rows - 1) * ROW;
+  const BH = Math.max(66, 38 + 15 * Math.max(...wrapped.map((l) => l.length), 1));
+  const W = X0 * 2 + per * BW + (per - 1) * GAP, H = Y0 * 2 + rows * BH + (rows - 1) * ROW;
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Story: ${ctx.title ?? f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
   const pos = (i) => ({ x: X0 + (i % per) * (BW + GAP), y: Y0 + Math.floor(i / per) * (BH + ROW) });
