@@ -198,7 +198,7 @@ export function resolveModules(scanMetadata, factsByModule) {
   const declared = (Array.isArray(scanMetadata?.ModulesRun) ? scanMetadata.ModulesRun : []).filter((m) => !m.IsAnalyzer || factsByModule.has(m.Id));
   const declaredIds = new Set(declared.map((m) => m.Id));
   const undeclared = [...factsByModule.keys()]
-    .filter((id) => !declaredIds.has(id))
+    .filter((id) => !declaredIds.has(id) && !HIDDEN_MODULES.has(id))
     .map((id) => ({ Id: id, DisplayName: UNDECLARED_LABELS[id] ?? id }));
   return [...declared, ...undeclared];
 }
