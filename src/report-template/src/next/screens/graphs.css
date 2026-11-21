@@ -23,6 +23,8 @@
 .fpanel .viz, .fpanel > .card { box-shadow: none; }
 .fpanel-foot { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s3); }
 .fitem + .fitem { margin-top: 0; }
+/* a neutral hairline separates one correlated finding from the next */
+.gcard .fitem + .fitem { border-top: 1px solid var(--hairline); }
 .frow[aria-expanded="true"] { background: var(--fill-2); }
 .frow[aria-expanded="true"] .chev { transform: rotate(90deg); }
 
