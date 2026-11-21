@@ -107,13 +107,6 @@ export async function mount(host, app, { args = [] } = {}) {
   // calendar extras: the highest severity per day, the events of the day by kind, and a day panel that leads to the Timeline
   const RANKT = { low: 0, medium: 1, high: 2, critical: 3 }, fins = buildStory(facts).filter((f) => f.t0 != null), finBy = new Map();
   fins.forEach((f) => { const k = dkey(f.t0); (finBy.get(k) ?? finBy.set(k, []).get(k)).push(f); });
-  // the shared calendar strip says "acts" and has no axis title or hour tips; one observer fixes the wording here
-  const polish = () => {
-    calHost.querySelectorAll(".acal-qh .c-3").forEach((x) => { if (/ acts$/.test(x.textContent)) x.textContent = x.textContent.replace(/ acts$/, " events"); });
-    calHost.querySelectorAll(".acal-q i").forEach((b, i) => { const n = b.title.split(" · ")[1]; if (n != null && !b.title.includes("–")) { const h = String(i >> 2).padStart(2, "0"), m = (i & 3) * 15; b.title = `${h}:${String(m).padStart(2, "0")}–${h}:${String(m + 14).padStart(2, "0")} · ${plural(+n, "event")}`; } });
-    calHost.querySelectorAll(".acal-qa").forEach((a) => { if (!a.nextElementSibling?.classList.contains("acal-axis")) a.after(el("div", { class: "acal-axis t-footnote c-3", style: "text-align:center;margin-top:2px" }, "Hour of Day")); });
-  };
-  new MutationObserver(polish).observe(calHost, { childList: true, subtree: true });
   const calendar = () => {
     const { days, q } = calData(), evBy = new Map();
     P.events.filter((e) => okA(e.acct)).forEach((e) => { const k = dkey(e.t); (evBy.get(k) ?? evBy.set(k, []).get(k)).push(e); });
