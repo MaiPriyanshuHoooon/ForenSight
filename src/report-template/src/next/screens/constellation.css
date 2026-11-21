@@ -20,7 +20,7 @@ html.cn-on body::before { display: none; }
 .cn-glass { background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-card); border-radius: 20px; }
 .cn-panel.cn-glass, .cn-analysis, .cn-tlc, .cn-card, .cn-item { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cn .sevdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
-.cn .sevdot.low { color: var(--sev-low); } .cn .sevdot.medium { color: var(--sev-medium); } .cn .sevdot.high { color: var(--sev-high); } .cn .sevdot.critical { color: var(--sev-critical); }
+.cn .sevdot.none { color: var(--label-3); } .cn .sevdot.low { color: var(--sev-low); } .cn .sevdot.medium { color: var(--sev-medium); } .cn .sevdot.high { color: var(--sev-high); } .cn .sevdot.critical { color: var(--sev-critical); }
 
 /* nodes */
 .cn-node { position: absolute; left: 0; top: 0; pointer-events: auto; border: 0; background: none; padding: 0; will-change: transform; }
@@ -30,7 +30,7 @@ html.cn-on body::before { display: none; }
 .cn-node.mod:hover .orb, .cn-node.mod:focus-visible .orb { transform: translate(-50%, -50%) scale(1.1); background: color-mix(in srgb, var(--canvas-raised) 66%, var(--mix) 34%); }
 .cn-node.dim { opacity: .22; }
 .cn-node .sv, .cn-hero .sv { position: absolute; right: 2%; top: 2%; width: 11px; height: 11px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--canvas); }
-.cn .sv.low { --c: var(--sev-low); } .cn .sv.medium { --c: var(--sev-medium); } .cn .sv.high { --c: var(--sev-high); } .cn .sv.critical { --c: var(--sev-critical); }
+.cn .sv.none { --c: var(--label-3); } .cn .sv.hide { display: none; } .cn .sv.low { --c: var(--sev-low); } .cn .sv.medium { --c: var(--sev-medium); } .cn .sv.high { --c: var(--sev-high); } .cn .sv.critical { --c: var(--sev-critical); }
 .cn-node.core .orb { width: 100px; height: 100px; border-radius: 50%; background: none; box-shadow: none; color: var(--canvas); }
 .cn-node.sub .orb { background: color-mix(in srgb, var(--canvas-raised) 88%, var(--mix) 12%); color: var(--label-2); border-radius: 32%; }
 .cn-node.sub .orb svg { width: calc(var(--rs, 14px) * 1.15); height: calc(var(--rs, 14px) * 1.15); stroke-width: 1.7; }

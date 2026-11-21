@@ -12,7 +12,7 @@ import { subRoute, screenList } from "../shell/sidebar.js";
 import { getTheme, themePicker } from "../shell/theme.js";
 import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
-import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, atLeast, passesMin, suggestions, searchCatalog, INTENTS } from "./constellation-model.js";
+import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, suggestions, searchCatalog, INTENTS, inTier, isTier, refineLow } from "./constellation-model.js";
 import { thumbSrc } from "../views/ui.js";
 import { rowPanelFor, humanWhen, rowLabel, factPictures } from "./constellation-detail.js";
 import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS } from "./constellation-time.js";
@@ -121,7 +121,8 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- severity filter and time period: one state shared by every level
   const sevFilter = { min: C.min ?? 0 };
   let T = C.T ?? null, period = C.period ?? null;
-  const subCount = (m, x) => { const k = SERIES_KEY[sevFilter.min], key = keyOf(m.id, x.sub); if (period && T) { const a = T.dser.get(key); if (a) return sumRange(a[k], period.d0, period.d1); if (T.pre.series.has(key)) return 0; } return atLeast(x.bucket, sevFilter.min); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
+  const tierRange = (a, t, d0, d1) => { const g = (k) => sumRange(a[k], d0, d1); return t === 0 ? g("all") : t === 1 ? g("sc") - g("med") : t === 2 ? g("med") - g("high") : t === 3 ? g("high") - g("crit") : g("crit"); };   // exactly one tier, from the cumulative series
+  const subCount = (m, x) => { const t = sevFilter.min, key = keyOf(m.id, x.sub); if (period && T) { const a = T.dser.get(key); if (a) return tierRange(a, t, period.d0, period.d1); if (T.pre.series.has(key)) return 0; } return inTier(x.bucket, t); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
   const modCount = (m) => (period || sevFilter.min ? m.subs.reduce((n, x) => n + subCount(m, x), 0) : m.total);
   let hitMods = null;
   const undatedMod = (m) => !!T && !(T.mod.get(m.id)?.some((v) => v > 0)) && !T.pre.mod.get(m.id);
@@ -136,22 +137,25 @@ export function mount(host, app, { args = [] } = {}) {
   let hovered = null;
   model.modules.forEach((m) => {
     m.ic = iconForModule(m.id, m.name, m.group); m.cnt = m.total;
-    const btn = el("button", { type: "button", class: "cn-node mod", "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} artefacts${m.worst ? `, strongest finding ${m.worst}` : ""}. Open`, onClick: (e) => { if (e.detail === 0) openModule(m); } }, [el("span", { class: "orb" }, [icon(m.ic), m.worst ? el("i", { class: `sv ${m.worst}`, "aria-hidden": "true" }) : null])]);
-    const n = { d: m, btn }; nodes.push(n); ov.append(btn); btn.addEventListener("pointerdown", (e) => startNodeDrag(e, m, () => openModule(m)));
+    const svDot = el("i", { class: `sv ${m.worst ?? "none"}`, "aria-hidden": "true" });
+    const btn = el("button", { type: "button", class: "cn-node mod", "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} artefacts${m.worst ? `, strongest finding ${m.worst}` : ""}. Open`, onClick: (e) => { if (e.detail === 0) openModule(m); } }, [el("span", { class: "orb" }, [icon(m.ic), svDot])]);
+    const n = { d: m, btn, sv: svDot }; nodes.push(n); ov.append(btn); btn.addEventListener("pointerdown", (e) => startNodeDrag(e, m, () => openModule(m)));
     const on = () => { hovered = n; wake(); if (scene === "overview" && peek !== m) { peek = m; renderSide(); } }, off = () => { if (hovered === n) hovered = null; wake(); };
     btn.addEventListener("pointerenter", on); btn.addEventListener("focus", on); btn.addEventListener("pointerleave", off); btn.addEventListener("blur", off);
   });
+  const subSv = (w) => (w && w !== "low" ? w : "hide");   // an orb marks only Medium and above
+  function paintSev() { for (const n of nodes) n.sv.className = `sv ${n.d.worst ?? "none"}`; for (const n of subNodes) n.sv.className = `sv ${subSv(n.o.worst)}`; }
   // sub-artifact badges: a small icon badge per orb or satellite, rebuilt whenever the layout is
   const subOn = (n) => modOk(n.m) && ((!sevFilter.min && !period) || subCount(n.m, n.s) > 0);
   function refreshSubDim() { for (const n of subNodes) n.btn.classList.toggle("dim", !subOn(n)); }
   function rebuildSubs() {
     subNodes.forEach((n) => n.btn.remove()); subNodes = [];
     for (const m of model.modules) for (const [list, kind] of [[m.orbs, "orb"], [m.sats, "sat"]]) for (const o of list) {
-      o.ic = iconForSub(o.sub, m.ic);
-      const btn = el("button", { type: "button", class: `cn-node sub ${kind}`, "aria-label": `${o.sub}, ${m.name}: ${fmtN(o.count)} artefacts. Open`, onClick: (e) => { if (e.detail === 0) flyTo(m, o.sub); } }, [el("span", { class: "orb" }, [icon(o.ic), o.worst && o.worst !== "low" ? el("i", { class: `sv ${o.worst}`, "aria-hidden": "true" }) : null])]);
+      o.ic = iconForSub(o.sub, m.ic); const svDot = el("i", { class: `sv ${subSv(o.worst)}`, "aria-hidden": "true" });
+      const btn = el("button", { type: "button", class: `cn-node sub ${kind}`, "aria-label": `${o.sub}, ${m.name}: ${fmtN(o.count)} artefacts. Open`, onClick: (e) => { if (e.detail === 0) flyTo(m, o.sub); } }, [el("span", { class: "orb" }, [icon(o.ic), svDot])]);
       btn.addEventListener("pointerdown", (e) => startNodeDrag(e, o, () => flyTo(m, o.sub)));
       btn.addEventListener("pointerenter", () => { hoverOrb = { o, m }; wake(); }); btn.addEventListener("pointerleave", () => { if (hoverOrb?.o === o) hoverOrb = null; wake(); });
-      subNodes.push({ o, m, s: m.subs.find((x) => x.sub === o.sub) ?? { bucket: o.bucket, sub: o.sub }, btn, kind, r: kind === "orb" ? 14 : 10 }); ov.append(btn);
+      subNodes.push({ o, m, s: m.subs.find((x) => x.sub === o.sub) ?? { bucket: o.bucket, sub: o.sub }, btn, sv: svDot, kind, r: kind === "orb" ? 14 : 10 }); ov.append(btn);
     }
     refreshSubDim();
   }
@@ -162,7 +166,7 @@ export function mount(host, app, { args = [] } = {}) {
   const zin = btn("zoomIn", "Zoom in", () => zoomBy(1.4)), zout = btn("zoomOut", "Zoom out", () => zoomBy(1 / 1.4));
   const zfit = btn("scan", "Re-centre: release moved nodes and fit all modules", () => { groupFocus = null; peek = null; sim?.reset(); renderSide(); fit(); refreshDim(); crumbRender(); });
   const segBtns = SEV_STEPS.map(([t, v]) => el("button", { type: "button", "aria-pressed": String(v === 0), "data-min": String(v), onClick: () => setMin(v) }, [v ? el("i", { class: `sevdot ${["", "low", "medium", "high", "critical"][v]}`, "aria-hidden": "true" }) : null, t]));
-  const filt = el("div", { class: "cn-seg", role: "group", "aria-label": "Show artefacts at or above a severity" }, segBtns);
+  const filt = el("div", { class: "cn-seg", role: "group", "aria-label": "Show artifacts of one severity" }, segBtns);
   const tools = el("div", { class: "cn-glass cn-tools" }, [backBtn, el("i", { class: "sp" }), icon("filter"), filt, el("span", { class: "zoomg" }, [el("i", { class: "sp" }), zout, zin, zfit])]);
   const menuItems = (() => { const { top, findings } = screenList(app, null); return [...top, ...findings].filter(([h]) => h !== "#/constellation").map(([h, t, , , hid]) => [h, t, hid]).concat([["#/integrity", "Scan Integrity"]]); })();
   const menu = el("div", { class: "cn-glass cn-menu", hidden: "" }, menuItems.map(([h, t, hid]) => el("button", { type: "button", "data-route": h, hidden: hid ? "" : null, onClick: () => app.go(h) }, [el("span", {}, t), icon("chevron")])));
@@ -191,10 +195,10 @@ export function mount(host, app, { args = [] } = {}) {
       const m = peek, top = m.subs.slice(0, 6);
       first = el("section", { class: "cn-glass cn-card2 peek", "aria-label": `${m.name} summary` }, [el("div", { class: "ph2" }, [el("span", { class: "tile" }, icon(m.ic)), el("div", {}, [el("small", {}, m.hub?.name ?? "Module"), el("h3", {}, m.name)])]),
         el("p", { class: "meta" }, [`${fmtN(m.cnt)} artefacts · ${fmtN(m.subs.length)} artefact types`, m.worst ? sevPill(m.worst) : null]), undatedMod(m) ? el("p", { class: "hint" }, "No dates recorded for this module. A time period does not hide it.") : null,
-        el("div", { class: "pl" }, top.map((s) => el("button", { type: "button", onClick: () => flyTo(m, s.sub) }, [el("span", {}, s.sub), el("b", { class: "num" }, fmtN(subCount(m, s))), s.worst ? el("i", { class: `sevdot ${s.worst}` }) : null]))),
+        el("div", { class: "pl" }, top.map((s) => el("button", { type: "button", onClick: () => flyTo(m, s.sub) }, [el("span", {}, s.sub), el("b", { class: "num" }, fmtN(subCount(m, s))), el("i", { class: `sevdot ${s.worst ?? "none"}` })]))),
         el("button", { type: "button", class: "cn-pill", onClick: () => openModule(m) }, ["Open Module", icon("chevron")])]);
     } else {
-      first = el("section", { class: "cn-glass cn-card2", "aria-label": "Investigator Groups" }, [el("h3", {}, "Investigator Groups"), el("div", { class: "pl" }, model.hubs.map((h) => el("button", { type: "button", "aria-pressed": String(groupFocus === h), onClick: () => (groupFocus === h ? toOverview() : focusGroup(h)) }, [el("span", { class: "tile sm" }, icon(h.icon)), el("span", { class: "gn" }, h.name), el("b", { class: "num" }, fmtN(h.modules.length)), h.worst ? el("i", { class: `sevdot ${h.worst}` }) : null])))]);
+      first = el("section", { class: "cn-glass cn-card2", "aria-label": "Investigator Groups" }, [el("h3", {}, "Investigator Groups"), el("div", { class: "pl" }, model.hubs.map((h) => el("button", { type: "button", "aria-pressed": String(groupFocus === h), onClick: () => (groupFocus === h ? toOverview() : focusGroup(h)) }, [el("span", { class: "tile sm" }, icon(h.icon)), el("span", { class: "gn" }, h.name), el("b", { class: "num" }, fmtN(h.modules.length)), el("i", { class: `sevdot ${h.worst ?? "none"}` })])))]);
     }
     side.replaceChildren(first, legend);
   }
@@ -304,11 +308,11 @@ export function mount(host, app, { args = [] } = {}) {
     if (!live) reapply(); else if (tlOpen) drawTl(1);
   }
   const onTime = (t) => {
-    if (!alive) return; T = t;
+    if (!alive) return; T = t; paintSev(); renderSide();
     if (t.dated > 0) { railOn = true; ruler.hidden = scene !== "overview"; chrome(); renderRuler(); refreshDim(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; if (scene === "overview" && !groupFocus && !viewRestored) fit(); }
-    if (scene === "module") showPanel("module");
+    if (scene === "module") buildModule(cur, true);
   };
-  C.tp ??= app.allFacts().then((fs) => { C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
+  C.tp ??= app.allFacts().then((fs) => { const lowBy = new Map(); for (const f of fs) if (f.Severity === "Low") { const k = keyOf(f.ModuleId, f.SubArtifact); lowBy.set(k, (lowBy.get(k) ?? 0) + 1); } refineLow(model, (id, sub) => lowBy.get(keyOf(id, sub)) ?? 0); C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
   if (C.T) { T = C.T; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
@@ -429,7 +433,7 @@ export function mount(host, app, { args = [] } = {}) {
   }
   function flyTo(m, sub) {
     if (!m) return; closeResults(); input.blur();
-    if (sub && sevFilter.min && atLeast(m.subs.find((s) => s.sub === sub)?.bucket ?? { count: 0 }, sevFilter.min) === 0) { sevFilter.min = 0; segBtns.forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.min === 0))); refreshDim(); }
+    if (sub && sevFilter.min && inTier(m.subs.find((s) => s.sub === sub)?.bucket ?? { count: 0 }, sevFilter.min) === 0) { sevFilter.min = 0; segBtns.forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.min === 0))); refreshDim(); }
     if (scene !== "overview" && cur === m) { selectSub(sub); return; }
     if (scene !== "overview") toOverview();
     groupFocus = null; openModule(m); if (sub) selectSub(sub);
@@ -545,7 +549,7 @@ export function mount(host, app, { args = [] } = {}) {
     const first = m.subs.find((x) => subCount(m, x) > 0); if (hadSub && first) selectSub(first.sub);
   }
   const iconFor = (g) => GROUPS.find((x) => x.id === g)?.icon ?? "doc";
-  const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--tint)");
+  const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--label-3)");   // unscored is neutral grey, never a severity colour
   let cards = [], linkSvg = null, fanSvg = null, items = [], orbEl = null, saved = null, fan = null, previewing = false, hvT = 0;
   function openModule(m) {
     if (scene !== "overview") return;
@@ -571,7 +575,7 @@ export function mount(host, app, { args = [] } = {}) {
     shown.forEach((s, i) => {
       const y = top + i * (cardH + gap);
       const c = el("button", { type: "button", class: "cn-card", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px`, "aria-label": `${s.sub}: ${fmtN(subCount(m, s))} artefacts. Show the highest-severity artefacts`, title: T && !T.series.has(keyOf(m.id, s.sub)) ? "No dates recorded for this artefact type" : "", onClick: () => selectSub(s.sub) }, [
-        el("span", { class: "ic", style: `--s:${sevCol(s.worst)}` }, icon(iconForSub(s.sub, m.ic))), el("span", { class: "tx" }, [el("b", { class: "num" }, fmtN(subCount(m, s))), el("small", {}, s.sub)]), s.worst ? el("i", { class: `sevdot ${s.worst}`, role: "img", "aria-label": `Strongest finding: ${s.worst}` }) : null]);
+        el("span", { class: "ic", style: `--s:${sevCol(s.worst)}` }, icon(iconForSub(s.sub, m.ic))), el("span", { class: "tx" }, [el("b", { class: "num" }, fmtN(subCount(m, s))), el("small", {}, s.sub)]), el("i", { class: `sevdot ${s.worst ?? "none"}`, role: "img", "aria-label": s.worst ? `Strongest finding: ${s.worst}` : "Not scored" })]);
       c.dataset.sub = s.sub; cards.push({ el: c, y: y + cardH / 2, s, h: cardH }); mod.append(c);
     });
     if (more > 0) {
@@ -613,7 +617,7 @@ export function mount(host, app, { args = [] } = {}) {
     try { facts = await app.subFacts(cur.id, sub); } catch (e) { if (selSub === my) showPanel("error", String(e?.message ?? e)); return; }
     if (selSub !== my || !alive) return;
     const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) + T.off : NaN; return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1); };
-    facts = facts.filter((f) => passesMin(f, sevFilter.min) && inP(f));
+    facts = facts.filter((f) => isTier(f, sevFilter.min) && inP(f));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
     const panelWd = clamp(W * 0.3, 340, 480), panelL = W - panelWd - 24, itemW = clamp(W * 0.17, 190, 270), bulge = 46, VIS = 6;
@@ -636,7 +640,7 @@ export function mount(host, app, { args = [] } = {}) {
         const idx = base - VIS - 1 + j, sl = items[j], ln = paths[j], f = ranked[idx], u = (idx - fan.pos) / VIS;
         if (!f || Math.abs(u) > 1.08) { sl.el.hidden = true; ln.style.display = "none"; continue; }
         const e = sl.el, tier = tierOf(f), edge = clamp(1 - Math.abs(u) ** 2.4, 0, 1), y = cyc + VIS * step * Math.tanh(u * 1.25) / Math.tanh(1.25), x = fanX + bulge * u * u, sc = 1 - 0.3 * Math.min(1, Math.abs(u)) ** 1.4;
-        if (e.dataset.i !== String(idx)) { e.dataset.i = idx; e.children[1].textContent = rowLabel(f, sub); const t = factTime(f); e.children[2].textContent = t != null ? humanWhen(t).slice(0, -6) : ""; e.children[3].className = `sevdot ${tier ?? ""}`; e.children[3].style.visibility = tier ? "visible" : "hidden"; const th = factPictures(f)[0], tb = e.children[0]; tb.replaceChildren(); e.classList.toggle("pic", !!th); if (th) { const im = el("img", { alt: "", src: thumbSrc(th.F), draggable: "false" }); im.addEventListener("error", () => { im.remove(); e.classList.remove("pic"); }, { once: true }); tb.append(im); } }
+        if (e.dataset.i !== String(idx)) { e.dataset.i = idx; e.children[1].textContent = rowLabel(f, sub); const t = factTime(f); e.children[2].textContent = t != null ? humanWhen(t).slice(0, -6) : ""; e.children[3].className = `sevdot ${tier ?? "none"}`; const th = factPictures(f)[0], tb = e.children[0]; tb.replaceChildren(); e.classList.toggle("pic", !!th); if (th) { const im = el("img", { alt: "", src: thumbSrc(th.F), draggable: "false" }); im.addEventListener("error", () => { im.remove(); e.classList.remove("pic"); }, { once: true }); tb.append(im); } }
         const ig = I < 1 ? clamp(I * 1.7 - (Math.abs(u) * VIS / (VIS + 1)) * 0.7, 0, 1) : 1;
         e.hidden = false; e.style.left = `${x}px`; e.style.top = `${y - rowH / 2}px`; e.style.opacity = edge * outCubic(ig); e.style.transform = `scale(${sc})`; e.classList.toggle("sel", idx === tc);
         const sx = x0, sy = cardY, ex = x - 2, ey = y, dx = ex - sx; ln.style.display = ""; ln.setAttribute("d", `M${sx} ${sy} C${sx + dx * 0.5} ${sy}, ${ex - dx * 0.4} ${ey}, ${ex} ${ey}`); ln.style.stroke = tier ? `var(${SEV[tier]})` : "var(--tint-strong)"; ln.style.opacity = (idx === tc ? 0.95 : 0.12 + 0.5 * edge); ln.style.strokeWidth = idx === tc ? 1.8 : 1;
@@ -689,13 +693,13 @@ export function mount(host, app, { args = [] } = {}) {
     tween(first ? 500 : 0, first ? 520 : 240, (t) => { panel.style.opacity = t; panel.style.transform = `translateX(${(1 - t) * (first ? 36 : 8)}px)`; }, outCubic, true);
   }
   const statTile = (ic, v, l) => el("div", { class: "st" }, [icon(ic), el("b", { class: "num" }, v), el("small", {}, l)]);
-  const miniBars = (b) => el("div", { class: "mb", role: "img", "aria-label": `Low ${b.low}, Medium ${b.medium}, High ${b.high}, Critical ${b.critical}` }, ["low", "medium", "high", "critical"].map((t) => el("i", { style: `--s:var(${SEV[t]});height:${6 + 34 * (Math.log10(1 + b[t]) / Math.log10(1 + Math.max(b.low, b.medium, b.high, b.critical, 1)))}px;opacity:${b[t] ? 1 : 0.25}` })));
+  const miniBars = (b, total) => { const n = Math.max(0, total - b.low - b.medium - b.high - b.critical), v = [["none", n, "Not scored"], ...["low", "medium", "high", "critical"].map((t) => [t, b[t], cap1(t)])], mx = Math.max(...v.map((x) => x[1]), 1); return el("div", { class: "mb", role: "img", "aria-label": v.map((x) => `${x[2]} ${x[1]}`).join(", ") }, v.map(([t, c]) => el("i", { style: `--s:${t === "none" ? "var(--label-3)" : `var(${SEV[t]})`};height:${6 + 34 * (Math.log10(1 + c) / Math.log10(1 + mx))}px;opacity:${c ? 1 : 0.25}` }))); };
   function modPanel(m) {
     const w = m.worst;
     return [el("div", { class: "ph" }, [el("span", { class: "chip" }, m.hub?.name ?? "Module"), m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]),
       el("div", { class: "pb" }, [el("h2", {}, m.name), el("div", { class: "row" }, [w ? sevPill(w) : el("span", { class: "chip" }, "Not scored"), el("span", { class: "c-3 t-footnote" }, `${fmtN(m.subs.length)} artefact types`), el("a", { class: "cn-pill", href: `#/m/${encodeURIComponent(m.id)}` }, ["Open Module Page", icon("chevron")])]),
         el("button", { type: "button", class: "cn-pill tl", disabled: !(T && [...T.series.keys()].some((k) => k.startsWith(`${m.id}\u0001`))), title: T ? "Weekly activity stacked by artefact type" : "Loading times…", onClick: () => openTimeline() }, ["Activity Timeline", icon("pulse")]),
-        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "None"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artefacts`)]), miniBars(m.bucket)]),
+        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "None"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artefacts`)]), miniBars(m.bucket, m.total)]),
         el("div", { class: "grid" }, [statTile("layers", fmtN(modCount(m)), "Artefacts"), statTile("alert", fmtN(m.bucket.high + m.bucket.critical), "High or Critical"), statTile("folder", fmtN(m.subs.length), "Artefact types")]),
         el("p", { class: "hint" }, "Select an artefact type to list its highest-severity artefacts. Hover to preview; select to keep."), m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }

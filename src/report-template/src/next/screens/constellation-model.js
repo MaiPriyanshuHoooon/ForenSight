@@ -21,7 +21,7 @@ const ARCH_GROUP = {
 export const RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 const NAMES = ["low", "medium", "high", "critical"];
 
-/** Strongest tier in an index bucket, or null when nothing was scored. */
+/** Strongest tier in an index bucket, or null when nothing was scored. The index lumps unscored rows into its Low count, so `low` here is the scored-Low count (0 until the facts are read). */
 export function worstOfBucket(b) { return b.critical ? "critical" : b.high ? "high" : b.medium ? "medium" : b.low ? "low" : null; }
 export const worstOfTiers = (a, b) => ((RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a ?? null);
 /** A fact's explicit tier; unscored facts are null, never Low. */
@@ -29,15 +29,17 @@ export function tierOf(f) {
   switch (f?.Severity) { case "CriticalFde": case "CriticalIoc": return "critical"; case "High": return "high"; case "Medium": return "medium"; case "Low": return "low"; default: return null; }
 }
 
+const RETIRED = new Set(["analyzers.posture"]);   // retired analyser: hidden on every screen
 const groupOfSub = (sub) => ARCH_GROUP[archetypeMap.map?.[sub]?.archetype] ?? null;
 
 /** { hubs: [{id,name,total,worst,modules}], modules: [{id,name,group,total,worst,subs,incomplete}], total } from app.shown + app.index. */
 export function buildModel(app) {
   const modules = [];
   for (const m of app.shown ?? []) {
+    if (RETIRED.has(m.Id)) continue;
     const idx = app.index.get(m.Id);
     if (!idx || idx.size === 0) continue;
-    const subs = [...idx].map(([sub, b]) => ({ sub, count: b.count, bucket: b, worst: worstOfBucket(b) })).sort((a, b) => (RANK[b.worst] ?? 0) - (RANK[a.worst] ?? 0) || b.count - a.count);
+    const subs = [...idx].map(([sub, b0]) => { const b = { ...b0, low: 0 }; return { sub, count: b.count, bucket: b, worst: worstOfBucket(b) }; }).sort((a, b) => (RANK[b.worst] ?? 0) - (RANK[a.worst] ?? 0) || b.count - a.count);
     const votes = new Map();
     for (const s of subs) { const g = groupOfSub(s.sub); if (g) votes.set(g, (votes.get(g) ?? 0) + 1); }
     const group = m.Id.startsWith("analyzers.") ? "findings" : [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "system";
@@ -56,6 +58,17 @@ export function buildModel(app) {
   const total = hubs.reduce((n, h) => n + h.total, 0);
   hubs.forEach((h) => { h.share = total ? h.total / total : 0; });
   return { hubs, modules, total };
+}
+
+/** Replaces the index's Low (which counts unscored rows too) with the scored-Low count read from the facts, then re-derives every strongest tier. lowOf(moduleId, sub) -> number. */
+export function refineLow(model, lowOf) {
+  for (const m of model.modules) {
+    m.bucket.low = 0;
+    for (const s of m.subs) { s.bucket.low = lowOf(m.id, s.sub); m.bucket.low += s.bucket.low; s.worst = worstOfBucket(s.bucket); }
+    m.worst = worstOfBucket(m.bucket);
+    for (const o of [...(m.orbs ?? []), ...(m.sats ?? [])]) o.worst = worstOfBucket(o.bucket);
+  }
+  for (const h of model.hubs) { h.bucket.low = h.modules.reduce((n, m) => n + m.bucket.low, 0); h.worst = worstOfBucket(h.bucket); }
 }
 
 // deterministic pseudo-random so the universe looks the same on every open
@@ -154,14 +167,12 @@ export function iconForModule(id, name = "", group = "system") {
 }
 
 // ---- severity filter, shared by every level: a row counts when its tier is at or above the chosen minimum
-export const SEV_STEPS = [["All", 0], ["Low+", 1], ["Medium+", 2], ["High+", 3], ["Critical", 4]];
-/** Rows at or above `min` (0 = every row) in an index bucket {count,low,medium,high,critical}. */
-export function atLeast(b, min) {
-  if (!min) return b.count ?? 0;
-  return (min <= 1 ? b.low ?? 0 : 0) + (min <= 2 ? b.medium ?? 0 : 0) + (min <= 3 ? b.high ?? 0 : 0) + (b.critical ?? 0);
-}
-/** True when a fact passes the minimum tier. */
-export const passesMin = (f, min) => !min || (RANK[tierOf(f)] ?? 0) >= min;
+export const SEV_STEPS = [["All", 0], ["Low", 1], ["Medium", 2], ["High", 3], ["Critical", 4]];
+const TIER_KEYS = [null, "low", "medium", "high", "critical"];
+/** Rows of exactly one tier in an index bucket {count,low,medium,high,critical}; tier 0 is every row. */
+export function inTier(b, tier) { return tier ? b[TIER_KEYS[tier]] ?? 0 : b.count ?? 0; }
+/** True when a fact is of exactly that tier (0 = every fact). */
+export const isTier = (f, tier) => !tier || (RANK[tierOf(f)] ?? 0) === tier;
 
 // ---- search: plain-language intents map to words the artifact names and briefs actually use
 export const INTENTS = [
@@ -176,7 +187,7 @@ const norm = (t) => String(t ?? "").toLowerCase();
 /** What the search box offers on focus: groups, the biggest sub-artifacts, severity filters and common intents. */
 export function suggestions(model, limit = 8) {
   const subs = model.modules.flatMap((m) => m.subs.map((s) => ({ mod: m, sub: s.sub, count: s.count, worst: s.worst }))).sort((a, b) => b.count - a.count).slice(0, limit);
-  return { groups: model.hubs.map((h) => ({ id: h.id, name: h.name, total: h.total })), subs, severities: [{ label: "High risk", min: 3 }, { label: "Critical", min: 4 }], intents: INTENTS };
+  return { groups: model.hubs.map((h) => ({ id: h.id, name: h.name, total: h.total })), subs, severities: [{ label: "High", min: 3 }, { label: "Critical", min: 4 }], intents: INTENTS };
 }
 /** Modules and sub-artifacts matching a query by name or plain-language brief; `expand(token)` is the smart-match synonym set. Name hits outrank brief hits. */
 export function searchCatalog(model, briefs, q, expand = (t) => [t], limit = 8) {
