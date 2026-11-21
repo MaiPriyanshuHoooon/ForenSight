@@ -23,15 +23,20 @@ const ARCHES = [
   A("App Shelf", ["Installed Applications", "Extensions", "Package History (dpkg/apt)", "Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"], () => import("./archetypes/app-shelf.js")),
   A("Steps", ["Download Provenance (Quarantine)", "Executable Download", "Downloads Without Source URL"], () => import("./archetypes/evidence-chain.js")),
   A("Capture Manifest", ["RAM Capture Manifest"], () => import("./archetypes/ram-manifest.js")),
+  A("Spec Sheet", [], () => import("./archetypes/spec-sheet.js")),
 ];
+const SPEC = ARCHES[ARCHES.length - 1];
 
 /** archetypeFor(moduleId, sub, facts) -> Promise<{ label, mod } | null>; each view module's viable(facts) decides if it earns its place. */
+const APP_SUBS = new Set(["Crypto Wallet Apps", "Cloud-Sync", "Dark-Web Apps", "P2P Apps", "Messaging Apps", "Encryption & Anti-Forensics", "Virtual Machine Apps", "VPN Apps", "Gaming Apps", "Known Stalkerware Package"]);
 export async function archetypeFor(moduleId, sub, facts) {
   if (moduleId === "crossplatform.ramacquisition" && sub === "RAM Capture Manifest" && facts.length) return { label: "Capture Manifest", mod: await ARCHES.find((x) => x.label === "Capture Manifest").load() }; // its own card even for one record
-  if (facts.length === 1) return null; // a single artifact reads best as the table and its drawer
+  if (facts.length === 1) return { label: SPEC.label, mod: await SPEC.load() }; // one rule for every sub-artifact: a single record reads as a spec sheet, never a one-row table
+  if (APP_SUBS.has(sub) && facts.length >= 1 && facts.length <= 2) return { label: SPEC.label, mod: await SPEC.load() }; // 1-2 app records read best as a spec sheet
   const cands = ARCHES.filter((x) => x.subs.has(sub));
   for (const c of cands.slice(0, -1)) { const m = await c.load(); if (!m.viable || m.viable(facts)) return { label: c.label, mod: m }; } // several views for one sub-artifact: the first whose viable() holds
-  const a = cands[cands.length - 1];
+  let a = cands[cands.length - 1];
+  if (!a && facts.length >= 1 && facts.length <= 8 && facts.every((f) => Object.keys(f.Fields ?? {}).length >= 5)) a = SPEC;
   if (!a) return null;
   const mod = await a.load();
   return !mod.viable || mod.viable(facts) ? { label: a.label, mod } : null;
