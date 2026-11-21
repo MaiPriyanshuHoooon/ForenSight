@@ -2,7 +2,7 @@ import { leaf, ABSENT } from "./correlation-ui.js";
 import { timeOrder } from "./correlation-flow.js";
 import { fmtInstant } from "./dom.js";
 import { parseFinding } from "./correlation.js";
-import { groupActs, listMechs, whenPhrase, canonAccount } from "./correlation-acts.js";
+import { groupActs, listMechs, whenPhrase, canonAccount, actSentence } from "./correlation-acts.js";
 import { traceKeys, topicGroups, stemTokens } from "./correlation-topic.js";
 
 // Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artefact's fields); never from the engine's prose title.
@@ -207,6 +207,23 @@ const PLURAL = (t) => t.replace(/^was\b/, "were").replace(/^is\b/, "are").replac
 const LINK_PHRASE = { hash: () => "with the same hash", name: (l) => `named like ${l.show}`, folder: (l) => `dropped in ${l.show}`, source: (l) => `from the same download source (${l.show})`, session: () => "that ran in the same remote session" };
 const LINK_ORDER = ["hash", "name", "folder", "source", "session"];
 
+// the member's folder without the user's profile: C:\\Users\\Priyanshu\\AppData\\Local\\Temp becomes AppData\\Local\\Temp
+const shortDir = (p) => { const d = String(p ?? "").replace(/[\\/][^\\/]*$/, ""); return d.replace(/^[A-Za-z]:\\Users\\(?!Public(\\|$))[^\\]+\\/i, "").replace(/^\/home\/[^/]+\//, "~/"); };
+/** Terse per-member facts for a topic card's member line: its folder, then its acts in a few words. */
+function memberFacts(c, d, f, factOf) {
+  const acts = groupActs(c.steps, stepName, factOf && ((s) => factOf(f, s))), parts = [];
+  if (d.path) parts.push(shortDir(d.path));
+  const acct = d.fr?.find((x) => x.k === "remote")?.acct;
+  for (const a of acts) {
+    if (a.key === "start") parts.push(`set to start${a.mechs.length ? ` (${listMechs(a.mechs)})` : ""}`);
+    else if (a.key === "ran") parts.push(a.n > 1 ? `ran ${a.n} times` : "ran once");
+    else if (/during the (remote )?session/i.test(a.name)) parts.push(`ran in ${acct || a.steps.find((s) => s.account)?.account || "a"}${acct || a.steps.some((s) => s.account) ? "'s" : ""} remote session`);
+    else if (/^remote session/i.test(a.name)) continue;
+    else parts.push(actSentence(a).replace(/^./, (x) => x.toLowerCase()));
+  }
+  return [...new Set(parts)].slice(0, 6);
+}
+
 /** A topic card: one short line about the topic, then one line per member (lead first). */
 function describeTopic(f, ruleName, getFact, factOf) {
   const cards = f.topic.cards, descs = cards.map((c) => describe(c, ruleName, getFact, factOf)), by = new Map();
@@ -222,7 +239,7 @@ function describeTopic(f, ruleName, getFact, factOf) {
   const names = descs.map((d) => d.subject), noun = names.every((n) => EXEC.test(n) || !/\.[a-z]{2,4}$/i.test(n)) ? "programs" : "files";
   const list = out.length > 4 ? [...out.slice(0, 3), `${out.length - 3} other findings are linked`] : out;
   const head = descs[0];
-  return { ...head, title: `${head.title} and ${cards.length - 1} more`, summary: `${NUM[cards.length] ?? cards.length} ${noun} ${phrase} ${joinWords(list)}.`, members: descs.map((d, i) => ({ name: d.subject, line: `${i ? "Also: " : ""}${d.subject} — ${d.clauses}` })) };
+  return { ...head, title: `${head.title} and ${cards.length - 1} more`, summary: `${NUM[cards.length] ?? cards.length} ${noun} ${phrase} ${joinWords(list)}.`, members: descs.map((d, i) => ({ name: d.subject, line: `${i ? "Also: " : ""}${d.subject} — ${memberFacts(cards[i], d, f, factOf).join(" · ")}` })) };
 }
 
 /** Cards joined by a shared trace become one topic card (the most severe card leads); ctx: rowsOf(card) -> the artefacts citing it. Returns { list, alias }. */

@@ -52,14 +52,16 @@ function build(host, app, facts, routeId) {
   const LINK_VERB = { name: "same name", hash: "same hash", folder: "same folder", source: "same download source", session: "same session" };
   const relations = (f) => {
     const cards = f.topic?.cards ?? [f], nodes = new Map(), links = [], centers = [];
+    let ci0 = 0;
     const add = (cid, id, label, kind, verb, out, step) => {
-      if (!nodes.has(id)) nodes.set(id, { id, label, kind, step, note: verb });
+      if (!nodes.has(id)) nodes.set(id, { id, label, kind, step, note: verb, members: [] });
+      if (!nodes.get(id).members.includes(ci0)) nodes.get(id).members.push(ci0);
       const l = out ? { source: cid, target: id, verb } : { source: id, target: cid, verb };
       if (!links.some((x) => x.source === l.source && x.target === l.target && x.verb === l.verb)) links.push(l);
     };
     cards.forEach((c, ci) => {
       const key = objectKey(c.members?.[0] ?? c), name = key?.name ?? f.who[0] ?? "Item", sub = c.steps.find((s) => leaf(s.item ?? "").toLowerCase() === name.toLowerCase());
-      const id = ci ? `@item:${ci}` : "@item", center = { id, label: name, kind: sub ? kindOf(sub) : "program" };
+      ci0 = ci; const id = ci ? `@item:${ci}` : "@item", center = { id, label: name, kind: sub ? kindOf(sub) : "program" };
       centers.push(center);
       for (const s of timeOrder(c.steps)) {
         const F = mechFields(c, s) ?? {}, a = stepName(s), m = mechanism(s, F);
@@ -76,9 +78,9 @@ function build(host, app, facts, routeId) {
       }
     });
     // a topic's other members sit beside the lead, joined by an edge naming the link
-    centers.slice(1).forEach((c) => nodes.set(c.id, { ...c, note: "Linked item" }));
+    centers.slice(1).forEach((c, i) => nodes.set(c.id, { ...c, note: "Linked item", mc: i + 1, members: [i + 1] }));
     for (const l of f.topic?.links ?? []) { const x = { source: centers[l.a].id, target: centers[l.b].id, verb: LINK_VERB[l.kind] }; if (!links.some((y) => y.source === x.source && y.target === x.target && y.verb === x.verb)) links.push(x); }
-    return { center: centers[0], nodes: [...nodes.values()], links };
+    return { center: { ...centers[0], mc: 0, members: [0] }, centers, nodes: [...nodes.values()], links };
   };
   const stepTitle = (f, s) => {
     const m = f.d.match;
@@ -152,7 +154,7 @@ function build(host, app, facts, routeId) {
   const storyList = (f) => { const acts = actsOf(f); return el("ol", { class: "print-only cor-story" }, acts.map((a, i) => el("li", {}, `${a.first == null ? NO_TIME : rangeText(a.first, a.last)}: ${actSentence(a)}${i < acts.length - 1 && gapText(a.last ?? a.first, acts[i + 1].first) ? ` (${gapText(a.last ?? a.first, acts[i + 1].first)})` : ""}`))); };
   function panelBody(f, withStrip) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields, relations }) : null;
-    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", rangeText(Date.parse(f.first))) : null, f.d.path ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
+    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", rangeText(Date.parse(f.first))) : null, f.d.path && !f.topic ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
     const members = f.d.members ? el("ul", { class: "cor-members t-subhead c-2" }, f.d.members.map((m) => el("li", {}, m.line))) : null;
     const node = el("div", { class: "fpanel-body" }, [members, meta, othersCard(f), strip?.node, ...(strip ? [] : [storyList(f)]), el("h4", { class: "sheet-h" }, "Evidence"), stepsList(f)]);
     return { node, strip };
