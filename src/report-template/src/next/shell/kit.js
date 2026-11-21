@@ -92,7 +92,7 @@ function pop() {
 /** Detail sheet: { label, title, sub, body: Node|Node[], foot: Node|Node[], onClose }. Esc, scrim and [data-close] close it; focus is trapped and restored. */
 function open({ label, title, sub, body, foot, onClose }) {
   close(true);
-  const opener = document.activeElement, scrim = el("div", { class: "scrim" }), inPlace = document.documentElement.hasAttribute("data-handover");
+  const opener = document.activeElement, inPlace = document.documentElement.hasAttribute("data-handover"), scrim = el("div", { class: inPlace ? "scrim in" : "scrim" }); // born visible on a hand-over, so nothing fades
   const s = el("aside", { class: `sheet ${inPlace ? "" : "pre "}anim`, role: "dialog", "aria-modal": "true", tabindex: "-1" }, [el("div", { class: "sheet-head" }), el("div", { class: "sheet-body" })]);
   document.body.append(scrim, s); document.body.classList.add("has-sheet");
   cur = { s, scrim, opener, onClose, stack: [{ label, title, sub, body, foot }] };
