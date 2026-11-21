@@ -43,10 +43,10 @@ function citedBy(app, f) {
 // fields whose decoded value stands alone: a module id or a match word never repeats its raw form
 const PLAIN_RAW = new Set(["sourceModuleId", "matchKind", "fieldName"]);
 
-const XML_RE = /^\s*(<\?xml[^>]*>\s*)?<Event[\s>]/;
+export const XML_RE = /^\s*(<\?xml[^>]*>\s*)?<Event[\s>]/;
 const spaced = (n) => String(n).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
 /** An event record's XML as plain label/value rows: the System fields that matter, then each EventData Name/value pair; null when it will not parse. */
-function xmlRows(text) {
+export function xmlRows(text) {
   try {
     const d = new DOMParser().parseFromString(text, "application/xml");
     if (d.querySelector("parsererror")) return null;

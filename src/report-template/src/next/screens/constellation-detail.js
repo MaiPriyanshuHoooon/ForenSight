@@ -1,6 +1,7 @@
 // Evidence Map artifact panel: type line, headline, one time, correlated finding rows, every field; pure DOM, no state.
 import { el, fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
+import { XML_RE, xmlRows } from "../views/drawer.js";
 import { cleanText } from "../shell/text.js";
 import { icon } from "../shell/icons.js";
 import { tierOf, factTime } from "./constellation-model.js";
@@ -43,8 +44,11 @@ export function factStory(f, { sub, moduleName = "", app }) {
   const hl = el("div", { class: "hd" }, [el("p", { class: "hs" }, cleanText(headlineOf(f)) || cleanText(factTitle(f))), ms != null ? el("span", { class: "when", title: `${new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, "")} UTC` }, `${humanWhen(ms)} UTC`) : null]);
   const all = Object.entries(F).filter(([k, v]) => scalar(v) && !isHiddenField(k) && !/^data:/.test(String(v))).slice(0, 80);
   const vv = (k, v) => clip(cleanText(String(fmtInstant(fieldValueFor(k, v)))), 400);
+  // event XML is decoded into labelled rows (rule 28); a row whose label is already shown is skipped
+  const plain = all.filter(([, v]) => !XML_RE.test(String(v))).map(([k, v]) => [fieldLabelFor(k, isInstant(v)), vv(k, v)]), seen = new Set(plain.map(([l]) => l.toLowerCase()));
+  const rows = [...plain, ...all.filter(([, v]) => XML_RE.test(String(v))).flatMap(([, v]) => xmlRows(String(v)) ?? []).filter(([l]) => !seen.has(String(l).toLowerCase()) && seen.add(String(l).toLowerCase())).map(([l, x]) => [l, clip(cleanText(String(x)), 400)])];
   return [head, hl, app ? citedRows(app, f) : null,
-    all.length ? el("details", { class: "allf", open: "" }, [el("summary", {}, [`All Fields`, el("b", { class: "num" }, String(all.length))]), el("dl", { class: "kv" }, all.flatMap(([k, v]) => [el("dt", {}, fieldLabelFor(k, isInstant(v))), el("dd", {}, vv(k, v))]))]) : null];
+    rows.length ? el("details", { class: "allf", open: "" }, [el("summary", {}, [`All Fields`, el("b", { class: "num" }, String(rows.length))]), el("dl", { class: "kv" }, rows.flatMap(([l, x]) => [el("dt", {}, l), el("dd", {}, x)]))]) : null];
 }
 
 /** The pictures a fact carries (its own thumbnail plus its ThumbnailStrip), as the Gallery's lightbox cards want them; [] when none. */
