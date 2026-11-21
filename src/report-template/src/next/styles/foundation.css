@@ -282,8 +282,7 @@ svg { display: block; }
 @media (prefers-reduced-motion: reduce) { .landed { animation: none; background-color: var(--tint-fill); } }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--s6) var(--s6); }
 .sheet-body h4 { margin: var(--s4) 0 var(--s2); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }
-/* sheet rhythm: head gap 16, section gap 16, section header to content 8; a sheet is as tall as its content, never a blank band */
-.sheet:not(.vw-pv) { bottom: auto; max-height: calc(100vh - 2 * var(--sidebar-inset, 12px)); }
+/* sheet rhythm: head gap 16, section gap 16, section header to content 8; every sheet spans the full viewport height */
 .sheet-body > :first-child { margin-top: 0; }
 .sheet-foot { display: flex; flex-wrap: wrap; gap: var(--s3); padding: var(--s4) var(--s6); border-top: 1px solid var(--hairline); }
 /* drawer buttons size to their label, wrap to a second row when they cannot share one, and ellipsise a label wider than the drawer */

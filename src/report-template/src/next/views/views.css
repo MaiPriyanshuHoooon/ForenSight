@@ -115,7 +115,7 @@
 .vw-scrim { position: fixed; inset: 0; z-index: 35; background: rgba(4, 6, 10, .38); opacity: 0; transition: opacity var(--t-sheet) var(--ease); }
 .vw-scrim.in { opacity: 1; }
 .vw-sheet { position: fixed; z-index: 40; top: var(--sidebar-inset, 12px); right: var(--sidebar-inset, 12px); bottom: var(--sidebar-inset, 12px); width: min(680px, calc(100vw - 24px)); border-radius: var(--r-sheet); background: var(--mat-sheet); -webkit-backdrop-filter: var(--mat-sheet-blur); backdrop-filter: var(--mat-sheet-blur); box-shadow: var(--shadow-sheet), 0 0 0 1px var(--hairline) inset; display: flex; flex-direction: column; overflow: hidden; color: var(--label-1); transition: opacity var(--t-sheet) var(--ease), transform var(--t-sheet) var(--ease); }
-.vw-sheet { bottom: auto; max-height: calc(100vh - 2 * var(--sidebar-inset, 12px)); } .vw-sheet-body > :first-child { margin-top: 0; }
+.vw-sheet-body > :first-child { margin-top: 0; }
 .vw-sheet.pre { opacity: 0; transform: translateX(28px) scale(.985); }
 .vw-sheet:focus { outline: none; }
 .vw-sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s4); }
