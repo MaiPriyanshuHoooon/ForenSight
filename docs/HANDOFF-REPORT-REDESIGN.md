@@ -131,6 +131,7 @@ All work is pushed on `main`, about 53 commits since `65c5228`.
   - Field-value rewrites: AntiForensicsTorVpnTests:111-112, EncryptionCorroborationTests:45, CloudSyncCollectorTests:121, SqliteDeletedRecordsDecoderTests:612/625/626, and the Linux deleted-file tests on `path_note`.
   - New `PiiEmailGlueTests.cs`, never run.
   - The wording test now bans "artefact".
+  - Task A round (2026-11-22) C# wording and PII changes, expected stale (not run): AntiForensicsTorVpnTests:111, AuthenticodeVerifierTests:74, MacAppUsageTests:261-262, SqliteDeletedRecordsDecoderTests:466-467, RamAcquisitionModuleTests:452, PdfPageRenderTests:183, SelfExecutionFootprintTests:42,46, WindowsArtifactsPhase1bTests:522, AuditFixTests:41, ActiveNetworkSweepTests:202/312/402, ContentIdentityTests:205, WalletDeepParseTests:342, ArchiveConcealmentTests:76, CancelledScanFootprintTests:10 (maybe), LiveIocAnalyzerTests:44/111, KeywordHashAnalyzerTests:424, CorrelationVerdictTests:59 (Caveat now empty), and possibly PiiEngineFixRoundTests / PiiHexGuidCryptoTests:101 / IP-version and Solana fixtures (PII shape rules in 077bda9d).
 - **Delete the `ShortNames` array** in `CorrelationTable.cs` after the tests are updated.
 - **Email collapse trade-off:** a real alias `john.doe@x.com` next to `doe@x.com` in one text folds into the shorter address. The operator has not decided whether to keep this.
 - **Glued-email fold in tables:** the PII Hit tables learn addresses only from Keyword Hits; the Gallery learns from every module.
