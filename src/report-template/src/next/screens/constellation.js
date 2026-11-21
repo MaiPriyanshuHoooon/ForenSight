@@ -927,7 +927,7 @@ export function mount(host, app, { args = [] } = {}) {
   if (want) { focusGroup(want); setTimeout(() => landOn(side.querySelector('[aria-pressed="true"]')), 450); }
 
   return {
-    unmount() { alive = false; C.view = { cam: { ...cam }, tgt: { ...tgt }, fitK, grpK }; C.groupFocus = groupFocus; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); document.removeEventListener("pointerdown", onDocDown); clearTimeout(st); sTok++; root.remove(); document.documentElement.classList.remove("cn-on"); },
+    unmount() { alive = false; C.view = null; C.groupFocus = null; C.period = period; C.min = sevFilter.min; C.calYear = calYear; ro.disconnect(); window.removeEventListener("pointermove", pmove); window.removeEventListener("pointerup", pup); window.removeEventListener("fs-theme", onTheme); document.removeEventListener("keydown", onDocKey); document.removeEventListener("pointerdown", onDocDown); clearTimeout(st); sTok++; root.remove(); document.documentElement.classList.remove("cn-on"); },
     redraw: onTheme,
   };
 }
