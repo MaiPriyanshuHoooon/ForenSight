@@ -789,6 +789,7 @@ export function mount(host, app, { args = [] } = {}) {
     g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.36, r * 0.04, cx, cy, r); g.addColorStop(0, cc(light ? "--canvas" : "--label-1", 0.9)); g.addColorStop(0.22, cc("--tint-strong")); g.addColorStop(0.7, cc("--tint")); g.addColorStop(1, light ? cc("--tint-strong") : cc("--canvas"));
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
   }
+  const rowsOf = (n) => `${compact(n)} ${n === 1 ? "row" : "rows"}`;
   const inFocus = (m) => !!groupFocus && m.hub === groupFocus;
   let cvRect = null;   // canvas rect, refreshed on resize and scroll
   function regionAt(px, py) {
@@ -836,8 +837,8 @@ export function mount(host, app, { args = [] } = {}) {
       if (!inFocus(n.m) || (n.kind === "sat" && !satsOn)) continue;
       const [sx, sy] = toScreen(n.o.x, n.o.y), al = dimA(n.m) * (n.btn.classList.contains("dim") ? 0.2 : 1), isH = hoverOrb?.o === n.o;
       placed.push({ x: sx - n.r, y: sy - n.r, w: 2 * n.r, h: 2 * n.r });
-      if (n.kind === "orb") cand.push({ key: `s:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: `${compact(subCount(n.m, n.s))} rows`, x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 13, w: isH ? 700 : 560, col: "--label-1", force: isH, must: true });
-      else if (isH || kk >= (grpK || fitK) * 2.2) cand.push({ key: `t:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: `${compact(subCount(n.m, n.s))} rows`, x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
+      if (n.kind === "orb") cand.push({ key: `s:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: rowsOf(subCount(n.m, n.s)), x: sx, y: sy, r: n.r + 3, a: al, pri: 40 + Math.log10(1 + n.o.count) + (isH ? 100 : 0), fs: 13, w: isH ? 700 : 560, col: "--label-1", force: isH, must: true });
+      else if (isH || kk >= (grpK || fitK) * 2.2) cand.push({ key: `t:${n.m.id}/${n.o.sub}`, text: n.o.sub, sub: rowsOf(subCount(n.m, n.s)), x: sx, y: sy, r: n.r + 3, a: al, pri: 10 + (isH ? 100 : 0), fs: 12, w: 400, col: "--label-3", force: isH });
     }
     const cr = clamp(46 * kk, 34, 62); drawCore(cx, cy, cr, 0); placed.push({ x: cx - cr - 4, y: cy - cr - 4, w: 2 * cr + 8, h: 2 * cr + 8 });
     // labels: group names first, then modules, then sub-artifacts; a label that was shown stays unless it truly collides, a hidden one needs clearance to appear (no flicker)
