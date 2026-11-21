@@ -27,34 +27,36 @@ function wrap(text, px, size, max) {
   if (lines.length > max) { const keep = lines.slice(0, max); keep[max - 1] = ellipsize(mctx, lines.slice(max - 1).join(" "), px); return keep; }
   return lines;
 }
-const BW = 190, GAP = 112, X0 = 16, Y0 = 16;
-/** Natural size of the story: it is drawn at this size and never shrunk. */
-export const flowSize = (n, bh) => ({ w: X0 * 2 + n * BW + Math.max(0, n - 1) * GAP, h: Y0 * 2 + bh });
+const BW = 190, GAP = 112, X0 = 16, Y0 = 16, ROW = 56;
 
-/** ctx: stepOn(s), openStep(f, s), focusAct(f, act), factOf(f, s). One box per distinct act in time order: its date, then a short sentence; arrows carry the wait between boxes. */
+/** ctx: width() (the room to draw in), stepOn(s), openStep(f, s), focusAct(f, act), factOf(f, s). One box per distinct act in time order: its date, then a short sentence; arrows carry the wait between boxes. Long stories wrap onto further rows at 100%. */
 export function drawFlow(f, ctx) {
   FAM = getComputedStyle(document.body).fontFamily;
   const acts = groupActs(f.steps, stepName, ctx.factOf && ((s) => ctx.factOf(f, s))), col = SEV[f.tier];
   const texts = acts.map(actSentence), wrapped = texts.map((t) => wrap(t, BW - 24, 12.5, Infinity));
-  const BH = Math.max(66, 38 + 15 * Math.max(...wrapped.map((l) => l.length), 1)), { w: W, h: H } = flowSize(acts.length, BH);
+  const BH = Math.max(66, 38 + 15 * Math.max(...wrapped.map((l) => l.length), 1)), avail = (ctx.width?.() || 960) - X0 * 2;
+  const per = Math.max(1, Math.floor((avail + GAP) / (BW + GAP))), rows = Math.ceil(acts.length / per), cols = Math.min(per, acts.length);
+  const W = X0 * 2 + cols * BW + (cols - 1) * GAP, H = Y0 * 2 + rows * BH + (rows - 1) * ROW;
   const svg = S("svg", { class: "gv-flowsvg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Story: ${ctx.title ?? f.title}` });
   svg.dataset.w = W; svg.dataset.h = H;
-  const cy = Y0 + BH / 2;
+  const pos = (i) => ({ x: X0 + (i % per) * (BW + GAP), y: Y0 + Math.floor(i / per) * (BH + ROW) });
+  const head = (x, y, dx, dy) => S("path", { d: `M${x - 6 * dx - 4 * dy} ${y - 6 * dy - 4 * dx}L${x} ${y}L${x - 6 * dx + 4 * dy} ${y - 6 * dy + 4 * dx}`, fill: "none", stroke: col, "stroke-opacity": 0.8, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  const line = (d) => S("path", { d, fill: "none", stroke: col, "stroke-opacity": 0.6, "stroke-width": 1.6, "stroke-linejoin": "round" });
   acts.forEach((a, i) => {
-    const x = X0 + i * (BW + GAP), on = a.steps.some(ctx.stepOn), g = S("g", { opacity: on ? 1 : 0.25 }), lines = wrapped[i];
-    g.append(S("rect", { x, y: Y0, width: BW, height: BH, rx: 8, fill: "var(--fill-1, var(--fill-2))", stroke: "var(--hairline-strong)" }));
-    g.appendChild(S("text", { x: x + 12, y: Y0 + 20, fill: "var(--label-3)", "font-size": 11 }, a.first == null ? NO_TIME : rangeText(a.first, a.last)));
-    const t = S("text", { x: x + 12, y: Y0 + 40, fill: "var(--label-1)", "font-size": 12.5 });
+    const { x, y } = pos(i), cy = y + BH / 2, on = a.steps.some(ctx.stepOn), g = S("g", { opacity: on ? 1 : 0.25 }), lines = wrapped[i];
+    g.append(S("rect", { x, y, width: BW, height: BH, rx: 8, fill: "var(--fill-1, var(--fill-2))", stroke: "var(--hairline-strong)" }));
+    g.appendChild(S("text", { x: x + 12, y: y + 20, fill: "var(--label-3)", "font-size": 11 }, a.first == null ? NO_TIME : rangeText(a.first, a.last)));
+    const t = S("text", { x: x + 12, y: y + 40, fill: "var(--label-1)", "font-size": 12.5 });
     lines.forEach((l, li) => t.appendChild(S("tspan", li ? { x: x + 12, dy: 15 } : {}, li < lines.length - 1 ? `${l} ` : l)));
     g.appendChild(t);
     if (i < acts.length - 1) {
-      const x1 = x + BW + 8, x2 = x + BW + GAP - 8, gap = gapText(a.last ?? a.first, acts[i + 1].first);
-      g.append(S("path", { d: `M${x1} ${cy}L${x2} ${cy}`, stroke: col, "stroke-opacity": 0.6, "stroke-width": 1.6 }), S("path", { d: `M${x2 - 6} ${cy - 4}L${x2} ${cy}L${x2 - 6} ${cy + 4}`, fill: "none", stroke: col, "stroke-opacity": 0.8, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-      if (gap) g.appendChild(S("text", { x: (x1 + x2) / 2, y: cy - 8, fill: "var(--label-2)", "font-size": 11, "text-anchor": "middle" }, gap));
+      const gap = gapText(a.last ?? a.first, acts[i + 1].first), n = pos(i + 1), label = (lx, ly) => gap && g.appendChild(S("text", { x: lx, y: ly, fill: "var(--label-2)", "font-size": 11, "text-anchor": "middle" }, gap));
+      if (n.y === y) { const x1 = x + BW + 8, x2 = n.x - 8; g.append(line(`M${x1} ${cy}L${x2} ${cy}`), head(x2, cy, 1, 0)); label((x1 + x2) / 2, cy - 8); }
+      else { const sx = x + BW / 2, ex = n.x + BW / 2, my = y + BH + ROW / 2; g.append(line(`M${sx} ${y + BH + 4}L${sx} ${my}L${ex} ${my}L${ex} ${n.y - 8}`), head(ex, n.y - 6, 0, 1)); label((sx + ex) / 2, my - 7); }
     }
     svg.appendChild(g);
     const one = a.steps.length === 1, open = () => (one ? ctx.openStep(f, a.steps[0]) : ctx.focusAct(f, a));
-    const hit = S("rect", { x, y: Y0, width: BW, height: BH, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `${texts[i]}. ${one ? "Open artefact" : "Show every occurrence"}` });
+    const hit = S("rect", { x, y, width: BW, height: BH, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `${texts[i]}. ${one ? "Open artefact" : "Show every occurrence"}` });
     hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, texts[i], [["Occurrences", String(a.n)], ["Recorded In", listMechs(a.mechs)], ["First", a.first == null ? NO_TIME : rangeText(a.first)], ["Last", a.last == null ? NO_TIME : rangeText(a.last)]]); });
     hit.addEventListener("pointerleave", tipHide);
     hit.addEventListener("click", open);
@@ -68,8 +70,8 @@ const wide = (on) => document.querySelector(".ev-tip")?.classList.toggle("wide",
 
 /** The strip or the graph of one finding in a pannable box (drag with the hand cursor, or scroll). Returns { node, draw() }. */
 export function flowCard(f, ctx) {
-  const wrapEl = el("div", { class: "gv-flowwrap fstrip", tabindex: "0", "aria-label": "Drag to pan." });
-  let pan = null, mode = "strip", fg = null;
+  const wrapEl = el("div", { class: "gv-flowwrap fstrip", tabindex: "0", "aria-label": "Story of the finding" });
+  let pan = null, mode = "strip", fg = null, lastW = 0;
   wrapEl.addEventListener("pointerdown", (e) => { if (e.button !== 0 || e.target.closest?.("[data-hit]")) return; pan = { x: e.clientX, y: e.clientY, l: wrapEl.scrollLeft, t: wrapEl.scrollTop }; wrapEl.setPointerCapture?.(e.pointerId); wrapEl.classList.add("ev-panning"); });
   wrapEl.addEventListener("pointermove", (e) => { if (pan) { wrapEl.scrollLeft = pan.l - (e.clientX - pan.x); wrapEl.scrollTop = pan.t - (e.clientY - pan.y); } });
   const end = () => { pan = null; wrapEl.classList.remove("ev-panning"); };
@@ -81,9 +83,11 @@ export function flowCard(f, ctx) {
     tipHide(); stop();
     tools.forEach((t) => { t.style.display = mode === "graph" ? "" : "none"; }); wrapEl.hidden = mode === "graph";
     if (mode === "graph") { fg = forceGraph(f, ctx); box.appendChild(fg.node); fg.start(); return; }
-    wrapEl.replaceChildren(drawFlow(f, ctx)); wrapEl.scrollTo(0, 0);
+    wrapEl.replaceChildren(drawFlow(f, { ...ctx, width: () => wrapEl.clientWidth })); wrapEl.scrollTo(0, 0); lastW = wrapEl.clientWidth;
   };
   const sw = seg([{ key: "strip", label: "Story" }, { key: "graph", label: "Graph" }], mode, (k) => { mode = k; draw(); }, "View");
   const box = el("div", { class: "fstrip-box no-print" }, [el("div", { class: "fstrip-head" }, [el("h4", { class: "sheet-h" }, "What Happened"), el("span", { class: "flex gap2", style: "align-items:center" }, [...tools, sw.node])]), wrapEl]);
+  // a resized panel re-wraps the story
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (mode === "strip" && wrapEl.isConnected && Math.abs(wrapEl.clientWidth - lastW) > 24) draw(); }).observe(wrapEl);
   return { node: box, draw, stop };
 }
