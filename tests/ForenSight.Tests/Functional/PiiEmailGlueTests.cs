@@ -7,7 +7,7 @@ public sealed class PiiEmailGlueTests
 {
     private static string[] Emails(string text) =>
         PiiEngine.FindMatches("text_content", text, "Document Content", out _, out _)
-            .Where(h => h.Kind == PiiKind.Email).Select(h => h.Value).ToArray();
+            .Where(h => h.Kind == PiiKind.Email).Select(h => h.MatchedValue).ToArray();
 
     [Fact]
     public void Joined_prefix_collapses_to_the_standalone_address()
