@@ -78,5 +78,7 @@ export function rowPanelFor({ cur, app, nav }, { f, sub }) {
   const onKey = (e) => { const k = e.key; if (e.target.closest("input, textarea, a, summary")) return; if (k === "ArrowUp" || k === "ArrowLeft") { e.preventDefault(); step(-1); } else if (k === "ArrowDown" || k === "ArrowRight") { e.preventDefault(); step(1); } };
   body.addEventListener("keydown", onKey);
   if (refocus) { refocus = false; requestAnimationFrame(() => body.focus({ preventScroll: true })); }
-  return [el("div", { class: "ph" }, [el("div", { class: "nav" }, nav ? [navBtn("up", "Previous artifact", i <= 0, () => step(-1)), navBtn("dn", "Next artifact", i < 0 || i >= n - 1, () => step(1))] : []), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : null]), body];
+  // previous/next sit in a fixed footer under the scrolling body
+  const foot = nav && n > 1 ? el("div", { class: "pf" }, [navBtn("up", "Previous artifact", i <= 0, () => step(-1)), el("span", { class: "num" }, `${i + 1} of ${n}`), navBtn("dn", "Next artifact", i < 0 || i >= n - 1, () => step(1))]) : null;
+  return [tier ? el("div", { class: "ph" }, [sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null)]) : null, body, foot].filter(Boolean);
 }
