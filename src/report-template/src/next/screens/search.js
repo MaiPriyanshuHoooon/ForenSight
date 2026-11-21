@@ -4,7 +4,6 @@ import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABE
 import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import "./dossier.css";
-import "./search.css";
 import { expand, boundaryIncludes, conceptLabel } from "../../modules/smart-match.js";
 import { tallyConcepts } from "./search-concepts.js";
 
@@ -61,7 +60,7 @@ export function mount(host, app, opts = {}) {
     const counts = new Map(); for (const f of facts) counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artifacts", "aria-label": "Search all artifacts", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart Match", onChange: () => run() });
-    const disclosure = el("p", { class: "t-footnote tone-warn", style: "margin:0", hidden: "" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0", "aria-live": "polite", hidden: "" });
+    const disclosure = el("p", { class: "t-footnote c-3", style: "margin:0", hidden: "" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0", "aria-live": "polite", hidden: "" });
     const say = (t) => { summary.textContent = t; summary.hidden = !t; };
     const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", { class: "dz-pane dz-scroll sr-scroll", style: "max-height:none" });   // the result cards scroll inside this one card, not the page
     const scopeRow = el("div", { class: "filters no-print", style: "margin:var(--s3) 0" });
@@ -76,7 +75,7 @@ export function mount(host, app, opts = {}) {
     const side = el("aside", { class: "dz-pane", "aria-label": "Result summary" });
     const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear search", title: "Clear search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
     const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart Match"])])]);
-    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artifacts searched. Contents of documents are not searched.`)])]),
+    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artifacts searched.`)])]),
       el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     let sgTok = 0;
     async function suggestions() {
@@ -137,7 +136,7 @@ export function mount(host, app, opts = {}) {
     function refresh() {
       renderChips(view.cnt); const list = shownList();
       say(`${fmt(list.length)} of ${fmt(view.flat.length)} matching artifacts${scope ? ` in ${names.get(scope) ?? scope}` : ""}.`);
-      insights(list, sevScope || scope ? "Selection" : "Result Set"); renderCards();
+      insights(list, sevScope || scope ? "Selection" : "Results"); renderCards();
     }
     // every match is listed: a page of cards now, the next page when the sentinel at the bottom scrolls near the screen
     function renderCards() {
@@ -171,7 +170,7 @@ export function mount(host, app, opts = {}) {
       if (facts.length > 15000) { say("Searching all artifacts\u2026"); hits = []; let t = performance.now(); for (let i = 0; i < facts.length; i++) { const f = facts[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
       else hits = facts.filter((f) => matchBlob(blobFor(f), sets));
       if (tok !== runTok || !alive) return;
-      if (!hits.length) { say(`No artifacts match "${input.value.trim()}".`); renderChips(new Map()); insights([], "No Matches"); fit(); return; }
+      if (!hits.length) { say(`No artifacts match "${input.value.trim()}".`); renderChips(new Map()); insights([], "Results"); fit(); return; }
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
       for (const f of hits) { const g = groups.get(f.ModuleId) ?? groups.set(f.ModuleId, []).get(f.ModuleId); g.push(f); }
       const ranked = [...groups].sort((a2, b2) => b2[1].length - a2[1].length);
