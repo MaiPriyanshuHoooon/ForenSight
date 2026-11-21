@@ -115,17 +115,12 @@ export function reasonItems(ctx) {
 
 function decidedSheet(ctx, notExamined, focus) {
   const { V } = ctx, t = c2Once(), sub = [`Score ${V.score} of 100`, V.override ? "Live indicator match" : V.seizeMatch ? "Indicator match" : null].filter(Boolean).join(" · ");
-  const items = reasonItems(ctx);
-  const reasonRows = items.map((r) => { const hd = t(r.heading); return el("button", { type: "button", class: "inset-row", style: "display:flex;justify-content:space-between;align-items:baseline;gap:16px;width:100%;text-align:left", onClick: () => (r.view ? sheet.push(r.view(t)) : r.open()) }, [el("span", { style: "min-width:0" }, [el("b", { class: "w6", style: "display:block" }, hd), r.detail ? el("span", { class: "c-3 t-footnote", style: "display:block;word-break:break-word" }, r.detail) : null]), r.pts != null ? el("b", { class: "num w6" }, `+${r.pts}`) : null]); });
   const areas = V.lenses.flatMap((l) => [el("div", { style: "display:flex;justify-content:space-between;gap:16px;margin:14px 0 6px;font-weight:560" }, [el("span", {}, t(l.name)), el("span", { class: "num c-3" }, l.state === "unassessed" ? "not assessed" : `${l.score} of 20${l.raw > l.score ? ", capped" : ""}`)]), criteriaRows(ctx, l, t)]);
   const gaps = el("div", { class: "inset t-subhead", "data-gaps": "" }, notExamined.map((x) => el("div", { class: "inset-row c-2" }, t(cleanText(x)))));
-  const rbox = el("div", { class: "inset t-subhead", "data-reasons": "" }, reasonRows);
   const s = sheet.open({ title: "How the Assessment Was Reached", sub, body: [
-    items.length ? h4("Reasons") : null, items.length ? rbox : null,
     h4("Assessment Areas"), ...areas,
     notExamined.length ? h4("Not Examined") : null, notExamined.length ? gaps : null] });
   if (focus === "gaps" && notExamined.length) setTimeout(() => landOn(s.querySelector("[data-gaps]")), 380);
-  if (focus === "reasons" && items.length) setTimeout(() => landOn(s.querySelector("[data-reasons]")), 380);
 }
 
 function countUp(node, to, arc) {
@@ -181,7 +176,7 @@ export function buildVerdict(app, fact, truncations, counts) {
   }));
   tip.bind(lenses, ".lens", (t) => lensTip(V.lenses[+t.dataset.l]));
   const kfRows = kf.slice(0, KF_MAX).map((r) => el("button", { type: "button", class: "kf-row", role: "listitem", onClick: () => (r.view ? r.open() : r.open()) }, [el("i", { class: `sevdot ${r.tier}`, "aria-hidden": "true" }), el("span", { class: "kf-t" }, [el("b", { class: "w6" }, r.heading), r.detail ? el("span", { class: "c-2" }, r.detail) : null])]));
-  if (kf.length > KF_MAX) kfRows.push(el("button", { type: "button", class: "kf-row kf-more", onClick: () => decidedSheet(ctx, notExamined, "reasons") }, el("span", { class: "kf-t" }, el("b", { class: "w6 link" }, `+${fmtN(kf.length - KF_MAX)} more`))));
+  if (kf.length > KF_MAX) kfRows.push(el("button", { type: "button", class: "kf-row kf-more", onClick: () => decidedSheet(ctx, notExamined) }, el("span", { class: "kf-t" }, el("b", { class: "w6 link" }, `+${fmtN(kf.length - KF_MAX)} more`))));
   const kfList = el("div", { class: "kf", role: "list", "aria-label": "Key Findings" }, kfRows.length ? kfRows : el("p", { class: "t-subhead c-3", style: "margin:0" }, "No key findings recorded."));
   const note = notExamined.length ? el("p", { class: "t-subhead c-3 hero-note" }, ["Not examined: ", gapLine, " ", el("button", { type: "button", class: "link", onClick: () => decidedSheet(ctx, notExamined, "gaps") }, "Details")]) : null;
   const hero = el("section", { class: `card hero tiered${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage Assessment", style: `--hero-tier:${col}` }, el("div", { class: "hero-grid" }, [
