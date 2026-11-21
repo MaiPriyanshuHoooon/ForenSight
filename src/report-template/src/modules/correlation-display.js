@@ -106,7 +106,7 @@ export const RULE_INFO = {
   "COR-ACCTABUSE-01": { meaning: "New Administrator Account", frags: () => [{ k: "admin", t: "was created and added to Administrators" }] },
   "COR-ACCTREVIVE-01": { meaning: "Account Takeover Pattern", frags: () => [{ k: "revive", t: "was re-enabled and then used" }] },
   "COR-SSHKEY-01": { meaning: "SSH Key Added and Used", frags: () => [{ k: "ssh", t: "had a key added to authorized_keys that was then used to sign in" }] },
-  "COR-COVER-01": { meaning: "Deleted Evidence", subject: (c) => `The ${c.obj} log`, frags: () => [{ k: "cover", t: "was cleared, and an anti-forensic program ran" }] },
+  "COR-COVER-01": { meaning: "Deleted Evidence", subject: (c) => `The ${joinWords(c.logs)} log${c.logs.length > 1 ? "s" : ""}`, frags: (c) => [{ k: "cover", t: `${c.logs.length > 1 ? "were" : "was"} cleared, and an anti-forensic program${c.prog ? ` (${c.prog})` : ""} ran` }] },
   "COR-DLDEL-01": { meaning: "Downloaded Then Deleted", frags: (c) => [{ k: "arr", t: "was downloaded" }, ...ranF(c), { k: "del", t: "was then deleted" }] },
   "COR-BROWSERWIPE-01": { meaning: "Deleted Evidence", frags: () => [{ k: "wipe", t: "is missing from the browser history, but a deleted record of it was recovered" }] },
   "COR-VSSDEL-01": { meaning: "Deleted Evidence", subject: () => "Restore points", frags: () => [{ k: "vss", t: "were deleted" }] },
@@ -138,8 +138,11 @@ function objectOf(f) {
   return { obj, path: paths[0] ?? "" };
 }
 /** The one object a card is about: the first path-like item or process (a service's binary counts), else the account. */
+const progOf = (f) => { for (const s of f.steps) for (const v of [s.process, s.item]) { const t = String(v ?? "").trim(), o = t && PATHLIKE(t) ? objectName(t) : ""; if (o) return o; } return ""; };
 export function objectKey(f) {
   if (f.rule === "COR-POSTURE-01") return null;
+  // logs cleared by the same anti-forensic program are one act
+  if (f.rule === "COR-COVER-01") { const p = progOf(f); if (p) return { key: `cover|${p.toLowerCase()}`, name: p }; }
   if (!ACCOUNT_RULES.has(f.rule)) {
     const m = matchStep(f);
     for (const v of [m?.step.item, f.rule === "COR-CHAIN-01" ? programOf(f) : null, ...f.steps.flatMap((s) => [s.process, s.item])]) {
@@ -165,12 +168,13 @@ export function describe(f, ruleName, getFact = () => null, factOf = null) {
   }
   const members = f.members ?? [MEMBER_FIELDS(f)], key = objectKey(f), subj = key?.name ?? objectOf(f).obj ?? "";
   let first = null, path = "", matched = false;
+  const logs = uniq(members.filter((m) => m.rule === "COR-COVER-01").map((m) => objectOf(m).obj).filter(Boolean));
   const frags = [];
   members.forEach((m, i) => {
     const mm = matchStep(m), own = objectOf(m), acts = groupActs(m.steps, stepName, factOf && ((s) => factOf(f, s)));
     const sum = (re) => acts.filter((a) => re.test(a.name)).reduce((n, a) => n + a.n, 0);
     const F = mm ? getFact(f, mm.step)?.Fields : null, info = RULE_INFO[m.rule];
-    const c = { i, matched, obj: own.obj || subj, subj, acts, acct: remoteAcct(m), m: F ? matchText(mm.kind, F).replace(/^Matched /, "") : "an indicator", n: sum, has: (re) => acts.some((a) => re.test(a.name)), mech: (re) => listMechs([...new Set(acts.filter((a) => re.test(a.name)).flatMap((a) => a.mechs))]) };
+    const c = { i, matched, logs, prog: progOf(m), obj: own.obj || subj, subj, acts, acct: remoteAcct(m), m: F ? matchText(mm.kind, F).replace(/^Matched /, "") : "an indicator", n: sum, has: (re) => acts.some((a) => re.test(a.name)), mech: (re) => listMechs([...new Set(acts.filter((a) => re.test(a.name)).flatMap((a) => a.mechs))]) };
     if (i === 0) { first = { m, info, c, mm }; path = own.path; }
     if (!path && own.path.toLowerCase().endsWith(subj.toLowerCase())) path = own.path;
     for (const x of info ? info.frags(c) : [{ k: `u${i}`, t: `appears in ${plural(acts.length, "distinct act")}` }]) { if (x.k === "match") matched = true; frags.push(x); }
@@ -186,7 +190,7 @@ export function describe(f, ruleName, getFact = () => null, factOf = null) {
     else out.push(x.t);
   }
   const list = out.length > 4 ? [...out.slice(0, 3), `${out.length - 3} other findings are linked`] : out;
-  const subject = members.length === 1 && first.info?.subject ? first.info.subject(first.c) : subj || "This item";
+  const subject = members.every((m) => m.rule === first.m.rule) && first.info?.subject ? first.info.subject(first.c) : subj || "This item";
   const meaning = first.info ? (typeof first.info.meaning === "function" ? first.info.meaning(first.c) : first.info.meaning) : ruleTitle(f.rule, ruleName(f.rule) ?? f.shortName);
   const stages = [...new Set(f.steps.map((s) => STAGE[s.step]).filter(Boolean))];
   return { title: `${meaning}${subj ? DASH + subj : ""}`, summary: `${subject} ${joinWords(list)}.`, path, match: first.mm, same: f.rule === "COR-CHAIN-01" ? `chain|${[...stages].sort().join(",")}|${subj.toLowerCase()}` : undefined };
