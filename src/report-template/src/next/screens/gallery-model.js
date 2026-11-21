@@ -32,35 +32,38 @@ export function canonValue(value) { if (!EMAIL.test(value)) return value.toLower
 const stripOf = (x) => { try { const l = JSON.parse(x.ThumbnailStrip); return Array.isArray(l) ? l.filter((e) => e && /^thumbs\//.test(e.file ?? "")) : []; } catch { return []; } };
 const entry = (F, file, path = "") => ({ F, file: file || "", path });
 
-/** `modName(id)` turns a module id into its display name. One tile per matched value; its strip holds every picture it was seen in. Returns { tiles, facts } (facts = picture-carrying facts before merging). */
+/** `modName(id)` turns a module id into its display name. One tile per picture, listing every matched value found on it with its own highlight. Returns { tiles, facts } (facts = picture-carrying facts before grouping). */
 export function galleryTiles(facts, modName = (id) => id) {
   setEmailCanon(facts);
-  const by = new Map(); let n = 0;
+  const pages = new Map(); let n = 0;
   for (const f of facts) {
     const x = f.Fields; if (!x) continue;
     const own = thumbSrc(x) != null, strip = x.ThumbnailStrip ? stripOf(x) : [];
     if (!own && !strip.length) continue;
     n++;
-    const it = hitItem(f), key = hitKey(f);
-    const src = { sub: f.SubArtifact, mod: modName(x.sourceModuleId ?? f.ModuleId) };
-    const pics = [...(own ? [entry(x, it.file, x.path)] : []), ...strip.map((e) => entry({ ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, basename(e.path ?? ""), e.path))];
-    const t = by.get(key);
-    if (!t) by.set(key, { ...it, facts: [f], srcs: [src], kinds: new Set([it.kind]), region: own && hasRegion(x), pics, paths: new Set(pathsOf(x)), loose: pathsOf(x).length ? 0 : num(x.recordCount) || 1 });
-    else {
-      if (it.value.toLowerCase() === canonValue(it.value) && t.value.toLowerCase() !== canonValue(it.value)) t.value = it.value;
-      t.facts.push(f); if (!t.srcs.some((s) => s.sub === src.sub && s.mod === src.mod)) t.srcs.push(src); t.kinds.add(it.kind); t.hay += ` ${it.hay}`; t.pics.push(...pics); pathsOf(x).forEach((p) => t.paths.add(p)); if (!pathsOf(x).length) t.loose += num(x.recordCount) || 1;
-      if (RANK[it.tier] > RANK[t.tier] || (RANK[it.tier] === RANK[t.tier] && !t.region && own && hasRegion(x))) Object.assign(t, { f, x, tier: it.tier, kind: it.kind, file: it.file, src: it.src, region: (own && hasRegion(x)) || t.region });
-      else t.region = t.region || (own && hasRegion(x));
-    }
+    const it = hitItem(f), key = hitKey(f), src = { sub: f.SubArtifact, mod: modName(x.sourceModuleId ?? f.ModuleId) };
+    const at = (F, file, path, region) => {
+      const pk = picKey(F); let p = pages.get(pk); if (!p) pages.set(pk, p = { F, file: file || "", path, ms: new Map() });
+      if (own && F === x && !p.own) { p.F = x; p.own = true; }
+      let m = p.ms.get(key); if (!m) p.ms.set(key, m = { key, kind: it.kind, value: it.value, tier: it.tier, f, facts: [], srcs: [], regions: new Set(), hay: "" });
+      m.facts.push(f); if (!m.srcs.some((q) => q.sub === src.sub && q.mod === src.mod)) m.srcs.push(src); m.hay += ` ${it.hay}`;
+      if (RANK[it.tier] > RANK[m.tier]) Object.assign(m, { tier: it.tier, f, kind: it.kind });
+      if (it.value.toLowerCase() === canonValue(it.value) && m.value.toLowerCase() !== canonValue(it.value)) m.value = it.value;
+      if (region) m.regions.add(region);
+    };
+    if (own) at(x, it.file, x.path, hasRegion(x) ? x.matchRegion : "");
+    for (const e of strip) at({ ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, basename(e.path ?? ""), e.path, "");
   }
-  const tiles = [...by.values()];
-  for (const t of tiles) {
-    const seen = new Set();
-    t.strip = t.pics.filter((e) => { const k = picKey(e.F); return seen.has(k) ? false : (seen.add(k), true); });
-    delete t.pics; t.places = t.paths.size + t.loose; delete t.paths; delete t.loose;
-    t.photos = t.strip.length;
-    if (thumbSrc(t.x) == null) { t.x = t.strip[0].F; t.img = true; }   // strip-only value: the cover is its first picture
-    t.t = nameTime(t.file); t.note = `${t.file || (t.src ? `from ${t.src}` : "No file")}${t.srcs.length > 1 ? ` · ${t.srcs.length} sources` : ""}`; t.title = `${t.kind}${t.value ? `: ${t.value}` : ""}${t.file ? ` in ${t.file}` : ""}. Found in ${t.srcs.map((s) => `${s.sub}`).join(", ")}.`;
+  const where = new Map();   // value key -> pictures it is on
+  for (const p of pages.values()) for (const k of p.ms.keys()) where.set(k, (where.get(k) ?? 0) + 1);
+  const tiles = [];
+  for (const p of pages.values()) {
+    const matches = [...p.ms.values()].sort((a, b) => RANK[b.tier] - RANK[a.tier] || a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)), rs = [];
+    for (const m of matches) { m.ri = []; for (const r of m.regions) for (const q of r.split(";")) { m.ri.push(rs.length); rs.push(q); } m.also = where.get(m.key) - 1; delete m.regions; }
+    const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path }];
+    tiles.push({ ...it, f: top.f, tier: top.tier, kind: top.kind, value: top.value, file: p.file, x: F, img: true, matches, facts: matches.flatMap((m) => m.facts), srcs: [...new Map(matches.flatMap((m) => m.srcs).map((q) => [q.sub + q.mod, q])).values()], kinds: new Set(matches.map((m) => m.kind)),
+      region: rs.length > 0, strip, photos: 1, places: 1, hay: `${p.file} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
+      title: `${p.file || "Picture"}: ${matches.map((m) => `${m.kind} ${m.value}`.trim()).join("; ")}` });
   }
   return { tiles, facts: n };
 }

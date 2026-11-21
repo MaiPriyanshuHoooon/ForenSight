@@ -29,7 +29,8 @@ export async function mount(host, app) {
   const sevs = ["critical", "high", "medium", "low"].map((t) => [t, count((i) => i.tier === t)]).filter(([, n]) => n);
   const kinds = [...tiles.reduce((m, i) => { i.kinds.forEach((k) => m.set(k, (m.get(k) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]);
   const srcs = [...tiles.reduce((m, i) => { new Set(i.srcs.map((s) => s.mod)).forEach((k) => m.set(k, (m.get(k) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]);
-  host.firstChild.replaceWith(pageHead("Media Gallery", `${fmtN(tiles.length)} ${tiles.length === 1 ? "picture holds" : "pictures hold"} ${fmtN(facts)} ${facts === 1 ? "match" : "matches"}${sevs.length ? `: ${sevs.map(([t, n]) => `${fmtN(n)} ${SEV[t]}`).join(", ")}` : ""}.`));
+  const total = tiles.reduce((n, t) => n + t.matches.length, 0);
+  host.firstChild.replaceWith(pageHead("Media Gallery", `${fmtN(tiles.length)} ${tiles.length === 1 ? "picture holds" : "pictures hold"} ${fmtN(total)} ${total === 1 ? "match" : "matches"}.`));
   const st = { sev: new Set(), kind: new Set(), src: new Set(), q: "", loc: false, sort: "sev", lim: PAGE };
   const root = el("div", { class: "hg-host gl-grid", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
   const redo = () => { st.lim = PAGE; draw(); };
@@ -43,8 +44,13 @@ export async function mount(host, app) {
   root);
   const clampRO = lineClamp();
 
-  const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
-  const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); return hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, coverIndex(i), e.currentTarget) }); };
+  const info = (i) => ({ note: i.matches.length > 1 ? `${fmtN(i.matches.length)} matches on this picture` : i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
+  const SHOW = 3;
+  // the caption lists every value on the picture with its type; the tile keeps its size
+  const caption = (i) => [el("div", { class: "ct-name", title: i.file }, i.file || i.kind),
+    ...i.matches.slice(0, SHOW).map((m) => el("div", { class: "gl-m", title: `${m.kind}: ${m.value}` }, [el("b", {}, m.kind), m.value ? ` ${m.value}` : ""])),
+    i.matches.length > SHOW ? el("div", { class: "av-meta gl-more" }, `${fmtN(i.matches.length - SHOW)} more ${i.matches.length - SHOW === 1 ? "match" : "matches"}`) : null].filter(Boolean);
+  const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); const cell = hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, 0, e.currentTarget) }); cell.querySelector(".ct-cap")?.replaceChildren(...caption(i)); return cell; };
   function draw(sync) {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));
     list.sort(st.sort === "new" ? (a, b) => b.t - a.t || RANK[b.tier] - RANK[a.tier] || a.file.localeCompare(b.file) : (a, b) => RANK[b.tier] - RANK[a.tier] || b.region - a.region || a.kind.localeCompare(b.kind) || a.file.localeCompare(b.file));
