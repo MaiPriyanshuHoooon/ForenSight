@@ -25,11 +25,13 @@ export function reasonText(m) {
 export const stateLine = (m) => (isSuperseded(m) ? `Not run: ${reasonText(m).replace(/^./, (x) => x.toLowerCase())}` : `${moduleState(m)}: ${reasonText(m)}`);
 
 const NAMES = new Map();
+// every registered module's name, so a module that ran but had no findings never falls back to its id
+const DEFAULT_NAMES = { "crossplatform.osmetrics": "OS Artifacts", "crossplatform.browser": "Browser Data", "crossplatform.filecategory": "File Types", "crossplatform.encryption": "Encryption", "crossplatform.liveioc": "Live System", "crossplatform.ramacquisition": "RAM Capture", "crossplatform.contentextraction": "Document Text", "crossplatform.deletedfiles": "Deleted Files", "crossplatform.carving": "Carved Files", "windows.artifacts": "Windows Live", "windows.artifacts.lab": "Windows Lab", "windows.eventlogs": "Event Logs", "windows.eventlogs.lab": "Event Lab", "macos.artifacts": "macOS Live", "macos.artifacts.lab": "macOS Lab", "linux.artifacts": "Linux Live", "linux.artifacts.lab": "Linux Lab", "linux.containers": "Containers", "linux.containers.lab": "Containers Lab", "analyzers.keywordhash": "Keyword Hits", "analyzers.encryption": "Encryption Risk", "analyzers.liveioc": "Threat Signals", "analyzers.osartifacts": "Artifact Risk", "analyzers.carvedname": "Carved Names", "mobile.iphone": "iPhone", "mobile.android": "Android Phone" };
 const EXTRA = { licensing: "Licence Check", report: "Report", "report.thumbnails": "Report Thumbnails", "analyzers.correlation": "Correlation" };
 /** Fills the module display names once, from app.modules, at app start. */
-export const setModuleNames = (mods) => { for (const m of mods ?? []) if (m?.Id) NAMES.set(m.Id, m.DisplayName ?? m.Id); };
+export const setModuleNames = (mods) => { for (const m of mods ?? []) if (m?.Id && m.DisplayName && m.DisplayName !== m.Id) NAMES.set(m.Id, m.DisplayName); };
 /** The display name for a module id, a fixed name for the non-module ids, else the id itself. */
-export const moduleLabel = (id) => NAMES.get(id) ?? EXTRA[id] ?? String(id ?? "");
+export const moduleLabel = (id) => NAMES.get(id) ?? DEFAULT_NAMES[id] ?? EXTRA[id] ?? String(id ?? "");
 
 const ID_TOKEN = /\b(?:crossplatform|windows|macos|linux|analyzers|mobile)\.[a-z][a-z0-9.]*[a-z0-9]/g;
 const RETIRED = new Set(["analyzers.posture"]);

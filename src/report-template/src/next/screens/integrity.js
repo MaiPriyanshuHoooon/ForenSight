@@ -5,7 +5,7 @@ import { footprintCard } from "../dash/charts.js";
 import { fmtDateTimeUtc, fmtDuration, fmtInstantZone, displayZoneName, hasDisplayZone, isUtcDisplayZone } from "../../modules/dom.js";
 import { foldFootprint } from "../../modules/mac-volumes.js";
 import { countFootprintByKind, modulesRan, fpKindName, fpSummary } from "../../modules/data.js";
-import { moduleState, reasonText, moduleLabel } from "../shell/names.js";
+import { moduleState, reasonText, moduleLabel, scrubModuleIds } from "../shell/names.js";
 
 const kindName = fpKindName;
 const kv = (k, v) => el("div", { class: "kv" }, [el("span", { class: "k" }, k), el("span", { class: "v mono", style: "word-break:break-word;min-width:0" }, v ?? "—")]);
@@ -39,7 +39,7 @@ function modulesCard(mods, app) {
   const state = (m) => [moduleState(m), m.NotRun || m.IncompleteReason ? "inert" : "on"];
   const detail = (m) => (m.NotRun ? (m.IncompleteReason ? reasonText(m) : "Not applicable on this host or not licensed.") : m.IncompleteReason ? reasonText(m) : m.IsAnalyzer ? "Analyser" : "");
   const hasDetail = mods.some((m) => detail(m)); // an all-empty Reason column is dropped
-  const rows = mods.map((m) => { const [t, c] = state(m); return el("tr", {}, [el("td", {}, m.DisplayName ?? m.Id), el("td", {}, el("span", { class: `state-pill ${c}` }, t)), hasDetail ? el("td", { class: "c-2", style: "word-break:break-word" }, detail(m)) : null]); });
+  const rows = mods.map((m) => { const [t, c] = state(m); return el("tr", {}, [el("td", {}, moduleLabel(m.Id)), el("td", {}, el("span", { class: `state-pill ${c}` }, t)), hasDetail ? el("td", { class: "c-2", style: "word-break:break-word" }, detail(m)) : null]); });
   return card("Modules", [para("Modules selected for this scan, with end state and reason. Results from a module that did not complete are partial."), el("div", { class: "cor-tscroll flat", style: "margin-top:var(--s3)" }, el("table", { class: "cor-tbl int-tbl" }, [el("thead", {}, el("tr", {}, ["Module", "State", ...(hasDetail ? ["Reason"] : [])].map((h) => el("th", {}, h)))), el("tbody", {}, rows)]))]);
 }
 
@@ -55,7 +55,7 @@ function footprintLog(entries, total, os) {
   const summary = el("p", { class: "t-subhead c-3", "aria-live": "polite", style: "margin:var(--s2) 0" }), tbody = el("tbody");
   // Apple support-volume filler lines fold into one row whose cell lists every line verbatim
   const grouped = (g) => {
-    const first = g.group[0], list = el("div", { class: "fp-grp", hidden: "" }, g.group.map((e) => el("div", {}, [el("span", { class: "mono num" }, fmtDateTimeUtc(e.TimestampUtc)), ` ${moduleLabel(e.ModuleId)}: ${e.Detail}`])));
+    const first = g.group[0], list = el("div", { class: "fp-grp", hidden: "" }, g.group.map((e) => el("div", {}, [el("span", { class: "mono num" }, fmtDateTimeUtc(e.TimestampUtc)), ` ${moduleLabel(e.ModuleId)}: ${scrubModuleIds(e.Detail)}`])));
     const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(first.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(first.Kind)])), el("td", { style: "word-break:break-word" }, [...new Set(g.group.map((e) => moduleLabel(e.ModuleId)))].join(", ")), el("td", {}, [el("div", {}, `${g.mounts.length} Apple system volumes (no user data): ${g.group.length} log lines grouped. Select to list each one.`), list])]);
     const toggle = () => { list.hidden = !list.hidden; tr.setAttribute("aria-expanded", String(!list.hidden)); };
     tr.addEventListener("click", () => { if (!window.getSelection().toString()) toggle(); }); tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });
@@ -64,7 +64,7 @@ function footprintLog(entries, total, os) {
   };
   const rows = foldFootprint(entries, os).map((x) => x.group ? grouped(x) : x.entry).map((e) => {
     if (e instanceof Node) return e;
-    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(e.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(e.Kind)])), el("td", { style: "word-break:break-word" }, moduleLabel(e.ModuleId)), el("td", { class: "fp-d" }, [el("span", { class: "fp-sum" }, fpSummary(e)), el("span", { class: "fp-full" }, e.Detail)])]); // the summary shows on screen; the full text stays in the DOM and prints
+    const tr = el("tr", { class: "click fp-row", tabindex: "0", "aria-expanded": "false" }, [el("td", { class: "mono num", style: "white-space:nowrap" }, fmtDateTimeUtc(e.TimestampUtc)), el("td", {}, el("span", { class: "kind-pill" }, [el("i"), kindName(e.Kind)])), el("td", { style: "word-break:break-word" }, moduleLabel(e.ModuleId)), el("td", { class: "fp-d" }, [el("span", { class: "fp-sum" }, scrubModuleIds(fpSummary(e))), el("span", { class: "fp-full" }, scrubModuleIds(e.Detail))])]); // the summary shows on screen; the full text stays in the DOM and prints
     let det = null;
     const toggle = () => { if (window.getSelection().toString()) return; if (det) { det.remove(); det = null; tr.setAttribute("aria-expanded", "false"); return; } det = el("tr", { class: "fp-detail" }, el("td", { colspan: 4 }, el("dl", { class: "dl", style: "grid-template-columns:140px 1fr" }, [["Timestamp (UTC)", fmtDateTimeUtc(e.TimestampUtc)], ["Kind", kindName(e.Kind)], ["Module", moduleLabel(e.ModuleId)], ["Full Entry", e.Detail]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v ?? "—")])))); tr.after(det); tr.setAttribute("aria-expanded", "true"); };
     tr.addEventListener("click", toggle); tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });

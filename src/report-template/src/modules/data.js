@@ -108,6 +108,7 @@ async function decodeInjectedData() {
     if (!parsed || typeof parsed !== "object") return null;
     islandIdByModule = new Map((parsed.ModuleIslands ?? []).filter((m) => !HIDDEN_MODULES.has(m.ModuleId)).map((m) => [m.ModuleId, m.ElementId]));
     const md = parsed.ScanMetadata; if (Array.isArray(md?.ModulesRun)) md.ModulesRun = md.ModulesRun.filter((m) => !HIDDEN_MODULES.has(m.Id));
+    if (Array.isArray(parsed.FootprintEntries)) parsed.FootprintEntries = parsed.FootprintEntries.filter((e) => !HIDDEN_MODULES.has(e.ModuleId));
     regroupShell(parsed);
     return parsed;
   } catch {
