@@ -1,6 +1,7 @@
 /* Page-level classes for the four top screens (kept out of foundation.css). */
 .sheet-meta { display: flex; gap: var(--s2); align-items: center; margin-bottom: var(--s3); }
-.sheet-title { margin: 0; } .sheet-sub { margin-top: var(--s2); } .sheet-h { margin: var(--s6) 0 var(--s3); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }
+.sheet-title { margin: 0; } .sheet-sub { margin-top: var(--s2); } .sheet-h { margin: var(--s4) 0 var(--s2); font-size: var(--fs-subhead); font-weight: 600; color: var(--label-2); letter-spacing: .005em; }
+.sheet-area { display: flex; justify-content: space-between; gap: var(--s4); margin: var(--s4) 0 var(--s2); font-weight: 560; } h4 + .sheet-area { margin-top: 0; }
 .sheet-p { margin: 0; } .inset-row { padding: 7px 0; border-top: 1px solid var(--hairline); line-height: 20px; } .inset-row:first-child { border-top: 0; }
 .grow { flex: 1; min-width: 0; }
 .step-top { display: flex; justify-content: space-between; gap: var(--s3); } .step-src { display: flex; flex-wrap: wrap; gap: 4px var(--s3); align-items: center; margin-top: 6px; }

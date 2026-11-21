@@ -153,15 +153,16 @@ button.otile:hover { background: var(--fill-2); }
 
 /* panel: criteria rows and grouped artefact lists */
 .crit-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%; text-align: left; border-radius: var(--r-control); }
+.crit-row > span { flex: 1; } .crit-row > b { max-width: 45%; text-align: right; }
 .crit-row:hover, .link-row:hover { background: var(--fill-2); }
-.cited-g { margin: 0 0 var(--s4); }
+.cited-g { margin: 0 0 var(--s3); } .cited-g:last-child { margin-bottom: 0; }
 .cited-h { font-size: var(--fs-footnote); font-weight: 600; color: var(--label-3); margin: 0 0 var(--s1); overflow-wrap: anywhere; }
 .cited-row { display: block; width: 100%; text-align: left; padding: 6px 8px; margin: 0; border-top: 1px solid var(--hairline); font-size: var(--fs-subhead); line-height: 19px; color: var(--label-2); overflow-wrap: anywhere; word-break: break-word; }
-.cited-h + .cited-row { border-top: 0; }
-button.cited-row { color: var(--tint-strong); }
+.cited-h + .cited-row, .cited-g > .cited-row:first-child { border-top: 0; }
+:is(button, a).cited-row { color: var(--tint-strong); }
 .kf-more .link { color: var(--tint-strong); }
-button.cited-row { cursor: pointer; }
-button.cited-row::after { content: "\203A"; float: right; margin-left: var(--s2); color: var(--label-3); }
+:is(button, a).cited-row { cursor: pointer; }
+:is(button, a).cited-row::after { content: "\203A"; float: right; margin-left: var(--s2); color: var(--label-3); }
 /* the Not Examined note sits under the shorter of the two hero columns (class set by a measure step) */
 .hero-grid { column-gap: var(--s16); row-gap: var(--s4); grid-template-rows: auto auto 1fr; }
 .hero-grid > .hero-left { grid-column: 1; grid-row: 1; align-self: start; }
