@@ -38,7 +38,7 @@ function citedRows(app, f) {
 
 /** Panel body for one fact: name line, headline, time, correlated findings, all fields. */
 export function factStory(f, { sub, moduleName = "", app }) {
-  const F = f.Fields ?? {}, ms = factTime(f), jl = jargonLine(sub, moduleName);
+  const F = f.Fields ?? {}, ms = factTime(f), jl = jargonLine(sub, moduleName, f.SubArtifact);
   const head = el("div", { class: "story" }, [el("small", {}, moduleName ? `${sub} · ${moduleName}` : sub), jl ? el("small", { class: "jl" }, jl) : null]);
   const hl = el("div", { class: "hd" }, [el("p", { class: "hs" }, cleanText(headlineOf(f)) || cleanText(factTitle(f))), ms != null ? el("span", { class: "when", title: `${new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, "")} UTC` }, `${humanWhen(ms)} UTC`) : null]);
   const all = Object.entries(F).filter(([k, v]) => scalar(v) && !isHiddenField(k) && !/^data:/.test(String(v))).slice(0, 80);

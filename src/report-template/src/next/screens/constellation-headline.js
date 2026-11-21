@@ -85,7 +85,7 @@ const BY_SUB = {
   "Duplicate MAC Address": (F) => g(F, "mac"),
   "Persistence Path Evasion": (F) => persists(F.subject),
   "Binary Integrity Heuristic": (F) => persists(F.subject),
-  "Suspicious Command Behaviour": (F) => { const l = String(F.subject ?? "").split("\n").find((x) => /\beval\b|base64|curl|wget|\|\s*(ba)?sh\b|nohup|\/dev\/tcp|\bnc\b/.test(x) && !x.trim().startsWith("#")); return l ? clip(l.trim(), 400) : g(F, "signals").split(/[:(]/)[0].replace(/^./, (c) => c.toUpperCase()); },
+  "Suspicious Command Behaviour": (F) => { const l = String(F.subject ?? "").split("\n").find((x) => /\beval\b|base64|curl|wget|\|\s*(ba)?sh\b|nohup|\/dev\/tcp|\bnc\b/.test(x) && !x.trim().startsWith("#")); if (l) return clip(l.trim(), 400); const what = g(F, "signals").split(/;\s+/).map((x) => x.split(/[:(]/)[0].trim()).filter(Boolean).join(", "), where = String(F.subject ?? "").match(/~\/[\w./-]+/)?.[0]; return dot0(what.replace(/^./, (c) => c.toUpperCase()), where ? "in" : "", where ?? ""); },
   "Hash Match": (F) => tail(g(F, "path")),
   "Crypto Address Watchlist Hit": (F) => dot(g(F, "chain"), g(F, "address")),
   "Keyword Hit": (F) => dot("Keyword", g(F, "matchedValue")),
@@ -258,6 +258,8 @@ export const JARGON = {
   "Persistence (On-Disk Catalog)": "Launch agents and daemons set to start on their own.",
   "Volume Header Signature": "Disk header marks that show a volume is encrypted.",
   "FDE Volume State": "Whether the whole disk is encrypted.",
+  "Document Extraction": "Matches found inside the text of documents and images.",
+  "Files With No Findings": "Files that were read and had no matches.",
   "Hash Match": "A file whose hash is on the case hash list.",
   "Regex Hit": "Text that matched a pattern on the case list.",
   "PII Hit": "Personal data found in file text, such as emails or card numbers.",
@@ -308,4 +310,4 @@ export const JARGON_MODULES = {
   "Syslogs": "iPhone system logs.",
 };
 /** One plain line for a name that needs it: the artefact type first, else its module; null for plain names. */
-export const jargonLine = (sub, moduleName) => JARGON[sub] ?? JARGON_MODULES[String(moduleName).replace(/Artefact/g, "Artifact")] ?? null;
+export const jargonLine = (sub, moduleName, own) => JARGON[sub] ?? JARGON[own] ?? JARGON_MODULES[String(moduleName).replace(/Artefact/g, "Artifact")] ?? null;
