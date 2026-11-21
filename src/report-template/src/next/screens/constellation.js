@@ -45,7 +45,8 @@ export function mount(host, app, { args = [] } = {}) {
   const cv = el("canvas", { class: "cn-cv", "aria-hidden": "true" });
   const ov = el("div", { class: "cn-ov" });
   const mod = el("div", { class: "cn-mod" });
-  root.append(cv, ov, mod);
+  const modRail = el("nav", { class: "cn-glass cn-modrail", "aria-label": "Modules", hidden: "" });
+  root.append(cv, ov, mod, modRail);
   document.body.append(root); document.documentElement.classList.add("cn-on");
   const ctx = cv.getContext("2d");
   let W = 1, H = 1, dpr = 1, alive = true, V = null;
@@ -392,7 +393,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- scene state and navigation
   let cur = null, selSub = null, tlOpen = false;
   function setScene(s) {
-    wake(); scene = s; root.dataset.scene = s; chrome(); crumbRender(); side.hidden = s !== "overview"; ruler.hidden = s !== "overview" || !railOn;
+    wake(); scene = s; root.dataset.scene = s; chrome(); crumbRender(); side.hidden = s !== "overview"; modRail.hidden = s === "overview" || W < 1050; ruler.hidden = s !== "overview" || !railOn;
   }
   function setFocus(on, quiet) {
     if (focusMode === on) return; focusMode = on; wake(); root.classList.toggle("focus", on); focusBtn.setAttribute("aria-pressed", String(on)); focusBtn.setAttribute("aria-label", on ? "Leave focus" : "Focus on the graph"); focusBtn.title = on ? "Leave focus (Esc)" : "Focus on the graph"; focusBtn.replaceChildren(icon(on ? "collapse" : "expand"));
@@ -411,7 +412,7 @@ export function mount(host, app, { args = [] } = {}) {
   }
   function reapply() {
     refreshDim();
-    if (cur && scene !== "overview") { const keep = selSub, was = tlOpen; buildModule(cur, true); if (keep) selectSub(keep); else if (was) openTimeline(true); }
+    if (cur && scene !== "overview") { const keep = selSub, was = tlOpen; buildRail(); buildModule(cur, true); if (keep) selectSub(keep); else if (was) openTimeline(true); }
     else if (tlOpen) drawTl(1);
   }
   function goHome() { closeResults(); if (aOpen) toggleAnalysis(false); menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); toAll(); }
@@ -525,7 +526,30 @@ export function mount(host, app, { args = [] } = {}) {
   }
 
   // ---- module scene, ported from v2: orb, curved links with a travelling spark, count cards
-  const modMetrics = () => { const nar = W < 1050; return { orbX: W * (nar ? 0.13 : 0.15), orbY: H / 2 - 52, colX: W * (nar ? 0.24 : 0.275), cardW: nar ? 170 : 220 }; };
+  const modMetrics = () => { const nar = W < 1050, sh = nar ? 0 : 160; return { orbX: W * (nar ? 0.13 : 0.15) + sh, orbY: H / 2 - 52, colX: W * (nar ? 0.24 : 0.275) + sh, cardW: nar ? 170 : 220 }; };
+  // ---- modules rail: a scrollable list with a hidden bar; the module at its top is the open one, applied after the scrolling settles
+  const RAIL_ITEM = 50; let railList = [], railLock = false, railT = 0, railIdx = -1;
+  const railTop = (m) => railList.indexOf(m) * RAIL_ITEM;
+  function railMark(i) { if (i === railIdx) return; railIdx = i; [...modRail.children].forEach((b, j) => b.classList?.toggle("on", j === i)); }
+  function buildRail() {
+    railList = model.modules.filter(modOk); if (cur && !railList.includes(cur)) railList.push(cur);
+    modRail.replaceChildren(...railList.map((m) => el("button", { type: "button", class: "mr", "aria-label": `${m.name}: ${fmtN(modCount(m))} artefacts`, "aria-current": String(m === cur), onClick: () => { railTo(m, true); switchModule(m); } }, [el("span", { class: "ic", style: `--s:${sevCol(m.worst)}` }, icon(m.ic)), el("span", { class: "tx" }, [el("b", {}, m.name), el("small", { class: "num" }, fmtN(modCount(m)))])])), el("div", { class: "pad", "aria-hidden": "true" }));
+    railIdx = -1; railMark(railList.indexOf(cur));
+    modRail.lastChild.style.height = `${Math.max(0, (modRail.clientHeight || 400) - RAIL_ITEM)}px`; railTo(cur, false);
+  }
+  function railTo(m, smooth) { const y = railTop(m); if (y < 0) return; railLock = true; railMark(railList.indexOf(m)); modRail.scrollTo({ top: y, behavior: smooth && !reduced() ? "smooth" : "auto" }); clearTimeout(railT); railT = setTimeout(() => { railLock = false; }, smooth ? 450 : 80); }
+  modRail.addEventListener("scroll", () => {
+    if (railLock) return; const i = clamp(Math.round(modRail.scrollTop / RAIL_ITEM), 0, railList.length - 1); railMark(i);
+    clearTimeout(railT); railT = setTimeout(() => switchModule(railList[i]), 160);
+  });
+  // swap the open module without leaving the scene; an open artefact type moves to the new module's first one so the artefacts follow
+  function switchModule(m) {
+    if (!m || m === cur || scene === "overview") return;
+    const hadSub = !!selSub; clearFan(); if (tlOpen) { tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; }
+    selSub = null; cur = m; const a = modMetrics(), k = tgt.k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
+    setScene("module"); buildModule(m, true); railMark(railList.indexOf(m));
+    const first = m.subs.find((x) => subCount(m, x) > 0); if (hadSub && first) selectSub(first.sub);
+  }
   const iconFor = (g) => GROUPS.find((x) => x.id === g)?.icon ?? "doc";
   const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--tint)");
   let cards = [], linkSvg = null, fanSvg = null, items = [], orbEl = null, saved = null, fan = null, previewing = false, hvT = 0;
@@ -533,7 +557,7 @@ export function mount(host, app, { args = [] } = {}) {
     if (scene !== "overview") return;
     if (focusMode) setFocus(false, true), fit();
     killScene(); saved = { ...tgt }; cur = m; selSub = null; peek = null; menu.hidden = true; hovered = null;
-    setScene("module");
+    setScene("module"); buildRail();
     const a = modMetrics(), k = clamp(3.1, 2, 4);
     tgt.k = k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
     buildModule(m);
