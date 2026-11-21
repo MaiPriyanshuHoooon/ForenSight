@@ -699,7 +699,7 @@ export function mount(host, app, { args = [] } = {}) {
     return [el("div", { class: "ph" }, [el("span", { class: "chip" }, m.hub?.name ?? "Module"), m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]),
       el("div", { class: "pb" }, [el("h2", {}, m.name), el("div", { class: "row" }, [el("span", { class: "c-3 t-footnote" }, `${fmtN(m.subs.length)} artifact types`), el("a", { class: "cn-pill", href: `#/m/${encodeURIComponent(m.id)}` }, ["Open Module Page", icon("chevron")])]),
         el("button", { type: "button", class: "cn-pill tl", disabled: !(T && [...T.series.keys()].some((k) => k.startsWith(`${m.id}\u0001`))), title: T ? "Weekly activity stacked by artifact type" : "Loading times…", onClick: () => openTimeline() }, ["Activity Timeline", icon("pulse")]),
-        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "Not scored"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artifacts`)]), miniBars(m.bucket, m.total)]),
+        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "Not scored"), w ? el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artifacts`) : null]), miniBars(m.bucket, m.total)]),
         m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }
   const rowPanel = (d) => rowPanelFor({ cur, app, nav: { index: (f) => fan?.ranked.indexOf(f) ?? -1, count: () => fan?.N ?? 0, go: (i) => fan?.goTo(i) } }, d);
