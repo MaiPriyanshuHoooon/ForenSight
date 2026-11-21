@@ -71,7 +71,7 @@ function headParts(f) {
     case "Regex Hit": return [`Pattern match on ${F.listName ? `“${F.listName}”` : "a pattern"} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
     case "Hash Match": return [`${file || "A file"} matches a known-bad hash list${F.listOrSet ? ` (${F.listOrSet})` : ""}`, "", path ? ` — ${home(dirOf(path))}` : ""];
     case "Keyword Hit": return ["Keyword ", pick(F, "matchedValue") && val(pick(F, "matchedValue")), `${F.listName ? ` from list ${F.listName}` : ""}${path ? ` found in ${home(path)}` : ""}`];
-    case "Persistence Path Evasion": { const s = pick(F, "subject"), t = pathIn(s); return [t ? `${baseName(t)} set to start from ${home(dirOf(t))}` : `Startup entry in an unusual folder: ${val(s)}`, "", ""]; }
+    case "Persistence Path Evasion": { const s = pick(F, "subject"), t = pathIn(s); return [t ? `${baseName(t)} set to start from ${dirOf(t)}` : `Startup entry in an unusual folder: ${val(s)}`, "", ""]; }
     case "Suspicious Command Behaviour": { const cmd = String(F.subject ?? "").split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#")); return ["Suspicious startup command ", cmd ? val(cmd) : "", ""]; }
     case "C2 Endpoint Match": return [pick(F, "owner_command") ? `${pick(F, "owner_command")} connected to a known command server ` : "Connection to a known command server ", pick(F, "remote_address"), ""];
     case "Crypto Address Watchlist Hit": return [`${F.chain ? `${F.chain} address ` : "Address "}`, pick(F, "address") && val(pick(F, "address")), " matches the loaded address list"];
