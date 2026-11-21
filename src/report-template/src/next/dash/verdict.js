@@ -21,7 +21,7 @@ export const findingMap = (facts) => new Map((facts ?? []).filter((f) => f.SubAr
 // the first "C2" a panel prints is spelled out once
 const c2Once = () => { let done = false; return (t) => (done ? t : String(t).replace(/\bC2\b/, () => { done = true; return "Command-and-Control (C2)"; })); };
 
-/** Everything the panels look up: findings by id, matched artefacts by finding, artefacts by module and type. */
+/** Everything the panels look up: findings by id, matched artifacts by finding, artifacts by module and type. */
 export function makeCtx(app, V, facts) {
   const byId = findingMap(facts), hits = new Map(), idx = new Map();
   for (const f of facts ?? []) {
@@ -29,7 +29,7 @@ export function makeCtx(app, V, facts) {
     if (f.ModuleId === "analyzers.keywordhash" && FLAG_SUBS.has(f.SubArtifact)) { for (const id of String(f.Fields?.finding_refs ?? "").split(",")) if (id && !hits.has(id)) hits.set(id, f); if (!hits.has(`${f.SubArtifact}|${f.Fields?.path}`)) hits.set(`${f.SubArtifact}|${f.Fields?.path}`, f); }
   }
   const hitOf = (id, kind) => hits.get(id) ?? (kind ? hits.get(`${kind.sub}|${kind.path}`) : null) ?? null;
-  // the artefact a cited text came from: a field equal to the text, or starting with it (cited texts are cut short)
+  // the artifact a cited text came from: a field equal to the text, or starting with it (cited texts are cut short)
   const findFact = (module, sub, text) => { const t = text.toLowerCase(); for (const f of idx.get(`${module}|${sub}`) ?? []) for (const v of Object.values(f.Fields ?? {})) if (typeof v === "string") { const x = v.trim().toLowerCase(); if (x === t || (t.length >= 8 && x.startsWith(t))) return f; } return null; };
   return { app, V, facts: facts ?? [], byId, hitOf, findFact };
 }
@@ -43,41 +43,41 @@ const findingBtn = (ctx, id) => el("button", { type: "button", class: "cited-row
 
 // polls for a table row holding the text after a page change, then lands on it
 function landRow(text) { let n = 0; const iv = setInterval(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes(text)); if (row) { clearInterval(iv); landOn(row); } else if (++n > 25) clearInterval(iv); }, 200); }
-/** Opens an artefact from a panel: the panel closes and the artefact's Back reopens it at the same place. */
+/** Opens an artifact from a panel: the panel closes and the artifact's Back reopens it at the same place. */
 const openFrom = (ctx, f) => { const back = sheet.save(); sheet.close(true); ctx.app.openRecord(f, { title: f.SubArtifact, onBack: back }); };
-/** What opening one cited value does (its artefact, or its page with the row landed on), or null when it cannot be opened. */
+/** What opening one cited value does (its artifact, or its page with the row landed on), or null when it cannot be opened. */
 function citedGo(ctx, g, text) {
   const f = ctx.findFact(g.module, g.sub, text), page = !f && ctx.app.index?.get(g.module)?.has(g.sub);
   if (f) return () => openFrom(ctx, f);
   return page ? () => { sheet.close(true); ctx.app.go(subRoute(g.module, g.sub)); landRow(text); } : null;
 }
-/** One cited value as a full-width row; a link when the artefact (or its page) can be opened. */
+/** One cited value as a full-width row; a link when the artifact (or its page) can be opened. */
 function citedRow(ctx, g, text) {
   const go = citedGo(ctx, g, text), cls = "cited-row", body = cleanText(text);
-  return go ? el("button", { type: "button", class: `${cls} link-row`, title: "Open this artefact", onClick: go }, body) : el("div", { class: cls }, body);
+  return go ? el("button", { type: "button", class: `${cls} link-row`, title: "Open this artifact", onClick: go }, body) : el("div", { class: cls }, body);
 }
-/** Example Artefacts: the cited values grouped by module and artefact type, each value once. */
+/** Example Artifacts: the cited values grouped by module and artifact type, each value once. */
 function citedBlocks(ctx, ind) {
   const g0 = groupCited(ind?.cited), seen = new Set();
-  // one row per artefact across every group
+  // one row per artifact across every group
   const groups = g0.groups.map((g) => ({ ...g, items: g.items.filter((t) => { const k = cleanText(t).toLowerCase(); return !seen.has(k) && seen.add(k); }) })).filter((g) => g.items.length), total = seen.size;
-  return groups.length ? [h4(`Example Artefacts (${fmtN(total)})`), ...groups.map((g) => el("div", { class: "cited-g" }, [el("div", { class: "cited-h" }, `${moduleLabel(g.module)} \u203a ${displayName(g.sub)}`), ...g.items.map((t) => citedRow(ctx, g, t))]))] : [];
+  return groups.length ? [h4(`Example Artifacts (${fmtN(total)})`), ...groups.map((g) => el("div", { class: "cited-g" }, [el("div", { class: "cited-h" }, `${moduleLabel(g.module)} \u203a ${displayName(g.sub)}`), ...g.items.map((t) => citedRow(ctx, g, t))]))] : [];
 }
 
 const MATCH_KIND = { "Keyword Hit": "Keyword", "Hash Match": "Hash", "YARA Hit": "YARA", "Regex Hit": "Pattern" };
-/** The real fact behind a matched-file finding, read from the matched artefact's fields: "sync-notes.txt \u2014 matched keyword 'x' on list y". */
+/** The real fact behind a matched-file finding, read from the matched artifact's fields: "sync-notes.txt \u2014 matched keyword 'x' on list y". */
 function evidenceOf(ctx, id) {
   const k = flagKind(ctx.byId.get(id)); if (!k) return null;
   const hit = ctx.hitOf(id, k), m = matchText(MATCH_KIND[k.sub], hit?.Fields);
   return { text: cleanText(`${objectName(hit?.Fields?.path ?? k.path)} \u2014 ${m.charAt(0).toLowerCase()}${m.slice(1)}`), hit };
 }
 
-/** The view behind one reason or one criterion: the evidence first, then each linked finding once, then the artefacts it was found in. */
+/** The view behind one reason or one criterion: the evidence first, then each linked finding once, then the artifacts it was found in. */
 function indicatorView(ctx, ind, { t = (x) => x } = {}) {
   const all = [...new Set(ind?.finding_ids ?? [])], seen = new Set(), ids = [], lead = new Map();
   for (const id of all) { const key = cardOf(ctx, id)?.id ?? findingLabel(ctx, id); if (seen.has(key)) continue; seen.add(key); ids.push(id); const e = evidenceOf(ctx, id); if (e && !lead.has(e.text)) lead.set(e.text, e); }
   const shown = ids.slice(0, 10), more = ids.length - shown.length;
-  const evidence = [...lead.values()].map((e) => (e.hit ? el("button", { type: "button", class: "cited-row link-row ev-lead", title: "Open this artefact", onClick: () => openFrom(ctx, e.hit) }, e.text) : el("div", { class: "cited-row ev-lead" }, e.text)));
+  const evidence = [...lead.values()].map((e) => (e.hit ? el("button", { type: "button", class: "cited-row link-row ev-lead", title: "Open this artifact", onClick: () => openFrom(ctx, e.hit) }, e.text) : el("div", { class: "cited-row ev-lead" }, e.text)));
   return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: evidence.length || ids.length ? null : detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
     ...(evidence.length ? [el("div", { class: "cited-g" }, evidence)] : []),
     ...(shown.length ? [h4("Correlated Findings"), el("div", { class: "cited-g" }, shown.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
@@ -183,7 +183,7 @@ export function buildVerdict(app, fact, truncations, counts) {
   const trimmed = trimmedOf(truncations), notExamined = notExaminedOf(V, trimmed);
   const scoreNum = el("span", { class: "score-n num" }, String(V.score)), dial = gauge(V.score, col, scoreNum);
   const kf = reasonItems(ctx);
-  const gapLine = [...new Set([...V.notExamined.map((x) => shortGap(x, moduleLabel)), trimmed.size ? `Rows trimmed in ${plural(trimmed.size, "artefact type")}` : null].filter(Boolean))].join(" \u00b7 ");
+  const gapLine = [...new Set([...V.notExamined.map((x) => shortGap(x, moduleLabel)), trimmed.size ? `Rows trimmed in ${plural(trimmed.size, "artifact type")}` : null].filter(Boolean))].join(" \u00b7 ");
   const lenses = el("div", { class: "stack gap5" }, V.lenses.map((l) => {
     const un = l.state === "unassessed";
     return el("button", { type: "button", class: "lens", "data-l": V.lenses.indexOf(l), "aria-label": `${l.name}: ${un ? "not assessed" : l.score}`, onClick: () => lensSheet(ctx, l) }, [

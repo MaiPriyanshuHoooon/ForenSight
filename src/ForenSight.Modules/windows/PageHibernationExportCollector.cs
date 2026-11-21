@@ -124,7 +124,7 @@ internal static class PageHibernationExportCollector
         {
             true => $"{Sub}: the report folder is on the same volume as the scan target. The --output destination ('{context.OutputDirectory}') is on the " +
                     $"same volume as the scan target ('{context.TargetPath}'). Up to several GB of memory-" +
-                    "artefact content will be written to the volume under examination: that consumes " +
+                    "artifact content will be written to the volume under examination: that consumes " +
                     "unallocated space and will overwrite deleted-file evidence on it, while this run's " +
                     "Live tier reports $MFT metadata about that same volume. Correct and expected when " +
                     "testing on the examiner's own machine; on a seized machine point --output at external " +

@@ -225,7 +225,7 @@ internal static class WindowsOsMetricsCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Only the most recent sign-in was recorded (Recently Logged-On Users). The LogonUI key records only the single most recent interactive " +
             "logon, not a session history — a full logon history needs the Security event log (EVTX), which " +
-            "this module does not parse. Per-profile last-use proxies are on the User Accounts artefacts.");
+            "this module does not parse. Per-profile last-use proxies are on the User Accounts artifacts.");
 
         return new List<Fact>
         {
@@ -383,7 +383,7 @@ internal static class WindowsOsMetricsCollector
             "Mapped network drives were read from each user's NTUSER.DAT. The 'Network' key lists the " +
             "persistent (reconnect-at-logon) mappings recorded on disk. A drive mapped for the current " +
             "session only, or a UNC path used without mapping a letter, leaves no entry here and is not " +
-            "reported. Currently-mounted network sessions are live state, not an on-disk artefact.");
+            "reported. Currently-mounted network sessions are live state, not an on-disk artifact.");
         return facts;
     }
 
@@ -434,7 +434,7 @@ internal static class WindowsOsMetricsCollector
             "same value converted using the machine's own time-zone bias" +
             (biasMinutes is null
                 ? " — except the bias could not be read on this host, so the UTC columns are empty and only the local ones are present."
-                : $" of {biasMinutes} minute(s), so the report can sort these rows against other artefacts and " +
+                : $" of {biasMinutes} minute(s), so the report can sort these rows against other artifacts and " +
                   "re-render them in the examiner's zone. That conversion uses the current bias: an event " +
                   "recorded under the opposite DST state converts one hour out, and a machine whose time zone " +
                   "changed after the event converts by the wrong offset entirely. Where the two disagree, the " +
@@ -459,7 +459,7 @@ internal static class WindowsOsMetricsCollector
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
                 "Wi-Fi passwords were not read (Administrator rights are needed). The cleartext key is DPAPI-sealed and only 'netsh wlan show " +
                 "profile ... key=clear' running as Administrator can unseal it. Not attempted, so the absence " +
-                "of this artefact type says nothing about whether saved keys exist.");
+                "of this artifact type says nothing about whether saved keys exist.");
             return keys;
         }
 
@@ -589,11 +589,11 @@ internal static class WindowsOsMetricsCollector
     /// module on Windows, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Some artefact types are reported by other modules, not OS Artefacts. They are not collected " +
+            "Some artifact types are reported by other modules, not OS Artifacts. They are not collected " +
             "here since another module already collects them, and a second copy would double-count in the " +
-            "report — scheduled tasks come from 'Windows Artefacts' " +
+            "report — scheduled tasks come from 'Windows Artifacts' " +
             "(Task-Scheduler-store reads; USB Device History, which absorbed Mounted Devices, is collected here on every OS); active network connections, services, external IP, firewall " +
-            "and visible Wi-Fi come from 'Live System Artefacts & IoC Radar'. Their absence from this section " +
+            "and visible Wi-Fi come from 'Live System Artifacts & IoC Radar'. Their absence from this section " +
             "is a routing decision, not a finding about the target.");
 
     /// <summary>Read-only open of the live Control\SystemInformation key. Returns null (never

@@ -23,7 +23,7 @@ export function buildProgramsPart({ facts, app, byId }) {
   const dirOf = (p) => [...p.folders][0] ?? p.path ?? "";
   const reasons = (p) => { const f = linked(p), r = []; if (f) r.push("in correlated finding"); if (isBad(p)) r.push(p.sig === "unsigned" ? "unsigned" : "invalid signature"); if (USER_DIR.test(dirOf(p))) r.push("user folder"); return r; };
   const openProgram = (p) => { const f = linked(p), t = latest(p); sheet.open({ title: p.label ?? p.name, sub: "Program recorded as run or set to run", body: [
-    kvRows([["Artefacts naming it", fmtN(p.seen)], ["Runs", basisText(p)], ["Signed", p.sig ?? "Not checked"], ["Latest time", t ? fmtInstant(new Date(t).toISOString()) : null], ["Accounts", [...p.accounts].join(", ")]]),
+    kvRows([["Artifacts naming it", fmtN(p.seen)], ["Runs", basisText(p)], ["Signed", p.sig ?? "Not checked"], ["Latest time", t ? fmtInstant(new Date(t).toISOString()) : null], ["Accounts", [...p.accounts].join(", ")]]),
     h4("Path"), preBox([p.path ?? "Not recorded"]), h4("Seen in"), preBox([...p.sources]), ...(p.folders.size ? [h4("Ran from"), preBox([...p.folders])] : [])],
     foot: f ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(f.id)}`); } }, `Open Correlated Finding: ${f.title.slice(0, 48)}`) : null }); };
   const PS = { acct: "all", bad: false, all: false, order: "most" };
@@ -37,7 +37,7 @@ export function buildProgramsPart({ facts, app, byId }) {
     const name = programLabel(String(path)).toLowerCase().replace(/\.app$/, ""); let set = dated.get(name);
     for (const k of keys) for (const part of String(F[k] ?? "").split(/[,;]\s*/)) { const t = Date.parse(part); if (!Number.isNaN(t)) (set ??= dated.set(name, new Set()).get(name)).add(Math.floor(t / 1000)); }
   }
-  // run count from the artefact when it holds one, else distinct dated executions, else artefacts naming the program
+  // run count from the artifact when it holds one, else distinct dated executions, else artifacts naming the program
   const basis = (p) => { const d = dated.get(p.name)?.size ?? 0; return p.runs != null && p.runs >= d ? { n: p.runs, kind: "runs" } : d ? { n: d, kind: "dated" } : { n: p.seen, kind: "seen" }; };
   const countOf = (p) => basis(p).n;
   const basisText = (p) => { const b = basis(p); return b.kind === "seen" ? `Seen ${plural(b.n, "time")}` : b.kind === "dated" ? plural(b.n, "dated run") : `Ran ${plural(b.n, "time")}`; };
@@ -50,7 +50,7 @@ export function buildProgramsPart({ facts, app, byId }) {
       el("button", { type: "button", class: "chip", "aria-pressed": String(PS.bad), onClick: () => { PS.bad = !PS.bad; drawPrograms(); } }, ["Unsigned Only", el("span", { class: "n c-3" }, String(P.rows.filter(isBad).length))])]);
     const list = PS.all ? miniTable([
       { label: "Program", get: (p) => (p.label ?? p.name).toLowerCase(), cell: (p) => el("span", { style: "display:inline-flex;gap:8px;align-items:center" }, [linked(p) ? el("i", { class: `sevdot ${linked(p).tier}`, title: `Correlated finding: ${linked(p).title}` }) : null, el("b", { class: "w5" }, p.label ?? p.name), ...reasons(p).slice(0, 2).map((r) => el("span", { class: "chip chip-sm" }, r))]) },
-      { label: "Artefacts Naming It", num: true, get: (p) => p.seen, cell: (p) => fmtN(p.seen) },
+      { label: "Artifacts Naming It", num: true, get: (p) => p.seen, cell: (p) => fmtN(p.seen) },
       { label: "Runs", num: true, get: (p) => countOf(p), cell: (p) => basisText(p) },
       { label: "Signed", get: (p) => p.sig ?? "zz", cell: (p) => el("span", { style: isBad(p) ? "color:var(--sev-medium);font-weight:560" : "", class: p.sig ? "" : "c-3" }, p.sig ?? "Not checked") },
       { label: "Latest time", get: (p) => latest(p), cell: (p) => (latest(p) ? shortWhen(latest(p)) : "—") },

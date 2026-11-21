@@ -43,7 +43,7 @@ export function mount(host, app, ctx) {
   const facts = ctx.facts;
   const stage = el("div", {});
   facts.slice(0, 2).forEach((f, i) => { // one sheet per record (the app-like file-type pages carry 1-2)
-    if (facts.length > 1) stage.appendChild(el("h2", { class: "ss-rec-h" }, f.Fields?.record_type ? String(f.Fields.record_type).replace(/^./, (c) => c.toUpperCase()) : `Artefact ${i + 1}`));
+    if (facts.length > 1) stage.appendChild(el("h2", { class: "ss-rec-h" }, f.Fields?.record_type ? String(f.Fields.record_type).replace(/^./, (c) => c.toUpperCase()) : `Artifact ${i + 1}`));
     stage.appendChild(mk(f));
   });
   host.appendChild(stage);

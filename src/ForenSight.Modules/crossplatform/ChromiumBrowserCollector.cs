@@ -72,7 +72,7 @@ internal static class ChromiumBrowserCollector
             }
             BrowserHomes.StampUser(facts, factsBefore, user);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"The {browser} profile '{System.IO.Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artefact" : "artefacts")}). Browser timing (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}).");
+                $"The {browser} profile '{System.IO.Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artifact" : "artifacts")}). Browser timing (every store: History, Downloads, Search Terms, Top Sites, Cookies/Login Data/Favicons etc.{(context.LabMode ? ", residue and deleted-record recovery" : "")}).");
         }
 
         facts.AddRange(denials.ToFacts(moduleId, context));

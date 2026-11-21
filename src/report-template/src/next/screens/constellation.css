@@ -362,7 +362,7 @@ html.cn-on body::before { display: none; }
 .cn-ruler .rsel .story svg { width: 12px; height: 12px; }
 
 
-/* Artefact detail panel: headline block, nav arrows, correlated finding rows */
+/* Artifact detail panel: headline block, nav arrows, correlated finding rows */
 .cn-panel .ph .nav { display: inline-flex; gap: 2px; }
 .cn-panel .nav .cn-b svg { transform: rotate(90deg); }
 .cn-panel .nav .cn-b.up svg { transform: rotate(-90deg); }

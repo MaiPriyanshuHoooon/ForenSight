@@ -1,4 +1,4 @@
-// Media Gallery model: every artefact that carries a picture, one tile per picture and matched value, with all the sources that found it.
+// Media Gallery model: every artifact that carries a picture, one tile per picture and matched value, with all the sources that found it.
 import { thumbSrc } from "../views/ui.js";
 import { severityTier } from "../../modules/theme.js";
 import { hitItem } from "../views/archetypes/hits-gallery.js";

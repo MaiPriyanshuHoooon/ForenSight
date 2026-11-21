@@ -5,7 +5,7 @@ import { parseFinding } from "./correlation.js";
 import { groupActs, listMechs, whenPhrase, canonAccount, actSentence } from "./correlation-acts.js";
 import { traceKeys, topicGroups, stemTokens } from "./correlation-topic.js";
 
-// Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artefact's fields); never from the engine's prose title.
+// Display words for Correlated Findings, derived from stable keys (rule id, step fields, the cited artifact's fields); never from the engine's prose title.
 
 export const GROUP_TITLE = { Execution: "Programs and Persistence", Internet: "Internet and Downloads", Accounts: "Accounts and Sign-ins", Hiding: "Anti-Forensics and Concealment", Matches: "Hash and Keyword Matches", Removable: "Removable Media and Cloud", Crypto: "Crypto Wallets and Addresses" };
 export const groupTitle = (g) => GROUP_TITLE[g] ?? g;
@@ -32,7 +32,7 @@ const kindOfSub = (sub) => KIND_OF_SUB.find(([re]) => re.test(sub ?? ""))?.[1] ?
 export const RULE_NAME = { "COR-FLAGOPEN-01": "Match in Opened File", "COR-FLAGIN-01": "Match in Downloaded File", "COR-CLOUDHIT-01": "Match in Cloud-Sync Folder", "COR-P2PSHARE-01": "Match in File-Sharing Folder", "COR-C2ORIGIN-01": "Connection to an Address on an Indicator List", "COR-PH11-01": "Media on a Hash List Sent On", "COR-CHAIN-01": "Program Activity" };
 export const ruleTitle = (id, name) => titleCase(RULE_NAME[id] ?? name ?? id);
 const FLAGGED = /flagged/i, STEP_NAME = { "Connected to flagged address": "Connected to Address on Indicator List" };
-/** A step's name; an engine step that says "flagged" becomes the match kind of the artefact it cites (Hash, Keyword, YARA, Pattern or Indicator Match). */
+/** A step's name; an engine step that says "flagged" becomes the match kind of the artifact it cites (Hash, Keyword, YARA, Pattern or Indicator Match). */
 const DISK = { "File seen (file-system record)": "Seen on disk", "File removed (file-system record)": "Removed from disk" };
 export const stepName = (s) => (DISK[s.step] ? DISK[s.step] : FLAGGED.test(s.step) ? STEP_NAME[s.step] ?? `${kindOfSub(s.sub_artifact) ?? "Indicator"} Match${/command/i.test(s.step) ? " on Command" : ""}` : s.step);
 /** The step that names the matched file, with its match kind; null for a rule that is not a match rule. */
@@ -41,7 +41,7 @@ export function matchStep(f) {
   const s = f.steps.find((x) => kindOfSub(x.sub_artifact));
   return s ? { step: s, kind: kindOfSub(s.sub_artifact) } : null;
 }
-/** "Matched keyword 'Encrypted Container' on list financial-crime-terms", from the cited artefact's own fields. */
+/** "Matched keyword 'Encrypted Container' on list financial-crime-terms", from the cited artifact's own fields. */
 export function matchText(kind, F = {}) {
   const v = ABSENT(F.matchedValue) ? null : F.matchedValue, list = [F.listName, F.listOrSet].find((x) => !ABSENT(x));
   const on = list ? ` on list ${list}` : "";
@@ -162,7 +162,7 @@ const remoteAcct = (m) => accountsOf({ accounts: m.steps.map((s) => s.account).f
 
 /**
  * { title, summary, path, match }: summary is the one short sentence that joins every merged finding; title is "<Meaning> — <object>" for places that need a name (not shown on the row).
- * getFact(f, s) returns the cited artefact for a step or null; factOf(f, s) its fields (source words); ruleName(id) the coverage name, used only for an unmapped rule.
+ * getFact(f, s) returns the cited artifact for a step or null; factOf(f, s) its fields (source words); ruleName(id) the coverage name, used only for an unmapped rule.
  */
 export function describe(f, ruleName, getFact = () => null, factOf = null) {
   if (f.topic) return describeTopic(f, ruleName, getFact, factOf);
@@ -242,7 +242,7 @@ function describeTopic(f, ruleName, getFact, factOf) {
   return { ...head, title: `${head.title} and ${cards.length - 1} more`, summary: `${NUM[cards.length] ?? cards.length} ${noun} ${phrase} ${joinWords(list)}.`, members: descs.map((d, i) => ({ name: d.subject, line: `${i ? "Also: " : ""}${d.subject} — ${memberFacts(cards[i], d, f, factOf).join(" · ")}` })) };
 }
 
-/** Cards joined by a shared trace become one topic card (the most severe card leads); ctx: rowsOf(card) -> the artefacts citing it. Returns { list, alias }. */
+/** Cards joined by a shared trace become one topic card (the most severe card leads); ctx: rowsOf(card) -> the artifacts citing it. Returns { list, alias }. */
 export function mergeTopics(list, ctx) {
   const info = list.map((c) => {
     const m = c.members?.[0] ?? MEMBER_FIELDS(c), account = ACCOUNT_RULES.has(m.rule) || m.rule === "COR-POSTURE-01", o = objectOf(m), key = objectKey(m);

@@ -6,17 +6,17 @@ These are the terms the report, the desktop application and the CLI show to inve
 
 | Term | Definition |
 |---|---|
-| **Analyser** | A module that reads collected artefacts and assigns a severity. It never reads the target |
-| **Artefact** | One collected item: a row from a log, a registry value, a browser history entry. Stored in `facts.json` |
-| **Artefact type** | A named kind of evidence, such as Prefetch, Shell History or Recycle Bin. The report groups artefacts by type |
+| **Analyser** | A module that reads collected artifacts and assigns a severity. It never reads the target |
+| **Artifact** | One collected item: a row from a log, a registry value, a browser history entry. Stored in `facts.json` |
+| **Artifact type** | A named kind of evidence, such as Prefetch, Shell History or Recycle Bin. The report groups artifacts by type |
 | **Assessment areas** | The five scored areas behind the Triage Assessment: Compromise, Data Hiding and Removal, Data Movement, Money and Cryptocurrency, Content Matches. Each is capped at 20 points |
-| **Correlated finding** | Artefacts from different sources that name the same file, account, device or address, linked into numbered steps. An investigative lead, not a conclusion |
-| **Excluded as system activity** | Artefacts that record operating-system activity rather than a person's action. They are removed from `facts.json` and the report, and each removal is counted in the Scan Activity Log. An artefact an analyser scored Medium or above is kept |
-| **Finding** | An artefact or correlated finding that an analyser scored with a severity |
+| **Correlated finding** | Artifacts from different sources that name the same file, account, device or address, linked into numbered steps. An investigative lead, not a conclusion |
+| **Excluded as system activity** | Artifacts that record operating-system activity rather than a person's action. They are removed from `facts.json` and the report, and each removal is counted in the Scan Activity Log. An artifact an analyser scored Medium or above is kept |
+| **Finding** | An artifact or correlated finding that an analyser scored with a severity |
 | **Indicator match** | A match against a loaded list or rule: a known-bad hash, a watchlist entry, a YARA rule |
 | **Keyword match / Pattern match** | A keyword, or a pattern such as a phone number or card number, found in file content |
 | **Link** | What joins two steps of a correlated finding: same file, same hash, same account, same device, same address |
-| **Module** | A unit that collects one family of artefacts from the target |
+| **Module** | A unit that collects one family of artifacts from the target |
 | **Recommended Actions** | Short on-scene actions drawn from the findings, shown with the Triage Assessment |
 | **Scan Activity Log** | The record of every side effect the scan caused and every capability it did not use. Saved as `footprint.json` |
 | **Scan Coverage** | What the scan examined and what it did not. Not examined is not the same as nothing found |
@@ -39,7 +39,7 @@ These are the terms the report, the desktop application and the CLI show to inve
 | **EFS** | Windows Encrypting File System. Detected from the `FileAttributes.Encrypted` bit (metadata only) |
 | **EICAR** | The published industry anti-malware test string. Not malware |
 | **EIP-55** | Ethereum's mixed-case address checksum. A stage-2 validator |
-| **Ephemeral store** | The in-memory, temporary SQLite store that holds artefacts during a scan. Wiped on exit |
+| **Ephemeral store** | The in-memory, temporary SQLite store that holds artifacts during a scan. Wiped on exit |
 | **FDE** | Full-Disk Encryption |
 | **FDA (Full Disk Access)** | A macOS privacy permission. It does not grant root and does not override POSIX permissions |
 | **FileVault** | macOS full-disk encryption |
@@ -64,12 +64,12 @@ These are the terms the report, the desktop application and the CLI show to inve
 | **OOXML** | Office Open XML: `.docx`, `.xlsx`, `.pptx` |
 | **Prefetch** | Windows execution record (`.pf`): run count, last-run times, referenced files |
 | **`QuarantineEventsV2`** | macOS download-origin store: where a downloaded file came from |
-| **Report size limit** | The per-artefact-type limit on rows shown in the HTML report. The limit applies to every table; findings are kept first. Rows over the limit remain in `facts.json` |
+| **Report size limit** | The per-artifact-type limit on rows shown in the HTML report. The limit applies to every table; findings are kept first. Rows over the limit remain in `facts.json` |
 | **Residue** | Files not resolved by the hash checks: the only YARA candidates |
 | **Shimcache** | A versioned binary record in the Windows SYSTEM hive listing executables the OS saw |
 | **Sidecar** | The data folder on the ForenSight medium. Analysers read it, never the target or the network |
 | **Stage 1 / Stage 2** | Personal-data validation: shape match, then checksum. Stage 2 raises Medium to High |
-| **Stale** | An artefact older than `--since <days>`. Removed from `facts.json` and the report unless a Medium-or-above finding or a correlated finding cites it |
+| **Stale** | An artifact older than `--since <days>`. Removed from `facts.json` and the report unless a Medium-or-above finding or a correlated finding cites it |
 | **System / Data volume split** | macOS Catalina and later: `/` is the read-only System volume; user data is on a separate Data volume |
 | **TCC** | macOS Transparency, Consent and Control: the privacy-permission database |
 | **Timestomping** | Altering file timestamps. Detectable from a `$SI` vs `$FN` mismatch in the `$MFT` |
@@ -84,8 +84,8 @@ These are the terms the report, the desktop application and the CLI show to inve
 
 | Term | Definition |
 |---|---|
-| **Collector** | The code name for a module that reads the target and emits artefacts. Never assigns severity |
-| **Fact** | The code name for an artefact (`facts.json`, `Fact` type) |
+| **Collector** | The code name for a module that reads the target and emits artifacts. Never assigns severity |
+| **Fact** | The code name for an artifact (`facts.json`, `Fact` type) |
 | **Footprint log** | The code name for the Scan Activity Log (`footprint.json`) |
 | **Gateway Review** | The design review approved before any module is built |
-| **Sub-artifact** | The code name for an artefact type (`sub_artifact` key) |
+| **Sub-artifact** | The code name for an artifact type (`sub_artifact` key) |

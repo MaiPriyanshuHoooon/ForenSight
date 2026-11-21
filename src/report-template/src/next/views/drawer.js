@@ -76,13 +76,13 @@ export function openRecord(app, fact, opts = {}) {
   if (cur) closeRecord(true);
   const scrim = el("div", { class: "vw-scrim" });
   const instant = reuse || document.documentElement.hasAttribute("data-handover") || document.documentElement.hasAttribute("data-instant"); // data-instant: set by screenshot tooling, where off-screen transitions never tick
-  const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Artefact Details", tabindex: "-1" });
+  const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Artifact Details", tabindex: "-1" });
   document.body.append(scrim, sheet);
   cur = { sheet, scrim, opener, onClose: opts.onClose };
   scrim.addEventListener("click", () => closeRecord());
 
-  const prev = el("button", { type: "button", class: "vw-round", "aria-label": "Previous artefact" }, [icon("chevL")]);
-  const next = el("button", { type: "button", class: "vw-round", "aria-label": "Next artefact" }, [icon("chevR")]);
+  const prev = el("button", { type: "button", class: "vw-round", "aria-label": "Previous artifact" }, [icon("chevL")]);
+  const next = el("button", { type: "button", class: "vw-round", "aria-label": "Next artifact" }, [icon("chevR")]);
   const close = el("button", { type: "button", class: "vw-round", "aria-label": "Close", "data-close": "" }, [icon("close")]);
   close.addEventListener("click", () => closeRecord());
   const pos = el("span", { class: "grow" }, "");

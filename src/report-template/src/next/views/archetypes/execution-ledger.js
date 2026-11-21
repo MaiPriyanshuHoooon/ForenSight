@@ -65,7 +65,7 @@ export function mount(host, app, ctx) {
   const bar = [];
   if (universe.length > 1) for (const [s, n] of universe.slice(0, 7)) bar.push(pickChip(s, st.src, s, () => { redo(); }, n));
   bar.push(chip("Flagged Only", false, (on) => { st.flagged = on; redo(); }, rows.filter((g) => g.zone === "out").length));
-  if (hi) bar.push(seg([{ key: "0", label: "Any Time" }, { key: "7", label: "Last 7 Days" }, { key: "30", label: "Last 30 Days" }], "0", (k) => { st.win = Number(k); redo(); }, "Time range, counted back from the newest artefact").node);
+  if (hi) bar.push(seg([{ key: "0", label: "Any Time" }, { key: "7", label: "Last 7 Days" }, { key: "30", label: "Last 30 Days" }], "0", (k) => { st.win = Number(k); redo(); }, "Time range, counted back from the newest artifact").node);
   if (users.length > 1 && users.length <= 6) for (const u of users) bar.push(pickChip(u, st.user, u, () => { redo(); }));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search program or path")]));
   if (dots.length) host.appendChild(el("div", { class: "av-legend", style: "margin:-6px 0 var(--s3)" }, [el("span", {}, "Dots show which sources recorded the program:"), ...dots.map((d, i) => el("span", {}, d))]));
@@ -85,8 +85,8 @@ export function mount(host, app, ctx) {
       dotNodes ? el("div", { class: "ex-src" }, [dotNodes, el("span", { class: "av-meta" }, `${g.srcs.size} source${g.srcs.size === 1 ? "" : "s"}`)]) : null,
       hasT ? el("div", { class: "ex-last" }, [el("div", {}, g.last ? shortDay(g.last) : "—"), el("div", { class: "av-meta" }, g.when)]) : null,
     ]);
-    tipBind(r, () => [el("div", { class: "tt" }, g.name), tipLine("Artefacts", g.facts.length), tipLine(g.when || "Time", g.last ? fmtInstant(new Date(g.last).toISOString()) : "—"), tipLine("Seen in", [...g.srcs].join(", ") || ctx.subArtifact)]);
-    const extra = el("div", {}, [el("h4", {}, `All artefacts for this program (${g.facts.length})`), el("p", { class: "av-meta" }, g.t.length ? `${g.when || "Times"}: ${g.t.slice(-12).reverse().map((t) => fmtInstant(new Date(t).toISOString())).join("; ")}${g.t.length > 12 ? `; and ${g.t.length - 12} earlier` : ""}` : "No time recorded."), g.srcs.size ? el("p", { class: "av-meta" }, `Corroborated by: ${[...g.srcs].join(", ")}`) : null]);
+    tipBind(r, () => [el("div", { class: "tt" }, g.name), tipLine("Artifacts", g.facts.length), tipLine(g.when || "Time", g.last ? fmtInstant(new Date(g.last).toISOString()) : "—"), tipLine("Seen in", [...g.srcs].join(", ") || ctx.subArtifact)]);
+    const extra = el("div", {}, [el("h4", {}, `All artifacts for this program (${g.facts.length})`), el("p", { class: "av-meta" }, g.t.length ? `${g.when || "Times"}: ${g.t.slice(-12).reverse().map((t) => fmtInstant(new Date(t).toISOString())).join("; ")}${g.t.length > 12 ? `; and ${g.t.length - 12} earlier` : ""}` : "No time recorded."), g.srcs.size ? el("p", { class: "av-meta" }, `Corroborated by: ${[...g.srcs].join(", ")}`) : null]);
     const go = () => open(g.facts[0], g.facts, { title: g.name, subtitle: g.path ?? ctx.subArtifact, extra });
     r.addEventListener("click", go); r.addEventListener("keydown", (e) => e.key === "Enter" && go());
     return r;

@@ -98,7 +98,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             catch (Exception ex)
             {
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"The {tier} part of deleted-file recovery stopped early. It aborted on a malformed/hostile artefact " +
+                    $"The {tier} part of deleted-file recovery stopped early. It aborted on a malformed/hostile artifact " +
                     $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
             }
         }
@@ -126,7 +126,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"The APFS snapshots part of deleted-file recovery stopped early. It aborted on a malformed/hostile artefact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
+                $"The APFS snapshots part of deleted-file recovery stopped early. It aborted on a malformed/hostile artifact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
         }
 
         if (context.DeletedScopeRoots.Count > 0)

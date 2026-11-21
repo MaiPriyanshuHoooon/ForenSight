@@ -54,7 +54,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         ModuleLoad.VolumeScan | (context.RecoverMemorySwapFilesOptIn ? ModuleLoad.BulkOutput : ModuleLoad.None);
 
     public string Id => "windows.artifacts.lab";
-    public string DisplayName => "Windows Artefacts (Lab)";
+    public string DisplayName => "Windows Artifacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 
@@ -72,7 +72,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Windows Artefacts (Lab) was skipped because Lab Mode is off. The full $MFT super-timeline and " +
+                "Windows Artifacts (Lab) was skipped because Lab Mode is off. The full $MFT super-timeline and " +
                 "$UsnJrnl walk are Lab-tier deep-parse passes (--lab), never the default triage path.");
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }

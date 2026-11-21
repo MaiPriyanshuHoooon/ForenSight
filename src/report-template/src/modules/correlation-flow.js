@@ -53,7 +53,7 @@ export function verbOf(s, prev) {
   const key = s.join_key ? String(s.join_key).split("+").map((k) => `same ${keyWords(k, s, prev)}`).join(" and ") : null;
   switch (s.link_type) {
     case "identity": case "value": return withVal(key ?? "same value");
-    case "record": return key ? withVal(key) : s.process ? `same program: ${spell(leaf(s.process), s)}` : "same artefact";
+    case "record": return key ? withVal(key) : s.process ? `same program: ${spell(leaf(s.process), s)}` : "same artifact";
     case "sidebyside": return `${withVal("same account")}, close in time`;
     default: return null;
   }
@@ -101,7 +101,7 @@ export function stepRows(f, s, quiet, moduleName = (m) => m) {
     ["Signal", gone(s.signal)],
     ["Launched by", gone(s.parent)],
     ["Account", gone(s.account)],
-    ["Artefacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
+    ["Artifacts", s.record_count > 1 ? `${s.record_count} merged into this step` : null],
     ["Hour", quiet ? "Outside this machine's usual active hours" : null],
     ["Source", `${moduleName(s.module)} › ${s.sub_artifact}`],
     ["Link", ownCase(f, verbOf(s, f.steps[f.steps.indexOf(s) - 1])) ?? (f.steps.indexOf(s) === 0 ? "First step" : null)],

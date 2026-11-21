@@ -46,7 +46,7 @@ function build(host, app, facts, routeId) {
   const noFindings = findings.length === 0;
 
   // ---- records ----
-  // the graph: the item in the centre, and the real things that point to it, read from the cited artefacts
+  // the graph: the item in the centre, and the real things that point to it, read from the cited artifacts
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
   const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "");
   const LINK_VERB = { name: "same name", hash: "same hash", folder: "same folder", source: "same download source", session: "same session" };
@@ -91,13 +91,13 @@ function build(host, app, facts, routeId) {
     const real = realFact(f, s);
     if (real) return real;
     const link = s.link_type ? verbOf(s, f.steps[f.steps.indexOf(s) - 1]) : null;
-    const F = { "What happened": stepName(s), When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artefacts merged into this step": s.record_count > 1 ? s.record_count : null, Signal: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artefact for this step is not stored in this report. The fields shown are copied from the correlation output." };
+    const F = { "What happened": stepName(s), When: s.act_utc ? s.act_utc : NO_TIME, Item: s.item, Process: s.process, "Launched by": s.parent, Account: s.account, "Artifacts merged into this step": s.record_count > 1 ? s.record_count : null, Signal: s.signal, "Linked by": link, "Time Basis": s.time_kind, Source: `${moduleName(s.module)} › ${s.sub_artifact}`, Note: "The artifact for this step is not stored in this report. The fields shown are copied from the correlation output." };
     return { fact: { ModuleId: s.module, SubArtifact: s.sub_artifact, Severity: f.fact.Severity, Fields: Object.fromEntries(Object.entries(F).filter(([, v]) => v != null && v !== "" && v !== "-")) }, siblings: [] };
   };
-  // an artefact opened from a step: Back returns to the finding, highlighted
+  // an artifact opened from a step: Back returns to the finding, highlighted
   const backToFinding = (f) => () => cx.showFinding(f.id);
   const openStep = (f, s) => { const { fact, siblings } = stepFact(f, s); app.openRecord(fact, { title: stepTitle(f, s), siblings, onBack: backToFinding(f) }); };
-  // a merged step opens every artefact it stands for
+  // a merged step opens every artifact it stands for
   const openMerged = (f, s) => { const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact); if (rows.length > 1) app.openRecord(rows[0], { title: stepTitle(f, s), siblings: rows.slice(0, 200), onBack: backToFinding(f) }); else openStep(f, s); };
 
   const state = { sel: null, sev: "all", groups: new Set(), acct: "all", open: new Set(), from: "", to: "", printNow: false };
@@ -135,7 +135,7 @@ function build(host, app, facts, routeId) {
         el("tbody", {}, a.steps.map((o) => el("tr", {}, [
           el("td", { class: "num" }, when0(o)),
           el("td", {}, [one(o), o.account && o.account !== "-" ? el("span", { class: "c-3" }, ` · ${o.account}`) : null, o.item && o.item !== "-" ? el("div", { class: "c-3 t-footnote" }, posture ? readable(o.item) : o.item) : null]),
-          el("td", {}, el("button", { type: "button", class: "link", onClick: () => openStep(f, o), "aria-label": `Open artefact: ${one(o)}` }, cap(mechanism(o, mechFields(f, o)))))])))]));
+          el("td", {}, el("button", { type: "button", class: "link", onClick: () => openStep(f, o), "aria-label": `Open artifact: ${one(o)}` }, cap(mechanism(o, mechFields(f, o)))))])))]));
       const act = actSentence({ ...a, n: 1 }), srcs = `${cap(listMechs(a.mechs))}${a.n > 1 ? ` (${a.n})` : ""}`;
       const btn = el("button", { type: "button", class: "cev-row", "aria-expanded": "false", onClick: (e) => { const on = table.hidden; table.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); } }, [
         el("span", { class: "t-body" }, [act, posture ? null : el("span", { class: "c-3" }, ` · ${srcs}`)]), el("span", { class: "t-subhead c-3 num" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)), el("span", { class: "chev" }, ico("chev", 14))]);
@@ -238,7 +238,7 @@ function build(host, app, facts, routeId) {
     const v = buildVerdict(coverage, facts, activityFacts), clean = v.state === "clean";
     return el("div", { class: "card cor-verdict", style: "flex-direction:column" }, [
       el("div", { style: "display:flex;gap:var(--s4);align-items:flex-start" }, [el("span", { class: `ic ${clean ? "ok" : "warn"}` }, ico(clean ? "check" : "warn", 20)), el("div", {}, [el("h2", { class: "t-title3", style: "margin:0" }, clean ? "No Correlated Findings" : "Not Assessed"),
-        el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, clean ? [v.acts != null ? `${fmtN(v.acts)} dated artefacts` : null, v.span].filter(Boolean).join(" · ") : "Correlated findings could not be assessed for this report.")])]),
+        el("p", { class: "t-subhead c-2", style: "margin:6px 0 0" }, clean ? [v.acts != null ? `${fmtN(v.acts)} dated artifacts` : null, v.span].filter(Boolean).join(" · ") : "Correlated findings could not be assessed for this report.")])]),
       v.pages.length ? el("div", { class: "filters no-print", style: "margin:var(--s4) 0 0" }, v.pages.map((p) => btn(`${p.label}`, "chev", () => app.go(`#/m/${encodeURIComponent(p.key.split("|")[0])}/${encodeURIComponent(p.label)}`)))) : null,
     ]);
   }

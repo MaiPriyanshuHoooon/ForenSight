@@ -36,7 +36,7 @@ export function startRouter(host, app) {
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
         const mod = pageMods["./views/page.js"] && (await pageMods["./views/page.js"]());
-        if (!mod?.mountSubArtifact) return notice("Artefact page not available", `${s[2]} (${s[1]}) cannot be opened in this report.`);
+        if (!mod?.mountSubArtifact) return notice("Artifact page not available", `${s[2]} (${s[1]}) cannot be opened in this report.`);
         return mod.mountSubArtifact(host.page, app, s[1], s[2]);
       }
       const key = head === "m" ? "module" : head;

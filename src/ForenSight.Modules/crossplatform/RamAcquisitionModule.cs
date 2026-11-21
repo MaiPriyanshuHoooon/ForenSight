@@ -117,7 +117,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         context.Footprint.Record(FootprintKind.Other, Id,
             "A full memory (RAM) image cannot be taken on Apple Silicon Macs. SIP + Secure Boot + kext deprecation " +
             "leave no user-loadable memory driver (OSXPmem is dead). This matches industry (Volexity Surge, " +
-            "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported artefact + " +
+            "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported artifact + " +
             "the logical volatile-state collection; no kext attempted, no fake image (locked).");
 
         var unsupported = new AcquireOutcome(HostOs.MacOS,

@@ -489,10 +489,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             : "";
 
     public string PrivilegeSummary { get; } = Environment.IsPrivilegedProcess
-        ? "Running as administrator. Administrator-only artefacts can be read: saved Wi-Fi history " +
+        ? "Running as administrator. Administrator-only artifacts can be read: saved Wi-Fi history " +
           "and passwords, other users' files, raw volume reads and deleted-file recovery. On macOS, Safari history, " +
           "Messages, Mail and the privacy permissions database also need Full Disk Access for the launching program." + OutputRedirectNote
-        : "Not running as administrator. Artefacts that need it are incomplete or missing: saved Wi-Fi history " +
+        : "Not running as administrator. Artifacts that need it are incomplete or missing: saved Wi-Fi history " +
           "and passwords, other users' files, raw volume reads and deleted-file recovery. The report lists each gap. " +
           "Restart ForenSight as administrator to include them.";
 
@@ -755,7 +755,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             CategoryHint = module.Id switch
             {
                 "mobile.ios" => "All categories are read from one encrypted backup, which turns on backup encryption on the phone. Clear all categories to record the phone identity only.",
-                "mobile.android" => "OS Artefacts, Messages & Calls and Photos install the ForenSight Collector app on the phone. Nothing else is installed.",
+                "mobile.android" => "OS Artifacts, Messages & Calls and Photos install the ForenSight Collector app on the phone. Nothing else is installed.",
                 _ => null,
             },
             Folders = module.Id switch

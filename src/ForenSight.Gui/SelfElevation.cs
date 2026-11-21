@@ -7,7 +7,7 @@ namespace ForenSight.Gui;
 /// Asks for administrator rights at launch, the way the operating system expects to be asked.
 ///
 /// WHY. ForenSight is an elevated-only tool, but nothing stops it starting unprivileged: the scan
-/// completes, reports no error, and returns names-only rows for every root-gated artefact. A saved
+/// completes, reports no error, and returns names-only rows for every root-gated artifact. A saved
 /// Wi-Fi table with 63 networks and no connection history for any of them reads as a machine that
 /// never connected to anything. The operator has to be asked before that happens, not warned after.
 ///
@@ -29,7 +29,7 @@ internal static class SelfElevation
 
     private const string Prompt =
         "ForenSight needs administrator rights to read saved Wi-Fi history, other users' files, "
-        + "raw volumes and deleted-file records. Without them these artefacts are incomplete or missing.";
+        + "raw volumes and deleted-file records. Without them these artifacts are incomplete or missing.";
 
     /// <summary>Relaunches elevated and returns true when THIS process should now exit. False means
     /// carry on as we are — already elevated, opted out, cancelled, or the platform has no route.</summary>

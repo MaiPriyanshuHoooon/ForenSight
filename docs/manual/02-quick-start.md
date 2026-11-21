@@ -31,7 +31,7 @@ Output lands in `/Volumes/EVIDENCE/reports/2026-CF-0042/`.
 
 **`--target` is not a folder to search.**
 
-ForenSight is an artefact collector, not a file scanner. Each module reads its own evidence
+ForenSight is an artifact collector, not a file scanner. Each module reads its own evidence
 locations:
 
 | Module | What it reads |
@@ -41,7 +41,7 @@ locations:
 | `crossplatform.filecategory` | Walks **catalog locations** (home, OS paths, removable) — *never* `--target` |
 | `crossplatform.encryption` | Mounted volumes, plus triage layered on the File Category walk |
 | `crossplatform.browser` | Browser profile roots at OS locations |
-| Everything else | Fixed OS artefact locations and live system state |
+| Everything else | Fixed OS artifact locations and live system state |
 
 Pointing `--target` at a folder of documents runs content extraction and the analysers that
 read its output. It does not make File Category scan that folder.
@@ -114,7 +114,7 @@ the embedded catalog → the value as a literal path to a single-template JSON f
 ```
 ~/cases/2026-CF-0042/
 ├── report.html        ← open this
-├── facts.json         the complete record (JSON Lines: one artefact per line)
+├── facts.json         the complete record (JSON Lines: one artifact per line)
 └── footprint.json     the Scan Activity Log: every side effect
 ```
 
@@ -134,7 +134,7 @@ exhibit, and the Scan Activity Log records the nesting.
 Both commands read the files a completed scan already wrote. Neither touches the target again.
 
 ```bash
-# Filter collected artefacts by term
+# Filter collected artifacts by term
 triage filter --facts ~/cases/2026-CF-0042/facts.json --term "hawala"
 
 # Query a persisted content index (Lab, --export-index)

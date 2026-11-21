@@ -301,7 +301,7 @@ public static class ThumbnailStage
         footprint.Record(FootprintKind.Other, ModuleId,
             $"Match previews: {hits:N0} Medium, High or Critical matches; {paths.Length:N0} distinct files " +
             $"qualified for an image preview and each was read at most once; {written:N0} previews written to '{ThumbsFolder}/' inside " +
-            $"the output folder (no limit; never the target), referenced by {factsWithFile:N0} artefacts; {strips.Values.Sum(l => l.Count):N0} 'seen in' strip pictures on {strips.Count:N0} matches (up to {MaxStrip} each, read from '{ThumbsFolder}/', not embedded; a strip picture can come from a place where the value occurred at Low severity, or from a byte-identical copy of the matched file). Not rendered: " +
+            $"the output folder (no limit; never the target), referenced by {factsWithFile:N0} artifacts; {strips.Values.Sum(l => l.Count):N0} 'seen in' strip pictures on {strips.Count:N0} matches (up to {MaxStrip} each, read from '{ThumbsFolder}/', not embedded; a strip picture can come from a place where the value occurred at Low severity, or from a byte-identical copy of the matched file). Not rendered: " +
             (failures.Count == 0 ? "none" : string.Join("; ", failures.Select(f => $"{f.Value:N0} {f.Key}"))) + ". " +
             pdfLine + " Medium matches in files that are not images or PDFs are not opened. " +
             (refusals.Count == 0 ? "" : "Previews refused without opening the path (a matched path can be device data naming a share or another drive): " +

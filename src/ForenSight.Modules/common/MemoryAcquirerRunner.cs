@@ -253,7 +253,7 @@ internal static class MemoryAcquirerRunner
         Func<string, string, (bool Allowed, string Detail)> integrityVerifier, CancellationToken ct)
     {
         var degradedNote = capacity.Verdict == CapacityVerdict.OkCompressed
-            ? " (compression AUTO-ENABLED — raw did not fit; the hash covers the compressed artefact)"
+            ? " (compression AUTO-ENABLED — raw did not fit; the hash covers the compressed artifact)"
             : "";
 
         // Extract to the off-target output working dir; RAM-backed tmpfs fallback on Unix if that

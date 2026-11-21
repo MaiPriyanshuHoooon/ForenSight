@@ -159,7 +159,7 @@ internal static class PageHibernationFilesCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: the paging file location was assumed, not read from the registry. The 'PagingFiles' value was not found, empty or unreadable — falling back to a " +
                 $"boot-volume guess ('{bootDrive}:\\pagefile.sys'). This location is not registry-" +
-                "confirmed; the guess is disclosed as such in the artefact itself.");
+                "confirmed; the guess is disclosed as such in the artifact itself.");
             candidates.Add(new CandidateFile("pagefile.sys", $@"{bootDrive}:\pagefile.sys", bootDrive,
                 ConfiguredViaRegistry: false, BootVolumeAnchored: true));
         }
@@ -290,7 +290,7 @@ internal static class PageHibernationFilesCollector
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"{Sub}: not run because the volume's file table could not be read. This volume's $MFT index is unavailable (see the raw-volume reader's " +
                         "own disclosed reason above, e.g. a damaged table). Presence of all three files is " +
-                        "unknown this run, not absent — no artefact is fabricated.");
+                        "unknown this run, not absent — no artifact is fabricated.");
                     return Array.Empty<Fact>();
                 }
             }

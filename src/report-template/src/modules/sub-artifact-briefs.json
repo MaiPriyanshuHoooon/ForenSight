@@ -1540,14 +1540,14 @@
     "matters": "Shows when scheduled tasks were created, changed or run."
   },
   "Correlated Finding": {
-    "summary": "A group of artefacts from different parts of the scan that name the same file, account, device or address.",
+    "summary": "A group of artifacts from different parts of the scan that name the same file, account, device or address.",
     "shows": [
       "Plain-language title",
-      "Linked artefacts in time order",
+      "Linked artifacts in time order",
       "Link between each step",
       "Other explanations to rule out"
     ],
-    "matters": "Joins related artefacts without manual matching. Every link is an identifier that both artefacts name; time only orders linked steps."
+    "matters": "Joins related artifacts without manual matching. Every link is an identifier that both artifacts name; time only orders linked steps."
   },
   "Activity Day": {
     "summary": "The number of dated actions recorded for one account on one day, in 15-minute blocks.",
@@ -1573,19 +1573,19 @@
       "Result (SEIZE, REVIEW ON SCENE or LOW PRIORITY)",
       "Score out of 100",
       "Five assessment areas, each scored out of 20, with examination status",
-      "Reasons tied to the artefacts that earned the points",
+      "Reasons tied to the artifacts that earned the points",
       "Recommended actions and what was not examined"
     ],
     "matters": "The score describes only what was examined, so a low score is read with the not-examined list. It is a handling recommendation for the device and is not an opinion about any person."
   },
   "Correlation Coverage": {
-    "summary": "A record of which correlation rules ran, which could not, and which artefacts were counted.",
+    "summary": "A record of which correlation rules ran, which could not, and which artifacts were counted.",
     "shows": [
       "Each rule and its status",
       "Reason a rule could not run",
-      "Artefact types counted, left out as not an act, or not yet covered"
+      "Artifact types counted, left out as not an act, or not yet covered"
     ],
-    "matters": "Shows whether an empty result means nothing was found or the needed artefacts were not collected."
+    "matters": "Shows whether an empty result means nothing was found or the needed artifacts were not collected."
   },
   "Accounts": {
     "summary": "Accounts signed in on the phone, such as Google, WhatsApp or Samsung.",

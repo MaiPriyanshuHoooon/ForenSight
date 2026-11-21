@@ -238,7 +238,7 @@ internal static class BrowserSqliteAcquisition
         var views = SqliteGuard.Apply(conn, ct, budget);
         if (views.Count > 0)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: '{Path.GetFileName(dbPath)}' defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that artefact type is skipped (disclosed per artefact type).");
+                $"{subArtifact}: '{Path.GetFileName(dbPath)}' defines view(s) {string.Join(", ", views.Select(v => $"'{v}'"))}; a collector reads tables only, so any read through a view is refused and that artifact type is skipped (disclosed per artifact type).");
     }
 
     // Sort/temp-index spill stays in RAM — SQLite would otherwise write it to the OS temp dir, i.e. the target.

@@ -61,7 +61,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "it reads — one fewer interaction with the evidence, and the reason a DB held open by a " +
             "running browser is readable at all (the switch is consulted only by the Unix FileStream " +
             "implementation; on Windows it is inert and share modes govern instead). " +
-            "In Lab Mode the deleted-record recovery pass additionally reads two target artefacts " +
+            "In Lab Mode the deleted-record recovery pass additionally reads two target artifacts " +
             "nothing read before: the rollback journal ('<store>-journal') and, when present, the " +
             "WAL ('<store>-wal'), both opened read-only and never written, plus up to three extra " +
             "read-only opens of the main store itself. A per-scan scratch directory is created under " +
@@ -77,7 +77,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "differ in meaning and that difference is not visible per row, so it is stated here: for " +
             "Chromium-family and Firefox the value is the URL's most recent visit (urls.last_visit_time " +
             "/ moz_places.last_visit_date — one row per URL, earlier visits of the same URL are not " +
-            "separate artefacts), while for Safari it is one specific visit (history_visits.visit_time — the " +
+            "separate artifacts), while for Safari it is one specific visit (history_visits.visit_time — the " +
             "same URL can appear repeatedly). A Safari row count is therefore visits; a Chromium/Firefox " +
             "row count is distinct URLs. No value is altered by the rename — only the key it is filed under.");
 
@@ -97,7 +97,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         {
             // Stamping only orders the report; losing it must never lose the facts.
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"The default browser could not be identified. Detection failed ({ex.GetType().Name}: {ex.Message}) — every browser's artefacts are marked 'unknown'.");
+                $"The default browser could not be identified. Detection failed ({ex.GetType().Name}: {ex.Message}) — every browser's artifacts are marked 'unknown'.");
         }
 
         // Stamped on the way to the store and on return with the same instance, so the live count moves without double rows.
@@ -159,12 +159,12 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         context.Footprint.Record(FootprintKind.Other, Id,
             defaultBrowser is null
                 ? $"The default browser could not be determined ({source}). Read-only preference lookup, no child process. " +
-                  "Every browser's artefacts are therefore marked 'unknown' and none is sorted ahead of the others — " +
+                  "Every browser's artifacts are therefore marked 'unknown' and none is sorted ahead of the others — " +
                   "absence of a default is stated, never guessed from whichever browser happens to hold the most rows."
                 : $"The default browser is {defaultBrowser} (from {source}). Read-only preference lookup, no child process. " +
                   "This is the registration for the user whose home resolved first (the current user unless the " +
                   "scan is elevated), not necessarily every account on the machine. It is recorded as context only: " +
-                  "it drives report ordering and nothing else — no artefact is added, dropped, or scored since of it. " +
+                  "it drives report ordering and nothing else — no artifact is added, dropped, or scored since of it. " +
                   "Host-verification status: the macOS LaunchServices path is verified on a real host; the Windows " +
                   "(HKCU UserChoice) and Linux (mimeapps.list) paths are written from the documented registration " +
                   "locations and have not been run on a real host of those platforms.");

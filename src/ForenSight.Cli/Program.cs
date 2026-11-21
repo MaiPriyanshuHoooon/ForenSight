@@ -161,14 +161,14 @@ var externalIpOption = new Option<bool>("--external-ip")
 {
     Description = "Optional. Look up the target's public IP address with one HTTPS request to api.ipify.org. It is the only outbound internet request the program makes. On a seized machine it is traffic that cannot be recalled and appears in that network's logs. Off by default; the Scan Activity Log then records that the lookup was not made.",
 };
-// Off by default: an age limit would change what every scan reports, and the oldest artefact can be the most important.
+// Off by default: an age limit would change what every scan reports, and the oldest artifact can be the most important.
 var sinceOption = new Option<int?>("--since")
 {
-    Description = "Optional. Exclude artefacts older than N days. Excluded artefacts are removed from facts.json and report.html. An artefact is kept when an analyser scored a finding of Medium or above against its path, or when a correlated finding cites it. Off by default, because an age limit would hide older artefacts that possession cases depend on.",
+    Description = "Optional. Exclude artifacts older than N days. Excluded artifacts are removed from facts.json and report.html. An artifact is kept when an analyser scored a finding of Medium or above against its path, or when a correlated finding cites it. Off by default, because an age limit would hide older artifacts that possession cases depend on.",
 };
 var reportCapOption = new Option<int?>("--report-fact-cap")
 {
-    Description = "Maximum artefacts per artefact type shown in report.html (default 5000, 0 = no limit). The limit keeps the report small enough to open in a browser. It applies to findings too: artefacts scored Medium or above and every Critical encryption or live-indicator finding are carried first (most severe, then newest), so they are trimmed last. facts.json is never limited.",
+    Description = "Maximum artifacts per artifact type shown in report.html (default 5000, 0 = no limit). The limit keeps the report small enough to open in a browser. It applies to findings too: artifacts scored Medium or above and every Critical encryption or live-indicator finding are carried first (most severe, then newest), so they are trimmed last. facts.json is never limited.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
 {
@@ -192,7 +192,7 @@ var allEventIdsOption = new Option<bool>("--all-event-ids")
 };
 var allLogRecordsOption = new Option<bool>("--all-log-records")
 {
-    Description = "Collect every line from the Linux journald, syslog and package-history walks, not only records that show an action by a person or account. The narrower set applies by default: on a measured Ubuntu host the Lab tier collected 197,312 journald artefacts, 96.7% of them routine information-level output from sources no investigation reads (systemd unit lifecycle, kernel boot, dbus, cups, NetworkManager). Records are selected by what produced them, not by where they sit or by severity: a kernel warning is high priority and records nothing about a person, while 'session opened for user root' is information-level and is what an examiner looks for. Authentication, account and group changes, scheduled execution, package installs, container runtimes, remote access and mounts are collected, and the journal and audit tamper trail is always kept. Excluded counts are recorded in the Scan Activity Log.",
+    Description = "Collect every line from the Linux journald, syslog and package-history walks, not only records that show an action by a person or account. The narrower set applies by default: on a measured Ubuntu host the Lab tier collected 197,312 journald artifacts, 96.7% of them routine information-level output from sources no investigation reads (systemd unit lifecycle, kernel boot, dbus, cups, NetworkManager). Records are selected by what produced them, not by where they sit or by severity: a kernel warning is high priority and records nothing about a person, while 'session opened for user root' is information-level and is what an examiner looks for. Authentication, account and group changes, scheduled execution, package installs, container runtimes, remote access and mounts are collected, and the journal and audit tamper trail is always kept. Excluded counts are recorded in the Scan Activity Log.",
 };
 var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
 {
@@ -211,7 +211,7 @@ var allFilesystemRecordsOption = new Option<bool>("--all-filesystem-records")
 
 var allContainerLogsOption = new Option<bool>("--all-container-logs")
 {
-    Description = "Collect every line of every container's stdout and stderr, with no limit, instead of the default security rules. By default a container log line is collected only when it matches one of nine rules: credential or private-key exposure, authentication failure, privilege escalation, container escape, shell or interpreter execution, web attack and administrative endpoints, persistence, exfiltration channels, and errors or faults. The matching rule is recorded in 'matched_rule'. Matching lines are limited to 5,000 per container, oldest dropped first. Each log also gets a 'Container Log Summary' artefact with its path on the target, size, line count and what was dropped. Limitation: the keyword, pattern and hash analysers read collected artefacts only, so a line that matched no rule is never checked by them. Use this option when the log text itself is the subject of the examination. Container identity, lifecycle, image, bind mounts, privilege and network settings, volumes, the writable layer and its whiteouts are always collected in full.",
+    Description = "Collect every line of every container's stdout and stderr, with no limit, instead of the default security rules. By default a container log line is collected only when it matches one of nine rules: credential or private-key exposure, authentication failure, privilege escalation, container escape, shell or interpreter execution, web attack and administrative endpoints, persistence, exfiltration channels, and errors or faults. The matching rule is recorded in 'matched_rule'. Matching lines are limited to 5,000 per container, oldest dropped first. Each log also gets a 'Container Log Summary' artifact with its path on the target, size, line count and what was dropped. Limitation: the keyword, pattern and hash analysers read collected artifacts only, so a line that matched no rule is never checked by them. Use this option when the log text itself is the subject of the examination. Container identity, lifecycle, image, bind mounts, privilege and network settings, volumes, the writable layer and its whiteouts are always collected in full.",
 };
 
 var hashAllOption = new Option<bool>("--hash-all")
@@ -277,7 +277,7 @@ var timezoneOption = new Option<string?>("--timezone")
 };
 var noDbOption = new Option<bool>("--no-db")
 {
-    Description = "Do not export the case database. By default the final list of artefacts is also written as 'case.sqlite' beside report.html (the same artefacts as facts.json), inside --output only.",
+    Description = "Do not export the case database. By default the final list of artifacts is also written as 'case.sqlite' beside report.html (the same artifacts as facts.json), inside --output only.",
 };
 var licenseOption = new Option<string?>("--license")
 {
@@ -600,7 +600,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                           "module for that platform (mobile.android or mobile.ios). 'triage devices' lists the attached devices.");
                     return 1;
                 }
-                // A comma list can name a module twice; keep the first on the resolved ID so its artefacts are not doubled.
+                // A comma list can name a module twice; keep the first on the resolved ID so its artifacts are not doubled.
                 if (seen.Add(m.Id))
                     modules.Add(m);
             }
@@ -632,20 +632,20 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         }
 
         var progress = new ProgressBroadcaster();
-        // Printed once per change: modules report activity per artefact type, folder and carved file, so every event would repeat.
+        // Printed once per change: modules report activity per artifact type, folder and carved file, so every event would repeat.
         var lastProgressLine = "";
         progress.Updated += p =>
         {
             var line = p.Activity.Length > 0
-                ? $"[{p.Phase}: {p.Activity}] artefacts {p.ItemsProcessed}, matches {p.Hits}"
-                : $"[{p.Phase}] artefacts {p.ItemsProcessed}, matches {p.Hits}";
+                ? $"[{p.Phase}: {p.Activity}] artifacts {p.ItemsProcessed}, matches {p.Hits}"
+                : $"[{p.Phase}] artifacts {p.ItemsProcessed}, matches {p.Hits}";
             if (Interlocked.Exchange(ref lastProgressLine, line) != line)
                 Console.Error.WriteLine(line);
         };
 
         foreach (var m in modules)
             if (!m.SupportedOs.Contains(HostOsDetector.Current))
-                Console.Error.WriteLine($"Note: '{m.Id}' does not apply to {HostOsDetector.Current} and will return no artefacts.");
+                Console.Error.WriteLine($"Note: '{m.Id}' does not apply to {HostOsDetector.Current} and will return no artifacts.");
 
         // Content index exporter: built only with --export-index, and only in Lab Mode. Encryption is always on, so exactly one of --index-passphrase or --index-license-bound is required.
         IContentIndexExporter? indexExporter = null;
@@ -755,7 +755,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             ocr: !noOcr,
             phoneCategories: phoneCategories);
 
-        Console.WriteLine($"Done: {result.Facts.Count:N0} artefacts, {progress.Snapshot.Hits:N0} matches.");
+        Console.WriteLine($"Done: {result.Facts.Count:N0} artifacts, {progress.Snapshot.Hits:N0} matches.");
         Console.WriteLine($"  {result.FactsPath}");
         Console.WriteLine($"  {result.FootprintPath}");
         Console.WriteLine($"  {result.ReportPath}");
@@ -1121,7 +1121,7 @@ var searchModuleOption = new Option<string[]>("--module", "-m")
 };
 var searchSubArtifactOption = new Option<string[]>("--sub-artifact")
 {
-    Description = "Limit the search to these artefact types. Repeat the option for several. Combines with --module (both must match). Leave out to search all artefact types.",
+    Description = "Limit the search to these artifact types. Repeat the option for several. Combines with --module (both must match). Leave out to search all artifact types.",
     Arity = ArgumentArity.ZeroOrMore,
     AllowMultipleArgumentsPerToken = false, // as for --module, so the query is not taken as a value
 };
@@ -1242,7 +1242,7 @@ searchCommand.SetAction(async (parseResult, ct) =>
 root.Subcommands.Add(searchCommand);
 
 // ---- triage filter --------------------------------------------------------------------
-// Filters a completed scan's facts.json by term: file names, paths, URLs, values and match descriptions. Reads collected artefacts only (no target access); the GUI uses the same FactFilter. Unlike 'search', which queries document text, this searches metadata strings only.
+// Filters a completed scan's facts.json by term: file names, paths, URLs, values and match descriptions. Reads collected artifacts only (no target access); the GUI uses the same FactFilter. Unlike 'search', which queries document text, this searches metadata strings only.
 var filterFactsOption = new Option<string>("--facts") { Description = "Path to a completed scan's facts.json (beside report.html).", Required = true };
 var filterSmartOption = new Option<bool>("--smart")
 {
@@ -1252,7 +1252,7 @@ var filterQueryArgument = new Argument<string>("query")
 {
     Description = "Search term. Matched as a case-insensitive substring. With several words, all of them must match.",
 };
-var filterCommand = new Command("filter", "Filter a completed scan's artefacts by term, without scanning again.");
+var filterCommand = new Command("filter", "Filter a completed scan's artifacts by term, without scanning again.");
 filterCommand.Options.Add(filterFactsOption);
 filterCommand.Options.Add(filterSmartOption);
 filterCommand.Arguments.Add(filterQueryArgument);
@@ -1268,7 +1268,7 @@ filterCommand.SetAction(async (parseResult, ct) =>
         return 1;
     }
 
-    // facts.json is JSON Lines (one artefact per line), so it is read one line at a time and never as one string.
+    // facts.json is JSON Lines (one artifact per line), so it is read one line at a time and never as one string.
     var facts = new List<Fact>();
     try
     {
@@ -1297,7 +1297,7 @@ filterCommand.SetAction(async (parseResult, ct) =>
     }
 
     var matches = FactFilter.Apply(facts, query, smart);
-    Console.WriteLine($"'{query}'{(smart ? " [smart]" : "")}: {matches.Count:N0} of {facts.Count:N0} artefacts match.");
+    Console.WriteLine($"'{query}'{(smart ? " [smart]" : "")}: {matches.Count:N0} of {facts.Count:N0} artifacts match.");
     foreach (var f in matches)
     {
         Console.WriteLine($"  {f.ModuleId} / {f.SubArtifact}" + (f.Severity is { } sev ? $" [{sev}]" : ""));

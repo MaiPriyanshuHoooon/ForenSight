@@ -304,8 +304,8 @@ internal sealed class PhoneIndicators
     public string Summary(int hits, int factsChecked) =>
         FilesPresent == 0 ? "Phone indicators: No indicator files supplied. The compromise check did not run."
         : !Runnable ? $"Phone indicators: {FilesPresent} indicator files present but 0 usable indicators. The compromise check did not run.{NotReadNote}"
-        : hits == 0 ? $"Phone indicators: No known indicators found ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artefacts). No match does not show the phone is free of compromise.{NotReadNote}"
-        : $"Phone indicators: {hits:N0} known-indicator matches ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artefacts).{NotReadNote}";
+        : hits == 0 ? $"Phone indicators: No known indicators found ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artifacts). No match does not show the phone is free of compromise.{NotReadNote}"
+        : $"Phone indicators: {hits:N0} known-indicator matches ({Count:N0} indicators from {_files.Count(x => x.Indicators > 0)} files checked against {factsChecked:N0} artifacts).{NotReadNote}";
 
     /// <summary>Per loaded indicator type: which collected field it is matched against, or that no collected field carries it.</summary>
     public string Coverage()

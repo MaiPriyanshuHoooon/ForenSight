@@ -19,7 +19,7 @@ function zoneToggle() {
 }
 
 function searchBox(app) {
-  const input = el("input", { type: "search", placeholder: "Search artefact types", "aria-label": "Search all artefact types", autocomplete: "off" });
+  const input = el("input", { type: "search", placeholder: "Search artifact types", "aria-label": "Search all artifact types", autocomplete: "off" });
   const pop = el("div", { class: "menu nav-search-pop", role: "listbox", hidden: "" });
   const items = () => import("./sidebar.js").then((m) => m.navItems(app));
   const hide = () => { pop.hidden = true; };
@@ -29,7 +29,7 @@ function searchBox(app) {
     if (!q) return hide();
     const hits = (await items()).filter((i) => i.label.toLowerCase().includes(q)).slice(0, 7);
     pop.replaceChildren(...hits.map((i) => el("button", { role: "option", onClick: () => go(i.route) }, [icon("doc"), el("span", { class: "grow" }, i.label), el("span", { class: "c-3 t-footnote" }, i.moduleName)])),
-      el("button", { role: "option", onClick: () => go(`#/search/${encodeURIComponent(input.value.trim())}`) }, [icon("search"), el("span", { class: "grow" }, `Search all artefacts for "${input.value.trim()}"`)]));
+      el("button", { role: "option", onClick: () => go(`#/search/${encodeURIComponent(input.value.trim())}`) }, [icon("search"), el("span", { class: "grow" }, `Search all artifacts for "${input.value.trim()}"`)]));
     pop.hidden = false;
   });
   input.addEventListener("keydown", (e) => {
@@ -62,7 +62,7 @@ export function buildToolbar(app) {
       [`Complete Record (about ${fmtN(completePages(app))} pages)`, () => printExhibit(app, "complete")],
       ...(v ? [["-", `This view: ${v.label}`], [`Rows Shown as CSV (${fmtN(v.rows())})`, v.csv], [`Rows Shown as JSON (${fmtN(v.rows())})`, v.json]] : []),
       ["-", "Whole Report"],
-      ["All Artefacts as CSV (credentials masked)", async () => exportCsv(await app.verbatimFacts(), meta)],
+      ["All Artifacts as CSV (credentials masked)", async () => exportCsv(await app.verbatimFacts(), meta)],
       ["Full Report Data as JSON", async () => exportJson(await app.loadPayload(), meta)],
       ["-", "Share"],
       ["Copy Link to This View", copyLink],

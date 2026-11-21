@@ -1,5 +1,5 @@
 {
-  "_comment": "System-activity path rules. A matched artefact is stamped with the rule's reason and removed from facts.json and the report unless an analyser scored it Medium or above. Each reason is shown as the Exclusion Reason. A noise-rules.json in the sidecar folder replaces this file, and its use is recorded in the Scan Activity Log.",
+  "_comment": "System-activity path rules. A matched artifact is stamped with the rule's reason and removed from facts.json and the report unless an analyser scored it Medium or above. Each reason is shown as the Exclusion Reason. A noise-rules.json in the sidecar folder replaces this file, and its use is recorded in the Scan Activity Log.",
   "version": 3,
   "rules": [
     {

@@ -13,23 +13,23 @@ The left navigation lists these screens, in this order.
 | Screen | Contents |
 |---|---|
 | **Dashboard** | The Triage Assessment, critical items, scan activity and totals |
-| **Evidence Map** | An interactive map of artefacts and the links between them |
-| **Timeline** | Dated artefacts in time order |
+| **Evidence Map** | An interactive map of artifacts and the links between them |
+| **Timeline** | Dated artifacts in time order |
 | **System Summary** | The examined computer: volumes, accounts, devices and Scan Coverage |
-| **User Activity** | Artefacts that record acts by a person or account |
-| **Network Activity** | Network connections, interfaces and related artefacts |
-| **Correlated Findings** | Linked artefacts that describe one act, shown as numbered steps |
-| **Media Gallery** | Pictures found in the artefacts. The entry appears only when the artefacts include at least one picture |
+| **User Activity** | Artifacts that record acts by a person or account |
+| **Network Activity** | Network connections, interfaces and related artifacts |
+| **Correlated Findings** | Linked artifacts that describe one act, shown as numbered steps |
+| **Media Gallery** | Pictures found in the artifacts. The entry appears only when the artifacts include at least one picture |
 | **Critical Findings** | Every High and Critical finding, gathered across modules |
 | **Malware Detection** | The malware pipeline read end to end (see below) |
-| **Search** | Search across the report's artefacts |
-| **Modules** and **Analysers** | Each module and analyser, expanding to its artefact types and their artefacts |
+| **Search** | Search across the report's artifacts |
+| **Modules** and **Analysers** | Each module and analyser, expanding to its artifact types and their artifacts |
 | **Scan Integrity** | Scan metadata, output file hashes, module results, scan settings and the Scan Activity Log |
 
 A phone report replaces Timeline, System Summary, User Activity and Network Activity with **Device Summary**,
 **Call Logs**, **Call Network** and **Financial Activity**.
 
-The navigation under Modules and Analysers is generated from the data. A module that emits a new artefact
+The navigation under Modules and Analysers is generated from the data. A module that emits a new artifact
 type appears automatically, and no list is hardcoded.
 
 ### Malware Detection
@@ -41,8 +41,8 @@ results were hard to find from the question "was malware found?".
 
 This screen gathers them and reads in pipeline order: how many files were fingerprinted, how many
 were suppressed as known-good, what matched known-bad, what YARA matched, and which files' contents differ from
-their names. It selects artefacts and does not copy or re-file them. Every row still names the
-module that collected it, and the same artefact still appears under that module's own tables.
+their names. It selects artifacts and does not copy or re-file them. Every row still names the
+module that collected it, and the same artifact still appears under that module's own tables.
 
 Two points decide whether an empty result means anything:
 
@@ -90,15 +90,15 @@ It records:
 
 ### Why "found nothing" is not a conclusion on its own
 
-A module that cannot read its source returns no artefacts and records why, instead of failing. A module
-that failed to read and a module that read and found nothing therefore look the same in the artefact tables.
+A module that cannot read its source returns no artifacts and records why, instead of failing. A module
+that failed to read and a module that read and found nothing therefore look the same in the artifact tables.
 
 The Scan Activity Log separates them:
 
 > `macOS FSEvents: listing '/System/Volumes/Data/.fseventsd' failed (UnauthorizedAccessException) —`
 > `likely needs Full Disk Access (TCC) or elevation. Skipped, other volumes unaffected.`
 
-A module that ran and found nothing has no such entry. Before concluding that an artefact was absent,
+A module that ran and found nothing has no such entry. Before concluding that an artifact was absent,
 confirm that the Scan Activity Log shows the module read its source.
 
 ---
@@ -106,13 +106,13 @@ confirm that the Scan Activity Log shows the module read its source.
 ## 6.4 Scan metadata and provenance
 
 `report.html` prints as a summary by default. A full-record print of a real scan runs to roughly
-1,700 pages (measured: 57,989 artefacts on a Linux sweep). Omitting rows from an evidence document is
+1,700 pages (measured: 57,989 artifacts on a Linux sweep). Omitting rows from an evidence document is
 defensible only if the omission is stated and verifiable, so the summary cites the complete
 record instead of reproducing it:
 
 | Field | Meaning |
 |---|---|
-| `FactsFileFactCount` | Total artefacts in `facts.json`, before the report's per-type limit |
+| `FactsFileFactCount` | Total artifacts in `facts.json`, before the report's per-type limit |
 | `FactsFileSha256` | SHA-256 of `facts.json`, hashed in-stream over the bytes handed to the OS as they were written (not read back from disk); only the byte count is checked against the closed file's length |
 
 The hash covers the bytes as written. Hashing the in-memory list instead would attest to something
@@ -148,7 +148,7 @@ short `README.txt`. These files are not part of `report.html`. Open them in a sp
 
 | Column | Meaning |
 |---|---|
-| Sub-Artifact | The artefact type the row came from |
+| Sub-Artifact | The artifact type the row came from |
 | Object Hashed | What the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into the output folder (carved body, RAM image, page/hibernation copy) |
 | File Path | Where the object is. For a file this run wrote, the path it was written to |
 | File Size (bytes) | Bytes hashed, where the module recorded it |
@@ -161,7 +161,7 @@ Each object is one row per module; the same file can appear in more than one mod
 the Amcache SHA-1, these are ForenSight's own reads during the scan, with the access-time posture the Scan Activity Log discloses.
 They are **not** an image or volume hash, and a live file that changed afterwards hashes differently.
 Digests that do not describe a file or byte object are left out, and the Scan Activity Log counts them
-per artefact type. A cell that starts with `=`, `+`, `-`, `@`, tab or CR has a leading `'` so a
+per artifact type. A cell that starts with `=`, `+`, `-`, `@`, tab or CR has a leading `'` so a
 spreadsheet shows it rather than running it. `report.html` is written before the manifest and cannot
 carry its own hash; its SHA-256, and that of every CSV in `hashes/`, is in `SHA256SUMS.txt`.
 
@@ -179,15 +179,15 @@ the expanded value still shows the collected UTC string, and CSV/JSON export, `f
 
 Three stages reduce volume. The first two remove rows from both `facts.json` and `report.html`.
 
-**1. Rows excluded as system activity.** The system-activity rules tag rows that record operating-system activity and not an act by a person or account. `ScanRunner.DropSystemNoise` then removes the tagged rows from the run's output. The Scan Activity Log records the count removed for each artefact type, so a rule that removed nothing is visible as such. A tagged row is kept when an analyser scored a finding of Medium or above against it, and every Critical finding is kept.
+**1. Rows excluded as system activity.** The system-activity rules tag rows that record operating-system activity and not an act by a person or account. `ScanRunner.DropSystemNoise` then removes the tagged rows from the run's output. The Scan Activity Log records the count removed for each artifact type, so a rule that removed nothing is visible as such. A tagged row is kept when an analyser scored a finding of Medium or above against it, and every Critical finding is kept.
 
-**2. Age limit (`--since <days>`).** Artefacts older than N days are tagged and removed in the same stage, with the same exceptions: a Medium or above finding scored against the artefact's path keeps it, and a correlated finding that cites it keeps it. The limit is off by default, because an age limit would remove the older artefacts that possession cases depend on.
+**2. Age limit (`--since <days>`).** Artifacts older than N days are tagged and removed in the same stage, with the same exceptions: a Medium or above finding scored against the artifact's path keeps it, and a correlated finding that cites it keeps it. The limit is off by default, because an age limit would remove the older artifacts that possession cases depend on.
 
-**3. Report limit (`--report-fact-cap`, default 5000 artefacts per artefact type).** This limits what `report.html` shows. It is applied after `facts.json` is written, so `facts.json` is never limited. The limit applies to findings too. Artefacts scored Medium or above, and every Critical finding, are carried first (most severe, then newest within a severity), so they are trimmed last. A table whose findings alone exceed the limit is still trimmed, from its least severe and oldest end, and a banner above the table gives the number shown and the total.
+**3. Report limit (`--report-fact-cap`, default 5000 artifacts per artifact type).** This limits what `report.html` shows. It is applied after `facts.json` is written, so `facts.json` is never limited. The limit applies to findings too. Artifacts scored Medium or above, and every Critical finding, are carried first (most severe, then newest within a severity), so they are trimmed last. A table whose findings alone exceed the limit is still trimmed, from its least severe and oldest end, and a banner above the table gives the number shown and the total.
 
-The limit exists because a full-system scan once produced a 177 MB report that no browser could open. An analyser artefact type that mixes matches found inside an extracted document with matches found elsewhere on the system is limited as two separate groups, because the report shows those matches in separate views ("Document Extraction" and the analyser's own view, for example "PII Hit"). Each view's banner states the number shown and the total for the rows that view holds. "Files With No Findings" follows the same rule. When content extraction exceeds the limit, only files with no surviving document match are carried. Files with matches appear as their match rows under "Document Extraction", and their bodies stay in `facts.json`. That view's banner counts exactly those files.
+The limit exists because a full-system scan once produced a 177 MB report that no browser could open. An analyser artifact type that mixes matches found inside an extracted document with matches found elsewhere on the system is limited as two separate groups, because the report shows those matches in separate views ("Document Extraction" and the analyser's own view, for example "PII Hit"). Each view's banner states the number shown and the total for the rows that view holds. "Files With No Findings" follows the same rule. When content extraction exceeds the limit, only files with no surviving document match are carried. Files with matches appear as their match rows under "Document Extraction", and their bodies stay in `facts.json`. That view's banner counts exactly those files.
 
-`facts.json` is never limited by the report limit. It holds every artefact that remains after the exclusions in stages 1 and 2, and it is written before the report limit applies. It is the record, and the report is the exhibit.
+`facts.json` is never limited by the report limit. It holds every artifact that remains after the exclusions in stages 1 and 2, and it is written before the report limit applies. It is the record, and the report is the exhibit.
 
 ---
 
@@ -215,7 +215,7 @@ the target machine, clicking the toggle writes that value into the browser profi
 From a sample Lab Mode scan:
 
 ```
-artefacts    43,251
+artifacts    43,251
 findings        483
    PII Hit      320      ← Medium; High where a checksum validated
    Keyword Hit   90      ← Medium
@@ -229,7 +229,7 @@ findings        483
 
 Two points follow from that shape.
 
-**483 findings from 43,251 artefacts is about 1%.** An earlier build of the same scan produced 39,321 findings from one over-broad sidecar pattern, and a findings list of that size does not support triage.
+**483 findings from 43,251 artifacts is about 1%.** An earlier build of the same scan produced 39,321 findings from one over-broad sidecar pattern, and a findings list of that size does not support triage.
 
 **The label** *"Potential Encrypted Container (heuristic — not confirmable)"* is fixed wording that states the finding's strength. Promoting it to High
-would need a chi-squared discriminator that is not implemented, so the label states the limit and does not imply a confidence the tool lacks. The report may show this artefact type as "Possible Encrypted Container"; the stored key is unchanged.
+would need a chi-squared discriminator that is not implemented, so the label states the limit and does not imply a confidence the tool lacks. The report may show this artifact type as "Possible Encrypted Container"; the stored key is unchanged.

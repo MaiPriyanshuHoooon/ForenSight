@@ -159,7 +159,7 @@ internal static class LinuxLiveIocCollector
             $"Process Snapshot: {kernelThreads:N0} operating-system kernel threads were excluded at collection. They are not in facts.json. " +
 "A kernel thread is kthreadd (pid 2) or a child of it (ppid 2) with no /proc/<pid>/exe link and no command line; it runs no user-space binary. " +
 "A user-space process always has an exe link, so none is excluded by this test. " +
-"A thread started by a kernel module also looks like this and cannot be told apart in this artefact; loaded-module and binary-integrity evidence covers that case.");
+"A thread started by a kernel module also looks like this and cannot be told apart in this artifact; loaded-module and binary-integrity evidence covers that case.");
 
         var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -372,7 +372,7 @@ internal static class LinuxLiveIocCollector
         var delegateSystemdUnits = context.ModuleIdsInRun.Contains(SystemdUnitOwnerModule);
         if (delegateSystemdUnits)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Persistence (Live Snapshot): 'Systemd Unit' artefacts are not collected here in this scan. " +
+                "Persistence (Live Snapshot): 'Systemd Unit' artifacts are not collected here in this scan. " +
 $"'{SystemdUnitOwnerModule}' is in this scan and reports the same unit files with their description, ExecStart, ExecStop and WantedBy. " +
 $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected here. Without '{SystemdUnitOwnerModule}' the systemd units are collected here instead.");
         else

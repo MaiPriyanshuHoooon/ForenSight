@@ -59,8 +59,8 @@ internal static class WindowsHiveAccess
                     $"{System.IO.Path.GetFileName(path)} was read from this computer's own disk, not the target volume. '{path}': standard-API fallback read came from the host machine's own filesystem " +
                     $"(drive '{pathDrive}:'), not the requested target volume ('{targetDrive}:') — the raw-" +
                     "volume route did not engage (unelevated process, or the target isn't a locally " +
-                    "resolvable drive letter), so this artefact's data provenance is the examiner's " +
-                    "machine, not the target. Do not attribute this artefact to the target volume.");
+                    "resolvable drive letter), so this artifact's data provenance is the examiner's " +
+                    "machine, not the target. Do not attribute this artifact to the target volume.");
             }
 
             return bytes;
@@ -73,7 +73,7 @@ internal static class WindowsHiveAccess
             // denial, or a declared size over the shared cap.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{System.IO.Path.GetFileName(path)} could not be read. '{path}': standard-API fallback read failed ({ex.GetType().Name}: {ex.Message}) — " +
-                "artefact unavailable this run.");
+                "artifact unavailable this run.");
             return null;
         }
     }
@@ -218,10 +218,10 @@ internal static class WindowsHiveAccess
             $"process's own special folders), not from the requested target ('{context.TargetPath}'). " +
             "This collector has no raw target-volume directory-listing capability (only already-known-" +
             "path file reads can go raw) — so when the target is not this machine's own boot volume, " +
-            "the file names discovered here belong to the examiner's machine: target-only artefacts " +
+            "the file names discovered here belong to the examiner's machine: target-only artifacts " +
             "with no host-side namesake are never discovered, and any bytes subsequently read via the " +
             "raw-volume route for a name found here may misattribute the target volume's data to what " +
-            "is actually a host-rooted listing. Do not treat this artefact type's presence, absence, or " +
+            "is actually a host-rooted listing. Do not treat this artifact type's presence, absence, or " +
             "count as evidence about the target volume.");
     }
 

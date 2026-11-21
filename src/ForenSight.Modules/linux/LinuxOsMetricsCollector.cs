@@ -490,7 +490,7 @@ internal static class LinuxOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Mapped Network Drives: the network drives mounted now were read from /proc/mounts. A configured share that is not mounted does not appear; the fstab configuration is in 'Mount Config (fstab)' in the Linux Artefacts module. " +
+            "Mapped Network Drives: the network drives mounted now were read from /proc/mounts. A configured share that is not mounted does not appear; the fstab configuration is in 'Mount Config (fstab)' in the Linux Artifacts module. " +
 "User-session GVFS and kio mounts sit in that user's namespace and are not listed in this process's /proc/mounts.");
         return facts;
     }
@@ -727,7 +727,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
     /// module on Linux, so an investigator never reads their absence here as absence on the host.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artefacts (Linux): several artefact types are collected by other modules. User accounts, logon history, RPM-family packages, dpkg/apt/dnf history, fstab, cron and systemd persistence are collected by 'Linux Artefacts'. " +
+            "OS Artifacts (Linux): several artifact types are collected by other modules. User accounts, logon history, RPM-family packages, dpkg/apt/dnf history, fstab, cron and systemd persistence are collected by 'Linux Artifacts'. " +
 "Network connections, external IP, firewall and nearby Wi-Fi are collected by 'Live System'. They are not repeated here.");
 
     // ---- Shared helpers ---------------------------------------------------------------------------

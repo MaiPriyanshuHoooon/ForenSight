@@ -484,7 +484,7 @@ internal static class MacExecutionUsageCollector
 $"{SubUsage}: {usage.Count:N0} app focus records (/app/usage) with a start time became {runs.Count:N0} runs. " +
 $"{noStart:N0} more records were dropped for having no start time. The runs are {listed.Count:N0} listed sitting(s) " +
 $"(same-app records under {SittingGapSeconds} s apart with no screen-off between; duration is time in front, not span), " +
-$"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds} s that are counted in every total and shown on the '{SubUsageDay}' artefacts " +
+$"and {briefRuns:N0} brief activation(s) under {BriefInteractionSeconds} s that are counted in every total and shown on the '{SubUsageDay}' artifacts " +
 $"({days.Count:N0} day(s), {screenSessions:N0} screen session(s)). {intentLine} " +
 $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read to split sittings and are not reported. " +
 "Streams not read (row counts): " + (excluded.Count == 0 ? "none" : string.Join(", ", excluded.Select(kv => $"{kv.Key} ({kv.Value:N0})"))) + ". " +

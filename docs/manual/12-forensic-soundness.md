@@ -22,11 +22,11 @@ folder attributable to any module.
 
 ### 2. No timestamp mutation
 
-Accessing an artefact must not change its `atime`, `mtime` or `ctime`. Raw volume and sector reads
+Accessing an artifact must not change its `atime`, `mtime` or `ctime`. Raw volume and sector reads
 are preferred over standard file APIs wherever feasible. For this reason `$MFT`, `$UsnJrnl` and
 deleted-file recovery read the raw device and do not open files.
 
-Where a standard file API is used (macOS SQLite artefacts, for instance), the Scan Activity Log states the `atime` posture
+Where a standard file API is used (macOS SQLite artifacts, for instance), the Scan Activity Log states the `atime` posture
 and does not claim it to be zero.
 
 **How it is verified:** integrity tests assert a module never changes a test file's
@@ -76,12 +76,12 @@ This gives two properties that matter in an evidentiary setting:
 ## 12.3 Provenance of the record
 
 `report.html` prints as a **summary** by default. A full-record print of a real scan runs to roughly
-1,700 pages (measured: 57,989 artefacts). Omitting rows from an evidence document is defensible only if
+1,700 pages (measured: 57,989 artifacts). Omitting rows from an evidence document is defensible only if
 the omission is stated and verifiable, so the summary cites the complete record:
 
 | Field | Meaning |
 |---|---|
-| `FactsFileFactCount` | The complete, untrimmed artefact count |
+| `FactsFileFactCount` | The complete, untrimmed artifact count |
 | `FactsFileSha256` | SHA-256 of `facts.json`, computed in-stream over the bytes handed to the OS as they were written. It attests the bytes written, not a read-back from disk. Only the byte count is checked against the closed file's length; on a mismatch the file is read from disk and hashed instead, and the Scan Activity Log records this |
 
 The hash covers the bytes as written. Hashing the in-memory list would attest to something that was
@@ -97,7 +97,7 @@ shasum -a 256 facts.json
 
 The store a scan works in is an in-memory SQLite database. It is never written to disk and is discarded
 when the run ends, By default the run also exports **`case.sqlite`** beside
-`report.html`. It is a SQLite copy of the final artefact list, the same artefacts as `facts.json`, written only into the report folder the operator chose and never to the
+`report.html`. It is a SQLite copy of the final artifact list, the same artifacts as `facts.json`, written only into the report folder the operator chose and never to the
 target. The Scan Activity Log records its path and size. `--no-db` (CLI) or the Case setup checkbox (GUI)
 declines it.
 
@@ -193,7 +193,7 @@ the report body.
 | Shell injection from a filename or path | No process is spawned with a concatenated string. Argument arrays only, so no shell is involved |
 | Path traversal via the case number | Validated as a path segment: no separators, no `.`/`..`, no trailing dot, no reserved device names |
 | ReDoS from an operator regex | Every pattern carries a hard match timeout. A timeout gives "no match" for that pattern only |
-| Malformed/hostile artefact | Three levels of fault isolation. A failure is a Scan Activity Log entry and not a crash |
+| Malformed/hostile artifact | Three levels of fault isolation. A failure is a Scan Activity Log entry and not a crash |
 | Oversized sidecar file | Byte and entry caps on every text loader; an 8 MB cap on the catalog override |
 | Hostile binary structure | Fail-closed bounds checking. An unrecognised `$UsnJrnl` `MajorVersion` is rejected and not guessed |
 | Crash-reporter write to the target | Every failure contained to stderr and a non-zero exit |

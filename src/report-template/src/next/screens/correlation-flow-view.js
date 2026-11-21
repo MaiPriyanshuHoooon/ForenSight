@@ -61,7 +61,7 @@ export function drawFlow(f, ctx) {
     }
     svg.appendChild(g);
     const one = a.steps.length === 1, open = () => (one ? ctx.openStep(f, a.steps[0]) : ctx.focusAct(f, a));
-    const hit = S("rect", { x, y, width: BW, height: BH, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `${texts[i]}. ${one ? "Open artefact" : "Show every occurrence"}` });
+    const hit = S("rect", { x, y, width: BW, height: BH, fill: "transparent", tabindex: "0", role: "button", "data-hit": "", "aria-label": `${texts[i]}. ${one ? "Open artifact" : "Show every occurrence"}` });
     hit.addEventListener("pointermove", (e) => { wide(true); tipShow(e, texts[i], [["Occurrences", String(a.n)], ["Recorded In", listMechs(a.mechs)], ["First", a.first == null ? NO_TIME : rangeText(a.first)], ["Last", a.last == null ? NO_TIME : rangeText(a.last)]]); });
     hit.addEventListener("pointerleave", tipHide);
     hit.addEventListener("click", open);

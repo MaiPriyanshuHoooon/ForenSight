@@ -204,7 +204,7 @@ internal static class WalletFileParser
 
         if (labelsTruncated)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not emitted as Artefacts.");
+                $"Wallet deep parse: '{path}' hit the {MaxLabelFacts}-address-label cap — remaining name records were not emitted as Artifacts.");
 
         var facts = new List<Fact>
         {

@@ -351,7 +351,7 @@ internal static partial class AndroidSyslogs
         // 3. Trusted ADB keys.
         facts.AddRange(keys);
         D($"{TrustedAdbKeys}: {keys.Count:N0} computer{(keys.Count == 1 ? "" : "s")} this phone trusts for USB debugging" +
-          (keys.Count > 0 ? $"; last-connected time present on {keys.Count(k => k.Fields.GetValueOrDefault("last_connected_utc") is not null):N0} (Android 12 keeps it in a binary key store the bugreport text cannot carry intact, so it is usually absent)" : "") + ". Key fingerprints are in the artefacts, never in this log.");
+          (keys.Count > 0 ? $"; last-connected time present on {keys.Count(k => k.Fields.GetValueOrDefault("last_connected_utc") is not null):N0} (Android 12 keeps it in a binary key store the bugreport text cannot carry intact, so it is usually absent)" : "") + ". Key fingerprints are in the artifacts, never in this log.");
 
         // 4. Running processes (the Running Processes name makes a matching process CriticalIoc in the indicator matcher).
         facts.AddRange(ps.Rows);

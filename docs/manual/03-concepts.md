@@ -4,9 +4,9 @@ Six ideas. Everything else in ForenSight follows from them.
 
 ---
 
-## 3.1 Artefacts
+## 3.1 Artifacts
 
-An **artefact** is one structured observation: one collected row. It is the only unit of data in the system. The code and the `facts.json` file name call it a *fact*.
+An **artifact** is one structured observation: one collected row. It is the only unit of data in the system. The code and the `facts.json` file name call it a *fact*.
 
 ```jsonc
 {
@@ -21,10 +21,10 @@ An **artefact** is one structured observation: one collected row. It is the only
 | Field | Meaning |
 |---|---|
 | `ModuleId` | Which module produced it |
-| `SubArtifact` | The artefact type (the named evidence kind). It drives the report's navigation |
+| `SubArtifact` | The artifact type (the named evidence kind). It drives the report's navigation |
 | `Classification` | `SystemContextMetric` (baseline) or `ThreatAnomaly` (a scored finding) |
 | `Fields` | Free-form ordered key/values. Values may be null |
-| `Severity` | `null` for every artefact a module collects, without exception |
+| `Severity` | `null` for every artifact a module collects, without exception |
 
 The last row governs the scoring model. See section 3.3.
 
@@ -32,26 +32,26 @@ The last row governs the scoring model. See section 3.3.
 
 ## 3.2 Modules and sub-modules
 
-A **module** is one registry entry: one CLI id, one GUI checkbox. An **artefact type** (called a
+A **module** is one registry entry: one CLI id, one GUI checkbox. An **artifact type** (called a
 *sub-artifact* in the code and in `facts.json`) is one named evidence kind inside it.
 
 ```
 crossplatform.osmetrics                    ← module: one id, one checkbox
-├── OS Install Info                        ← artefact type
+├── OS Install Info                        ← artifact type
 ├── User Accounts
 ├── Installed Applications
 └── USB Device History
 ```
 
 The report's navigation is generated from the data, not from a hardcoded list. A
-module that emits a new artefact type appears in the report automatically.
+module that emits a new artifact type appears in the report automatically.
 
 ### Modules versus analysers
 
 | | Module (collector) | Analyser |
 |---|---|---|
-| Reads | The target system | Artefacts already collected, plus local sidecar files |
-| Emits | Neutral artefacts | Findings: artefacts **with a severity** |
+| Reads | The target system | Artifacts already collected, plus local sidecar files |
+| Emits | Neutral artifacts | Findings: artifacts **with a severity** |
 | Knows about the OS | Yes — runtime-gated | No — entirely OS-agnostic |
 | Touches the target | Yes | **Never** |
 
@@ -139,8 +139,8 @@ stating only that none was logged.
 
 ### Why an empty result is ambiguous without it
 
-A module that cannot read its source returns no artefacts and records why, instead of failing.
-The consequence is that a module that failed to read and a module that read and found nothing both show no artefacts.
+A module that cannot read its source returns no artifacts and records why, instead of failing.
+The consequence is that a module that failed to read and a module that read and found nothing both show no artifacts.
 
 The Scan Activity Log separates the two. A module that found nothing says so. A module that
 could not read its source says that instead, and names the reason.

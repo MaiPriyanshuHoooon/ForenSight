@@ -151,7 +151,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "The disk was not read directly: this is not a Windows computer. The raw NTFS sector reader " +
-                "is Windows-only; macOS/Linux artefact collection uses its own per-OS path. No handle was " +
+                "is Windows-only; macOS/Linux artifact collection uses its own per-OS path. No handle was " +
                 "opened and no error was raised.");
             return null;
         }
@@ -163,7 +163,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 "The disk was not read directly: Administrator rights are needed. A raw volume handle (\\\\.\\X:) requires an elevated " +
                 "process token and this process is unprivileged. Re-run elevated for lock-bypassing, " +
                 "atime-preserving reads of $MFT / registry hives / EVTX. Until then callers read those " +
-                "artefacts through the standard file API, which cannot open locked files and may update " +
+                "artifacts through the standard file API, which cannot open locked files and may update " +
                 "atime unless NtfsDisableLastAccessUpdate is set — that fallback is disclosed by the " +
                 "caller, not silently skipped. No handle was opened.");
             return null;
@@ -212,7 +212,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 $"Opened '{volumePath}' for direct, read-only disk reading. Raw volume handle: read-only, " +
                 $"FileShare.ReadWrite, elevated token; {geometry.BytesPerCluster}-byte clusters, " +
                 $"{geometry.RecordSize}-byte FILE records, $MFT at LCN {geometry.MftLcn}). Sector reads " +
-                "bypass the file API entirely: no artefact's atime/mtime/ctime is touched ( satisfied, " +
+                "bypass the file API entirely: no artifact's atime/mtime/ctime is touched ( satisfied, " +
                 "not merely disclosed) and OS file locks do not apply. No write is ever issued to the volume.");
             return new WindowsRawVolumeReader(volume, geometry, volumePath, shareIndexAcrossScan: true);
         }
@@ -223,7 +223,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"'{volumePath}' could not be opened for direct disk reading. {ex.GetType().Name}: {ex.Message}; " +
                 "no raw handle is available. The caller falls back to the disclosed standard-API path " +
-                "rather than skipping the artefact.");
+                "rather than skipping the artifact.");
             return null;
         }
     }
@@ -444,7 +444,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 "its attributes span an $ATTRIBUTE_LIST (multiple FILE records) — unexpected for this " +
-                "artefact and not attempted by this narrow prefix-read route");
+                "artifact and not attempted by this narrow prefix-read route");
             return null;
         }
 
@@ -2030,7 +2030,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"The file table of '{_volumePath}' could not be read. FILE record 0 ($MFT itself) would not parse, so " +
-                    "the $MFT could not be located. No artefact can be read by the raw route on this volume; " +
+                    "the $MFT could not be located. No artifact can be read by the raw route on this volume; " +
                     "every caller falls back to the disclosed standard-API path.");
                 return new MftIndexes(null, entryIndex, freeDirectoryIndex);
             }
@@ -2092,7 +2092,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             + "on purpose: unlike $UsnJrnl — a historical log whose parents are routinely gone, where "
             + "the check is now enforced — this index is a current-state snapshot of live files, where a "
             + "stale parent should be vanishingly rare. A non-zero count here is the signal that the "
-            + "sequence check has to widen to every artefact this index feeds (File Activity Timeline, "
+            + "sequence check has to widen to every artifact this index feeds (File Activity Timeline, "
             + "and every OS-locked read: SYSTEM/SOFTWARE/NTUSER.DAT, Shimcache, Run Keys, USB history).");
 
         // Tripwire for the exact failure above: a volume with records but NOTHING resolvable is a
@@ -2104,13 +2104,13 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 "records but not one resolved to a full path, so the raw route can serve no read at all. " +
                 "That combination is a defect in this reader, not a property of the volume — treat every " +
                 "'was not read by the raw route' line below as unexplained, and treat any OS-locked " +
-                "artefact (SYSTEM/SOFTWARE/NTUSER.DAT and everything derived from them) as missing from " +
+                "artifact (SYSTEM/SOFTWARE/NTUSER.DAT and everything derived from them) as missing from " +
                 "this run rather than absent from the target.");
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"Read the file table of '{_volumePath}' directly from the disk. Parsed the $MFT in memory ({recordCount:N0} " +
             $"allocated FILE records, {index.Count:N0} path-resolvable files). Read entirely via raw " +
-            "sector reads — no file was opened through the Windows file API, so no artefact's atime was " +
+            "sector reads — no file was opened through the Windows file API, so no artifact's atime was " +
             "touched and OS file locks did not apply. The parse is in-memory and ephemeral; nothing was " +
             "written to the target or anywhere else.");
 
@@ -2457,9 +2457,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     private static void RecordFallback(string moduleId, CollectionContext context, string path, string reason) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{System.IO.Path.GetFileName(path)} was not read directly from the disk; it is read through Windows instead. '{path}' was not read by the raw route — {reason}. The caller reads " +
-            "this artefact through the standard Windows file API instead, which cannot open OS-locked " +
-            "files and may update the artefact's atime unless NtfsDisableLastAccessUpdate is set on the " +
-            "host. The artefact is not silently skipped; only its evidence route changed.");
+            "this artifact through the standard Windows file API instead, which cannot open OS-locked " +
+            "files and may update the artifact's atime unless NtfsDisableLastAccessUpdate is set on the " +
+            "host. The artifact is not silently skipped; only its evidence route changed.");
 
     // Cached after the first call: FILE record 0 never moves mid-scan, and the directory-index walk
     // calls ReadRawFileRecord (and so MftDataRuns) once per path component — re-reading and re-parsing
@@ -2623,7 +2623,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             _compressionUnitDisclosed = true;
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Compressed system files on '{_volumePath}' were unpacked in memory. NTFS-compressed $DATA was decompressed " +
-                $"(LZNT1) so that OS-locked compressed artefacts — Security.evtx, System.evtx and " +
+                $"(LZNT1) so that OS-locked compressed artifacts — Security.evtx, System.evtx and " +
                 "Application.evtx among them — could be read by the raw route instead of falling back to " +
                 "a file API that cannot open them. Disclosed assumption: the compression unit is taken to " +
                 $"be {CompressionUnitClusters} clusters " +

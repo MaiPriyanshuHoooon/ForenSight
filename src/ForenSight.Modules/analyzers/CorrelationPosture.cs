@@ -131,7 +131,7 @@ internal static class CorrelationPosture
                 ["steps"] = steps,
                 ["evidence"] = string.Join("\n", counted.Select(x => $"{x.Label} (weight {x.Weight}) - {x.Sample}")),
                 ["other_explanations"] = "Each signal is common on its own (a privacy browser, a VPN, a torrent client, a wallet app).\n" +
-                                         "An artefact type that was not examined could not contribute signals; the not examined list names them.",
+                                         "An artifact type that was not examined could not contribute signals; the not examined list names them.",
                 ["label"] = CorrelationTable.Label,
                 ["posture_score"] = score.ToString(),
                 ["posture_signals"] = counted.Count.ToString(),

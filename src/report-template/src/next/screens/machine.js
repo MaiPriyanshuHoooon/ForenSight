@@ -1,4 +1,4 @@
-// System Summary: what this computer is, from static artefacts only (identity, volumes and encryption, accounts, security posture, coverage).
+// System Summary: what this computer is, from static artifacts only (identity, volumes and encryption, accounts, security posture, coverage).
 import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildConclusions } from "../../modules/machine-conclusions.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
@@ -102,7 +102,7 @@ export async function mount(host, app, { args = [] } = {}) {
   if (quiet.length) covRows.push(el("h3", { class: "sub-h", style: "margin-top:0" }, "Checked, Nothing Found"), ...quiet.map((s) => kv(names(s), "Nothing found")));
   const nx = [...un.map((s) => kv(names(s), "Not assessed", "The module for this item did not run")),
     ...stopped.map((m) => { const why = cleanText(String(m.IncompleteReason ?? "").replace(/^Not run: /, "")); const n = kv(m.DisplayName ?? m.Id, m.NotRun ? "Not run" : "Completed with errors", why); const sm = n.querySelector("small"); if (sm) { sm.className = "one"; n.title = why; } return n; }),
-    ...(cut.length ? [kvb(() => sheet.open({ title: "Artefacts Trimmed from This File", sub: "All are in facts.json", body: preBox(cut.map((t) => `${t.SubArtifact}: ${fmtN(t.Carried)} of ${fmtN(t.Total)}${t.PerSource ? ` (${t.PerSource})` : ""}`)) }), "Artefacts trimmed by the volume budget", plural(cut.length, "table"), "Not shown in this file; kept in facts.json")] : [])];
+    ...(cut.length ? [kvb(() => sheet.open({ title: "Artifacts Trimmed from This File", sub: "All are in facts.json", body: preBox(cut.map((t) => `${t.SubArtifact}: ${fmtN(t.Carried)} of ${fmtN(t.Total)}${t.PerSource ? ` (${t.PerSource})` : ""}`)) }), "Artifacts trimmed by the volume budget", plural(cut.length, "table"), "Not shown in this file; kept in facts.json")] : [])];
   if (nx.length) covRows.push(el("h3", { class: "sub-h", style: quiet.length ? "" : "margin-top:0" }, "Not Examined"), ...nx);
   covRows.forEach((n) => n.querySelectorAll?.(".kv small").forEach((sm) => { sm.classList.add("one"); n.title ||= sm.textContent; }));
   covRows.push(el("p", { class: "t-footnote c-3", style: "margin:var(--s4) 0 0" }, "Items under Not Examined produced no result."));

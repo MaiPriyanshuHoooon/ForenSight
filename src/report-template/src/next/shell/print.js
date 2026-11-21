@@ -14,9 +14,9 @@ export const completePages = (app) => estimateCompletePageCount(app.summary.tota
 function stamp(app, mode) {
   const md = app.meta, total = md.FactsFileFactCount ?? 0, sha = md.FactsFileSha256;
   const lines = [
-    el("p", { class: "print-stamp-title", style: "font-weight:700" }, mode === "page" ? "PARTIAL EXHIBIT: one screen" : "SUMMARY EXHIBIT: totals per artefact type, individual artefacts omitted"),
-    el("p", {}, mode === "page" ? "This document reproduces one screen of the report with its filters as shown. It is a subset of the record." : "This document reproduces each screen's summary: counts, breakdowns and the highest severity. Individual artefacts are not reproduced."),
-    el("p", {}, total > 0 ? `The complete record is ${fmtN(total)} ${total === 1 ? "artefact" : "artefacts"} in facts.json, saved beside this report.` : "The complete record is in facts.json, saved beside this report."),
+    el("p", { class: "print-stamp-title", style: "font-weight:700" }, mode === "page" ? "PARTIAL EXHIBIT: one screen" : "SUMMARY EXHIBIT: totals per artifact type, individual artifacts omitted"),
+    el("p", {}, mode === "page" ? "This document reproduces one screen of the report with its filters as shown. It is a subset of the record." : "This document reproduces each screen's summary: counts, breakdowns and the highest severity. Individual artifacts are not reproduced."),
+    el("p", {}, total > 0 ? `The complete record is ${fmtN(total)} ${total === 1 ? "artifact" : "artifacts"} in facts.json, saved beside this report.` : "The complete record is in facts.json, saved beside this report."),
     sha ? el("p", {}, ["facts.json SHA-256: ", el("span", { class: "mono" }, sha)]) : el("p", {}, "facts.json could not be hashed when this report was generated, so no SHA-256 is cited. See the Scan Activity Log."),
   ];
   // a filtered exhibit states the filter and row count in force, like main's print-modes filterStamp
@@ -58,7 +58,7 @@ export async function printExhibit(app, mode) {
     const page = await pageMods["../views/page.js"]();
     const items = app.shown.flatMap((m) => [...(app.index.get(m.Id)?.keys() ?? [])].map((sub) => [m.Id, sub]));
     let k = 0;
-    for (const [id, sub] of items) { prog.set(`Preparing exhibit: artefact type ${++k} of ${items.length}`); await section(displayName(sub), (h) => page.mountSubArtifact(h, app, id, sub)); }
+    for (const [id, sub] of items) { prog.set(`Preparing exhibit: artifact type ${++k} of ${items.length}`); await section(displayName(sub), (h) => page.mountSubArtifact(h, app, id, sub)); }
   }
   await new Promise((r) => setTimeout(r, 800));
   prog.done();

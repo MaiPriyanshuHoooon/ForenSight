@@ -10,7 +10,7 @@ const GENERIC_DIR = /(^|\/)(downloads|desktop|documents|temp|tmp|public)$|^(c:)?
 const hostOf = (u) => /^[a-z][a-z0-9+.-]*:\/\/([^/\s]+)/i.exec(String(u ?? ""))?.[1]?.toLowerCase() ?? "";
 const HASHES = ["sha256", "md5", "sha1"];
 
-/** The trace keys of one card: [{ kind, key, show }]. name is the object's file name (null for an account or concealment card); path its full path; rows the artefacts citing it. */
+/** The trace keys of one card: [{ kind, key, show }]. name is the object's file name (null for an account or concealment card); path its full path; rows the artifacts citing it. */
 export function traceKeys(name, path, rows) {
   const out = [];
   if (name) {

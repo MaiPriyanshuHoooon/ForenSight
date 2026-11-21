@@ -11,7 +11,7 @@ const TYPE = [[/run key/i, "Run key"], [/service/i, "service"], [/task/i, "sched
 const lower = (t) => t.replace(/\b([A-Z])([a-z]+)\b/g, (_, a, b) => a.toLowerCase() + b);
 const SCRUB = /\b(live snapshot|heuristic|evasion)\b/gi;
 
-/** A step's source in plain words: "Run key", "scheduled task run", "unusual startup location". F is the cited artefact's fields when known (a persistence row names its own type). */
+/** A step's source in plain words: "Run key", "scheduled task run", "unusual startup location". F is the cited artifact's fields when known (a persistence row names its own type). */
 export function mechanism(step, F) {
   const sub = typeof step === "string" ? step : step?.sub_artifact, s = String(sub ?? "");
   if (/persistence \(live snapshot\)/i.test(s)) { const t = String(F?.type ?? ""); return TYPE.find(([re]) => re.test(t))?.[1] ?? (t ? lower(t) : "startup entry"); }

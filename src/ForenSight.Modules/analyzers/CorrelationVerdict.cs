@@ -457,7 +457,7 @@ internal static class CorrelationVerdict
         var notExamined = new List<string>();
         void Not(bool cond, string text) { if (cond && !notExamined.Contains(text)) notExamined.Add(text); }
         Not(outsideDocs.Count > 0, $"{outsideDocs.Values.Sum():N0} content {(outsideDocs.Values.Sum() == 1 ? "match" : "matches")} outside user document folders were not scored ({string.Join(", ", outsideDocs.Select(kv => $"{kv.Key}: {kv.Value:N0}"))}).");
-        Not(selfRows > 0, $"{selfRows:N0} {(selfRows == 1 ? "artefact" : "artefacts")} from the scan's own run were not scored.");
+        Not(selfRows > 0, $"{selfRows:N0} {(selfRows == 1 ? "artifact" : "artifacts")} from the scan's own run were not scored.");
         Not(!actsOn, "Correlation rules were switched off, so correlated-finding indicators were not assessed.");
         Not(!fileCat, $"The file-category scan {(Failed("crossplatform.filecategory") ? "failed" : "did not run")}: installed tools, wallets, torrents and cloud-sync folders were not examined.");
         Not(!enc, $"The encryption scan {(Failed("crossplatform.encryption") ? "failed" : "did not run")}: encrypted containers and full-disk encryption were not examined.");

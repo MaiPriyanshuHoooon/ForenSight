@@ -81,8 +81,8 @@ skip. It is never an error. See [07 — Sidecar provisioning](07-sidecar-provisi
 
 ### Windows
 
-Run **as Administrator** for raw-volume artefacts: `$MFT`, `$UsnJrnl`, deleted-file recovery,
-registry hive files, RAM capture. Without elevation, those modules record the limitation and return no artefacts.
+Run **as Administrator** for raw-volume artifacts: `$MFT`, `$UsnJrnl`, deleted-file recovery,
+registry hive files, RAM capture. Without elevation, those modules record the limitation and return no artifacts.
 The run does not fail.
 
 > **Scan Activity Log note.** On Windows, running the executable creates a Prefetch entry and may
@@ -95,7 +95,7 @@ Two different permissions apply, and they are not interchangeable:
 
 | Needed for | Grant |
 |---|---|
-| Safari artefacts, `TCC.db`, `knowledgeC.db`, other users' folders, `~/Library/Mail` | **Full Disk Access** |
+| Safari artifacts, `TCC.db`, `knowledgeC.db`, other users' folders, `~/Library/Mail` | **Full Disk Access** |
 | FSEvents (`/System/Volumes/Data/.fseventsd`), raw device reads, RAM state | **root** |
 
 **Full Disk Access** — System Settings → Privacy & Security → Full Disk Access → **+** → add the

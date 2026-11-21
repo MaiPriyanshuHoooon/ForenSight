@@ -12,7 +12,7 @@ import { withToc } from "./toc.js";
 import { HIT_SUBS, hitsOf, imageFactsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
 import { displayName, reasonText } from "../shell/names.js";
 
-const plural = (n) => `${fmtN(n)} ${n === 1 ? "artefact" : "artefacts"}`;
+const plural = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
@@ -20,7 +20,7 @@ function brief(sub) {
   const b = Object.hasOwn(briefs, sub) ? briefs[sub] : null;
   if (!b) return null;
   return el("div", {}, [el("p", { class: "vw-sub", style: "margin:-8px 0 16px" }, b.summary), el("details", { class: "vw-brief" }, [
-    el("summary", {}, [icon("chevR", 14), "About This Artefact Type"]),
+    el("summary", {}, [icon("chevR", 14), "About This Artifact Type"]),
     el("div", { class: "vw-brief-body" }, [
       el("div", {}, [el("h4", {}, "Data Recorded"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
       el("div", {}, [el("h4", {}, "Investigative Relevance"), el("p", {}, b.matters)]),
@@ -44,14 +44,14 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   ]);
   const tools = el("div", { class: "vw-tools-line" });
   tools.style.display = "contents";
-  page.append(head, el("p", { class: "vw-status" }, "Loading artefacts…"));
+  page.append(head, el("p", { class: "vw-status" }, "Loading artifacts…"));
 
   (async () => {
     let facts;
     try { facts = await app.subFacts(moduleId, subArtifact); }
     catch (err) {
       if (dead) return;
-      page.replaceChildren(head, note("bad", "warn", el("b", {}, "Unable to load this artefact type. "), `The report data for ${mod?.DisplayName ?? moduleId} is damaged (${err?.message ?? err}). The full record is in facts.json.`));
+      page.replaceChildren(head, note("bad", "warn", el("b", {}, "Unable to load this artifact type. "), `The report data for ${mod?.DisplayName ?? moduleId} is damaged (${err?.message ?? err}). The full record is in facts.json.`));
       return;
     }
     if (dead) return;
@@ -64,13 +64,13 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     const b = brief(subArtifact);
     if (b) page.appendChild(b);
-    if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artefact type."));
+    if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artifact type."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
     if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json. Findings are listed first, most severe first.`));
 
     if (facts.length === 0) {
-      if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artefacts recorded for this artefact type.")])); // the Not run note above already covers it
+      if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artifacts recorded for this artifact type.")])); // the Not run note above already covers it
       return;
     }
 
@@ -78,7 +78,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
     const noiseN = facts.filter((f) => f.Fields?.noise_class).length;
     let showNoise = false;
-    const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artefacts excluded as system activity" });
+    const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artifacts excluded as system activity" });
     const noiseToggle = el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseN)} excluded as system activity`]);
     noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; show("view"); });
     // archetype views get the default (noise-hidden) set; the table applies the same rule itself, with search overriding it

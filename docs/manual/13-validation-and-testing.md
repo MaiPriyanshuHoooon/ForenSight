@@ -30,7 +30,7 @@ Every gate was green. The collector was broken.
 
 **Required before any OS-specific collector is reported as working.**
 
-1. **Run it on the real host** via the CLI, elevated if the artefact needs it. Paste the actual
+1. **Run it on the real host** via the CLI, elevated if the artifact needs it. Paste the actual
    output. *Not a unit test — the real binary against the real machine.*
 2. **Prove it reached real data**, or that its empty result is *verifiably* legitimate.
    **"It returned empty and empty is allowed" is not verification — that is exactly what the bug
@@ -56,7 +56,7 @@ volume. Some paths are firmlinked back onto `/` and some are not. Verified on a 
 | `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100` | ❌ **missing** | ✅ exists |
 | `/Users`, `/var/log/install.log`, `/Library/LaunchAgents`, TCC db, cron | ✅ firmlinked | ✅ |
 
-**Never assume a macOS artefact is reachable under `/`.**
+**Never assume a macOS artifact is reachable under `/`.**
 
 `Path.GetRelativePath` also breaks here: a firmlinked `/Users/x` relative to `/System/Volumes/Data`
 yields `../../../Users/x` — which escapes the volume — even though both paths are **the same inode**.
@@ -98,7 +98,7 @@ is visible rather than silent.
 
 ### Functional tests
 
-Per-module parsing and logic, against **synthetic** artefacts. Never real case data.
+Per-module parsing and logic, against **synthetic** artifacts. Never real case data.
 
 ### Forensic-integrity tests
 
@@ -109,7 +109,7 @@ The suite that protects the four guarantees:
 | A module never writes to its test volume | Read-only |
 | A module never changes a test file's `atime`/`mtime`/`ctime` | No timestamp mutation |
 | A module emits no log files | No telemetry |
-| The output folder contains exactly the expected files | No stray artefacts |
+| The output folder contains exactly the expected files | No stray artifacts |
 | No Gateway #15 module spawns a child process | Footprint budget |
 | A cancelled scan still writes a partial footprint | Disclosure survives failure |
 | `facts.json`'s reported hash matches the bytes on disk | Provenance |

@@ -725,7 +725,7 @@ internal static class PiiEngine
             if (digitCount < MinInternationalPhoneDigits)
                 return false;
             // No ITU country code begins with 0, so "+0..." is a signed number or a formatting
-            // artefact that happens to start with a plus, never a dialable number.
+            // artifact that happens to start with a plus, never a dialable number.
             if (value[1] == '0')
                 return false;
         }

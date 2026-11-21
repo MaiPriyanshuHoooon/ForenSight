@@ -1,4 +1,4 @@
-// The one-line headline of an artefact row: what the row IS, chosen per artefact type from its own fields. Never a module id, never a rule id.
+// The one-line headline of an artifact row: what the row IS, chosen per artifact type from its own fields. Never a module id, never a rule id.
 import { scrubModuleIds } from "../shell/names.js";
 
 const str = (v) => (v == null || typeof v === "object" ? "" : String(v).replace(/[\u0000-\u001f]+/g, " ").trim());
@@ -31,7 +31,7 @@ function persists(subject) {
   return clip(s.trim(), 400);
 }
 
-/** Per artefact type: the fields that state what the row is. A value that is not a string means no headline. */
+/** Per artifact type: the fields that state what the row is. A value that is not a string means no headline. */
 const BY_SUB = {
   // browser data
   "Browsing History": (F) => dot0(who(F), "visited", /^file:/i.test(str(F.url)) ? g(F, "title") || host(F.url) : host(F.url) || g(F, "title")),
@@ -167,7 +167,7 @@ const BY_SUB = {
   "Task Events": (F) => tail(g(F, "data_TaskName")),
   "Event Record": (F) => dot(evt(F), acct(F, "data_SubjectUserName")),
   "Log Integrity": (F) => (g(F, "channel") ? `${g(F, "channel")} log` : "Event log file"),
-  // correlation (not shown as artefacts, kept so no id ever leads)
+  // correlation (not shown as artifacts, kept so no id ever leads)
   "Correlated Finding": (F) => g(F, "title"),
   "Activity Day": (F) => dot(g(F, "account"), g(F, "day_utc")),
   "Off-host Evidence": (F) => g(F, "item"),
@@ -309,5 +309,5 @@ export const JARGON_MODULES = {
   "Sysdiagnose": "Diagnostic bundle taken from an iPhone.",
   "Syslogs": "iPhone system logs.",
 };
-/** One plain line for a name that needs it: the artefact type first, else its module; null for plain names. */
-export const jargonLine = (sub, moduleName, own) => JARGON[sub] ?? JARGON[own] ?? JARGON_MODULES[String(moduleName).replace(/Artefact/g, "Artifact")] ?? null;
+/** One plain line for a name that needs it: the artifact type first, else its module; null for plain names. */
+export const jargonLine = (sub, moduleName, own) => JARGON[sub] ?? JARGON[own] ?? JARGON_MODULES[String(moduleName).replace(/Artifact/g, "Artifact")] ?? null;

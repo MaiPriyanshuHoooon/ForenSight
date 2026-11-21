@@ -142,7 +142,7 @@ export function mount(host, app, { args = [] } = {}) {
   model.modules.forEach((m) => {
     m.ic = iconForModule(m.id, m.name, m.group); m.cnt = m.total;
     const svDot = el("i", { class: `sv ${m.worst ?? "none"}`, "aria-hidden": "true" });
-    const btn = el("button", { type: "button", class: "cn-node mod", "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} artefacts${m.worst ? `, strongest finding ${m.worst}` : ""}. Open`, onClick: (e) => { if (e.detail === 0) openModule(m); } }, [el("span", { class: "orb" }, [icon(m.ic), svDot])]);
+    const btn = el("button", { type: "button", class: "cn-node mod", "aria-label": `${m.name}, ${m.hub?.name ?? "module"}: ${fmtN(m.total)} artifacts${m.worst ? `, strongest finding ${m.worst}` : ""}. Open`, onClick: (e) => { if (e.detail === 0) openModule(m); } }, [el("span", { class: "orb" }, [icon(m.ic), svDot])]);
     const n = { d: m, btn, sv: svDot }; nodes.push(n); ov.append(btn); btn.addEventListener("pointerdown", (e) => startNodeDrag(e, m, () => openModule(m)));
     const on = () => { hovered = n; wake(); if (scene === "overview" && peek !== m) { peek = m; renderSide(); } }, off = () => { if (hovered === n) hovered = null; wake(); };
     btn.addEventListener("pointerenter", on); btn.addEventListener("focus", on); btn.addEventListener("pointerleave", off); btn.addEventListener("blur", off);
@@ -156,7 +156,7 @@ export function mount(host, app, { args = [] } = {}) {
     subNodes.forEach((n) => n.btn.remove()); subNodes = [];
     for (const m of model.modules) for (const [list, kind] of [[m.orbs, "orb"], [m.sats, "sat"]]) for (const o of list) {
       o.ic = iconForSub(o.sub, m.ic); const svDot = el("i", { class: `sv ${subSv(o.worst)}`, "aria-hidden": "true" });
-      const btn = el("button", { type: "button", class: `cn-node sub ${kind}`, "aria-label": `${o.sub}, ${m.name}: ${fmtN(o.count)} artefacts. Open`, onClick: (e) => { if (e.detail === 0) flyTo(m, o.sub); } }, [el("span", { class: "orb" }, [icon(o.ic), svDot])]);
+      const btn = el("button", { type: "button", class: `cn-node sub ${kind}`, "aria-label": `${o.sub}, ${m.name}: ${fmtN(o.count)} artifacts. Open`, onClick: (e) => { if (e.detail === 0) flyTo(m, o.sub); } }, [el("span", { class: "orb" }, [icon(o.ic), svDot])]);
       btn.addEventListener("pointerdown", (e) => startNodeDrag(e, o, () => flyTo(m, o.sub)));
       btn.addEventListener("pointerenter", () => { hoverOrb = { o, m }; wake(); }); btn.addEventListener("pointerleave", () => { if (hoverOrb?.o === o) hoverOrb = null; wake(); });
       subNodes.push({ o, m, s: m.subs.find((x) => x.sub === o.sub) ?? { bucket: o.bucket, sub: o.sub }, btn, sv: svDot, kind, r: kind === "orb" ? 14 : 10 }); ov.append(btn);
@@ -194,7 +194,7 @@ export function mount(host, app, { args = [] } = {}) {
     if (peek) {
       const m = peek, top = m.subs.slice(0, 6);
       first = el("section", { class: "cn-glass cn-card2 peek", "aria-label": `${m.name} summary` }, [el("div", { class: "ph2" }, [el("span", { class: "tile" }, icon(m.ic)), el("div", {}, [el("small", {}, m.hub?.name ?? "Module"), el("h3", {}, m.name)])]),
-        el("p", { class: "meta" }, [`${fmtN(m.cnt)} artefacts · ${fmtN(m.subs.length)} artefact types`, m.worst ? sevPill(m.worst) : null]), undatedMod(m) ? el("p", { class: "hint" }, "No dates recorded for this module. A time period does not hide it.") : null,
+        el("p", { class: "meta" }, [`${fmtN(m.cnt)} artifacts · ${fmtN(m.subs.length)} artifact types`, m.worst ? sevPill(m.worst) : null]), undatedMod(m) ? el("p", { class: "hint" }, "No dates recorded for this module. A time period does not hide it.") : null,
         el("div", { class: "pl" }, top.map((s) => el("button", { type: "button", onClick: () => flyTo(m, s.sub) }, [el("span", {}, s.sub), el("b", { class: "num" }, fmtN(subCount(m, s))), el("i", { class: `sevdot ${s.worst ?? "none"}` })]))),
         el("button", { type: "button", class: "cn-pill", onClick: () => openModule(m) }, ["Open Module", icon("chevron")])]);
     } else {
@@ -212,10 +212,10 @@ export function mount(host, app, { args = [] } = {}) {
   let nFind = 0;
   const kpiVerdict = el("b", { class: "num" }, "-"), kpiFacts = el("b", { class: "num" }, fmtN(S.totalFacts));
   const kpi = (ic, lab, val, unit) => el("div", { class: "cn-kpi" }, [el("span", { class: "l" }, [icon(ic), lab]), el("span", { class: "v" }, [val, el("small", {}, unit)])]);
-  const input = el("input", { type: "search", class: "cn-q", placeholder: "Search downloads, USB, logins, a name or a path", "aria-label": "Search modules, artefact types and all artefacts", autocomplete: "off" });
+  const input = el("input", { type: "search", class: "cn-q", placeholder: "Search downloads, USB, logins, a name or a path", "aria-label": "Search modules, artifact types and all artifacts", autocomplete: "off" });
   const results = el("div", { class: "cn-glass cn-results", hidden: "", role: "listbox", "aria-label": "Search suggestions and results" });
   const dock = el("div", { class: "cn-glass cn-dock" }, [
-    el("div", { class: "kpis" }, [kpi("layers", "Artefacts", kpiFacts, "artefacts"), kpi("alert", "High or Critical", el("b", { class: "num" }, fmtN(hiPlus)), "artefacts"), kpi("target", "Matches", el("b", { class: "num" }, fmtN(hits)), "artefacts"), kpi("shield", "Triage Assessment", kpiVerdict, `${fmtN(nFind)} correlated findings`)]),
+    el("div", { class: "kpis" }, [kpi("layers", "Artifacts", kpiFacts, "artifacts"), kpi("alert", "High or Critical", el("b", { class: "num" }, fmtN(hiPlus)), "artifacts"), kpi("target", "Matches", el("b", { class: "num" }, fmtN(hits)), "artifacts"), kpi("shield", "Triage Assessment", kpiVerdict, `${fmtN(nFind)} correlated findings`)]),
     el("div", { class: "ask" }, [icon("search"), input, el("button", { type: "button", class: "send", "aria-label": "Search", onClick: () => runSearch() }, icon("chevron"))]),
   ]);
   const analysis = el("div", { class: "cn-glass cn-analysis", hidden: "" });
@@ -256,9 +256,9 @@ export function mount(host, app, { args = [] } = {}) {
     rBody.replaceChildren(...spans.map((sp, i) => {
       const tot = sumRange(T.dtot, sp.d0, sp.d1), on = !!period && sp.d0 >= period.d0 && sp.d1 <= period.d1, part = !on && !!period && sp.d0 <= period.d1 && sp.d1 >= period.d0;
       const ch = el("span", { class: "ch" }, sparkOf(bins[i]));
-      ch.addEventListener("pointermove", (e) => { const r = ch.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientX - r.left) / r.width) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} artefacts`, ...(b.med ? [`${fmtN(b.med)} Medium or above`] : []), ...(b.high ? [`${fmtN(b.high)} High or Critical`] : [])]); });
+      ch.addEventListener("pointermove", (e) => { const r = ch.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientX - r.left) / r.width) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} artifacts`, ...(b.med ? [`${fmtN(b.med)} Medium or above`] : []), ...(b.high ? [`${fmtN(b.high)} High or Critical`] : [])]); });
       ch.addEventListener("pointerleave", hideRailTip);
-      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: "flex:0 0 100px", "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} artefacts. Open the calendar for the year. Shift-click selects without opening`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), ch]);
+      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: "flex:0 0 100px", "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} artifacts. Open the calendar for the year. Shift-click selects without opening`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), ch]);
     }));
   }
   function renderCal(yr) {
@@ -275,7 +275,7 @@ export function mount(host, app, { args = [] } = {}) {
     body.addEventListener("pointermove", (e) => {
       const c = dragSel ? document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".d") : e.target.closest?.(".d");   // a drag holds pointer capture, so only then look up by point
       if (dragSel) { if (c && +c.dataset.day !== dragSel.b) { dragSel.b = +c.dataset.day; paintSel(rangeOf(dragSel.a, dragSel.b)); } hideRailTip(); return; }
-      if (c) { const d = +c.dataset.day; railTip(e, [describePeriod(T, { d0: d, d1: d }), `${fmtN(T.dtot[d])} artefacts`, ...(T.dsev.high[d] ? [`${fmtN(T.dsev.high[d])} High or Critical`] : [])]); } else hideRailTip();
+      if (c) { const d = +c.dataset.day; railTip(e, [describePeriod(T, { d0: d, d1: d }), `${fmtN(T.dtot[d])} artifacts`, ...(T.dsev.high[d] ? [`${fmtN(T.dsev.high[d])} High or Critical`] : [])]); } else hideRailTip();
     });
     body.addEventListener("pointerup", () => { if (!dragSel) return; const g = dragSel; dragSel = null; pickSpan(rangeOf(g.a, g.b), g.shift); });
     body.addEventListener("pointerleave", hideRailTip);
@@ -289,7 +289,7 @@ export function mount(host, app, { args = [] } = {}) {
     const key = `${calYear}|${period?.d0}|${period?.d1}|${T.dated}`; if (key === rulerKey && rBody.firstChild) return; rulerKey = key;   // rebuilt only when the year or the period changes
     const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
-    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} artefacts, undated modules included` : `${fmtN(T.dated)} dated artefacts`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Timeline for this period" }, ["Open This Period in Timeline", icon("chevron")])] : []));
+    rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} artifacts, undated modules included` : `${fmtN(T.dated)} dated artifacts`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Timeline for this period" }, ["Open This Period in Timeline", icon("chevron")])] : []));
     const art = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`, be = (n) => (n === 1 ? "is" : "are");
     rFoot.replaceChildren(...[`${art(T.undated)} ${T.undated === 1 ? "has" : "have"} no date and ${be(T.undated)} not on the chart.`, T.firstUse == null ? "No install date was found." : null, T.pre.total ? `${art(T.pre.total)} ${be(T.pre.total)} dated before the system was first used and ${be(T.pre.total)} not on the chart.` : null].filter(Boolean).map((t) => el("p", {}, t)));
   }
@@ -302,7 +302,7 @@ export function mount(host, app, { args = [] } = {}) {
   function setPeriod(p, live) {
     if (!live && p && T) p = normalizePeriod(T, p);   // covering the whole span is All time
     period = p; refreshDim();
-    kpiFacts.textContent = fmtN(p ? model.modules.reduce((a, m) => a + m.cnt, 0) : S.totalFacts); kpiFacts.nextSibling.textContent = p ? "artefacts in period, undated included" : "artefacts";
+    kpiFacts.textContent = fmtN(p ? model.modules.reduce((a, m) => a + m.cnt, 0) : S.totalFacts); kpiFacts.nextSibling.textContent = p ? "artifacts in period, undated included" : "artifacts";
     renderRuler();
     if (!live) reapply(); else if (tlOpen) drawTl(1);
   }
@@ -323,7 +323,7 @@ export function mount(host, app, { args = [] } = {}) {
     const sg = suggestions(model, 8), sec = (h, kids) => el("div", { class: "sgs" }, [el("small", {}, h), el("div", { class: "sgr" }, kids)]);
     results.replaceChildren(
       sec("Investigator Groups", sg.groups.map((g) => chipB(g.name, () => { closeResults(); focusGroup(model.hubs.find((h) => h.id === g.id)); }, model.hubs.find((h) => h.id === g.id)?.icon))),
-      sec("Largest Artefact Types", sg.subs.map((s) => chipB(s.sub, () => flyTo(s.mod, s.sub), null, s.count))),
+      sec("Largest Artifact Types", sg.subs.map((s) => chipB(s.sub, () => flyTo(s.mod, s.sub), null, s.count))),
       sec("By severity", sg.severities.map((s) => chipB(s.label, () => { closeResults(); setMin(s.min); }, "alert"))),
       sec("Common Searches", sg.intents.map((i) => chipB(i.label, () => { input.value = i.label; runSearch(); }))));
     results.hidden = false;
@@ -336,8 +336,8 @@ export function mount(host, app, { args = [] } = {}) {
     const q = input.value.trim(), tok = ++sTok;
     if (!q) { renderSuggest(); return; }
     const cat = searchCatalog(model, briefs, q, expand), intent = INTENTS.find((i) => i.label.toLowerCase() === q.toLowerCase());
-    const catEl = cat.length ? [el("div", { class: "rh" }, "Modules and Artefact Types"), ...cat.map((c) => el("button", { type: "button", role: "option", class: "cat", onClick: () => flyTo(c.mod, c.sub) }, [el("span", { class: "tile" }, icon(c.kind === "mod" ? c.mod.ic : iconForModule(c.sub, "", c.mod.group))), el("span", { class: "g" }, [el("b", {}, c.name), el("small", {}, c.kind === "sub" ? `${c.mod.name}` : "Module"), el("em", {}, clip(cleanText(c.desc), 150))]), el("b", { class: "num" }, fmtN(c.count))]))] : [];
-    const recHead = el("div", { class: "rh" }, "Searching all artefacts"); results.replaceChildren(...catEl, recHead); results.hidden = false;
+    const catEl = cat.length ? [el("div", { class: "rh" }, "Modules and Artifact Types"), ...cat.map((c) => el("button", { type: "button", role: "option", class: "cat", onClick: () => flyTo(c.mod, c.sub) }, [el("span", { class: "tile" }, icon(c.kind === "mod" ? c.mod.ic : iconForModule(c.sub, "", c.mod.group))), el("span", { class: "g" }, [el("b", {}, c.name), el("small", {}, c.kind === "sub" ? `${c.mod.name}` : "Module"), el("em", {}, clip(cleanText(c.desc), 150))]), el("b", { class: "num" }, fmtN(c.count))]))] : [];
+    const recHead = el("div", { class: "rh" }, "Searching all artifacts"); results.replaceChildren(...catEl, recHead); results.hidden = false;
     const sets = intent ? [{ substring: intent.words, boundary: [] }] : q.split(/\s+/).filter(Boolean).map((t) => expand(t));
     const facts = SW.facts ?? (SW.facts = await app.allFacts());
     if (tok !== sTok || !alive) return;
@@ -383,7 +383,7 @@ export function mount(host, app, { args = [] } = {}) {
     V = parseVerdict(f); vFact = f; kpiVerdict.textContent = `${V.score}`; verdictSub();
     const v = coreLabel.querySelector(".v"); v.textContent = `${V.word} · ${V.score}`; v.style.setProperty("--c", `var(${verdictCol(V)})`);
   }).catch(() => { coreLabel.querySelector(".v").textContent = "Unable to load assessment"; });
-  // correlated findings feed each artefact's story
+  // correlated findings feed each artifact's story
   let findings = [];
   app.subFacts(CORRELATION_MODULE, "Correlated Finding").then((fs) => { findings = fs.map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01"); }).catch(() => {});
 
@@ -458,7 +458,7 @@ export function mount(host, app, { args = [] } = {}) {
 
   // ---- stacked activity timeline for the zoomed module: weekly bars stacked by sub-artifact
   let tlCard = null, tlKind = "all", tlHover = -1, tlGrow = 1, tlG = null;
-  const TL_KINDS = [["all", "Artefacts"], ["med", "Medium or above"], ["high", "High or Critical"]];
+  const TL_KINDS = [["all", "Artifacts"], ["med", "Medium or above"], ["high", "High or Critical"]];
   function tlData() {
     const m = cur, rows = m.subs.map((x) => ({ x, ser: T.series.get(keyOf(m.id, x.sub)) })).filter((o) => o.ser);
     let a = T.w1 + 1, b = T.w0 - 1;
@@ -475,12 +475,12 @@ export function mount(host, app, { args = [] } = {}) {
     const data = tlData(); tlCard?.remove();
     const am = modMetrics(); tlCard = el("section", { class: "cn-glass cn-tlc", style: `left:${am.colX + am.cardW + 70}px;right:28px;top:96px;bottom:220px`, "aria-label": "Activity timeline" });
     mod.append(tlCard);
-    if (!data) { tlCard.append(el("p", { class: "c-3", style: "padding:24px" }, "No artefacts from this module fall in the selected period or carry a time.")); return; }
+    if (!data) { tlCard.append(el("p", { class: "c-3", style: "padding:24px" }, "No artifacts from this module fall in the selected period or carry a time.")); return; }
     tlG = { data, cv: el("canvas", { class: "tlcv" }), tip: el("div", { class: "cn-tip", hidden: "" }) };
     const tabs = el("div", { class: "tabs", role: "tablist" }, data.tabs.map(([k, l, n]) => el("button", { type: "button", role: "tab", "aria-selected": String(k === tlKind), onClick: (e) => { tlKind = k; [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute("aria-selected", String(b === e.currentTarget))); tlGrow = 0; tween(0, 520, (t) => { tlGrow = t; drawTl(t); }); } }, [el("small", {}, l), el("b", { class: "num" }, fmtN(n))])));
-    const nm = [...data.top.map((o) => o.x.sub), ...(data.other.length ? ["Other artefact types"] : [])];
+    const nm = [...data.top.map((o) => o.x.sub), ...(data.other.length ? ["Other artifact types"] : [])];
     const key = el("div", { class: "key" }, nm.map((n, i) => el("span", {}, [el("i", { style: `--s:var(${seriesCol(i, nm.length)})` }), n])));
-    tlCard.append(el("div", { class: "th" }, [el("b", {}, "Activity timeline"), el("span", { class: "c-3 t-footnote" }, `${periodLabel(data.a, data.b)} · weekly, stacked by artefact type · ${fmtN(T.undated)} artefacts have no time and are not shown`), el("button", { type: "button", class: "cn-b", "aria-label": "Close the timeline", onClick: () => closeTimeline() }, icon("x"))]), tabs, el("div", { class: "plot" }, [tlG.cv, tlG.tip]), key);
+    tlCard.append(el("div", { class: "th" }, [el("b", {}, "Activity timeline"), el("span", { class: "c-3 t-footnote" }, `${periodLabel(data.a, data.b)} · weekly, stacked by artifact type · ${fmtN(T.undated)} artifacts have no time and are not shown`), el("button", { type: "button", class: "cn-b", "aria-label": "Close the timeline", onClick: () => closeTimeline() }, icon("x"))]), tabs, el("div", { class: "plot" }, [tlG.cv, tlG.tip]), key);
     tlG.cv.addEventListener("pointermove", (e) => { const r = tlG.cv.getBoundingClientRect(), g = tlG.geo; if (!g) return; const i = Math.floor(((e.clientX - r.left) - g.l) / g.bw); tlHover = i >= 0 && i < g.nb ? i : -1; drawTl(1); showTip(e, r); });
     tlG.cv.addEventListener("pointerleave", () => { tlHover = -1; tlG.tip.hidden = true; drawTl(1); });
     requestAnimationFrame(() => { sizeTl(); tween(80, 800, (t) => { tlGrow = t; drawTl(t); }, outCubic, true); });
@@ -518,7 +518,7 @@ export function mount(host, app, { args = [] } = {}) {
   }
   function showTip(e, r) {
     const g = tlG; if (!g || tlHover < 0) { g && (g.tip.hidden = true); return; }
-    const b = g.bins[tlHover], nm = [...g.data.top.map((o) => o.x.sub), ...(g.data.other.length ? ["Other artefact types"] : [])];
+    const b = g.bins[tlHover], nm = [...g.data.top.map((o) => o.x.sub), ...(g.data.other.length ? ["Other artifact types"] : [])];
     const per = b.w0 === b.w1 ? weekRangeLabel(b.w0) : `${weekRangeLabel(b.w0).split(" to ")[0]} to ${weekRangeLabel(b.w1).split(" to ")[1]}`;
     g.tip.replaceChildren(el("b", {}, per), ...b.vals.map((v, i) => el("div", { class: "tr" }, [el("i", { style: `--s:var(${g.cols[i]})` }), el("span", {}, nm[i]), el("b", { class: "num" }, fmtN(v))])), el("div", { class: "tr tot" }, [el("span", {}, "All series"), el("b", { class: "num" }, fmtN(b.tot))]));
     g.tip.hidden = false; const x = e.clientX - r.left, flip = x > r.width * 0.62; g.tip.style.left = `${flip ? x - 12 : x + 14}px`; g.tip.style.transform = flip ? "translateX(-100%)" : ""; g.tip.style.top = `${clamp(e.clientY - r.top - 20, 0, r.height - 140)}px`;
@@ -538,7 +538,7 @@ export function mount(host, app, { args = [] } = {}) {
     if (i < 0 || i >= list.length) return;
     wheelLock = true; setTimeout(() => { wheelLock = false; wheelAcc = 0; }, 300); switchModule(list[i]);
   }, { passive: false });
-  // swap the open module without leaving the scene; an open artefact type moves to the new module's first one so the artefacts follow
+  // swap the open module without leaving the scene; an open artifact type moves to the new module's first one so the artifacts follow
   function switchModule(m) {
     if (!m || m === cur || scene === "overview") return;
     const hadSub = !!selSub; clearFan(); if (tlOpen) { tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; }
@@ -571,11 +571,11 @@ export function mount(host, app, { args = [] } = {}) {
     linkSvg.append(svg("defs"));
     orbEl = el("div", { class: "cn-orb big", style: `left:${a.orbX}px;top:${a.orbY}px;--s:${sevCol(m.worst)}` }, [el("span", { class: "core" }), el("span", { class: "fur" }), icon(m.ic, "oic")]);
     const title = el("div", { class: "cn-mt", style: `left:${a.orbX}px;top:${a.orbY - 150}px` }, [el("small", {}, m.hub?.short ?? m.hub?.name ?? ""), el("h2", {}, m.name)]);
-    const chips = el("div", { class: "cn-mc", style: `left:${a.orbX}px;top:${a.orbY + 128}px` }, [el("span", { class: "chip" }, `${fmtN(m.subs.length)} artefact types`), el("span", { class: "chip" }, `${fmtN(modCount(m))} artefacts`), m.worst ? sevPill(m.worst) : null, period ? el("span", { class: "chip" }, `Period: ${periodText()}`) : null, sevFilter.min ? el("span", { class: "chip" }, `${SEV_STEPS[sevFilter.min][0]} only`) : null, m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]);
+    const chips = el("div", { class: "cn-mc", style: `left:${a.orbX}px;top:${a.orbY + 128}px` }, [el("span", { class: "chip" }, `${fmtN(m.subs.length)} artifact types`), el("span", { class: "chip" }, `${fmtN(modCount(m))} artifacts`), m.worst ? sevPill(m.worst) : null, period ? el("span", { class: "chip" }, `Period: ${periodText()}`) : null, sevFilter.min ? el("span", { class: "chip" }, `${SEV_STEPS[sevFilter.min][0]} only`) : null, m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]);
     mod.append(arcs, linkSvg, orbEl, title, chips);
     shown.forEach((s, i) => {
       const y = top + i * (cardH + gap);
-      const c = el("button", { type: "button", class: "cn-card", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px`, "aria-label": `${s.sub}: ${fmtN(subCount(m, s))} artefacts. Show the highest-severity artefacts`, title: T && !T.series.has(keyOf(m.id, s.sub)) ? "No dates recorded for this artefact type" : "", onClick: () => selectSub(s.sub) }, [
+      const c = el("button", { type: "button", class: "cn-card", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px`, "aria-label": `${s.sub}: ${fmtN(subCount(m, s))} artifacts. Show the highest-severity artifacts`, title: T && !T.series.has(keyOf(m.id, s.sub)) ? "No dates recorded for this artifact type" : "", onClick: () => selectSub(s.sub) }, [
         el("span", { class: "ic", style: `--s:${sevCol(s.worst)}` }, icon(iconForSub(s.sub, m.ic))), el("span", { class: "tx" }, [el("b", { class: "num" }, fmtN(subCount(m, s))), el("small", {}, s.sub)]), el("i", { class: `sevdot ${s.worst ?? "none"}`, role: "img", "aria-label": s.worst ? `Strongest finding: ${s.worst}` : "Not scored" })]);
       c.dataset.sub = s.sub; cards.push({ el: c, y: y + cardH / 2, s, h: cardH }); mod.append(c);
     });
@@ -583,7 +583,7 @@ export function mount(host, app, { args = [] } = {}) {
       const y = top + shown.length * (cardH + gap), step = (d) => pageCards(d), c = el("div", { class: "cn-card more", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px` }, [el("span", { class: "tx" }, [el("b", { class: "num" }, `${cardOff + 1}-${cardOff + shown.length}`), el("small", {}, `of ${fmtN(subs.length)} artifact types`)]), el("button", { type: "button", class: "cn-b sm", "aria-label": "Previous artifact types", disabled: cardOff === 0, onClick: () => step(-MAXC) }, icon("chevron")), el("button", { type: "button", class: "cn-b sm", "aria-label": "Next artifact types", disabled: cardOff + MAXC >= subs.length, onClick: () => step(MAXC) }, icon("chevron"))]);
       cards.push({ el: c, y: y + cardH / 2, s: null, h: cardH }); mod.append(c);
     }
-    if (!subs.length) mod.append(el("p", { class: "cn-empty", style: `left:${a.colX}px;top:${top}px;width:${a.cardW + 80}px` }, "No artefact types have artefacts at this severity in the selected period."));
+    if (!subs.length) mod.append(el("p", { class: "cn-empty", style: `left:${a.colX}px;top:${top}px;width:${a.cardW + 80}px` }, "No artifact types have artifacts at this severity in the selected period."));
     const linkD = (c) => { const x0 = a.orbX + 96, x1 = a.colX, dx = x1 - x0; return `M${x0} ${a.orbY} C${x0 + dx * 0.55} ${a.orbY}, ${x1 - dx * 0.45} ${c.y}, ${x1} ${c.y}`; };
     if (quiet) { for (const c of cards) { const d = linkD(c), col = c.s?.worst ? `var(${SEV[c.s.worst]})` : "var(--tint-strong)"; linkSvg.append(svg("path", { d, class: "lnk glow", style: `stroke:${col}` }), svg("path", { d, class: "lnk", style: `stroke:${col}` })); } showPanel("module"); return; }
     // entrance: orb glides in, links grow one by one with a spark, cards slide in staggered
@@ -687,7 +687,7 @@ export function mount(host, app, { args = [] } = {}) {
   let panelKind = null;
   function showPanel(kind, d, quiet) {
     const first = panel.hidden && !quiet;
-    const body = kind === "module" ? modPanel(cur) : kind === "loading" ? [el("p", { class: "c-3", style: "padding:20px" }, "Loading artefacts…")] : kind === "error" ? [el("p", { class: "c-3", style: "padding:20px" }, `Unable to load artefacts. ${d}`)] : kind === "sub" ? [el("p", { class: "c-3", style: "padding:20px" }, "No artefacts at this severity in the selected period.")] : rowPanel(d);
+    const body = kind === "module" ? modPanel(cur) : kind === "loading" ? [el("p", { class: "c-3", style: "padding:20px" }, "Loading artifacts…")] : kind === "error" ? [el("p", { class: "c-3", style: "padding:20px" }, `Unable to load artifacts. ${d}`)] : kind === "sub" ? [el("p", { class: "c-3", style: "padding:20px" }, "No artifacts at this severity in the selected period.")] : rowPanel(d);
     panel.replaceChildren(...body); panelKind = kind; panel.hidden = false;
     const pb = panel.querySelector(".pb"); if (pb) pb.scrollTop = 0;
     if (quiet) { panel.style.opacity = 1; panel.style.transform = ""; return; }
@@ -698,7 +698,7 @@ export function mount(host, app, { args = [] } = {}) {
     const w = m.worst;
     return [el("div", { class: "ph" }, [el("span", { class: "chip" }, m.hub?.name ?? "Module"), m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]),
       el("div", { class: "pb" }, [el("h2", {}, m.name), el("div", { class: "row" }, [el("span", { class: "c-3 t-footnote" }, `${fmtN(m.subs.length)} artifact types`), el("a", { class: "cn-pill", href: `#/m/${encodeURIComponent(m.id)}` }, ["Open Module Page", icon("chevron")])]),
-        el("button", { type: "button", class: "cn-pill tl", disabled: !(T && [...T.series.keys()].some((k) => k.startsWith(`${m.id}\u0001`))), title: T ? "Weekly activity stacked by artefact type" : "Loading times…", onClick: () => openTimeline() }, ["Activity Timeline", icon("pulse")]),
+        el("button", { type: "button", class: "cn-pill tl", disabled: !(T && [...T.series.keys()].some((k) => k.startsWith(`${m.id}\u0001`))), title: T ? "Weekly activity stacked by artifact type" : "Loading times…", onClick: () => openTimeline() }, ["Activity Timeline", icon("pulse")]),
         el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "Not scored"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artifacts`)]), miniBars(m.bucket, m.total)]),
         m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }

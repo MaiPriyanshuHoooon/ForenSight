@@ -44,7 +44,7 @@ internal static class ContentIndexModel
         CREATE TABLE index_manifest (key TEXT PRIMARY KEY, value TEXT);
         """;
 
-    /// <summary>Candidate field keys that name a fact's source artefact path, in resolution order. Modules
+    /// <summary>Candidate field keys that name a fact's source artifact path, in resolution order. Modules
     /// disagree on the key name (content extraction uses <c>path</c>, browser uses <c>url</c>, RAM uses
     /// <c>destination_path</c>), so we probe a small ordered set — first non-empty wins.</summary>
     private static readonly string[] PathKeys =

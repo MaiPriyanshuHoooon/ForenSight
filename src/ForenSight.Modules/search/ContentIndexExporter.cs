@@ -148,7 +148,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
         footprint.Record(FootprintKind.Other, "search.contentindex",
             $"The search index was saved, encrypted, to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
 $"It holds extracted evidence content at rest (document and OCR text, and any personal data in it), encrypted with AES-256-GCM; key class: {keyClassName}. " +
-$"Indexed {indexedFactCount:N0} of {facts.Count:N0} artefacts ({indexedTextBytes:N0} bytes of text). The export was requested with --export-index; the in-memory store is not written and is wiped on exit. " +
+$"Indexed {indexedFactCount:N0} of {facts.Count:N0} artifacts ({indexedTextBytes:N0} bytes of text). The export was requested with --export-index; the in-memory store is not written and is wiped on exit. " +
 "Handle this file as evidence and store it securely." +
 (_signingSeed is not null ? " Signed with an Ed25519 key (verified on re-open)." : " Unsigned (the SHA-256 and AES-GCM tag are the integrity check)."));
     }

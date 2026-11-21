@@ -252,7 +252,7 @@ public sealed class FileCategoryModule : ICollectorModule
         catch (Exception ex)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"The wallet deep-parse stage stopped early. It was aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category artefact is unaffected.");
+                $"The wallet deep-parse stage stopped early. It was aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category artifact is unaffected.");
             return Array.Empty<Fact>();
         }
         finally

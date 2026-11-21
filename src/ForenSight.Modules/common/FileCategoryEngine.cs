@@ -584,7 +584,7 @@ internal static class FileCategoryEngine
             "is the file's pre-scan value even where the read below changes it. Stage-2 magic-number " +
             "confirmation opens only the small set of Stage-1 candidates whose catalogue rule declares a " +
             "signature, reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
-            "codebase (the same unbuilt-machinery gap the Browser Artefacts module already discloses), " +
+            "codebase (the same unbuilt-machinery gap the Browser Artifacts module already discloses), " +
             "so this Stage-2 read (and the ZIP central-directory read below) goes through a standard " +
             "file-open, with the following measured per-OS effect on atime: on Windows it may update " +
             "atime unless NtfsDisableLastAccessUpdate is set on the host; on Linux it opens with " +

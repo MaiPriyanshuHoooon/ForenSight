@@ -127,7 +127,7 @@ internal static class ActiveNetworkSweep
             $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address{(attempted == 1 ? "" : "es")} " +
             $"across {subnetList}; any entry left (incomplete) is a non-answering address ForenSight itself " +
             "created and is not evidence of prior target activity. Any device tagged active_sweep in the " +
-            "resulting artefacts is one that first appeared in the cache during or after this window — that is " +
+            "resulting artifacts is one that first appeared in the cache during or after this window — that is " +
             "temporal correlation with the sweep, not proof the sweep caused it; ordinary background traffic " +
             $"in the same ~1.5s window would be indistinguishable. Timestamp: {DateTimeOffset.UtcNow:O}.");
 

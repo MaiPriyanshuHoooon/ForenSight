@@ -168,7 +168,7 @@ internal sealed class UsnJournalLookup
         static string Iso(long ft) { try { return DateTime.FromFileTimeUtc(ft).ToString("yyyy-MM-dd HH:mm:ss 'UTC'"); } catch (ArgumentOutOfRangeException) { return "unknown"; } }
         var span = FirstTimestamp > 0 ? $"{Iso(FirstTimestamp)} to {Iso(LastTimestamp)}" : "no timestamps";
         return $"{sub}: $UsnJrnl used as an internal lookup to rebuild deleted-directory paths and deletion times (the journal's own " +
-               $"artefacts belong to the NTFS $UsnJrnl artefact type). Read {RecordsRead:N0} journal record(s) from stream offset " +
+               $"artifacts belong to the NTFS $UsnJrnl artifact type). Read {RecordsRead:N0} journal record(s) from stream offset " +
                $"{StartOffset:N0} of {TotalLength:N0} (the last {MaxJournalBytes / (1024 * 1024):N0} MB at most, read once in " +
                $"{ChunkBytes / (1024 * 1024)} MB chunks); journal time span {span}; lookup holds {DirectoryCount:N0} directory " +
                $"identities and {DeleteCount:N0} delete events" +

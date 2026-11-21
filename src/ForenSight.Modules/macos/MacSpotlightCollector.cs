@@ -568,7 +568,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
     "A name read this way is trusted only when it is the record's first property; otherwise paths through it are marked not reconstructed." +
     (!stats.TimeBudgetHit && stats.BlocksCutShort == 0 && !stats.AncestorCapHit ? " Every record was still walked for the path map." : "") : "") +
 (stats.AncestorCapHit ? " Truncated: the path map reached its entry limit, so paths through later records are marked not reconstructed." : "") +
-(stats.TimeBudgetHit ? $" Truncated: the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file was reached, so later records are in neither the artefacts nor the path map." : ""));
+(stats.TimeBudgetHit ? $" Truncated: the {ParseBudget.TotalMinutes:N0}-minute parse budget for this file was reached, so later records are in neither the artifacts nor the path map." : ""));
 
         if (bytes.LongLength >= MaxStoreFileBytes)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -576,7 +576,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
 
         if (records.Count > 0 && !records.Any(r => r.Properties.Count > 0))
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried a recognisable property. No artefacts were emitted from this file.");
+                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried a recognisable property. No artifacts were emitted from this file.");
 
         return records;
     }

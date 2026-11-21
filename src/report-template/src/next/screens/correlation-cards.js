@@ -29,13 +29,13 @@ export function buildCards(facts) {
     const pick = best.length ? best : rows;
     return pick.length ? { fact: pick[0], siblings: pick.slice(0, 12) } : null;
   };
-  // the cited artefact's fields for one step, matched by position among the finding's steps from the same source (null when the counts differ)
+  // the cited artifact's fields for one step, matched by position among the finding's steps from the same source (null when the counts differ)
   const mechFields = (f, s) => {
     if (s.__F !== undefined) return s.__F;
     const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact), same = f.steps.filter((x) => x.module === s.module && x.sub_artifact === s.sub_artifact);
     return rows.length && rows.length === same.length ? rows[same.indexOf(s)]?.Fields ?? null : null;
   };
-  // each step keeps its own artefact fields, so a topic card's merged steps still name their sources
+  // each step keeps its own artifact fields, so a topic card's merged steps still name their sources
   findings.forEach((f) => (f.topic?.cards ?? [f]).forEach((c) => c.steps.forEach((s) => { if (s.__F === undefined) s.__F = mechFields(c, s); })));
   const rules = parseRules(mine.find((f) => f.SubArtifact === "Correlation Coverage") ?? null);
   const ruleName = (id) => rules.find((r) => r.rule_id === id)?.name;

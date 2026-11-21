@@ -1,4 +1,4 @@
-// Evidence Map artefact panel: type line, headline, one time, correlated finding rows, every field; pure DOM, no state.
+// Evidence Map artifact panel: type line, headline, one time, correlated finding rows, every field; pure DOM, no state.
 import { el, fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
 import { cleanText } from "../shell/text.js";
@@ -22,7 +22,7 @@ export const humanWhen = (ms) => { const d = new Date(ms); return `${d.getUTCDat
 /** One-line label for a list row: the same headline the panel opens with. */
 export const rowLabel = (f) => cleanText(headlineOf(f));
 
-/** The correlated findings that cite this artefact, as the Dashboard's compact rows (the Correlated Findings page summary); filled once the cards exist. */
+/** The correlated findings that cite this artifact, as the Dashboard's compact rows (the Correlated Findings page summary); filled once the cards exist. */
 function citedRows(app, f) {
   const refs = String(f.Fields?.finding_refs ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (!refs.length) return null;
@@ -65,14 +65,14 @@ export function photoBlock(f, sub) {
 
 let refocus = false;
 const navBtn = (cls, label, off, go) => el("button", { type: "button", class: `cn-b ${cls}`, title: label, "aria-label": label, disabled: off ? "" : null, onClick: go }, icon("chevron"));
-/** The Evidence Map right panel for one artefact row; nav: { index(f), count(), go(i) } steps through the list the row came from. */
+/** The Evidence Map right panel for one artifact row; nav: { index(f), count(), go(i) } steps through the list the row came from. */
 export function rowPanelFor({ cur, app, nav }, { f, sub }) {
   const tier = tierOf(f), story = factStory(f, { sub, moduleName: cur.name, app }).filter(Boolean), pic = photoBlock(f, sub);
   if (pic) story.splice(2, 0, pic);
   const i = nav ? nav.index(f) : -1, n = nav ? nav.count() : 0, step = (d) => { if (nav && i + d >= 0 && i + d < n) { refocus = true; nav.go(i + d); } };
-  const body = el("div", { class: "pb", tabindex: "-1" }, [...story, el("div", { class: "row" }, [el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artefact type" }, ["Open in Table", icon("external")])])]);
+  const body = el("div", { class: "pb", tabindex: "-1" }, [...story, el("div", { class: "row" }, [el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artifact type" }, ["Open in Table", icon("external")])])]);
   const onKey = (e) => { const k = e.key; if (e.target.closest("input, textarea, a, summary")) return; if (k === "ArrowUp" || k === "ArrowLeft") { e.preventDefault(); step(-1); } else if (k === "ArrowDown" || k === "ArrowRight") { e.preventDefault(); step(1); } };
   body.addEventListener("keydown", onKey);
   if (refocus) { refocus = false; requestAnimationFrame(() => body.focus({ preventScroll: true })); }
-  return [el("div", { class: "ph" }, [el("div", { class: "nav" }, nav ? [navBtn("up", "Previous artefact", i <= 0, () => step(-1)), navBtn("dn", "Next artefact", i < 0 || i >= n - 1, () => step(1))] : []), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : null]), body];
+  return [el("div", { class: "ph" }, [el("div", { class: "nav" }, nav ? [navBtn("up", "Previous artifact", i <= 0, () => step(-1)), navBtn("dn", "Next artifact", i < 0 || i >= n - 1, () => step(1))] : []), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : null]), body];
 }

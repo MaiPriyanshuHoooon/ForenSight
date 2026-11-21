@@ -38,7 +38,7 @@ public sealed class MacArtifactsLabModule : ICollectorModule
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
 
     public string Id => "macos.artifacts.lab";
-    public string DisplayName => "macOS Artefacts (Lab)";
+    public string DisplayName => "macOS Artifacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 
@@ -56,7 +56,7 @@ public sealed class MacArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "macOS Artefacts (Lab) was skipped. Lab Mode is off; the FSEvents directory parse runs only with --lab.");
+                "macOS Artifacts (Lab) was skipped. Lab Mode is off; the FSEvents directory parse runs only with --lab.");
             return Array.Empty<Fact>();
         }
 

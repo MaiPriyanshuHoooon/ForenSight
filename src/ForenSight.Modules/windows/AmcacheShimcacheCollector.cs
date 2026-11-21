@@ -271,7 +271,7 @@ internal static class AmcacheShimcacheCollector
                 "disclosed separately above. Windows flushes this cache to the hive at shutdown, so an " +
                 "empty one means every execution record it held has been discarded since the last normal " +
                 "shutdown. The ordinary cause is a reboot; deliberate clearing of execution history looks " +
-                "the same from here, and this artefact cannot tell the two apart. Absence of Shimcache " +
+                "the same from here, and this artifact cannot tell the two apart. Absence of Shimcache " +
                 "rows in this report means the cache was empty, not that nothing was executed.");
 
         if (facts.Count > 0)
@@ -280,7 +280,7 @@ internal static class AmcacheShimcacheCollector
                 "signals execution with the last 4 bytes of the opaque trailing data == 1, not a real bitfield " +
                 "like Windows 8.x's InsertFlags. Treat it as supporting evidence only, per Mandiant/EZ. This " +
                 "sentence used to be repeated verbatim in a 'ceiling' column on every row; a limitation of the " +
-                "artefact belongs in this log, which is the chain-of-custody record, not in the evidence table.");
+                "artifact belongs in this log, which is the chain-of-custody record, not in the evidence table.");
         return facts;
     }
 }

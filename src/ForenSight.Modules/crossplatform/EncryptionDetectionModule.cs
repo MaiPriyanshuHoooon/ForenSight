@@ -293,7 +293,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             // footprint log + report MUST disclose that a secret was read.
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"A BitLocker recovery password was read and stored in the report. Read for volume '{vol}' (key id '{keyId}') via " +
-                "'manage-bde -protectors -get' — this is a real secret, stored verbatim in the artefacts/report " +
+                "'manage-bde -protectors -get' — this is a real secret, stored verbatim in the artifacts/report " +
                 "(opt-in + elevated). Disclosed here, never silent.");
 
             facts.Add(new Fact(Id, "BitLocker Recovery Key", FactClassification.SystemContextMetric,

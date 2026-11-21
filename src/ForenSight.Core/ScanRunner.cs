@@ -525,7 +525,7 @@ public static class ScanRunner
             foreach (var module in superseded)
                 footprint.Record(FootprintKind.Other, module.Id,
                     $"{module.DisplayName} module was skipped because another selected module covers it. '{module.SupersededBy}' was also selected and collects everything it does. " +
-                    "Running both would list every artefact twice. Nothing is missing. " +
+                    "Running both would list every artifact twice. Nothing is missing. " +
                     $"Run '{module.Id}' on its own to collect it separately.");
             var selectedModules = modules;
             modules = modules.Except(superseded).ToList();
@@ -547,7 +547,7 @@ public static class ScanRunner
             var stageClock = System.Diagnostics.Stopwatch.StartNew();
             var collectedFacts = factStore.All(workerCap ?? -1);
             footprint.Record(FootprintKind.Other, "scan",
-                $"Analysis started with {collectedFacts.Count:N0} artefacts, read from the temporary store in {stageClock.Elapsed.TotalSeconds:F1} s.");
+                $"Analysis started with {collectedFacts.Count:N0} artifacts, read from the temporary store in {stageClock.Elapsed.TotalSeconds:F1} s.");
             var analyzerFindings = new List<Fact>();
 
             // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
@@ -605,7 +605,7 @@ public static class ScanRunner
                     {
                         footprint.Record(FootprintKind.Other, analyzer.Id,
                             $"{analyzer.DisplayName} analysis stopped after an error and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
-                            "Artefacts already collected are unaffected and the report is still generated.");
+                            "Artifacts already collected are unaffected and the report is still generated.");
                         failedAnalyzers.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName, $"Analyser failed and did not run ({ex.GetType().Name}).", IsAnalyzer: true));   // not credited in ModulesRun; the coverage statements read it
                     }
                 }
@@ -655,7 +655,7 @@ public static class ScanRunner
             collectedFacts = null!; // async locals stay rooted until RunAsync returns; release the pre-output snapshot now
             analyzerFindings = null!;
             footprint.Record(FootprintKind.Other, "scan",
-                $"{allFacts.Count:N0} artefacts and findings prepared for the report in {stageClock.Elapsed.TotalSeconds:F1} s.");
+                $"{allFacts.Count:N0} artifacts and findings prepared for the report in {stageClock.Elapsed.TotalSeconds:F1} s.");
 
             // L2: the content-index export (Gateway #10) runs after the noise drop below, from THIS pre-classification snapshot minus the carve rows whose
             // bodies the drop removed, so index.db never lists a carved body that is no longer in carved/.
@@ -719,7 +719,7 @@ public static class ScanRunner
             var removedBodies = new HashSet<string>(StringComparer.Ordinal);
             stageClock.Restart();
             allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
-            RecordStageTime(footprint, "Exclusion of system activity, artefacts kept", allFacts.Count, stageClock);
+            RecordStageTime(footprint, "Exclusion of system activity, artifacts kept", allFacts.Count, stageClock);
 
             var indexFacts = removedBodies.Count == 0
                 ? indexSnapshot
@@ -761,7 +761,7 @@ public static class ScanRunner
             var factsWrite = await WriteFactsJsonAsync(factsPath, allFacts, cancellationToken);
             RecordStageTime(footprint, $"facts.json write ({factsWrite.Bytes:N0} bytes, SHA-256 taken while writing)", allFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
-                "Output size by module and artefact type, largest first: " +
+                "Output size by module and artifact type, largest first: " +
                 string.Join("; ", factsWrite.BytesByGroup.OrderByDescending(g => g.Value)
                     .Select(g => $"{g.Key.ModuleId} / {g.Key.SubArtifact} = {g.Value:N0}")) + ".");
 
@@ -826,7 +826,7 @@ public static class ScanRunner
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
-            RecordStageTime(footprint, "Report size limit, artefacts carried into report.html", reportFacts.Count, stageClock);
+            RecordStageTime(footprint, "Report size limit, artifacts carried into report.html", reportFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
             // The inline subset of the hit previews: report.html's copy only, capped and most severe first.
@@ -1055,7 +1055,7 @@ public static class ScanRunner
             if (licenseGate.ReVerifyEntitled(module.Id))
                 return true;
             footprint.Record(FootprintKind.Other, module.Id,
-                $"{module.DisplayName} module did not run: the licence does not cover it. This was checked again before it started ('{module.Id}'). Its artefacts are not in this report.");
+                $"{module.DisplayName} module did not run: the licence does not cover it. This was checked again before it started ('{module.Id}'). Its artifacts are not in this report.");
             // Credited so the report still names it, with the reason it never ran.
             slots[index] = new(module.Id, module.DisplayName, ModuleRun.NotRunPrefix + "not covered by the current licence.", NotRun: true);
             return false;
@@ -1209,7 +1209,7 @@ public static class ScanRunner
             // Absence of a section is invisible; a stated zero is not.
             if (collectedByThisModule == 0)
                 footprint.Record(FootprintKind.Other, module.Id,
-                    $"{module.DisplayName} module finished with no artefacts. An empty result and a module " +
+                    $"{module.DisplayName} module finished with no artifacts. An empty result and a module " +
                     "that could not read its data look the same. The module's own entries above state which paths " +
                     "were tried and whether each was absent, denied or empty.");
 
@@ -1232,10 +1232,10 @@ public static class ScanRunner
             var skippedAt = DateTimeOffset.UtcNow;
             footprint.Record(FootprintKind.Other, module.Id,
                 $"{module.DisplayName} module was stopped by the operator. It was running when stopped at {skippedAt:O}. " +
-                $"{published:N0} artefacts collected before the stop are in this report. The scan continued with the remaining modules. " +
+                $"{published:N0} artifacts collected before the stop are in this report. The scan continued with the remaining modules. " +
                 "Anything the module had not reached is not in this report or facts.json.");
             return new(module.Id, module.DisplayName,
-                $"Stopped by operator at {skippedAt:O}; {published:N0} artefacts collected before the stop are in this report.");
+                $"Stopped by operator at {skippedAt:O}; {published:N0} artifacts collected before the stop are in this report.");
         }
         catch (Exception ex)
         {
@@ -1249,12 +1249,12 @@ public static class ScanRunner
                 $"{module.DisplayName} module stopped after an error and did not run for the rest of this scan ({ex.GetType().Name}: {ex.Message}). " +
                 "Other modules are unaffected and the report is still generated. " +
                 (published > 0
-                    ? $"{published:N0} artefacts it had already collected are in this report, marked incomplete. Anything it had not reached is missing."
+                    ? $"{published:N0} artifacts it had already collected are in this report, marked incomplete. Anything it had not reached is missing."
                     : "It had collected nothing."));
             return new(module.Id, module.DisplayName,
                 $"Completed with errors: {ex.GetType().Name}: {ex.Message}. " +
                 (published > 0
-                    ? $"{published:N0} artefacts collected before the error are in this report. Anything not reached is missing from this report and facts.json."
+                    ? $"{published:N0} artifacts collected before the error are in this report. Anything not reached is missing from this report and facts.json."
                     : "Nothing was collected. The empty section is a result of the error."));
         }
         finally
@@ -1319,7 +1319,7 @@ public static class ScanRunner
               "and systemd records a 'session-N.scope' start and stop with CPU and peak memory in '/var/log/syslog' and journald. No module wrote outside the report output folder. " +
               "The licence rollback marker ('.forensight-hwm') is written beside the licence file on the tool media, never on the target. " +
               "The launch method changes these entries: a root shell, 'systemd-run' or 'pkexec' produces different records than 'sudo'. " +
-              "On a relatime mount (the default on mainstream distributions) reading an artefact does not normally advance its access time; on a strictatime mount it does, and each module that reads files states this above. " + where
+              "On a relatime mount (the default on mainstream distributions) reading an artifact does not normally advance its access time; on a strictatime mount it does, and each module that reads files states this above. " + where
             : HostOsDetector.Current == HostOs.MacOS
             ? "Running this program leaves traces on the machine it runs on. macOS records that a program ran; the program does not write them, and they cannot be prevented without changing the target. " +
               "A before-and-after check of a full '-m all' scan on macOS (Darwin 25.x, Apple Silicon) found the unified log records this process by name: one full scan produced 717 entries for process 'triage', " +
@@ -1404,7 +1404,7 @@ public static class ScanRunner
 
     // One "<stage> — N fact(s) in X s" footprint line, the same shape the collector tier lines use.
     private static void RecordStageTime(FootprintLog footprint, string stage, int facts, System.Diagnostics.Stopwatch clock) =>
-        footprint.Record(FootprintKind.Other, "scan", $"{stage}: {facts:N0} artefacts in {clock.Elapsed.TotalSeconds:F1} s.");
+        footprint.Record(FootprintKind.Other, "scan", $"{stage}: {facts:N0} artifacts in {clock.Elapsed.TotalSeconds:F1} s.");
 
     /// <summary>Bytes allowed to accumulate in the JSON buffer before it is pushed to the file.</summary>
     private const int FactsFlushThresholdBytes = 256 * 1024;
@@ -1442,7 +1442,7 @@ public static class ScanRunner
         {
             var bytes = EphemeralFactStore.ExportCaseDatabase(dbPath, facts, evidenceSource);
             footprint.Record(FootprintKind.Other, "report",
-                $"Case database saved to the report folder: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} rows in table 'facts', the same artefacts as facts.json after system activity was excluded). " +
+                $"Case database saved to the report folder: '{dbPath}' ({bytes:N0} bytes, {facts.Count:N0} rows in table 'facts', the same artifacts as facts.json after system activity was excluded). " +
                 "It is a SQLite copy of the final list, written only to the report output folder and never to the target. " +
                 $"The temporary store used during the scan was discarded at the end. Its SHA-256 is listed in {HashManifestFileName}.");
             return bytes;
@@ -1745,28 +1745,28 @@ public static class ScanRunner
 
         if (rescued > 0)
             footprint.Record(FootprintKind.Other, "report",
-                $"System-noise drop: {rescued:N0} classified artefact{(rescued == 1 ? "" : "s")} kept because an analyser scored a finding of Medium or above " +
+                $"System-noise drop: {rescued:N0} classified artifact{(rescued == 1 ? "" : "s")} kept because an analyser scored a finding of Medium or above " +
                 "against the same path. A row with no resolved path cannot be kept this way. " +
                 "A row from bundled vendor software is not kept even when a finding names it, because a match inside a vendor folder is outside the scope of user-file findings. " +
                 "Folders a user can write to, such as AppData, temporary folders and third-party app folders, are kept normally.");
 
         if (rescuedByKey > 0)
             footprint.Record(FootprintKind.Other, "report",
-                $"System-noise drop: {rescuedByKey:N0} of those kept artefacts were matched by process name, not by path or hash. " +
+                $"System-noise drop: {rescuedByKey:N0} of those kept artifacts were matched by process name, not by path or hash. " +
                 "A phone indicator match names the process row it came from, and that row has no file path.");
 
         if (cited > 0)
             footprint.Record(FootprintKind.Other, "report",
-                $"System-noise drop: {cited:N0} classified artefact{(cited == 1 ? "" : "s")} kept because a correlated finding cites " +
-                "them. A cited artefact is always kept. Artefacts excluded from correlation (outside --since, vendor software, merged into a carved file) are never cited.");
+                $"System-noise drop: {cited:N0} classified artifact{(cited == 1 ? "" : "s")} kept because a correlated finding cites " +
+                "them. A cited artifact is always kept. Artifacts excluded from correlation (outside --since, vendor software, merged into a carved file) are never cited.");
 
         if (dropped.Count == 0)
             return kept;
 
         footprint.Record(FootprintKind.Other, "report",
             $"System-noise drop: {dropped.Values.Sum():N0} fact{(dropped.Values.Sum() == 1 ? "" : "s")} excluded as system activity; not in facts.json or the report. " +
-            "Findings are never excluded. An artefact is kept when a finding of Medium or above names the same path. " +
-            "Artefacts with no resolved path cannot be kept this way. By artefact type: " +
+            "Findings are never excluded. An artifact is kept when a finding of Medium or above names the same path. " +
+            "Artifacts with no resolved path cannot be kept this way. By artifact type: " +
             string.Join("; ", dropped.OrderByDescending(kv => kv.Value)
                 .Select(kv => $"{kv.Key.Module}/{kv.Key.Sub} {kv.Value:N0}")));
         return kept;
@@ -1823,7 +1823,7 @@ public static class ScanRunner
         }
 
         footprint.Record(FootprintKind.Other, "report",
-            $"{removedList.Count:N0} recovered files were removed with their system-file rows (files in <output>/carved that no remaining artefact references; " +
+            $"{removedList.Count:N0} recovered files were removed with their system-file rows (files in <output>/carved that no remaining artifact references; " +
             "the target was not touched)." +
             (perFormat.Count > 0 ? " Removed by format: " + string.Join("; ", perFormat.Select(kv => $"{kv.Key} {kv.Value:N0}")) +
                                    ". The per-format counts above include these; subtract them to match facts.json and carved/." : "") +

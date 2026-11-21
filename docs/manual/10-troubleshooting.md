@@ -8,7 +8,7 @@
 *degrade to empty and disclose, never throw* — so a broken collector and a correct-but-empty
 collector produce identical findings sections.
 
-**Always read the Scan Activity Log (`footprint.json`) before concluding an artefact was absent.**
+**Always read the Scan Activity Log (`footprint.json`) before concluding an artifact was absent.**
 
 ```bash
 python3 -c "
@@ -44,7 +44,7 @@ Neither is "found nothing".
 
 They are **different** and not interchangeable.
 
-| Blocked artefact | Needs |
+| Blocked artifact | Needs |
 |---|---|
 | Safari, `TCC.db`, `knowledgeC.db`, other users' folders, `~/Library/Mail` | **Full Disk Access** |
 | FSEvents, raw device reads, RAM state | **root** |
@@ -78,7 +78,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 
 ---
 
-## 10.3 A module returned no artefacts
+## 10.3 A module returned no artifacts
 
 | Check | How |
 |---|---|
@@ -88,7 +88,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 | Does it need a second flag? | Content extraction needs `--content-extraction`; carving needs `--carve-unallocated` (free space) or `--carve-whole-disk` (everything) |
 | Does it read `--target` at all? | **Most modules do not** — see below |
 | Permissions? | Section 10.2 |
-| Does the artefact exist? | Verify by hand at its documented location |
+| Does the artifact exist? | Verify by hand at its documented location |
 
 ### The `--target` misunderstanding
 
@@ -250,7 +250,7 @@ Validated as a **path segment**, identically by CLI and GUI from one implementat
 ## 10.11 Diagnostic one-liners
 
 ```bash
-# module and artefact-type inventory
+# module and artifact-type inventory
 python3 -c "
 import json,collections,sys
 f=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; b=collections.defaultdict(collections.Counter)

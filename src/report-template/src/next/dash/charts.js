@@ -77,13 +77,13 @@ export function rankedBarsCard(app, { title, sub, rows, empty, hier = false, def
   const vc = vizCard({ title, sub, extra: el("div", { class: "flex gap2" }, [scaleSeg, seg]),
     onZoom: (d) => { all = false; n = d > 0 ? Math.max(3, Math.ceil(n / 2)) : Math.min(rows.length, n * 2); draw(); },
     onReset: () => { n = DEFAULT; all = false; draw(); }, onExpand: () => draw() });
-  if (!rows.length) { vc.body.appendChild(el("p", { class: "empty-state" }, empty ?? "No artefacts recorded.")); vc.tools.node.hidden = seg.hidden = scaleSeg.hidden = true; return vc.card; }
+  if (!rows.length) { vc.body.appendChild(el("p", { class: "empty-state" }, empty ?? "No artifacts recorded.")); vc.tools.node.hidden = seg.hidden = scaleSeg.hidden = true; return vc.card; }
   const max = Math.max(1, ...rows.map((r) => r.value)), logMax = Math.log10(max + 1);
   const trimmed = rows.some((r) => r.shown != null && r.shown < r.value);
   const idx = (r) => rows.indexOf(r);
   function draw() {
     const rs = rows.slice(0, view());
-    vc.setSub(`${sub ? sub + " " : ""}${mode === "treemap" || mode === "sunburst" ? `All ${rows.length} shown.` : `Showing ${rs.length} of ${rows.length}.`}${trimmed ? " Counts include artefacts held only in facts.json." : ""}`);
+    vc.setSub(`${sub ? sub + " " : ""}${mode === "treemap" || mode === "sunburst" ? `All ${rows.length} shown.` : `Showing ${rs.length} of ${rows.length}.`}${trimmed ? " Counts include artifacts held only in facts.json." : ""}`);
     vc.tools.zin.disabled = (n <= 3 && !all) || mode !== "bar" && mode !== "donut"; vc.tools.zout.disabled = vc.tools.reset.disabled = (n >= rows.length || n === DEFAULT) && !all && n === DEFAULT || mode === "treemap" || mode === "sunburst";
     moreBtn.hidden = rows.length <= DEFAULT || mode === "treemap" || mode === "sunburst";
     moreBtn.textContent = all ? `Show Top ${DEFAULT}` : `Show All ${rows.length}`;
@@ -112,7 +112,7 @@ export function rankedBarsCard(app, { title, sub, rows, empty, hier = false, def
     const items = rows.filter((r) => r.value > 0).slice().sort((a, b) => b.value - a.value).map((r) => ({ v: r.value, r }));
     const cells = squarify(items, 0, 0, W, H);
     const kids = cells.map((c) => sv("g", { "data-i": idx(c.r), tabindex: "0", style: "cursor:pointer" }, [sv("rect", { x: c.x + 1, y: c.y + 1, width: Math.max(0, c.w - 2), height: Math.max(0, c.h - 2), rx: 5, fill: modTint(m.indexOf(c.r.module ?? ""), m.length), "fill-opacity": ".85", stroke: "var(--canvas)" }), c.w > 70 && c.h > 28 ? sv("text", { x: c.x + 8, y: c.y + 17, style: "fill:var(--label-1);font-size:11px;font-weight:560" }, cleanText(c.r.label).slice(0, Math.floor(c.w / 7))) : null, c.w > 70 && c.h > 44 ? sv("text", { x: c.x + 8, y: c.y + 32, style: "fill:var(--label-2);font-size:10px" }, num(c.r.value)) : null]));
-    const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${title} as a treemap: area is artefact count, colour is module` }, kids);
+    const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${title} as a treemap: area is artifact count, colour is module` }, kids);
     svg.addEventListener("click", (e) => { const r = rows[+e.target.closest("[data-i]")?.dataset.i]; if (r?.route) app.go(r.route); });
     return svg;
   };
@@ -126,13 +126,13 @@ export function rankedBarsCard(app, { title, sub, rows, empty, hier = false, def
       a0 = a1;
     });
     kids.push(sv("text", { x: cx, y: cy + 5, "text-anchor": "middle", style: "font-size:15px;font-weight:650;fill:var(--label-1)" }, num(all2)));
-    const svg = sv("svg", { class: "chart", viewBox: "0 0 460 460", style: "max-width:520px;margin:0 auto", role: "img", "aria-label": `${title} as a sunburst: inner ring is modules, outer ring is artefact types` }, kids);
+    const svg = sv("svg", { class: "chart", viewBox: "0 0 460 460", style: "max-width:520px;margin:0 auto", role: "img", "aria-label": `${title} as a sunburst: inner ring is modules, outer ring is artifact types` }, kids);
     svg.addEventListener("click", (e) => { const r = rows[+e.target.dataset?.i]; if (r?.route) app.go(r.route); });
     return svg;
   };
   tip.bind(vc.body, "[data-i],[data-m]", (t) => {
-    if (t.dataset.m != null) { const k = mods()[+t.dataset.m]; const v = rows.filter((r) => (r.module ?? "") === k).reduce((a, r) => a + r.value, 0); return { title: k ? moduleLabel(k) : "Module", rows: [["Artefacts", num(v)], ["Share of Total", `${((v / (total || 1)) * 100).toFixed(1)}%`]] }; }
-    const r = rows[+t.dataset.i]; return r && { title: r.label, rows: [["Artefacts Collected", num(r.value)], ...(r.shown != null && r.shown < r.value ? [["In This Report", num(r.shown)]] : []), ["Share of Total", `${((r.value / (total || 1)) * 100).toFixed(1)}%`], ...(r.module ? [["Module", moduleLabel(r.module)]] : [])], note: r.route ? "Click to open" : r.note };
+    if (t.dataset.m != null) { const k = mods()[+t.dataset.m]; const v = rows.filter((r) => (r.module ?? "") === k).reduce((a, r) => a + r.value, 0); return { title: k ? moduleLabel(k) : "Module", rows: [["Artifacts", num(v)], ["Share of Total", `${((v / (total || 1)) * 100).toFixed(1)}%`]] }; }
+    const r = rows[+t.dataset.i]; return r && { title: r.label, rows: [["Artifacts Collected", num(r.value)], ...(r.shown != null && r.shown < r.value ? [["In This Report", num(r.shown)]] : []), ["Share of Total", `${((r.value / (total || 1)) * 100).toFixed(1)}%`], ...(r.module ? [["Module", moduleLabel(r.module)]] : [])], note: r.route ? "Click to open" : r.note };
   });
   scaleSeg.hidden = false;
   requestAnimationFrame(draw);
@@ -151,7 +151,7 @@ export function severityCard(app, { byModule, overall, refine }) {
     onZoom: (d) => { n = d > 0 ? Math.max(3, Math.ceil(n / 2)) : Math.min(byModule.length, n * 2); draw(); }, onReset: () => { n = dflt; draw(); }, onExpand: () => draw() });
   vc.card.appendChild(legend);
   const totalAll = overall.reduce((a, [, c]) => a + c, 0);
-  if (!totalAll) { vc.body.appendChild(el("p", { class: "empty-state" }, "No artefacts scored.")); vc.tools.node.hidden = seg.hidden = true; return vc.card; }
+  if (!totalAll) { vc.body.appendChild(el("p", { class: "empty-state" }, "No artifacts scored.")); vc.tools.node.hidden = seg.hidden = true; return vc.card; }
   let split = null; // {fde, ioc} totals once known
   const totFde = () => byModule.reduce((a, r) => a + (r.fde ?? 0), 0), totIoc = () => byModule.reduce((a, r) => a + (r.ioc ?? 0), 0);
   const solidCrit = (r) => r.critical - (r.ioc ?? 0), pat = `url(#hatch${id})`;
@@ -167,7 +167,7 @@ export function severityCard(app, { byModule, overall, refine }) {
   }
   function draw() {
     const rs = byModule.slice(0, vc.isExpanded() ? byModule.length : n);
-    vc.setSub(`Findings by severity, per module. ${num(totalAll)} ${totalAll === 1 ? "artefact has" : "artefacts have"} a severity.`);
+    vc.setSub(`Findings by severity, per module. ${num(totalAll)} ${totalAll === 1 ? "artifact has" : "artifacts have"} a severity.`);
     drawLegend();
     if (mode === "donut") {
       const R = 78, cx = 110, cy = 110; let a0 = -Math.PI / 2;
@@ -191,7 +191,7 @@ export function severityCard(app, { byModule, overall, refine }) {
   }
   onResize(vc.card, () => mode === "bar" && draw());
   const NAMES = { "critical-solid": "Critical", "critical-fde": "Critical · Encryption", "critical-ioc": "Critical · Live Indicator", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
-  tip.bind(vc.body, "[data-k]", (t) => { const k = t.dataset.k, m = t.dataset.m != null ? byModule[+t.dataset.m] : null, c = +t.dataset.c; const tier = k.startsWith("critical") ? "critical" : k; return { title: `${NAMES[k]}${m ? `: ${m.label}` : ""}`, rows: [[`${num(c)} ${c === 1 ? "artefact" : "artefacts"}`, "", tier]], note: m ? "Click to open this module" : null }; });
+  tip.bind(vc.body, "[data-k]", (t) => { const k = t.dataset.k, m = t.dataset.m != null ? byModule[+t.dataset.m] : null, c = +t.dataset.c; const tier = k.startsWith("critical") ? "critical" : k; return { title: `${NAMES[k]}${m ? `: ${m.label}` : ""}`, rows: [[`${num(c)} ${c === 1 ? "artifact" : "artifacts"}`, "", tier]], note: m ? "Click to open this module" : null }; });
   requestAnimationFrame(draw);
   refine?.().then(() => { if (vc.card.isConnected) draw(); }).catch(() => {});
   return vc.card;

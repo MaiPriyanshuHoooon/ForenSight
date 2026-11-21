@@ -256,7 +256,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             _ => $"{_ramShown / 100.0:0.00} GiB",
         };
 
-    public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "Artefacts";
+    public string RingLabel => _phoneRing?.Label ?? _ramRing?.Label ?? "Artifacts";
 
     // A phone backup / sysdiagnose / Collector stream produces no facts until it is parsed, so the ring rolls its progress instead.
     private (long Target, bool Percent, string Label)? _phoneRing;
@@ -923,11 +923,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         get
         {
             const string moduleHeader = "Module";
-            const string subArtifactHeader = "Artefact Type";
-            const string countHeader = "Artefacts Collected";
+            const string subArtifactHeader = "Artifact Type";
+            const string countHeader = "Artifacts Collected";
 
             if (Activity.Count == 0)
-                return $"{moduleHeader}\t{subArtifactHeader}\t{countHeader}\n(no artefacts collected yet)";
+                return $"{moduleHeader}\t{subArtifactHeader}\t{countHeader}\n(no artifacts collected yet)";
 
             var moduleWidth = Math.Max(moduleHeader.Length, Activity.Max(a => a.ModuleName.Length));
             var subArtifactWidth = Math.Max(subArtifactHeader.Length, Activity.Max(a => a.SubArtifact.Length));
@@ -1108,7 +1108,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         item.IsSkipping = true;
         var displayName = _moduleNames.TryGetValue(id, out var name) ? name : id;
         AppendLog($"[{DateTime.Now:HH:mm:ss}] Skip requested for '{displayName}'. Waiting for the module to stop. " +
-                  "The scan continues with the remaining modules. Artefacts already collected are kept.");
+                  "The scan continues with the remaining modules. Artifacts already collected are kept.");
         SkipModuleCommand.NotifyCanExecuteChanged();
     }
 

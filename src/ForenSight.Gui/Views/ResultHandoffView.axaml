@@ -16,7 +16,7 @@
     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
       <Border Grid.Column="0" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
-          <SelectableTextBlock Text="Artefacts Collected" Classes="caption" />
+          <SelectableTextBlock Text="Artifacts Collected" Classes="caption" />
           <SelectableTextBlock Text="{Binding DisplayedFactCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" />
         </StackPanel>
       </Border>

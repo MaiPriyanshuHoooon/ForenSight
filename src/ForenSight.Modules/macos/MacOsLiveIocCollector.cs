@@ -309,7 +309,7 @@ internal static class MacOsLiveIocCollector
         facts.AddRange(ScanCronTabs(moduleId, context));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "Live System: login items are not listed here. macOS stores them in an NSKeyedArchiver-wrapped binary plist (com.apple.backgroundtaskmanagement); see 'macOS Artefacts' for login items.");
+            "Live System: login items are not listed here. macOS stores them in an NSKeyedArchiver-wrapped binary plist (com.apple.backgroundtaskmanagement); see 'macOS Artifacts' for login items.");
 
         return facts;
     }

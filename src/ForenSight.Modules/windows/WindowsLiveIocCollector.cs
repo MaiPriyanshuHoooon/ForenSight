@@ -336,7 +336,7 @@ internal static class WindowsLiveIocCollector
                 "in this scan and reports the same tasks from the task XML itself, with the author, registration " +
                 "date, description, enabled state, trigger summary, command, arguments and working directory that " +
                 "this schtasks pass cannot see. On the measured host both surfaces returned an identical set of " +
-                "236 tasks. Look under its 'Scheduled Tasks' artefact. Run this module without " +
+                "236 tasks. Look under its 'Scheduled Tasks' artifact. Run this module without " +
                 $"'{ScheduledTaskOwnerModule}' and the schtasks surface is collected here instead — nothing is " +
                 "lost, only de-duplicated.");
             return Array.Empty<Fact>();
@@ -410,7 +410,7 @@ internal static class WindowsLiveIocCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{headerRows:N0} repeated header line(s) in the scheduled-task list were skipped. " +
                 "schtasks emits a header per task folder, not once per run; each one previously became a " +
-                $"scheduled-task artefact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
+                $"scheduled-task artifact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
         return facts;
     }
 
@@ -471,7 +471,7 @@ internal static class WindowsLiveIocCollector
                 "parsed from its output. This is degraded/unknown, not a finding of 'no networks in range'. " +
                 "The parser matches the english netsh field labels ('SSID n :', 'BSSID n :'), so a " +
                 "localized (non-English) Windows install produces exactly this outcome even when networks " +
-                "are visible. Do not read the absence of this artefact type as evidence.");
+                "are visible. Do not read the absence of this artifact type as evidence.");
         else
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Nearby Wi-Fi networks were read from the list Windows already held. This is the WLAN AutoConfig service's cached " +
@@ -531,7 +531,7 @@ internal static class WindowsLiveIocCollector
                 "parsed from its output — firewall state degraded/unknown, not recorded as absent. The " +
                 "parser matches the english netsh labels ('<name> Profile Settings:', 'State', 'Firewall " +
                 "Policy'), so a localized (non-English) Windows install produces exactly this outcome even " +
-                "when all three profiles are configured. Do not read the absence of this artefact type as " +
+                "when all three profiles are configured. Do not read the absence of this artifact type as " +
                 "evidence that no firewall is enabled.");
         return facts;
     }

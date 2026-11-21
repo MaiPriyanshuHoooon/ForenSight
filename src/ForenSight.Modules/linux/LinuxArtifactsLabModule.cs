@@ -34,7 +34,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
     public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
 
     public string Id => "linux.artifacts.lab";
-    public string DisplayName => "Linux Artefacts (Lab)";
+    public string DisplayName => "Linux Artifacts (Lab)";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 
@@ -53,7 +53,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         if (!context.LabMode)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Linux Artefacts (Lab) was skipped. Lab Mode is off; the journald, syslog and audit.log parse runs only with --lab.");
+                "Linux Artifacts (Lab) was skipped. Lab Mode is off; the journald, syslog and audit.log parse runs only with --lab.");
             return Array.Empty<Fact>();
         }
 

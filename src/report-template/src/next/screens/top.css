@@ -151,7 +151,7 @@ button.otile:hover { background: var(--fill-2); }
 @media (max-width: 800px) { .fp-r { grid-template-columns: 70px minmax(0, 1fr); } .fp-r > :nth-child(2), .fp-r > :nth-child(3) { display: none; } }
 .fp-pan svg { cursor: grab; } .fp-grabbing svg, .fp-grabbing svg * { cursor: grabbing !important; }
 
-/* panel: criteria rows and grouped artefact lists */
+/* panel: criteria rows and grouped artifact lists */
 .crit-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%; text-align: left; border-radius: var(--r-control); }
 .crit-row > span { flex: 1; } .crit-row > b { max-width: 45%; text-align: right; }
 .crit-row:hover, .link-row:hover { background: var(--fill-2); }

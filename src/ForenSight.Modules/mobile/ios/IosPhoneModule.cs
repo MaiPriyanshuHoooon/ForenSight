@@ -87,7 +87,7 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // 2. Installed (user) apps — Apple's own apps are not listed by installation_proxy's user list (§7).
         if (!os)
-            Disclose(context, "iPhone: OS Artefacts not selected by the operator — installed apps, crash logs, accounts, Wi-Fi networks and device posture were not read.");
+            Disclose(context, "iPhone: OS Artifacts not selected by the operator — installed apps, crash logs, accounts, Wi-Fi networks and device posture were not read.");
         else if (idevice.Tool("ideviceinstaller") is not null)
         {
             progress.SetActivity("iPhone: listing apps");
@@ -138,7 +138,7 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
         if (!os)
-            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artefacts)";
+            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artifacts)";
         else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
@@ -165,7 +165,7 @@ public sealed class IosPhoneModule : ICollectorModule
         evidence.Write(context, Id, phoneFolder);
         Disclose(context, PhoneCoverage.ApplyIos(facts, backupInventory, backupNotSelected: !needBackup));
         var named = PhoneFacts.NameCounterparts(facts, PhoneFacts.ContactIndex(facts.Where(f => f.SubArtifact == PhoneFacts.Contacts)));
-        Disclose(context, $"iPhone: {facts.Count:N0} artefact{(facts.Count == 1 ? "" : "s")} collected. {named:N0} message or call row{(named == 1 ? "" : "s")} were given a contact name from the iPhone's address book.");
+        Disclose(context, $"iPhone: {facts.Count:N0} artifact{(facts.Count == 1 ? "" : "s")} collected. {named:N0} message or call row{(named == 1 ? "" : "s")} were given a contact name from the iPhone's address book.");
         progress.ReportItems(facts.Count);
         return facts;
     }
@@ -478,7 +478,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call{(callConflicts == 1 ? "" : "s")} matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (!os)
-            Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artefacts).");
+            Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artifacts).");
         else
         {
             try

@@ -27,7 +27,7 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
         }
         if (!PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os))
         {
-            Disclose(context, "Sysdiagnose: not selected by the operator (OS Artefacts), so nothing was read and no crash-report copy was started by this module.");
+            Disclose(context, "Sysdiagnose: not selected by the operator (OS Artifacts), so nothing was read and no crash-report copy was started by this module.");
             return Array.Empty<Fact>();
         }
         Disclose(context, "Sysdiagnose: unverified on hardware as a standalone module (the parsers were checked against one real iPhone 15 Pro, iOS 26.3.1 bundle). " +

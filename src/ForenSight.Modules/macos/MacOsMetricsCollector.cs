@@ -63,7 +63,7 @@ internal static class MacOsMetricsCollector
     /// Same routing rule Windows and Linux follow — one module owns each artifact, no double-count.</summary>
     private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artefacts (macOS): some artefact types are collected by other modules. Active network connections and the external IP lookup are collected by 'Live System', and scheduled tasks and services by 'macOS Artefacts'. They are not repeated here.");
+            "OS Artifacts (macOS): some artifact types are collected by other modules. Active network connections and the external IP lookup are collected by 'Live System', and scheduled tasks and services by 'macOS Artifacts'. They are not repeated here.");
 
     // ---- USB / external-media history: persistent bookmark volumes + live hardware, joined on volume UUID ----
     private const int MaxVolumeHistoryEntries = 2_000;
@@ -176,7 +176,7 @@ internal static class MacOsMetricsCollector
         var storageDeviceFields = volumes.Any(v => v.Product is not null);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"USB Device History: {facts.Count:N0} {(facts.Count == 1 ? "artefact" : "artefacts")} collected. {counts.Persistent} persistent external volume(s) from Finder FavoriteVolumes bookmarks (one row per volume UUID, merged across .sfl2/.sfl3/.sfl4 and users), " +
+            $"USB Device History: {facts.Count:N0} {(facts.Count == 1 ? "artifact" : "artifacts")} collected. {counts.Persistent} persistent external volume(s) from Finder FavoriteVolumes bookmarks (one row per volume UUID, merged across .sfl2/.sfl3/.sfl4 and users), " +
 $"{joinedToPersistent} of them attached now (joined on volume UUID via SPStorageDataType), " +
 $"{attachedOnly} attached external volume(s) with no bookmark history, {unmatchedUsb} attached USB device(s) with no mounted volume. " +
 $"Excluded as system activity (counted, by the bookmark's own NSURL volume flags, not by name): {counts.DiskImage} disk-image or installer volume(s) or file(s), {counts.Internal} internal volume(s), " +

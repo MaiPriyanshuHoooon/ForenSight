@@ -27,8 +27,8 @@ function metadata(meta, mods) {
 function hashes(meta) {
   const manifest = meta.HashManifestFile;
   return card("Hashes and Output Files", [
-    el("div", { class: "int-grid" }, [el("div", {}, [kv("facts.json SHA-256", meta.FactsFileSha256), kv("Artefacts in facts.json", meta.FactsFileFactCount == null ? null : fmt(meta.FactsFileFactCount))]), el("div", {}, [kv("Case Database", meta.CaseDatabaseFile ? `${meta.CaseDatabaseFile} (${fmt(Number(meta.CaseDatabaseBytes ?? 0))} bytes)` : "None"), kv("Hash Manifest", manifest ?? "None")])]),
-    para(meta.CaseDatabaseFile ? `${meta.CaseDatabaseFile} is a SQLite copy of the artefacts in facts.json, saved in this report folder only. The scan's working store was held in memory and discarded.` : "No case database recorded. facts.json is the complete record."),
+    el("div", { class: "int-grid" }, [el("div", {}, [kv("facts.json SHA-256", meta.FactsFileSha256), kv("Artifacts in facts.json", meta.FactsFileFactCount == null ? null : fmt(meta.FactsFileFactCount))]), el("div", {}, [kv("Case Database", meta.CaseDatabaseFile ? `${meta.CaseDatabaseFile} (${fmt(Number(meta.CaseDatabaseBytes ?? 0))} bytes)` : "None"), kv("Hash Manifest", manifest ?? "None")])]),
+    para(meta.CaseDatabaseFile ? `${meta.CaseDatabaseFile} is a SQLite copy of the artifacts in facts.json, saved in this report folder only. The scan's working store was held in memory and discarded.` : "No case database recorded. facts.json is the complete record."),
     manifest ? para(`${manifest} lists the SHA-256 of every other file in this report folder. It is written after this report, so this report cannot confirm it exists. A file that could not be hashed is listed as "UNREADABLE" with the reason. To verify the folder, run this from inside it:`) : para("No hash manifest recorded."),
     manifest ? el("p", { class: "mono t-subhead", style: "margin:8px 0" }, `shasum -a 256 -c ${manifest}`) : null,
     manifest ? para(`Linux: sha256sum -c ${manifest}. Windows PowerShell: compare Get-FileHash -Algorithm SHA256 <file> with the line for that file.`) : null,

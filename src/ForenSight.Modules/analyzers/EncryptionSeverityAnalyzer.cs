@@ -56,7 +56,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
 
         if (findings.Count > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Encryption and full-disk encryption (FDE) severity: {findings.Count} state {(findings.Count == 1 ? "artefact" : "artefacts")} scored as findings. " +
+                $"Encryption and full-disk encryption (FDE) severity: {findings.Count} state {(findings.Count == 1 ? "artifact" : "artifacts")} scored as findings. " +
                 "Critical (FDE) is active FDE or a running encryptor; High is the Windows EFS or archive-encryption flag; Medium is the entropy container test. " +
                 $"{corroborated} entropy {(corroborated == 1 ? "candidate matches" : "candidates match")} a volume recorded by a container program and rose from Medium to High. " +
                 (recordedContainers.Count == 0

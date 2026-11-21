@@ -59,7 +59,7 @@ be the one that almost never comes out of the safe.
 The acquirer manifest moves to the **release** key: it is a vendor-artifact integrity claim of the
 same shape as a bundle, and it gates loading a kernel driver onto a target machine.
 
-Work required: `keygen` emits two keypairs; a second public artefact (`release-pubkey.bin`) is
+Work required: `keygen` emits two keypairs; a second public artifact (`release-pubkey.bin`) is
 embedded; `LicenseService.VerifyReleaseSignature` reads the release anchor instead of the licence
 anchor; `AcquirerManifest` verification follows it.
 
@@ -189,7 +189,7 @@ rot is silent; you would otherwise discover it on the day a customer needs a ren
 
 ### Step 4 — install the public anchors
 
-Copy the public artefacts into `src/ForenSight.Modules/Resources/`, replacing the dev ones:
+Copy the public artifacts into `src/ForenSight.Modules/Resources/`, replacing the dev ones:
 
 ```
 license-pubkey.bin
@@ -204,7 +204,7 @@ forensight-acquirers.manifest.sig
 The allowlist **mechanism** landed in §17.0(b); this is where its pins get their values, because the
 production hashes did not exist until step 2.
 
-Compute the SHA-256 of each artefact installed in step 4 and pin it in `Directory.Build.targets`, so
+Compute the SHA-256 of each artifact installed in step 4 and pin it in `Directory.Build.targets`, so
 `publish -c Release` fails unless the embedded anchor matches *exactly*. Keep the four dev denylist
 entries as well — they cost nothing and they keep saying no to the one key whose private half is
 public.
@@ -260,7 +260,7 @@ validates, the binary is carrying the old anchor and nothing has actually change
 
 ## 17.4 What to commit, and what must never leave the station
 
-**Commit:** the three public artefacts under `Resources/`, the salt change, the guard/pin changes,
+**Commit:** the three public artifacts under `Resources/`, the salt change, the guard/pin changes,
 and any test fixes from step 6.
 
 **Never commit, never copy off the station, never back up to anything networked:**

@@ -490,7 +490,7 @@ internal static class LinuxDeletedCollector
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: {noneDropped:N0} deleted files with no name or path were excluded. Of {deleted.Count:N0} recovered inode(s), these had no filename or path (inode number only) and were excluded at collection, so they are not in facts.json as individual rows. " +
-            $"One summary artefact replaces them (directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
+            $"One summary artifact replaces them (directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
             $"deletion window {UnixIso(noneEarliestDtime ?? 0) ?? "n/a"} .. {UnixIso(noneLatestDtime ?? 0) ?? "n/a"}).");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -502,7 +502,7 @@ internal static class LinuxDeletedCollector
             "proves only 'this is who holds that inode now', not who held it at deletion time) — treat every " +
             $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
             $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
-            "name; excluded individually and folded into the one bulk-deletion summary artefact above); " +
+            "name; excluded individually and folded into the one bulk-deletion summary artifact above); " +
             $"{nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
             $"slack-carving disclosure above); {nRejected} rejected as structurally impossible (an assembled " +
             "path had a live filesystem entry that is not a directory sitting where a directory was required " +

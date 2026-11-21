@@ -61,7 +61,7 @@ export function menu(anchor, items) {
 let cur = null;
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-// holds the page at its current dim for one frame so a sheet swapped for an artefact view (or back) does not flash the page
+// holds the page at its current dim for one frame so a sheet swapped for an artifact view (or back) does not flash the page
 const still = () => { const p = document.querySelector(".page"); if (!p) return; p.style.transition = "none"; requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = ""; })); };
 // flags a panel-to-panel hand-over for two frames so the next panel (sheet or record drawer) opens in place, with no slide or fade
 const handover = () => { const d = document.documentElement; d.setAttribute("data-handover", ""); requestAnimationFrame(() => requestAnimationFrame(() => d.removeAttribute("data-handover"))); };

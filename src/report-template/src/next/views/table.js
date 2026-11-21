@@ -113,7 +113,7 @@ export function mountTable(host, app, opts) {
   const searchBox = el("label", { class: "vw-search no-print" }, [icon("search", 14), searchIn]);
   let debounce = 0;
   searchIn.addEventListener("input", () => { clearTimeout(debounce); const go = () => { query = searchIn.value.trim().toLowerCase(); refilter(); }; if (facts.length > 1500) debounce = setTimeout(go, 160); else go(); });
-  const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artefacts excluded as system activity" });
+  const noiseCb = el("input", { type: "checkbox", "aria-label": "Show artifacts excluded as system activity" });
   noiseCb.addEventListener("change", () => { showNoise = noiseCb.checked; refilter(); });
   const noiseToggle = noiseCount ? el("label", { class: "vw-noise no-print" }, [noiseCb, `Show ${fmtN(noiseCount)} excluded as system activity`]) : null;
   // one string per row: every field in raw, UTC and zone spelling (like main); long fields are checked lazily
@@ -304,8 +304,8 @@ export function mountTable(host, app, opts) {
     const kv = el("div", { class: "vw-flow" }, columns.filter((c) => !blank(f.Fields?.[c])).map((c) => { const t = cellText(c, f.Fields[c]); return el("section", { class: `vw-card${t.length > 600 ? " wide" : ""}`, style: "--min:280px" }, [el("h3", {}, nice(labels[columns.indexOf(c)])), el("p", { class: `ss-prose${MONO_RE.test(String(f.Fields[c])) ? " mono" : ""}` }, t.length > 1500 ? t.slice(0, 1500) : t)]); }));
     host.append(kv, btn("Open Full Record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
   } else host.append(root);
-  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Identical on every row: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Shown in Artefact Details.`));
-  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Shown in Artefact Details and exports.`));
+  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Identical on every row: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Shown in Artifact Details.`));
+  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Shown in Artifact Details and exports.`));
   refilter();
   const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
   const onBefore = () => { printing = true; renderRows(true); }, onAfter = () => { printing = false; syncPager(); renderRows(true); };

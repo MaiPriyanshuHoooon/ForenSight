@@ -75,12 +75,12 @@ internal static class ArtifactTierRunner
         context.PublishFacts(tierFacts);
         context.Progress.ReportItems(tierFacts.Count);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{tier}: {tierFacts.Count:N0} artefact{(tierFacts.Count == 1 ? "" : "s")} in {clock.Elapsed.TotalSeconds:F1} s.");
+            $"{tier}: {tierFacts.Count:N0} artifact{(tierFacts.Count == 1 ? "" : "s")} in {clock.Elapsed.TotalSeconds:F1} s.");
     }
 
     private static void Aborted(CollectionContext context, string moduleId, string modulePrefix, string tier, Exception ex) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{tier}: stopped on a damaged or hostile artefact " +
+            $"{tier}: stopped on a damaged or hostile artifact " +
             $"({ex.GetType().Name}). Other parts of {modulePrefix} are unaffected.");
 
     /// <summary>

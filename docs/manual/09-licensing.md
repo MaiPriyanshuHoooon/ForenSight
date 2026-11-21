@@ -68,7 +68,7 @@ stick, an external SSD and an internal disk all bind the same way. **One licence
 
 | Tier | Modules |
 |---|---|
-| **LIVE** | Every Live-triage module — OS metrics, file categorisation, browser, encryption, live IOC, deleted files, Windows/macOS/Linux artefacts, Windows event logs, Linux containers — **plus RAM capture**, because memory is volatile and exists only on scene |
+| **LIVE** | Every Live-triage module — OS metrics, file categorisation, browser, encryption, live IOC, deleted files, Windows/macOS/Linux artifacts, Windows event logs, Linux containers — **plus RAM capture**, because memory is volatile and exists only on scene |
 | **LAB** | Everything in LIVE, plus the Lab-mode modules: content extraction/OCR, carving, and every `*.lab` deep parser |
 
 Licences issued before 0.9.5 name `FULL` (= LAB) or `STANDARD` (= LIVE); both still resolve. Only
@@ -130,7 +130,7 @@ triage license issue-dev \
 ```
 
 `dev-provisioning.json` holds the Ed25519 private seed and content key. It is git-ignored and must
-stay off-repo. The **public** artefacts under `Modules/Resources` (public key, sealed entitlements,
+stay off-repo. The **public** artifacts under `Modules/Resources` (public key, sealed entitlements,
 signed manifest) are safe to commit.
 
 A dev licence is bound to one machine's controller fingerprint, so it is useless anywhere else — but

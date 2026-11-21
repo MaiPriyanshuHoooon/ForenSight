@@ -20,7 +20,7 @@ reference material second, assurance material last.
 |---|---|
 | [01 — Installation](01-installation.md) | Preparing the tool medium for the first time |
 | [02 — Quick start](02-quick-start.md) | Running a first scan |
-| [03 — Concepts](03-concepts.md) | Artefacts, modules, findings and severity |
+| [03 — Concepts](03-concepts.md) | Artifacts, modules, findings and severity |
 
 ### Using the tool
 
@@ -92,7 +92,7 @@ Every module upholds these. A violation is a bug regardless of what a feature re
 **1. Read-only, always.** ForenSight never creates, modifies or deletes anything on the target. It
 does not cache to the target disk. It writes no application logs, crash dumps or telemetry.
 
-**2. No timestamp mutation.** Accessing an artefact must not change its `atime`, `mtime` or `ctime`.
+**2. No timestamp mutation.** Accessing an artifact must not change its `atime`, `mtime` or `ctime`.
 Raw volume and sector reads are preferred over standard file APIs wherever feasible.
 
 **3. Offline-first.** Licensing, report generation and every module work with zero network
@@ -103,7 +103,7 @@ both when used **and when deliberately not used**.
 **4. Honest disclosure of side effects.** Where zero-footprint is not achievable — loading a memory
 acquisition driver, mounting a snapshot, the Windows prefetch entry created merely by running the
 executable — it is documented in the report rather than hidden. **The Scan Activity Log (`footprint.json`) is a deliverable,
-not a debug artefact.**
+not a debug artifact.**
 
 ---
 
@@ -114,7 +114,7 @@ Each scan writes into `<--output>/<case-number>/`:
 | File | What it is |
 |---|---|
 | `report.html` | The exhibit. Self-contained; opens offline in any browser |
-| `facts.json` | **The complete record** — never truncated, never capped. JSON Lines: one artefact per line, so `wc -l` is the artefact count and `grep`/`jq -c` stream it |
+| `facts.json` | **The complete record** — never truncated, never capped. JSON Lines: one artifact per line, so `wc -l` is the artifact count and `grep`/`jq -c` stream it |
 | `footprint.json` | Every side effect the run caused, including capabilities it did not use (the Scan Activity Log) |
 | `carved/` | Carved file bodies, if `--carve-unallocated` or `--carve-whole-disk` |
 | `content-index.fts.db` | Encrypted searchable index, if `--export-index` |
@@ -122,7 +122,7 @@ Each scan writes into `<--output>/<case-number>/`:
 | Memory image | If `--capture-ram` — written here or to external media, never the target |
 
 `report.html` prints as a **summary** by default; a full-record print of a real scan runs to roughly
-1,700 pages. The summary therefore cites the complete record by artefact count and SHA-256 — hashed
+1,700 pages. The summary therefore cites the complete record by artifact count and SHA-256 — hashed
 **after** the write, from the bytes actually on disk — so a reviewer can verify the exhibit refers to
 a file that genuinely exists.
 

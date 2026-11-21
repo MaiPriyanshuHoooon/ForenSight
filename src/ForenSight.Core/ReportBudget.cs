@@ -463,7 +463,7 @@ public static class ReportBudget
             inlined++;
         }
         var rest = order.Count - inlined - unreadable;
-        return $"Match previews inlined into report.html: {inlined:N0} of the {order.Count:N0} report artefacts that have a preview " +
+        return $"Match previews inlined into report.html: {inlined:N0} of the {order.Count:N0} report artifacts that have a preview " +
                $"file ({bytes:N0} base64 characters; limit {cap:N0}, most severe first, newest first within a severity" +
                (budgetHit ? $"; stopped at the {ThumbnailStage.MaxTotalEmbeddedBytes / (1024 * 1024)}MB total preview limit" : "") +
                $"). The other {Math.Max(rest, 0):N0} show only when report.html is opened beside the '{ThumbnailStage.ThumbsFolder}/' folder. " +
@@ -476,20 +476,20 @@ public static class ReportBudget
     public static string DescribeForFootprint(IReadOnlyList<FactTruncation> truncations, int cap, int totalFacts)
     {
         if (truncations.Count == 0)
-            return $"Report size limit not reached: all {totalFacts:N0} artefacts are in report.html. " +
-                   $"The limit is {cap} per artefact type. No table was trimmed.";
+            return $"Report size limit not reached: all {totalFacts:N0} artifacts are in report.html. " +
+                   $"The limit is {cap} per artifact type. No table was trimmed.";
 
         var detail = string.Join("; ", truncations.Select(t =>
             $"{t.SubArtifact}{(t.View is null ? "" : $" ({t.View})")} {t.Carried} of {t.Total}" +
             (t.PerSource is null ? "" : $" [{t.PerSource}]")));
         var dropped = truncations.Sum(t => t.Total - t.Carried);
-        return $"Report size limit: {dropped:N0} artefacts across {truncations.Count} artefact types " +
-               $"are not in report.html, which holds at most {cap} per artefact type ({detail}). " +
-               "Every omitted artefact is in facts.json in this folder, complete and unchanged. " +
-               "No table exceeds the limit, findings included. Artefacts an analyser scored Medium or above, and every Critical " +
+        return $"Report size limit: {dropped:N0} artifacts across {truncations.Count} artifact types " +
+               $"are not in report.html, which holds at most {cap} per artifact type ({detail}). " +
+               "Every omitted artifact is in facts.json in this folder, complete and unchanged. " +
+               "No table exceeds the limit, findings included. Artifacts an analyser scored Medium or above, and every Critical " +
                "encryption or live-indicator finding, are carried first, most severe first and newest first within a severity. " +
-               "A trimmed table drops its least severe and oldest rows, and unscored artefacts are carried only after every finding is. " +
-               "Where the findings of one artefact type alone exceed the limit, the rest are in facts.json only. " +
+               "A trimmed table drops its least severe and oldest rows, and unscored artifacts are carried only after every finding is. " +
+               "Where the findings of one artifact type alone exceed the limit, the rest are in facts.json only. " +
                "Each trimmed table shows its own carried and total counts. " +
                "Where a table has several sources (for example several browsers, or many chats), the limit is split equally between them, " +
                "unused slots go to sources that need more, and each source keeps its newest rows.";

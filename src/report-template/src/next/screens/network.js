@@ -1,4 +1,4 @@
-// Network Activity: endpoints map and flagged connections, Wi-Fi networks, external IP, and the other network artefacts.
+// Network Activity: endpoints map and flagged connections, Wi-Fi networks, external IP, and the other network artifacts.
 import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildEndpoints, isListen, progOf, hostOf, placeOf } from "../../modules/correlation-endpoints.js";
 import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
@@ -14,7 +14,7 @@ import { networkMap } from "./machine-net.js";
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const day = (iso) => (iso ? fmtInstant(iso).slice(0, 10) : null);
 const sect = (id, title, lead, body) => ({ id, label: title, el: el("section", { class: "sect wide", "aria-label": title }, [el("div", {}, [el("h2", {}, title), lead ? el("p", { class: "lead" }, lead) : null]), el("div", {}, body)]) });
-// the other network records, each linking to its own artefact type table; keys name the field that identifies a row
+// the other network records, each linking to its own artifact type table; keys name the field that identifies a row
 const OTHER = [["Connected Devices (ARP)", "ip", "Devices on the local network."], ["VPN Apps", "app|profile_name", "VPN software and profiles."], ["Mapped Network Drives", "remote_path|path|drive", "Network shares attached to this machine."], ["RDP Sessions", "", "Remote Desktop sessions in the event log."], ["SSH Keys/Trust", "host|artifact", "SSH keys and trusted hosts."], ["Docker Daemon Socket", "path", "The Docker control socket."]];
 const row = (k, v, sub, onClick) => el("button", { type: "button", class: "kv", onClick }, [el("span", { class: "k" }, k), el("span", { class: "v rowpill" }, [el("span", {}, [v, sub]), icon("chevron", "chev")])]);
 
@@ -35,7 +35,7 @@ export async function mount(host, app, { args = [] } = {}) {
   if (E.conns.length) {
     const flagOf = (f) => { const fl = E.flags.get(f.Fields.remote_address); const fd = String(f.Fields.finding_refs ?? "").split(",").map((r) => byId.get(r)).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; return fl ? { tier: fl.tier, text: fl.what, fd } : fd ? { tier: fd.tier, text: `Correlated finding: ${fd.title}`, fd } : null; };
     const openConn = (f) => { const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: "Connection", body: [
-      kvRows([["Program", progOf(F)], ["Remote", F.remote_address], ["Local", F.local_address], ["State", F.state], ["Protocol", F.protocol], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ["Flag", m?.text]]), h4("Artefact"), preBox(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => `${fieldLabelFor(k)}: ${fieldValueFor(k, v)}`))],
+      kvRows([["Program", progOf(F)], ["Remote", F.remote_address], ["Local", F.local_address], ["State", F.state], ["Protocol", F.protocol], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ["Flag", m?.text]]), h4("Artifact"), preBox(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => `${fieldLabelFor(k)}: ${fieldValueFor(k, v)}`))],
       foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(m.fd.id)}`); } }, "Open Correlated Finding") : null }); };
     const table = el("div", { hidden: "", style: "margin-top:var(--s4)" });
     const flagged = E.conns.filter((f) => flagOf(f));
@@ -71,16 +71,16 @@ export async function mount(host, app, { args = [] } = {}) {
 
   // ---- external IP ----
   const ext = subFacts("External IP");
-  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `${fmtN(ext.length)} artefacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
+  if (ext.length) sections.push(sect("external-ip", "External IP", "Public address seen from the internet.", el("div", { class: "card" }, [kvRows(Object.entries(ext[0].Fields).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => [fieldLabelFor(k), fieldValueFor(k, v)])), ext.length > 1 ? el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0 0" }, `${fmtN(ext.length)} artifacts; the first is shown.`) : null, openAll(ext[0], "Open External IP")].filter(Boolean))));
 
   // ---- other records ----
   const other = OTHER.map(([name, keys, what]) => {
     const fs = subFacts(name);
     if (!fs.length) return null;
     const pv = keys ? [...new Set(fs.map((f) => keys.split("|").map((k) => f.Fields[k]).find((v) => !ABSENT(v))).filter(Boolean).map((v) => cleanText(String(v))))].slice(0, 3).join(", ") : "";
-    return row(el("span", {}, [el("b", { class: "w6", style: "color:var(--label-1)" }, name), el("small", { class: "c-3", style: "display:block;font-size:var(--fs-subhead)" }, what)]), plural(fs.length, "artefact"), pv ? el("small", { class: "one" }, pv) : null, () => { if (hasPage(fs[0])) toSub(fs[0]); });
+    return row(el("span", {}, [el("b", { class: "w6", style: "color:var(--label-1)" }, name), el("small", { class: "c-3", style: "display:block;font-size:var(--fs-subhead)" }, what)]), plural(fs.length, "artifact"), pv ? el("small", { class: "one" }, pv) : null, () => { if (hasPage(fs[0])) toSub(fs[0]); });
   }).filter(Boolean);
-  if (other.length) sections.push(sect("other", "Other Network Artefacts", "Each opens its own table.", el("div", { class: "card" }, other)));
+  if (other.length) sections.push(sect("other", "Other Network Artifacts", "Each opens its own table.", el("div", { class: "card" }, other)));
 
   if (!sections.length) { host.append(el("div", { class: "card" }, empty("No network activity recorded."))); return {}; }
   host.append(sections.length >= 4 ? sectionNav(sections) : el("div", {}, sections.map((s) => { s.el.id = s.id; return s.el; })));

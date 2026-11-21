@@ -74,7 +74,7 @@ internal static class VssEnumerationCollector
             // degrade-and-retry.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: the shadow-copy catalogue could not be read and was skipped. '{catalogPath}' could not be read off the raw volume this run. No " +
-                "standard-API fallback exists for this artefact (the directory is ACL-restricted to " +
+                "standard-API fallback exists for this artifact (the directory is ACL-restricted to " +
                 "SYSTEM even when elevated).");
             return Array.Empty<Fact>();
         }
@@ -89,7 +89,7 @@ internal static class VssEnumerationCollector
             // host instead of failing silently.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: the shadow-copy catalogue could not be read. '{catalogPath}' ({bytes.Length:N0} bytes) did not parse — {result.Reason}. Zero " +
-                "artefacts emitted; never a fabricated entry. Diagnostic — first " +
+                "artifacts emitted; never a fabricated entry. Diagnostic — first " +
                 $"{result.DiagnosticHexDump!.Length / 2} byte(s) of the catalogue as hex, for offset " +
                 $"correction against a real host: {result.DiagnosticHexDump}");
 
@@ -135,7 +135,7 @@ internal static class VssEnumerationCollector
                         $"No Volume Shadow Copies were found on {originatingVolume} as of this scan. This " +
                         "can mean either that Volume Shadow Copy Service / System Restore was never " +
                         "enabled on this volume, or that shadow copies existed and were deleted (e.g. " +
-                        "'vssadmin delete shadows'). This artefact does not distinguish between the two — " +
+                        "'vssadmin delete shadows'). This artifact does not distinguish between the two — " +
                         "that judgment belongs to analysis, not collection.",
                 }));
 

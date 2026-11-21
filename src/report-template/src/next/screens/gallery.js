@@ -42,7 +42,7 @@ export async function mount(host, app) {
   root, el("p", { class: "av-meta gl-foot" }, `${fmtN(tiles.length)} tiles from ${fmtN(facts)} matches. One tile per matched value; its strip scrolls through every picture containing it.`));
   const clampRO = lineClamp();
 
-  const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artefact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
+  const info = (i) => ({ note: i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
   const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); return hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, coverIndex(i), e.currentTarget) }); };
   function draw(sync) {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));

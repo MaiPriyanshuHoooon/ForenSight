@@ -53,7 +53,7 @@ public static class ScanSettings
             (context.BitLockerRecoveryKeyOptIn, windows) switch
             {
                 (true, true) => On("BitLocker Recovery Key Search",
-                    "For each BitLocker volume found, the recovery key and protectors held by Windows were requested. Whether a key was returned is stated per volume in the Scan Activity Log and the volume's artefacts."),
+                    "For each BitLocker volume found, the recovery key and protectors held by Windows were requested. Whether a key was returned is stated per volume in the Scan Activity Log and the volume's artifacts."),
                 (true, false) => Inert("BitLocker Recovery Key Search",
                     $"The option was set but has no effect on {os}. BitLocker key extraction is available on Windows only. No key was read."),
                 (false, true) => Off("BitLocker Recovery Key Search",
@@ -99,7 +99,7 @@ public static class ScanSettings
             (context.CaptureRamOptIn, mac) switch
             {
                 (true, true) => On("RAM Capture",
-                    "Collection of logical volatile state was attempted; the result is in the Scan Activity Log and the volatile-state artefacts. macOS on Apple Silicon has no physical memory image path, so no raw memory image was produced."),
+                    "Collection of logical volatile state was attempted; the result is in the Scan Activity Log and the volatile-state artifacts. macOS on Apple Silicon has no physical memory image path, so no raw memory image was produced."),
                 (true, false) => On("RAM Capture",
                     $"Physical memory acquisition to the output destination was attempted on {os}. It loads a kernel driver or module. Whether it succeeded and which driver or module was loaded is in the Scan Activity Log and the acquisition manifest."),
                 (false, _) => Off("RAM Capture",
@@ -160,7 +160,7 @@ public static class ScanSettings
                     "Deleted-file records with no recorded original folder were kept in the report with the ones that have a known location."),
 
             On("Match Previews and Camera Details",
-                "Always on and narrow. A preview thumbnail and the camera make, model, owner and serial number (EXIF) are read only for artefacts an analyser scored High or Critical that have a file path that still exists. " +
+                "Always on and narrow. A preview thumbnail and the camera make, model, owner and serial number (EXIF) are read only for artifacts an analyser scored High or Critical that have a file path that still exists. " +
                 "No other file is opened by this step. A row without camera details was not in that group, and the file can still carry EXIF data. " +
                 "Each file this step opened is named in the Scan Activity Log."),
 

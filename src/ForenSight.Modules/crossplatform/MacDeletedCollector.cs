@@ -239,7 +239,7 @@ internal static class MacDeletedCollector
         var partialNote = anyTruncated ? " — partial (time-budget truncated; more deleted files may exist)" : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Snapshot recovery checked {examinedSnapshots} of {snapshots.Count} local snapshots. APFS FileVault snapshot mount-and-diff: unlocked, ran against {examinedSnapshots} of {snapshots.Count} " +
-            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} artefact(s) " +
+            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} artifact(s) " +
             $"recovered (deleted-file diff{(skipDiff ? " SKIPPED, raw tier already succeeded" : "")} + QuickLook " +
             $"thumbnail cache; genuine plaintext, read through the OS's own already-unwrapped decryption path)" +
             $"{partialNote}.");
@@ -304,7 +304,7 @@ internal static class MacDeletedCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "APFS recovery could read the container but not the volume. The container parsed but the volume superblock was not resolvable (multi-level " +
-                "container omap, or FileVault-encrypted) — emitting container-level artefacts only.");
+                "container omap, or FileVault-encrypted) — emitting container-level artifacts only.");
             facts.Add(new Fact(moduleId, SubVolume, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
@@ -346,7 +346,7 @@ internal static class MacDeletedCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "APFS snapshot comparison was refused because no live paths were read. The live FS-tree walk resolved 0 paths (a " +
                 "multi-level B-tree root this round cannot descend, not an empty volume). Diffing against an " +
-                "empty live set would report every snapshot entry as a deleted file. No deleted-file artefacts are " +
+                "empty live set would report every snapshot entry as a deleted file. No deleted-file artifacts are " +
                 "emitted from the raw tier; this is a disclosed under-report, never a fabricated recovery.");
             return;
         }

@@ -21,15 +21,15 @@ that opens a listening socket on a seized machine adds an attack surface to the 
 
 | Project | Contains |
 |---|---|
-| `ForenSight.Core` | Artefact (fact) model, module registry, ephemeral store, scan runner, report generator, licensing interfaces, case-number rules |
+| `ForenSight.Core` | Artifact (fact) model, module registry, ephemeral store, scan runner, report generator, licensing interfaces, case-number rules |
 | `ForenSight.Modules` | Every module and analyser, plus shared parsers |
 | `ForenSight.Cli` | Command-line surface |
 | `ForenSight.Gui` | Avalonia desktop shell |
 | `ForenSight.Tests` | xUnit — functional and forensic-integrity suites |
 | `src/report-template` | Vite + Tailwind + Chart.js → one inlined `template.html` |
 
-`Core` must not reference `Modules`. This keeps analysers OS-agnostic and the artefact model
-independent of any particular artefact type. Where Core needs module behaviour, it takes a
+`Core` must not reference `Modules`. This keeps analysers OS-agnostic and the artifact model
+independent of any particular artifact type. Where Core needs module behaviour, it takes a
 **delegate**: the system-activity classifier (Gateway #19) lives in `Modules` because it loads a rule file, so
 `ScanRunner` accepts it as a `NoiseClassifierDelegate`. Null means classification is off.
 
@@ -59,7 +59,7 @@ src/ForenSight.Modules/
 
 ---
 
-## 8.4 The artefact model
+## 8.4 The artifact model
 
 ```csharp
 public sealed record Fact(
@@ -70,9 +70,9 @@ public sealed record Fact(
     Severity? Severity = null);
 ```
 
-`Fields` is an ordered string dictionary rather than a typed schema per artefact type. The design gives up
-compile-time typing. In return the report renders any artefact type without
-code changes, and an analyser can scan every field of every artefact without knowing what produced
+`Fields` is an ordered string dictionary rather than a typed schema per artifact type. The design gives up
+compile-time typing. In return the report renders any artifact type without
+code changes, and an analyser can scan every field of every artifact without knowing what produced
 it. Content extraction needed no analyser changes to make document contents searchable, because the
 analyser already iterated every string field.
 
@@ -101,7 +101,7 @@ SQLite, in-memory or temp-scoped, **wiped on exit**. Only the explicitly exporte
 persists.
 
 `ScanRunner` normally constructs, uses and disposes the store within one method call. A caller may
-hand in its own store so that it outlives the call and can be polled during the scan, as the GUI's live artefacts
+hand in its own store so that it outlives the call and can be polled during the scan, as the GUI's live artifacts
 grid does. That caller then owns disposal. The store is ephemeral either way; only its lifetime
 differs.
 
@@ -114,7 +114,7 @@ differs.
 2  Resolve case folder     <output>/<case-number>/, nested under run-<stamp> on re-run
 3  Create output dir       the only location this may write to
 4  Collect                 each module, fault-isolated
-5  Analyse                 each analyser, over every collected artefact
+5  Analyse                 each analyser, over every collected artifact
 6  Content index export    Lab + --export-index, BEFORE thumbnails
 7  Thumbnails              after every analyser — severity is final by then
 8  System-activity pass    classifies rows, then removes those excluded as system activity
@@ -137,15 +137,15 @@ Several orderings in that list are load-bearing:
 
 ### Fault isolation
 
-Three nested levels limit the cost of a single malformed artefact:
+Three nested levels limit the cost of a single malformed artifact:
 
 | Level | Scope of a failure |
 |---|---|
-| `SubArtifactRunner` | One artefact type skipped; siblings unaffected |
-| `ArtifactTierRunner` | One tier aborted; other tiers keep their artefacts |
+| `SubArtifactRunner` | One artifact type skipped; siblings unaffected |
+| `ArtifactTierRunner` | One tier aborted; other tiers keep their artifacts |
 | Module | One module skipped; the scan continues |
 
-Every failure is a Scan Activity Log entry naming the artefact type and the exception type. No failure
+Every failure is a Scan Activity Log entry naming the artifact type and the exception type. No failure
 ends as a silent empty result.
 
 ### Termination
@@ -206,7 +206,7 @@ Approval is **per module**. It does not carry over.
 
 **3. Register** in `ModuleRegistration.RegisterDefaults()`.
 
-**4. Test** against **synthetic** artefacts — never real case data — plus the forensic-integrity
+**4. Test** against **synthetic** artifacts — never real case data — plus the forensic-integrity
 suite: never writes to the test volume, never changes a test file's `atime`/`mtime`/`ctime`, emits
 no log files.
 

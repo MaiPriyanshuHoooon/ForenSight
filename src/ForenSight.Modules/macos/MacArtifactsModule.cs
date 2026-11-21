@@ -27,7 +27,7 @@ namespace ForenSight.Modules.MacOS;
 public sealed class MacArtifactsModule : ICollectorModule
 {
     public string Id => "macos.artifacts";
-    public string DisplayName => "macOS Artefacts";
+    public string DisplayName => "macOS Artifacts";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 
@@ -49,7 +49,7 @@ public sealed class MacArtifactsModule : ICollectorModule
         // per file/collector, since every sub-collector shares this identical fallback posture
         // with no exceptions.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "macOS Artefacts: files are read with the standard file API, which may update their access times. " +
+            "macOS Artifacts: files are read with the standard file API, which may update their access times. " +
 "Files read: plists, shell-history files, *.sfl2, and the knowledgeC.db, QuarantineEventsV2, TCC.db and SystemPolicy databases.");
 
         // M5: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History all resolve
@@ -62,7 +62,7 @@ public sealed class MacArtifactsModule : ICollectorModule
         // findings in the same review pass; upgrade if multi-user coverage becomes evidentially
         // load-bearing on a real multi-account target.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "macOS Artefacts: only the current user's home folder was covered. This applies to Persistence, Execution Usage, TCC, Recent Items and Shell History. Other local accounts are not enumerated, so the output is not full-host coverage.");
+            "macOS Artifacts: only the current user's home folder was covered. This applies to Persistence, Execution Usage, TCC, Recent Items and Shell History. Other local accounts are not enumerated, so the output is not full-host coverage.");
 
         var facts = new List<Fact>();
 

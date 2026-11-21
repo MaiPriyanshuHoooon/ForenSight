@@ -198,7 +198,7 @@ internal static class XfsDeletedCollector
             "content: format-2 (extents) files are metadata-only — XFS frees extents on unlink, same " +
             "ceiling as the ext4 tier; this report must not be read as \"these files can be carved back\". " +
             "Format-1 (local/inline) small files may still carry content bytes in the captured inode blob — " +
-            "presence is disclosed as a artefact, not extracted. Note (verified on a real host): a normally-" +
+            "presence is disclosed as a artifact, not extracted. Note (verified on a real host): a normally-" +
             "closed unlink is usually logged after XFS's inode-free transaction has already reset mode and " +
             "size to 0 in the same operation — mode_octal '0' and size_bytes '0' mean the inode was fully " +
             "freed at the moment captured, not that the file was originally empty; is_directory is reported " +

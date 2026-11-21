@@ -122,7 +122,7 @@ internal static class ShellItemParser
         if (BinaryPrimitives.ReadUInt16LittleEndian(item.Slice(12, 2)) != 16)
             return new Parsed(0x00, null, null, null, null, null, null,
                 "users-property-view item carries a non-GUID identifier (property-store variant) — not " +
-                "decoded; its raw bytes are preserved in the artefact's item_type_raw only.");
+                "decoded; its raw bytes are preserved in the artifact's item_type_raw only.");
 
         var guid = new Guid(item.Slice(14, 16));
         var name = KnownFolderGuids.TryGetValue(guid, out var known) ? known : $"{{{guid.ToString().ToUpperInvariant()}}}";

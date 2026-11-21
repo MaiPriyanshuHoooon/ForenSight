@@ -130,7 +130,7 @@ internal static class HashExport
                     var stream = new FileStream(Path.Combine(dir, FileNameFor(fact.ModuleId)), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
                     w = (new StreamWriter(stream, new UTF8Encoding(false)), new HashSet<string>(StringComparer.Ordinal));
                     writers[fact.ModuleId] = w;
-                    w.Writer.Write("Artefact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
+                    w.Writer.Write("Artifact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
                         (knownBadColumn ? ",Known-Bad Match" : "") + "\r\n");
                 }
                 line.Clear();
@@ -171,12 +171,12 @@ internal static class HashExport
     {
         var excludedTotal = outcome.Excluded.Values.Sum();
         var left = excludedTotal == 0
-            ? "No artefact with a hash was left out."
-            : $"{excludedTotal:N0} artefact{(excludedTotal == 1 ? "" : "s")} with a hash {(excludedTotal == 1 ? "was" : "were")} left out because the digest is not this scan's own hash of a file or " +
+            ? "No artifact with a hash was left out."
+            : $"{excludedTotal:N0} artifact{(excludedTotal == 1 ? "" : "s")} with a hash {(excludedTotal == 1 ? "was" : "were")} left out because the digest is not this scan's own hash of a file or " +
               "byte object, or repeats one already listed: " +
               string.Join("; ", outcome.Excluded.Select(e => $"{e.Key} = {e.Value:N0}")) + ".";
         if (outcome.RowsByModule.Count == 0)
-            return $"{FolderName}/ not written: no artefact in the final list carries an MD5 or SHA-256 of a file or byte " +
+            return $"{FolderName}/ not written: no artifact in the final list carries an MD5 or SHA-256 of a file or byte " +
                    $"object, so there was nothing to export and no empty folder was created. {left}";
         return $"{FolderName}/ written: {outcome.RowsByModule.Count:N0} CSV files plus {ReadmeFileName}: " +
                string.Join("; ", outcome.RowsByModule.Select(r => $"{FileNameFor(r.Key)} = {r.Value:N0} rows")) + ". " +
@@ -192,7 +192,7 @@ internal static class HashExport
     private const string Readme =
         "ForenSight hashes/ folder\r\n" +
         "One CSV per module that hashed at least one object during this scan, named <module-id>.csv.\r\n" +
-        "Columns: Artefact Type, Object Hashed, File Path, File Size (bytes), MD5, SHA-256, Record / Container. windows.artifacts.csv adds SHA-1 (after SHA-256). The carving and hash-match analyser CSVs add Known-Bad Match.\r\n" +
+        "Columns: Artifact Type, Object Hashed, File Path, File Size (bytes), MD5, SHA-256, Record / Container. windows.artifacts.csv adds SHA-1 (after SHA-256). The carving and hash-match analyser CSVs add Known-Bad Match.\r\n" +
         "\"Object Hashed\" says what the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into this output folder (a carved body, a RAM image, an exported page/hibernation copy). For those, File Path is where this scan wrote it.\r\n" +
         "Apart from the Amcache SHA-1 (next line), every digest is ForenSight's own read of the object during the scan, with the same access-time posture disclosed in footprint.json. They are not a hash of a disk or volume image, and a live file that changes after it was read will hash differently later.\r\n" +
         "Every digest is ForenSight's own except the Amcache SHA-1, which Windows recorded over the first 31,457,280 bytes of the file; its Object Hashed says so. SSH key fingerprints and digests of the operator's own inputs are not listed; footprint.json counts what was left out.\r\n" +

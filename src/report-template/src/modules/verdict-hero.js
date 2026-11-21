@@ -1,5 +1,5 @@
 // The Triage Assessment hero: gauge + five assessment-area bars, the reasons, and what was not examined.
-// Mounted only at the top of the Dashboard on computer scans. The artefact is read as transport: it is not a correlated finding.
+// Mounted only at the top of the Dashboard on computer scans. The artifact is read as transport: it is not a correlated finding.
 // Display names are keyed by area key and indicator id; the payload's own names are the fallback for an unknown key.
 import { parseJ, num } from "./insight-kit.js";
 
@@ -77,7 +77,7 @@ export function flagKind(F) {
   const step = parseJ(F?.steps, []).find((x) => FLAG_LIST[x.sub_artifact]);
   return step ? { action: FLAG_ACTION[F.rule_id] ?? "File", list: FLAG_LIST[step.sub_artifact], sub: step.sub_artifact, path: step.item ?? "" } : null;
 }
-/** The file name, the kind of match, the matched value and the list, e.g. "insurance.pdf · keyword 'policy number' (list case-terms)". hit is the Keyword Hit, Hash Match, YARA Hit or Regex Hit artefact, or null. */
+/** The file name, the kind of match, the matched value and the list, e.g. "insurance.pdf · keyword 'policy number' (list case-terms)". hit is the Keyword Hit, Hash Match, YARA Hit or Regex Hit artifact, or null. */
 export function hitDetail(kind, hit) {
   const F = hit?.Fields ?? {}, mv = F.matchedValue, list = F.listName ?? F.listOrSet;
   return `${base(F.path ?? kind.path)} \u00b7 ${FLAG_WORD[kind.sub]}${mv ? ` '${mv}'` : ""}${list ? ` (list ${list})` : ""}`;
@@ -92,7 +92,7 @@ export function headingFor(id, fallback, findingIds, byId) {
   return indicatorHeading(id, fallback);
 }
 
-/** The one detail line under a reason's heading: the first linked finding's title (a flagged file: its name, matched value and list), else the first cited object; "+N more" counts the rest. byId: Map(finding_id -> finding fields); hitOf(findingId, kind) finds the matched artefact. */
+/** The one detail line under a reason's heading: the first linked finding's title (a flagged file: its name, matched value and list), else the first cited object; "+N more" counts the rest. byId: Map(finding_id -> finding fields); hitOf(findingId, kind) finds the matched artifact. */
 export function reasonDetail(V, r, byId, hitOf) {
   const ids = (r.finding_ids ?? []).filter((id) => byId?.has(id)), more = (r.finding_ids ?? []).length > 1 ? ` +${(r.finding_ids ?? []).length - 1} more` : "";
   if (r.reason_id === "flagged-act") { const id = ids.find((x) => flagKind(byId.get(x))); if (id) { const k = flagKind(byId.get(id)); return `${hitDetail(k, hitOf?.(id, k))}${more}`; } }
@@ -104,7 +104,7 @@ export function reasonDetail(V, r, byId, hitOf) {
   return `${items[0]} +${items.length - 1} more`;
 }
 
-/** An indicator's cited artefacts grouped by module and artefact type, each value once (hex addresses compared without case). groups: [{ module, sub, items }]; subs: the artefact types the examples come from. */
+/** An indicator's cited artifacts grouped by module and artifact type, each value once (hex addresses compared without case). groups: [{ module, sub, items }]; subs: the artifact types the examples come from. */
 export function groupCited(cited) {
   const seen = new Set(), groups = new Map(), subs = new Map();
   for (const c of cited ?? []) {
@@ -127,7 +127,7 @@ export function shortGap(text, label = (x) => x) {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   let m;
   if ((m = /^([\d,]+) content (?:hit\(s\)|hits?|match(?:es)?) outside user document folders/i.exec(t))) return `${m[1]} ${m[1] === "1" ? "match" : "matches"} outside user folders`;
-  if ((m = /^([\d,]+) (?:row\(s\)|rows?|artefacts?) from (?:ForenSight's|the scan's) own run/i.exec(t))) return `${m[1]} ${m[1] === "1" ? "artefact" : "artefacts"} from the scan's own run`;
+  if ((m = /^([\d,]+) (?:row\(s\)|rows?|artifacts?) from (?:ForenSight's|the scan's) own run/i.exec(t))) return `${m[1]} ${m[1] === "1" ? "artifact" : "artifacts"} from the scan's own run`;
   if (/Correlation rules were switched off/i.test(t)) return "Correlation rules off";
   const mod = [[/file-category scan (failed|did not run)/i, "crossplatform.filecategory"], [/encryption scan (failed|did not run)/i, "crossplatform.encryption"], [/live indicator check (failed|did not run)/i, "analyzers.liveioc"], [/keyword, personal-data and hash analyser (failed|did not run)/i, "analyzers.keywordhash"]];
   for (const [re, id] of mod) if ((m = re.exec(t))) return `${label(id)} ${m[1] === "failed" ? "failed" : "not run"}`;

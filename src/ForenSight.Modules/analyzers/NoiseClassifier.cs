@@ -827,7 +827,7 @@ public static class NoiseClassifier
 
         footprint.Record(FootprintKind.Other, "analyzers",
             $"Excluded as system activity: {ruleCount} path rules active from {source}. " +
-            $"{churnTotal} of {totalFacts} artefacts matched system-activity path rules '{ClassSystemChurn}' (per rule: {perRule}). " +
+            $"{churnTotal} of {totalFacts} artifacts matched system-activity path rules '{ClassSystemChurn}' (per rule: {perRule}). " +
             $"{contentNoiseCounts.Values.Sum()} extracted document bodies '{ClassSystemNoise}' were read and had no entity, personal-data, keyword or pattern match " +
             $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}; marked '{EntityHitsField}=none'). " +
             $"{principalCount} events '{ClassServicePrincipal}' name an account Windows created for itself; a failed sign-in is never excluded. " +
@@ -839,8 +839,8 @@ public static class NoiseClassifier
             (staleBefore is null
                 ? " (age filter off: --since was not supplied, so nothing was excluded by age)."
                 : $" against a --since cutoff of {staleBefore:u}.") +
-            " Artefacts excluded as system activity are removed from facts.json and the report. An artefact an analyser scored Medium or above is kept. " +
-            "This count covers classification only. Some artefact types are excluded at collection, and each of those modules records its own excluded count in this log. " +
+            " Artifacts excluded as system activity are removed from facts.json and the report. An artifact an analyser scored Medium or above is kept. " +
+            "This count covers classification only. Some artifact types are excluded at collection, and each of those modules records its own excluded count in this log. " +
             "A path rule needs a full path: a deleted $MFT entry whose parent folder was also deleted has none, and only the --since filter applies to it.");
     }
 }

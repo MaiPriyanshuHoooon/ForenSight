@@ -158,7 +158,7 @@ internal static class DocumentRoots
     {
         foreach (var root in sweepRoots)
         {
-            // Either separator: macOS artefact paths ('/') are labelled on Windows hosts too. AltDirectorySeparatorChar
+            // Either separator: macOS artifact paths ('/') are labelled on Windows hosts too. AltDirectorySeparatorChar
             // is '/' everywhere, so a Unix filename containing a literal '\' still cannot match.
             if (string.Equals(filePath, root, StringComparison.OrdinalIgnoreCase)
                 || (filePath.Length > root.Length

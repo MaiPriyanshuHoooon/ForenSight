@@ -52,7 +52,7 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="3">
             <TextBlock Text="Save Case Database" Classes="fieldLabel" />
-            <TextBlock Text="Saves case.sqlite in the report folder with the same artefacts as facts.json." Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Saves case.sqlite in the report folder with the same artifacts as facts.json." Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveCaseDatabase}" OnContent="" OffContent="" VerticalAlignment="Center" />
         </Grid>

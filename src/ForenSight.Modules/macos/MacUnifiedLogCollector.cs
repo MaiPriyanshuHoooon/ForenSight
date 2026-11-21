@@ -208,7 +208,7 @@ internal static class MacUnifiedLogCollector
             ? " Message text omitted from rows where it is byte-identical on every row of that event (printed once; any event whose text varies keeps it on every row): " + string.Join("; ", s.OmittedTemplates.OrderBy(e => e.Key).SelectMany(e => e.Value.Select(t => $"{e.Key} x{t.Value:N0}: \"{t.Key}\""))) + "."
             : "";
         return
-            $"{sub}: {factCount:N0} {(factCount == 1 ? "artefact was" : "artefacts were")} produced from the unified log. {passCount} concurrent curated 'log show --style ndjson' pass(es) ran, at most {cap} at a time (no log collect, no --info or --debug), and matched {s.Rows:N0} row(s): " +
+            $"{sub}: {factCount:N0} {(factCount == 1 ? "artifact was" : "artifacts were")} produced from the unified log. {passCount} concurrent curated 'log show --style ndjson' pass(es) ran, at most {cap} at a time (no log collect, no --info or --debug), and matched {s.Rows:N0} row(s): " +
             $"{s.Rows:N0} = {factCount:N0} emitted + {s.Merged:N0} merged within {MergeWindow.TotalSeconds:0} s per event, user, outcome and target + {s.TouchIdFolded:N0} Touch ID match(es) folded into unlocks + " +
             $"{s.BtCollapsed:N0} Bluetooth row(s) summarised per device + {s.SysextDeduped:N0} system-extension row(s) deduplicated + {s.AwayMerged:N0} lock, sleep and wake row(s) merged into away sessions + {s.CrashMerged:N0} crash row(s) merged into crash loops. " +
             $"Also: {s.Untrusted:N0} row(s) from non-system binaries reported as 'Log Entry From Non-System Binary'; {s.Unrecognised:N0} matched but unrecognised row(s) dropped; {s.Skipped:N0} skipped (crash record with no report path); " +
@@ -217,10 +217,10 @@ internal static class MacUnifiedLogCollector
             (timedOut.Count > 0 ? $"Stopped by timeout: pass(es) {string.Join("; ", timedOut)} were ended at their limit and kept only their oldest rows, so the window above is not full coverage for them. " : "") +
             (cap < passCount ? $"Only {cap} of {passCount} passes could run at once on this host's core count (1 means the passes ran one after another, so the tier is slower). " : "") +
             $"Ending ForenSight abruptly mid-scan can leave up to {cap} 'log show' children running until they finish; they only read. " +
-            (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per artefact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
+            (s.RawDropped > 0 ? $"Identical raw messages print once as \"text xN\"; at most {MaxRaw} distinct texts are kept per artifact and {s.RawDropped:N0} raw message(s) beyond that were dropped (counts stay exact in record_count and the *_count fields). " : "") +
             (sub == LabSub ? "" :
             $"Sudo limit: a successful 'sudo' command was not observed in the unified log on {osVersion} (only failures appeared), so missing Sudo Command rows do not show that sudo was not used; " +
-            "see the shell-history artefact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe and is not filtered. ") +
+            "see the shell-history artifact. A failed 'sudo -n /usr/bin/true' row is a non-interactive privilege probe and is not filtered. ") +
             "Clauses not yet observed against real log data (written from documentation, so a zero count is unverified): " +
             (sub == LabSub
                 ? "USB mass storage, network share, browser Safe Storage keychain prompts, firewall denials. "

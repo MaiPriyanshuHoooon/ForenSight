@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Analyzers;
 public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
 {
     public string Id => "analyzers.osartifacts";
-    public string DisplayName => "Artefact Risk";
+    public string DisplayName => "Artifact Risk";
 
     // TCC services that grant reach over the whole machine rather than one device or folder.
     // Full Disk Access and Accessibility are the two that matter most: the first reads every user
@@ -152,7 +152,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["granted_utc"] = fact.Fields.GetValueOrDefault("last_modified_utc"),
                     ["source_db"] = fact.Fields.GetValueOrDefault("source_db"),
                     ["assessment"] = why,
-                    ["scoring_note"] = "A granted permission records what the application is allowed to do, not that it did it. Check execution and file-access artefacts for use.",
+                    ["scoring_note"] = "A granted permission records what the application is allowed to do, not that it did it. Check execution and file-access artifacts for use.",
                 },
                 severity);
         }
@@ -209,7 +209,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["downloaded_by"] = fact.Fields.GetValueOrDefault("responsible_app")
                                         ?? fact.Fields.GetValueOrDefault("responsible_app_name"),
                     ["quarantined_utc"] = fact.Fields.GetValueOrDefault("quarantined_utc"),
-                    ["scoring_note"] = "A quarantine event records that a file arrived on this device, not that it was opened, installed or run. Locate the file on disk and check App Usage and persistence artefacts for execution.",
+                    ["scoring_note"] = "A quarantine event records that a file arrived on this device, not that it was opened, installed or run. Locate the file on disk and check App Usage and persistence artifacts for execution.",
                 },
                 Severity.Medium);
         }

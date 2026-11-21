@@ -44,7 +44,7 @@ public sealed class LiveIocModule : ICollectorModule
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Live System reads a running computer at one moment, so it cannot be repeated exactly. Snapshot timestamp = {DateTimeOffset.UtcNow:O}. Process/socket/ARP/persistence " +
             "state below is a point-in-time read of a running system — it is not reproducible by design " +
-            "(live-response doctrine), unlike ForenSight's on-disk artefact reads.");
+            "(live-response doctrine), unlike ForenSight's on-disk artifact reads.");
 
         // WHOSE running system, though. Live/IoC can only ever read the machine executing this
         // process; there is no live state on a mounted volume or a disk image. When --target names
@@ -59,7 +59,7 @@ public sealed class LiveIocModule : ICollectorModule
                 "Live state cannot be read from mounted media or an image, so every process, network " +
                 "connection, ARP entry and persistence item in this module describes the examiner's " +
                 "workstation, not the target. They are not evidence about the target and must not be " +
-                "reported as such. Only ForenSight's on-disk artefact modules actually read the target.");
+                "reported as such. Only ForenSight's on-disk artifact modules actually read the target.");
         }
 
         var facts = await CollectSnapshotAsync(context, cancellationToken);

@@ -395,8 +395,8 @@ internal static class MftDeletedCollector
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
         if (capTripped)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the scan of the file table stopped early at a safety limit. The walk stopped early at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} artefact(s) held " +
-                $"when it tripped (record cap {recordScanCap:N0}, artefact cap {factCap:N0}). Every $MFT record after that point was not scanned, so deleted files " +
+                $"{Sub}: the scan of the file table stopped early at a safety limit. The walk stopped early at a hostile-input backstop — {scanned:N0} FILE-record slot(s) were scanned and {facts.Count - firstFact:N0} artifact(s) held " +
+                $"when it tripped (record cap {recordScanCap:N0}, artifact cap {factCap:N0}). Every $MFT record after that point was not scanned, so deleted files " +
                 "recorded later in the table are absent from this result. " +
                 "The records already read were hashed, resolved to paths and given a Content State.");
 
@@ -413,7 +413,7 @@ internal static class MftDeletedCollector
             $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is emitted only for the " +
             "complete body: a partial digest matches nothing in any hashset and would read as a failed " +
             "lookup rather than as the absent measurement it is. These digests are what let the known-bad " +
-            "hashset and the Medium+ survival clause reach this artefact at all — before them, a deleted " +
+            "hashset and the Medium+ survival clause reach this artifact at all — before them, a deleted " +
             "record had nothing any analyser could match on.");
 
         // ponytail: the FactCap above is spent on PRE-scope records — a parent chain cannot be resolved
@@ -601,7 +601,7 @@ internal static class MftDeletedCollector
         $"{Sub}: bulk-read walk stats — {stats.RecordsScanned:N0} record slot(s) scanned, " +
         $"{stats.BytesRead:N0} byte(s) read across {stats.ChunkReadCount:N0} chunk read(s). " +
         $"Wall time split: read {stats.ReadElapsed.TotalSeconds:N2}s / parse (parallel) " +
-        $"{stats.ParseElapsed.TotalSeconds:N2}s / filter+artefact-build (sequential) " +
+        $"{stats.ParseElapsed.TotalSeconds:N2}s / filter+artifact-build (sequential) " +
         $"{stats.FilterElapsed.TotalSeconds:N2}s / content-hash {stats.HashElapsed.TotalSeconds:N2}s " +
         $"(walk total {stats.TotalElapsed.TotalSeconds:N2}s). If read is small relative to the total, the " +
         "walk is CPU-bound, not I/O-bound — re-chunking the read further will not help.";

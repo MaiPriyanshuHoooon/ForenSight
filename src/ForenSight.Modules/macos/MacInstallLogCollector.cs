@@ -108,7 +108,7 @@ internal static class MacInstallLogCollector
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} log lines were install or remove actions. Other lines are not reported. " +
 (droppedOldest > 0
-    ? $"The limit is {MaxInstallLogFacts:N0} artefacts, so the oldest {droppedOldest:N0} matching line(s) were dropped and the timeline is truncated at its start."
+    ? $"The limit is {MaxInstallLogFacts:N0} artifacts, so the oldest {droppedOldest:N0} matching line(s) were dropped and the timeline is truncated at its start."
     : "Every matching line fit under the limit."));
         return facts;
     }

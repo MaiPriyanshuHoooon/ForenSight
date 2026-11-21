@@ -76,7 +76,7 @@ internal static class FirefoxBrowserCollector
                 }
                 BrowserHomes.StampUser(facts, factsBefore, user);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"The Firefox profile '{Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artefact" : "artefacts")}). Browser timing (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}).");
+                    $"The Firefox profile '{Path.GetFileName(profileDir)}' was read in {profileTimer.Elapsed.TotalSeconds:0.0}s ({facts.Count - factsBefore:N0} {(facts.Count - factsBefore == 1 ? "artifact" : "artifacts")}). Browser timing (every store{(context.LabMode ? ", including residue and deleted-record recovery" : "")}).");
             }
         }
 
@@ -392,7 +392,7 @@ internal static class FirefoxBrowserCollector
                         ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond " +
                           "that were counted in the summary but not listed individually. "
                         : "") +
-                    "why this artefact matters separately from history: a cache entry is proof the content was " +
+                    "why this artifact matters separately from history: a cache entry is proof the content was " +
                     "actually fetched, and it survives a history wipe — places.sqlite can be cleared while this " +
                     "store sits untouched. Rows are aggregated per site rather than per entry, since one page " +
                     "view writes dozens of entries and reporting each would inflate one act into many. Document, " +

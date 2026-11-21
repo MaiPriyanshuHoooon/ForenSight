@@ -11,10 +11,10 @@ Theme: **v2 "Dark Glass"**, the single locked design system in `UI.md`, shared w
 
 ForenSight is an elevated-only tool. Nothing on macOS stops it starting without root, because the licence
 check reads the storage-controller serial as an ordinary user. An unprivileged scan finishes
-without error and returns names-only rows for every root-gated artefact. For example, a saved Wi-Fi
+without error and returns names-only rows for every root-gated artifact. For example, a saved Wi-Fi
 table can list 63 SSIDs with no connection history against any of them. The Scan Activity Log records the gap,
 and the Modules screen shows an
-amber banner ("Not running as administrator. Some artefacts will be incomplete.") before the scan starts. The banner disappears when the run is elevated.
+amber banner ("Not running as administrator. Some artifacts will be incomplete.") before the scan starts. The banner disappears when the run is elevated.
 
 ```bash
 tools/run-gui-elevated.sh                 # build as the current user, launch as root
@@ -59,7 +59,7 @@ collected timestamps stay UTC on disk. It matches the CLI's `--timezone`.
 
 **Report Folder** is the only location the scan writes to.
 
-**Save Case Database** is ticked by default. It saves `case.sqlite` in the report folder with the same artefacts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
+**Save Case Database** is ticked by default. It saves `case.sqlite` in the report folder with the same artifacts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
 
 ### 2. Evidence Source
 
@@ -97,8 +97,8 @@ Real-time progress while the scan runs.
 | Element | Behaviour |
 |---|---|
 | Phase | The current stage: Collection, Analysis, Report Generation, Complete |
-| Artefacts per Module | Artefacts collected so far, per module (a module shows **Waiting** until it starts) |
-| Findings So Far | Findings so far, updating as each artefact is scored |
+| Artifacts per Module | Artifacts collected so far, per module (a module shows **Waiting** until it starts) |
+| Findings So Far | Findings so far, updating as each artifact is scored |
 | Progress Log | Scan Activity Log entries as they are recorded |
 | Current Activity | The module running now, with **Show Details** and **Hide Details** |
 | Skip | Skips the running module. The screen shows "Skipping. Waiting for the module to stop." until it stops |
@@ -118,7 +118,7 @@ The page is headed **Report Ready**, with the Triage Assessment, the recommended
 
 | Element | Content |
 |---|---|
-| Artefacts Collected, Findings, Scan Time | The scan's totals |
+| Artifacts Collected, Findings, Scan Time | The scan's totals |
 | Triage Assessment | The assessment value, its score "of 100" and its **Basis** |
 | Recommended Actions | The next steps on scene |
 | Saved To | The report folder, the only location the scan wrote to |
@@ -148,9 +148,9 @@ Presets and the colour theme are stored on the tool medium, not on the examined 
 
 ---
 
-## 5.2 Live artefacts grid
+## 5.2 Live artifacts grid
 
-The GUI hands `ScanRunner` its own artefact store so that the store outlives the call and can be polled
+The GUI hands `ScanRunner` its own artifact store so that the store outlives the call and can be polled
 during the scan. The GUI then owns disposal. Every CLI path constructs the store inside `ScanRunner`,
 uses it, and wipes it at the end of the method. The store is ephemeral in both cases; only its
 lifetime differs.

@@ -553,7 +553,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         if (OperatingSystem.IsMacOS())
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{dataless:N0} cloud-only file(s) were not read. These (dataless) files are not stored on this disk — reading would trigger an iCloud download " +
-                "(network egress and a change to the target's local cache). Each still appears in the file-metadata artefacts; its content is in the cloud account, not on this disk.");
+                "(network egress and a change to the target's local cache). Each still appears in the file-metadata artifacts; its content is in the cloud account, not on this disk.");
         footprint.Record(FootprintKind.Other, moduleId,
             $"{special:N0} special file(s) were not read. They are not regular files (FIFO, socket or device) — opening one can block forever and it holds no document.");
         return kept;
@@ -601,7 +601,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             $"{total:N0} files in the user's own document folders held no readable text. They were opened " +
             "successfully and contained no readable text — most often a photograph with no writing in it. " +
             $"Reported as {rows.Count:N0} summary row(s), one per folder and format, rather than one row per " +
-            "file: the files are individually reported by the file-metadata artefacts, and a thousand " +
+            "file: the files are individually reported by the file-metadata artifacts, and a thousand " +
             "empty-bodied rows here would bury the documents that do carry text. The count is stated so the " +
             "absence of image rows is never mistaken for the image sweep not having run.");
         return rows;
@@ -641,8 +641,8 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             var breakdown = string.Join(", ", droppedByFormat.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{droppedByFormat.Values.Sum()} files held no text and have no artefact. They were opened and yielded no text, so no " +
-                $"artefact was emitted for them ({breakdown}). These were read successfully and simply contain no " +
+                $"{droppedByFormat.Values.Sum()} files held no text and have no artifact. They were opened and yielded no text, so no " +
+                $"artifact was emitted for them ({breakdown}). These were read successfully and simply contain no " +
                 "readable text (e.g. a photo with no writing in it) — files that could not be read are kept and " +
                 "reported instead, so this figure never hides a coverage gap.");
         }

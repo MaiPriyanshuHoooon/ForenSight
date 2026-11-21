@@ -368,10 +368,10 @@ internal static class ContainerLogRules
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{sub}: only container log lines that match a security rule are collected. " +
-"The matching rule is recorded on each artefact as 'matched_rule'. Rules: " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
+"The matching rule is recorded on each artifact as 'matched_rule'. Rules: " + string.Join("; ", Describe().Select(r => $"{r.Name} - {r.Rationale}")) +
 $". Collected lines are capped at {DefaultMaxLinesPerContainer:N0} per container, oldest first. " +
 "A line no rule matched is not in the report and is not seen by the keyword, pattern or hash analysers. " +
-"Each artefact's 'source_file' and each 'Container Log Summary' name where the complete log sits on the target. " +
+"Each artifact's 'source_file' and each 'Container Log Summary' name where the complete log sits on the target. " +
 "--all-container-logs reads every line without a limit. Container identity, lifecycle, image, bind mounts, privilege and network settings, volumes, the writable upper layer and its whiteouts are collected in full.");
     }
 }

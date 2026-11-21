@@ -1,4 +1,4 @@
-// Search: one term across every collected artefact (metadata only), smart match with listed expansions, module scope, suggestions.
+// Search: one term across every collected artifact (metadata only), smart match with listed expansions, module scope, suggestions.
 import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABEL } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
@@ -59,7 +59,7 @@ export function mount(host, app, opts = {}) {
     const blob = blobFor;
     const names = { get: moduleLabel };
     const counts = new Map(); for (const f of facts) if (f.ModuleId !== "analyzers.correlation") counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
-    const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artefacts", "aria-label": "Search all artefacts", autocomplete: "off" });
+    const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artifacts", "aria-label": "Search all artifacts", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart Match", onChange: () => run() });
     const disclosure = el("p", { class: "t-footnote tone-warn", style: "min-height:16px;margin:0 0 var(--s2)" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)", "aria-live": "polite" });
     const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", { class: "dz-pane dz-scroll sr-scroll", style: "max-height:none" });   // the result cards scroll inside this one card, not the page
@@ -71,7 +71,7 @@ export function mount(host, app, opts = {}) {
     const side = el("aside", { class: "dz-pane", "aria-label": "Result summary" });
     const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear search", title: "Clear search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
     const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart Match"])])]);
-    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artefacts searched. Case-insensitive; several words must all match. Document contents are not searched.`)])]),
+    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artifacts searched. Case-insensitive; several words must all match. Document contents are not searched.`)])]),
       el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     const pool = () => poolOf(facts, scope);
     let sgTok = 0;
@@ -109,12 +109,12 @@ export function mount(host, app, opts = {}) {
       for (const f of set) { if (f.Severity) sev[severityTier(f)]++; else unscored++; const t = tOf(f); if (t != null) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
       const scored = set.length - unscored, mods = sumBy(set, (f) => f.ModuleId).slice(0, 8);
       side.replaceChildren(el("h3", {}, label), el("div", { class: "dz-ent", style: "padding:0 var(--s4) var(--s4)" }, [
-        el("p", { class: "dz-tile", style: "margin:var(--s2) 0" }, [el("span", { class: "v" }, fmt(set.length)), el("span", { class: "k", style: "display:block" }, `artefacts, ${fmt(scored)} with a severity`)]),
+        el("p", { class: "dz-tile", style: "margin:var(--s2) 0" }, [el("span", { class: "v" }, fmt(set.length)), el("span", { class: "k", style: "display:block" }, `artifacts, ${fmt(scored)} with a severity`)]),
         scored ? el("div", { class: "dz-bar", role: "img", "aria-label": "Severity mix" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("i", { style: `width:${(sev[k] / scored) * 100}%;background:${SEV[k]}`, title: `${TIER_LABEL[k]}: ${fmt(sev[k])}` }))) : null,
         el("ul", { class: "dz-bullets", style: "margin-top:var(--s3)" }, ["critical", "high", "medium", "low"].filter((k) => sev[k]).map((k) => el("li", {}, `${fmt(sev[k])} ${TIER_LABEL[k]}`))),
         el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "By Module"),
-        (modBtns.length = 0, modAll = el("button", { type: "button", class: "dz-link", "aria-pressed": String(!cardScope), onClick: () => setCardScope(null) }, ["All Modules", el("small", {}, `${fmt(set.length)} artefacts`)])),
-        ...sumBy(set, (f) => f.ModuleId).map(([id, n]) => { const b = el("button", { type: "button", class: "dz-link", "aria-pressed": String(cardScope === id), title: "Show only this module's matches", onClick: () => setCardScope(cardScope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} artefacts`)]); modBtns.push([b, id]); return b; }),
+        (modBtns.length = 0, modAll = el("button", { type: "button", class: "dz-link", "aria-pressed": String(!cardScope), onClick: () => setCardScope(null) }, ["All Modules", el("small", {}, `${fmt(set.length)} artifacts`)])),
+        ...sumBy(set, (f) => f.ModuleId).map(([id, n]) => { const b = el("button", { type: "button", class: "dz-link", "aria-pressed": String(cardScope === id), title: "Show only this module's matches", onClick: () => setCardScope(cardScope === id ? null : id) }, [names.get(id) ?? id, el("small", {}, `${fmt(n)} artifacts`)]); modBtns.push([b, id]); return b; }),
         lo <= hi ? [el("h4", { style: "margin:var(--s4) 0 var(--s1)", class: "t-footnote c-3" }, "Time Span"), el("p", { class: "t-subhead", style: "margin:0" }, `${day(lo)} to ${day(hi)}`)] : null].flat().filter(Boolean)));
     }
     // suggested hunts from this case: most-hit keyword lists, most active accounts, most common file extensions
@@ -143,7 +143,7 @@ export function mount(host, app, opts = {}) {
       const list = cardScope ? view.groups.get(cardScope) ?? [] : view.flat; let n = 0;
       const wrap = el("div", { class: "stack gap3" }), foot = el("p", { class: "t-footnote c-3", style: "margin:var(--s3) 0", "aria-live": "polite" }), sentinel = el("div", { "aria-hidden": "true", style: "height:1px" });
       const moreBtn = el("button", { type: "button", class: "chip", onClick: () => { for (let i = 0; i < 4; i++) more(); } }, `Show ${PAGE * 4} More`);
-      if (cardScope) results.append(el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)" }, `Showing only ${names.get(cardScope) ?? cardScope}: ${fmt(list.length)} matching artefacts. Select All Modules to show every module.`));
+      if (cardScope) results.append(el("p", { class: "t-subhead c-3", style: "margin:0 0 var(--s3)" }, `Showing only ${names.get(cardScope) ?? cardScope}: ${fmt(list.length)} matching artifacts. Select All Modules to show every module.`));
       results.append(wrap, sentinel, foot);
       function more() {
         const end = Math.min(list.length, n + PAGE), frag = document.createDocumentFragment();
@@ -160,19 +160,19 @@ export function mount(host, app, opts = {}) {
       smart = smartBox.checked; clearBtn.hidden = !input.value;
       const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), p = pool(), scopeName = scope ? names.get(scope) ?? scope : null;
       stopIO(); view = null; clear(results); clear(disclosure); caseSuggestions();
-      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} artefacts). Enter a term or select a suggestion.` : "Enter a term or select a suggestion."; sugg.hidden = false; results.append(el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s2)" }, "Enter a term above or select a suggestion."), caseSugg, sugg); suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
+      if (!tokens.length) { summary.textContent = scopeName ? `Searching ${scopeName} only (${fmt(p.length)} artifacts). Enter a term or select a suggestion.` : "Enter a term or select a suggestion."; sugg.hidden = false; results.append(el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s2)" }, "Enter a term above or select a suggestion."), caseSugg, sugg); suggestions(); insights(p, scopeName ? `${scopeName}, whole module` : "This case"); fit(); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
       if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} → ${x.join(", ")}`); }); if (lines.length) disclosure.textContent = `Smart Match also matches: ${lines.join("  ·  ")}`; }
       const expSub = smart ? [...new Set(sets.flatMap((s2) => s2.substring))].filter((t) => !lit.includes(t)) : [], expBound = smart ? [...new Set(sets.flatMap((s2) => s2.boundary))] : [];
       // a large pool is scanned in slices that yield to the page, and a newer keystroke cancels the older scan
       let hits;
-      if (p.length > 15000) { summary.textContent = "Searching all artefacts…"; hits = []; let t = performance.now(); for (let i = 0; i < p.length; i++) { const f = p[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
+      if (p.length > 15000) { summary.textContent = "Searching all artifacts…"; hits = []; let t = performance.now(); for (let i = 0; i < p.length; i++) { const f = p[i]; if (matchBlob(blobFor(f), sets)) hits.push(f); if ((i & 255) === 255 && performance.now() - t > 10) { await tick(); if (tok !== runTok || !alive) return; t = performance.now(); } } }
       else hits = p.filter((f) => matchBlob(blobFor(f), sets));
       if (tok !== runTok || !alive) return;
       const within = scopeName ? ` in ${scopeName}` : "";
-      if (!hits.length) { summary.textContent = `No artefacts${within} match "${input.value.trim()}"${smart ? " (Smart Match)" : ""}.`; insights([], "No matches"); results.append(el("p", { class: "t-subhead c-2", style: "margin:0" }, "No artefacts to list. Try a shorter term or turn on Smart Match.")); fit(); return; }
-      summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} artefacts${within} match.`;
+      if (!hits.length) { summary.textContent = `No artifacts${within} match "${input.value.trim()}"${smart ? " (Smart Match)" : ""}.`; insights([], "No matches"); results.append(el("p", { class: "t-subhead c-2", style: "margin:0" }, "No artifacts to list. Try a shorter term or turn on Smart Match.")); fit(); return; }
+      summary.textContent = `${fmt(hits.length)} of ${fmt(p.length)} artifacts${within} match.`;
       insights(hits, "Result Set");
       const order = { critical: 3, high: 2, medium: 1, low: 0 }, groups = new Map();
       for (const f of hits) { const g = groups.get(f.ModuleId) ?? groups.set(f.ModuleId, []).get(f.ModuleId); g.push(f); }

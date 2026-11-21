@@ -63,7 +63,7 @@ internal static class JournaldCollector
         facts = AggregateCronMessages(facts, moduleId, out var cronBefore, out var cronAfter);
         if (cronBefore > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {cronBefore:N0} scheduled-job log lines were merged into {cronAfter:N0} artefacts, one per account and command. " +
+                $"{Sub}: {cronBefore:N0} scheduled-job log lines were merged into {cronAfter:N0} artifacts, one per account and command. " +
 "Cron writes an identical line on every run, so the cadence (run_count, first_run_utc, last_run_utc, median_interval_seconds) is kept instead. " +
 "The account is the one named in the message (the crontab owner), not the row's uid.");
 
@@ -165,10 +165,10 @@ internal static class JournaldCollector
             return;
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {delegated:N0} sign-in log records were left out here because 'Linux Artefacts' already reports them. Its 'Auth / Logons (journald)' covers the same journal records, classified into event type, user, remote address and detail. " +
+            $"{Sub}: {delegated:N0} sign-in log records were left out here because 'Linux Artifacts' already reports them. Its 'Auth / Logons (journald)' covers the same journal records, classified into event type, user, remote address and detail. " +
 "Producers covered there: " + string.Join(", ", LinuxAuthCollector.AuthIdentifiers.OrderBy(x => x)) + $", plus anything under the unit '{LinuxAuthCollector.LogindUnit}'. " +
 "pkexec, doas, lightdm, sddm and unix_chkpwd are not collected there and stay here. " +
-"A scan that runs 'Linux Artefacts (Lab)' without 'Linux Artefacts' gets neither copy; --lab runs both.");
+"A scan that runs 'Linux Artifacts (Lab)' without 'Linux Artifacts' gets neither copy; --lab runs both.");
     }
 
     /// <summary>Gateway #19 §6.3 constraint 2: the dismissal is counted and disclosed for the

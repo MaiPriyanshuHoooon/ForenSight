@@ -19,7 +19,7 @@ export function checksLine(coverage) {
   const notEval = rules.filter((r) => !(r.found > 0) && NOT_EVALUABLE.test(r.status)).length;
   const noMatch = rules.length - found - notEval;
   const n = Number(coverage.Fields?.unlinked_signals) || 0;
-  return `Checks: ${rules.length} rules · ${found} found · ${noMatch} no match · ${notEval} not evaluable · ${fmtN(n)} unlinked artefact${n === 1 ? "" : "s"}`;
+  return `Checks: ${rules.length} rules · ${found} found · ${noMatch} no match · ${notEval} not evaluable · ${fmtN(n)} unlinked artifact${n === 1 ? "" : "s"}`;
 }
 
 export function parseFinding(fact) {

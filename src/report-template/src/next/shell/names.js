@@ -1,11 +1,11 @@
-// Display aliases for artefact-type keys: the key stays in exports and tooltips, only the shown name changes.
+// Display aliases for artifact-type keys: the key stays in exports and tooltips, only the shown name changes.
 const ALIAS = {
   "Potential Encrypted Container (heuristic — not confirmable)": "Possible Encrypted Container",
   "Encrypted Container (corroborated by the container tool's own history)": "Encrypted Container (Corroborated)",
 };
 
-/** The name shown for an artefact-type key: an alias where the key is unclear or long, else the key with "Artifact" spelt "Artefact". */
-export const displayName = (sub) => ALIAS[sub] ?? String(sub).replace(/\bArtifact/g, "Artefact");
+/** The name shown for an artifact-type key: an alias where the key is unclear or long, else the key itself. */
+export const displayName = (sub) => ALIAS[sub] ?? String(sub);
 
 /** Screen names by route key (WRITING-STANDARD section 4); the router, print sections and not-built notices read it. */
 export const SCREEN_NAMES = { constellation: "Evidence Map", dashboard: "Dashboard", correlation: "Correlated Findings", gallery: "Media Gallery", story: "Timeline", machine: "System Summary", activity: "User Activity", network: "Network Activity", critical: "Critical Findings", malware: "Malware Detection", integrity: "Scan Integrity", search: "Search", device: "Device Summary", calls: "Call Logs", "call-network": "Call Network", money: "Financial Activity", modules: "Modules" };

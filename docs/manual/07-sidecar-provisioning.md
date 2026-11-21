@@ -163,7 +163,7 @@ Include sizes where possible. They reduce the work from thousands of files to do
 
 ### No hashset at all
 
-No hashing happens. File Category hashes only when a known-bad set is loaded. If `File Hash` artefacts are expected and none appear, check for a known-bad set first.
+No hashing happens. File Category hashes only when a known-bad set is loaded. If `File Hash` artifacts are expected and none appear, check for a known-bad set first.
 
 ---
 

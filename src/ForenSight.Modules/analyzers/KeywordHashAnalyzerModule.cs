@@ -407,7 +407,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
                 }
             }
-            timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} artefacts, longest first per {ChunkFacts:N0}-artefact chunk");
+            timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} artifacts, longest first per {ChunkFacts:N0}-artifact chunk");
             phase.Restart();
 
             for (var factIndex = 0; factIndex < facts.Count; factIndex++)
@@ -664,7 +664,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var seedRecords = findings.Count(f => f.Fields.GetValueOrDefault("matchKind") == "pii:SeedPhrase" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal));
                 if (seedRecords > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artefact contains" : "artefacts contain")} a recovery phrase. The finding shows the first and last word only; the source artefact (Messages or another field) keeps the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
+                        $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artifact contains" : "artifacts contain")} a recovery phrase. The finding shows the first and last word only; the source artifact (Messages or another field) keeps the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
                 context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
                     ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256 values checked against the loaded hashsets; {attachmentHits} known-bad."
                     : "Phone attachment hashes: not run. No hashset is loaded on the sidecar, so message attachments were not checked. No match means not checked.");
@@ -672,8 +672,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var iosPhone = context.Facts.Any(f => f.ModuleId == "mobile.ios");
                 var imeiNote = phoneWatch.ImeiCount == 0 ? "" :
                     $" {phoneWatch.ImeiCount} IMEI entr{(phoneWatch.ImeiCount == 1 ? "y" : "ies")}: " +
-                    (iosPhone ? "checked against the iPhone Device artefact" : "") + (iosPhone && androidPhone ? "; " : "") +
-                    (androidPhone ? "not checked on Android (the Android Device artefact has no IMEI)" : "") + ".";
+                    (iosPhone ? "checked against the iPhone Device artifact" : "") + (iosPhone && androidPhone ? "; " : "") +
+                    (androidPhone ? "not checked on Android (the Android Device artifact has no IMEI)" : "") + ".";
                 context.Footprint.Record(FootprintKind.Other, Id, phoneWatch.Present
                     ? $"Phone watchlist: {phoneWatch.Count:N0} entr{(phoneWatch.Count == 1 ? "y" : "ies")} loaded ({phoneWatch.Rejected} malformed lines ignored; {phoneWatch.RejectedWallets} wallet lines rejected, as only Bitcoin and Ethereum addresses can be matched); {phoneWatchHits} phone matches. Exact, offline match; no number was looked up anywhere.{imeiNote}"
                     : phoneWatch.ReadFailed
@@ -720,7 +720,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
             if (deletedNotYara > 0)
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {deletedNotYara:N0} deleted-file {(deletedNotYara == 1 ? "artefact" : "artefacts")} (crossplatform.deletedfiles, artefact types ending '(Deleted)') were not offered to YARA by path. A deleted entry's path names an object that no longer exists, so opening it would scan whatever live file now sits at that path and could change its access time. Their recovered content hashes were still matched against the hashsets above. YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
+                    $"Keyword/Hash: {deletedNotYara:N0} deleted-file {(deletedNotYara == 1 ? "artifact" : "artifacts")} (crossplatform.deletedfiles, artifact types ending '(Deleted)') were not offered to YARA by path. A deleted entry's path names an object that no longer exists, so opening it would scan whatever live file now sits at that path and could change its access time. Their recovered content hashes were still matched against the hashsets above. YARA over deleted content belongs to the carving pipeline, which reads the raw surface.");
 
             if (suppressedCount > 0)
             {
@@ -751,7 +751,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 if (yaraCandidates.Count == 0)
                 {
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        "YARA: 0 candidate(s). No artefact left unresolved by the hash tiers matched the extension allowlist, had an extension or content mismatch, or decoded to an executable or container header. The hash and keyword and personal-data tiers still ran in full.");
+                        "YARA: 0 candidate(s). No artifact left unresolved by the hash tiers matched the extension allowlist, had an extension or content mismatch, or decoded to an executable or container header. The hash and keyword and personal-data tiers still ran in full.");
                     if (context.ScanMemo is not null && context.ScanMemo.TryGetValue(YaraPrepKey, out var unusedPrep) && unusedPrep.Value is Task<YaraPrep> unusedTask)
                     {
                         // The binary ran, so its digest is disclosed like any other YARA run; the compile outcome is recorded when the compile finishes

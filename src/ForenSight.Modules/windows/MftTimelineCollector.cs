@@ -54,7 +54,7 @@ internal static class MftTimelineCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: not run because the disk could not be read directly. The raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). $MFT is locked while Windows is running, so there is no " +
-                "standard-API fallback for a full timeline walk (unlike the bounded bounded artefacts, " +
+                "standard-API fallback for a full timeline walk (unlike the bounded bounded artifacts, " +
                 "this needs the whole table at once, not one resolvable path at a time).");
             return Array.Empty<Fact>();
         }
@@ -89,7 +89,7 @@ internal static class MftTimelineCollector
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"{Sub}: the file table was read directly from the disk. Parsed the $MFT of this volume ({mft.FileRecords.Count:N0} allocated FILE records) via " +
-            "raw sector reads — no file was opened through the Windows file API, so no artefact's atime was " +
+            "raw sector reads — no file was opened through the Windows file API, so no artifact's atime was " +
             "touched. The parse is in-memory and ephemeral; nothing was written to the target or anywhere else.");
 
         // Entry -> record, so a record's parent chain can be walked to a full path. Before this the

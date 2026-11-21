@@ -222,7 +222,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         }
         // Posture: props + the package list already collected + one read of the policy service.
         if (!os)
-            deviceFields["root_indicators"] = deviceFields["device_owner"] = deviceFields["profile_owner"] = "not selected by the operator (OS Artefacts)";
+            deviceFields["root_indicators"] = deviceFields["device_owner"] = deviceFields["profile_owner"] = "not selected by the operator (OS Artifacts)";
         else
         {
             await ReadPostureAsync(context, adb, props, facts, deviceFields, cancellationToken);
@@ -252,7 +252,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         return facts;
     }
 
-    /// <summary>Posture (OS Artefacts): root indicators, device-owner/MDM status and takeover access on the app rows.</summary>
+    /// <summary>Posture (OS Artifacts): root indicators, device-owner/MDM status and takeover access on the app rows.</summary>
     private async Task ReadPostureAsync(CollectionContext context, AdbClient adb, IReadOnlyDictionary<string, string> props, List<Fact> facts, Dictionary<string, string?> deviceFields, CancellationToken cancellationToken)
     {
         var devicePackages = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList();
@@ -274,7 +274,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 "That parser has read a real dump (Galaxy M21, no owner), but has not yet met a phone that has an owner.");
     }
 
-    /// <summary>Saved Wi-Fi networks (OS Artefacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
+    /// <summary>Saved Wi-Fi networks (OS Artifacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
     private async Task ReadWifiAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
     {
         async Task<string?> Run(params string[] tokens)
@@ -458,7 +458,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 string.Join("; ", agent.Errors.Select(e => $"{e.Key}: {e.Value}")) + ". Those artifacts take the ADB fallback where one exists.");
         if (agent.MalformedLines > 0 || agent.UnknownTypes.Count > 0)
             Disclose(context, $"Android Phone: {agent.MalformedLines:N0} malformed line{(agent.MalformedLines == 1 ? "" : "s")} and {agent.UnknownTypes.Values.Sum():N0} record(s) of an unknown type " +
-                $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into artefacts; they remain in the saved raw stream.");
+                $"({string.Join(", ", agent.UnknownTypes.Keys)}) in the app's stream were not turned into artifacts; they remain in the saved raw stream.");
     }
 
     private async Task<(int ExitCode, string StdOut, string StdErr)?> TryAsync(CollectionContext context, string step,
