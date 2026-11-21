@@ -36,7 +36,7 @@
 .dz-bar { height: 8px; border-radius: 4px; background: var(--fill-1); overflow: hidden; display: flex; } .dz-bar > i { display: block; height: 100%; }
 .dz-bullets { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s2); } .dz-bullets li { display: flex; gap: var(--s3); align-items: baseline; font-size: var(--fs-subhead); color: var(--label-2); } .dz-bullets li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--label-4); transform: translateY(-1px); }
 .dz-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); } .dz-two > * { min-width: 0; }
-.dz-card { padding: var(--s5); } .dz-card + .dz-card { margin-top: var(--s4); }
+.dz-card { padding: var(--s6); } .dz-card + .dz-card { margin-top: var(--s4); }
 .dz-spark { width: 100%; height: 64px; display: block; } .dz-spark .a { fill: var(--data); opacity: .8; } .dz-spark .ax { stroke: var(--hairline-strong); }
 .dz-query { display: flex; gap: var(--s3); align-items: center; flex-wrap: nowrap; padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--card-bg); box-shadow: 0 0 0 1px var(--hairline) inset; }
 .dz-query input[type=search] { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; font-size: var(--fs-body); padding: 6px 2px; color: var(--label-1); }

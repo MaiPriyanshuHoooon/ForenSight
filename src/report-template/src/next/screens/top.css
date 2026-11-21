@@ -99,7 +99,7 @@ button.otile:hover { background: var(--fill-2); }
 .hero .hero-note { margin-top: var(--s5); }
 
 /* Explore in Constellation: a small static preview card on the Dashboard */
-.cx-card { display: block; padding: var(--s5, 20px); }
+.cx-card { display: block; padding: var(--s6); }
 .cx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cx-head h3 { margin: 0; }
 .cx-go { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 560; color: var(--tint-strong); }
