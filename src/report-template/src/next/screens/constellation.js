@@ -531,7 +531,7 @@ export function mount(host, app, { args = [] } = {}) {
     if (e.clientX > modMetrics().colX - 12) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return;
     wheelAcc += e.deltaY; if (Math.abs(wheelAcc) < 40) return;
-    const list = model.modules.filter((m) => m === cur || modOk(m)), i = list.indexOf(cur) + (wheelAcc > 0 ? 1 : -1); wheelAcc = 0;
+    const list = model.hubs.flatMap((h) => h.modules).filter((m) => m === cur || (m.cnt > 0 && (!hitMods || hitMods.has(m.id)))), i = list.indexOf(cur) + (wheelAcc > 0 ? 1 : -1); wheelAcc = 0;
     if (i < 0 || i >= list.length) return;
     wheelLock = true; setTimeout(() => { wheelLock = false; wheelAcc = 0; }, 300); switchModule(list[i]);
   }, { passive: false });
@@ -539,6 +539,7 @@ export function mount(host, app, { args = [] } = {}) {
   function switchModule(m) {
     if (!m || m === cur || scene === "overview") return;
     const hadSub = !!selSub; clearFan(); if (tlOpen) { tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; }
+    if (m.hub !== cur.hub) { groupFocus = null; saved = null; renderSide(); }
     selSub = null; cur = m; const a = modMetrics(), k = tgt.k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
     setScene("module"); buildModule(m, true);
     const first = m.subs.find((x) => subCount(m, x) > 0); if (hadSub && first) selectSub(first.sub);
