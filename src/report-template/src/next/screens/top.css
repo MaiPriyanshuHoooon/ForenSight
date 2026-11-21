@@ -173,4 +173,8 @@ button.cited-row::after { content: "\203A"; float: right; margin-left: var(--s2)
 .hero-grid.act-right > .hero-left { grid-row: 1 / span 3; }
 .hero-grid.act-right > .lens-col, .hero-grid.act-right > .stack { grid-row: 1; }
 .hero-grid.act-right > .hero-actions, .hero-grid.act-right > .hero-note { grid-column: 2; }
+/* clear gap under the criteria bars; the note's bottom lines up with the last Key Finding */
+.hero-grid.act-right { grid-template-rows: auto 1fr auto; }
+.hero-grid.act-right > .hero-actions { align-self: end; margin-top: var(--s8); padding-top: var(--s6); border-top: 1px solid var(--hairline); }
+.hero-grid.act-right > .hero-note { margin-top: var(--s2); }
 @media (max-width: 1100px) { .hero-grid > .hero-left, .hero-grid > .stack, .hero-grid > .hero-actions, .hero-grid > .hero-note { grid-column: 1 !important; grid-row: auto !important; } }
