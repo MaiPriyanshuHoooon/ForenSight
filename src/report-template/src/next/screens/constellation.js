@@ -312,7 +312,8 @@ export function mount(host, app, { args = [] } = {}) {
     if (scene === "module") buildModule(cur, true);
   };
   C.tp ??= app.allFacts().then(async (fs) => { const lowBy = new Map(); for (const f of fs) if (f.Severity === "Low") { const k = keyOf(f.ModuleId, f.SubArtifact); lowBy.set(k, (lowBy.get(k) ?? 0) + 1); } for (const sub of MERGED_HIT_SUBS) { const k = keyOf("analyzers.keywordhash", sub); lowBy.delete(k); const l = (await app.subFacts("analyzers.keywordhash", sub).catch(() => [])).filter((f) => f.Severity === "Low").length; if (l) lowBy.set(k, l); }   // merged hit types count Low from the merged rows
-    refineLow(model, (id, sub) => lowBy.get(keyOf(id, sub)) ?? 0); C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
+    refineLow(model, (id, sub) => lowBy.get(keyOf(id, sub)) ?? 0); C.firstUse = findFirstUse(fs); const mg = (await Promise.all([...MERGED_HIT_SUBS].map((sub) => app.subFacts("analyzers.keywordhash", sub).catch(() => null)))), fm = mg.every(Boolean) ? [...fs.filter((f) => !(f.ModuleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(f.SubArtifact))), ...mg.flat()] : fs;   // the time index counts merged hit rows, the same rows the list shows
+    return (C.T = null, buildTimeIndex(fm, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
   if (C.T) { T = C.T; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
