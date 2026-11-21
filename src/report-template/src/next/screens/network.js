@@ -7,6 +7,7 @@ import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field
 import { cleanText } from "../shell/text.js";
 import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { moduleLabel } from "../shell/names.js";
+import { buildCards } from "./correlation-cards.js";
 import { icon } from "../shell/icons.js";
 import { pageHead, empty, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -14,6 +15,7 @@ import { networkMap } from "./machine-net.js";
 
 // raw owner placeholders read as plain names
 const progOf = (F) => { const n = rawProg(F); return n === "owner not resolved" ? "Program not identified" : n.replace(/^pid (\d+)$/, "Process $1"); };
+const stateWord = (v) => ({ LISTEN: "Listening", LISTENING: "Listening", ESTABLISHED: "Connected" })[String(v).toUpperCase()] ?? v;
 const LABEL = { pid: "Process ID", ppid: "Parent Process ID", owner_command: "Program" };
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const day = (iso) => (iso ? fmtInstant(iso).slice(0, 10) : null);
@@ -28,6 +30,7 @@ export async function mount(host, app, { args = [] } = {}) {
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.textContent = `Unable to load network activity. ${e?.message ?? e}`; return {}; }
   host.lastChild.remove();
+  const cards = buildCards(facts), heading = (fd) => cleanText(cards.byId.get(fd.id)?.d?.title ?? fd.title);
   const byId = new Map(facts.filter((f) => f.ModuleId === CORRELATION_MODULE && f.SubArtifact === "Correlated Finding").map(parseFinding).map((f) => [f.id, f]));
   const E = buildEndpoints(facts);
   const subFacts = (name) => facts.filter((f) => f.SubArtifact === name);
@@ -38,19 +41,19 @@ export async function mount(host, app, { args = [] } = {}) {
 
   // ---- endpoints ----
   if (E.conns.length) {
-    const flagOf = (f) => { const fl = E.flags.get(f.Fields.remote_address); const fd = String(f.Fields.finding_refs ?? "").split(",").map((r) => byId.get(r)).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; return fl ? { tier: fl.tier, text: fl.what, fd } : fd ? { tier: fd.tier, text: `Correlated finding: ${fd.title}`, fd } : null; };
+    const flagOf = (f) => { const fl = E.flags.get(f.Fields.remote_address); const fd = String(f.Fields.finding_refs ?? "").split(",").map((r) => byId.get(r)).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; return fl ? { tier: fl.tier, text: fl.what, fd } : fd ? { tier: fd.tier, text: heading(fd), fd } : null; };
     const openConn = (f) => { const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: srcLine(f), body: [
-      kvRows([["Flag", m?.text], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ...Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k) && k !== "owner_status" && !(k === "remote_address" && isListen(F))).map(([k, v]) => [LABEL[k] ?? fieldLabelFor(k), fieldValueFor(k, v)])])],
-      foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(m.fd.id)}`); } }, "Open Correlated Finding") : null }); };
+      kvRows([["Flag", m?.text],  ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ...Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k) && k !== "owner_status" && !(k === "remote_address" && isListen(F))).map(([k, v]) => [LABEL[k] ?? fieldLabelFor(k), k === "state" ? stateWord(v) : fieldValueFor(k, v)])])],
+      foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(cards.byId.get(m.fd.id)?.id ?? m.fd.id)}`); } }, "Open Correlated Finding") : null }); };
     const flagged = E.conns.filter((f) => flagOf(f));
     const where = (F) => (isListen(F) ? `Listening on ${F.local_address ?? "this PC"}` : `${F.remote_address} · ${placeOf(hostOf(F.remote_address))}`);
     const tbl = flagged.length ? el("div", { style: "margin-top:var(--s5)" }, [el("h3", { class: "sub-h", style: "margin:0 0 var(--s3)" }, "Flagged Connections"), el("div", { class: "card" }, flagged.map((f) => { const m = flagOf(f);
       return row(el("span", {}, [el("b", { class: "w6", style: "color:var(--label-1)" }, progOf(f.Fields)), el("small", { class: "c-3", style: "display:block;font-size:var(--fs-subhead)" }, where(f.Fields))]), sevPill(m.tier), el("small", {}, m.text), () => openConn(f)); }))]) : null;
     const remotes = new Set(E.conns.filter((f) => !isListen(f.Fields)).map((f) => f.Fields.remote_address)), progs = new Set(E.conns.map((f) => progOf(f.Fields)));
-    const cards = [[E.conns.length, "Sockets"], [remotes.size, "Remote Addresses"], [progs.size, "Programs"], [flagged.length, "Flagged Connections"]];
+    const stats = [[E.conns.length, "Connections"], [remotes.size, "Remote Addresses"], [progs.size, "Programs"], [flagged.length, "Flagged Connections"]];
     const names = [...new Set(flagged.map((f) => progOf(f.Fields)))];
     if (flagged.length) host.firstChild.replaceWith(pageHead("Network Activity", `${plural(flagged.length, "flagged connection")}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`));
-    sections.push(sect("endpoints", "Connections", el("div", {}, [el("div", { class: "count-row", style: `--n:${cards.length}` }, cards.map(([n, l]) => el("div", { class: "card stat count-card" }, [el("div", { class: "v" }, fmtN(n)), el("div", { class: "l" }, l)]))),
+    sections.push(sect("endpoints", "Connections", el("div", {}, [el("div", { class: "count-row", style: `--n:${stats.length}` }, stats.map(([n, l]) => el("div", { class: "card stat count-card" }, [el("div", { class: "v" }, fmtN(n)), el("div", { class: "l" }, l)]))),
       el("div", { style: "margin-top:var(--s4)" }, networkMap(E, flagOf, openConn)), tbl, el("div", { style: "margin-top:var(--s4)" }, openAll(E.conns[0], `Open All ${fmtN(E.conns.length)} Connections`))])));
   }
 
