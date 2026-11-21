@@ -200,7 +200,7 @@ export function fieldValueFor(key, value) {
   if (value == null || value === "") return value;
   if (typeof value === "string") value = scrubModuleIds(value);
   if (JSON_LISTS[key] && String(value).startsWith("[")) return jsonList(JSON_LISTS[key], value);
-  if (SCANNER_TEXT.test(key) && typeof value === "string") value = calmCaps(value);
+  if (SCANNER_TEXT.test(key) && typeof value === "string") value = easyWords(calmCaps(devFree(value)));
   if (typeof value === "string" && /^\s*[[{]/.test(value) && value.length > 2 && !/text|snippet|content|script|preview/i.test(key)) { const j = plainJson(value); if (j != null) return j; } // rule 28: raw JSON never shows as the value
   if (key === "confidence" && typeof value === "string") { const m = /^(weak|plausible|validated|confirmed):\s*(.*)$/i.exec(value); if (m) return m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + (m[2] ? ` \u00b7 ${m[2].replace(/ \+ /g, ", ")}` : ""); }
   if (/^(contextSnippet|context)$/.test(key) && typeof value === "string" && /^[A-Za-z0-9+/]{40,}={0,2}\u2026?$/.test(value)) { const d = decodeBase64(value.replace(/\u2026$/, "").replace(/=+$/, "").padEnd(Math.ceil(value.replace(/\u2026$/, "").replace(/=+$/, "").length / 4) * 4, "=")); if (d !== value) return d; }
@@ -212,7 +212,11 @@ export function fieldValueFor(key, value) {
 }
 
 // Scanner-written explanations (rule 56): capitals used for emphasis read as plain words; extracted evidence is never touched.
-const SCANNER_TEXT = /(^|_)(note|ceiling|disclosure|statement|fidelity|meaning|indicator|detail|examination_note|caveat)$/;
+const SCANNER_TEXT = /(^|_)(note|ceiling|disclosure|statement|fidelity|meaning|indicator|detail|examination_note|caveat|reason|mechanism|relevance)$/;
+// Development references never reach the report (older scans wrote them): drop any bracket or sentence that cites one.
+const DEV_REF = /Gateway\s*#\s*\d|§\s*\d|CLAUDE\.md|Planning\.md/i;
+const devFree = (t) => t.replace(/\s*\([^()]*\)/g, (m) => (DEV_REF.test(m) ? "" : m)).split(/(?<=[.!?])\s+/).filter((x) => !DEV_REF.test(x)).join(" ");
+const easyWords = (t) => t.replace(/\b(not )?probed\b/gi, (_, n) => (n ? "not checked" : "checked"));
 const ACRONYMS = new Set(["FDE", "RAM", "USB", "DMI", "SMBIOS", "ARP", "NTFS", "SHA", "LNK", "TCC", "MRU", "SSH", "PII", "UTC", "URL", "DNS", "UUID", "MAC", "IOC", "VSS", "MFT", "USN", "WMI", "PCI", "LEI", "BIOS", "GPS", "SIM", "UPI", "PAN", "API", "VPN", "GUI", "CLI", "APFS", "EFI", "AVML", "UEFI", "IPS", "IPV", "HTTP", "HTTPS", "TLS", "SSD", "HDD", "PDF", "ISO", "XML", "JSON", "CSV", "SQL", "OCR", "EXIF", "RDP", "SID", "UID", "GID", "PID", "BSD", "OS", "IP", "ID"]);
 const calmCaps = (t) => t.replace(/\b[A-Z]{2,}\b/g, (w) => (ACRONYMS.has(w) ? w : w.toLowerCase())).replace(/(^|[.!?]\s+)([a-z])/g, (_, a, c) => a + c.toUpperCase());
 const scalarText = (v) => (v == null ? "" : typeof v === "object" ? "" : String(v));
