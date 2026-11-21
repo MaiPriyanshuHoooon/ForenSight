@@ -35,7 +35,7 @@ export async function mount(host, app, { args = [] } = {}) {
   if (E.conns.length) {
     const flagOf = (f) => { const fl = E.flags.get(f.Fields.remote_address); const fd = String(f.Fields.finding_refs ?? "").split(",").map((r) => byId.get(r)).filter(Boolean).sort((a, b) => RANK[b.tier] - RANK[a.tier])[0]; return fl ? { tier: fl.tier, text: fl.what, fd } : fd ? { tier: fd.tier, text: `Correlated finding: ${fd.title}`, fd } : null; };
     const openConn = (f) => { const F = f.Fields, m = flagOf(f); sheet.open({ title: `${progOf(F)} → ${isListen(F) ? `listening ${F.local_address ?? ""}` : F.remote_address}`, sub: "Connection", body: [
-      kvRows([["Program", progOf(F)], ["Remote", F.remote_address], ["Local", F.local_address], ["State", F.state], ["Protocol", F.protocol], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ["Flag", m?.text]]), h4("Artefact"), preBox(Object.entries(F).filter(([, v]) => !ABSENT(v)).map(([k, v]) => `${k}: ${v}`))],
+      kvRows([["Program", progOf(F)], ["Remote", F.remote_address], ["Local", F.local_address], ["State", F.state], ["Protocol", F.protocol], ["Place", isListen(F) ? "This PC" : placeOf(hostOf(F.remote_address))], ["Flag", m?.text]]), h4("Artefact"), preBox(Object.entries(F).filter(([k, v]) => !ABSENT(v) && !isHiddenField(k)).map(([k, v]) => `${fieldLabelFor(k)}: ${fieldValueFor(k, v)}`))],
       foot: m?.fd ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(m.fd.id)}`); } }, "Open Correlated Finding") : null }); };
     const table = el("div", { hidden: "", style: "margin-top:var(--s4)" });
     const flagged = E.conns.filter((f) => flagOf(f));
