@@ -73,7 +73,7 @@ export function forceGraph(f, ctx) {
         g.globalAlpha = !shown ? 0.08 : on ? 1 : 0.55;
         g.beginPath(); g.arc(n.x, n.y, r, 0, 2 * Math.PI); g.fillStyle = C.bg; g.fill(); g.lineWidth = 2 / s; g.strokeStyle = col; g.stroke();
         g.save(); g.translate(n.x - 6.5, n.y - 6.5); g.scale(13 / 24, 13 / 24); g.strokeStyle = col; g.lineWidth = 2.6; g.lineCap = g.lineJoin = "round"; g.stroke(ICON[n.kind] ?? ICON.file); g.restore();
-        if (on || n === hov) { g.fillStyle = on ? C.l1 : C.l2; const lb = n.__lb ?? { x: n.x, y: n.y + r + 3, al: "center", bl: "top", t: n.label }; g.font = `${11 / s}px ${SANS}`; g.textAlign = lb.al; g.textBaseline = lb.bl; g.fillText(lb.t, lb.x, lb.y); }
+        if (on || n === hov) { g.fillStyle = on ? C.l1 : C.l2; const hub = n.id === rel.center.id, lb = hub ? { x: n.x + (r + 6) / s, y: n.y + (r + 4) / s, al: "left", bl: "top", t: n.label } : n.__lb ?? { x: n.x, y: n.y + r + 3, al: "center", bl: "top", t: n.label }; g.font = `${(hub ? 13 : 11) / s}px ${SANS}`; g.textAlign = lb.al; g.textBaseline = lb.bl; g.lineJoin = "round"; g.lineWidth = 4 / s; g.strokeStyle = C.bg; g.strokeText(lb.t, lb.x, lb.y); g.fillText(lb.t, lb.x, lb.y); }
         g.globalAlpha = 1;
       });
     // label collision: below, above, right, left in turn, else ellipsise; recomputed only when a position, the selection or the zoom changed
