@@ -94,6 +94,7 @@ How to analyse and restructure any report screen or module so that an investigat
 56. **Scanner text is one neutral line.** An explanatory field value written by a module (timestamp meaning, recovery note, heuristic note) is one short neutral sentence: no capitals for emphasis, no caveat paragraph, no instructions.
 57. **Table rows stay one line.** Every table cell holds its value on one line at a fixed row height and ends in "…" when it is longer than the column; text never spills into or overlaps the next row, and rows never grow to fit a long value. The full value is in the hover and the record drawer. Rule 5 still governs headlines, cards and panels, not table cells (operator, 2026-11-22).
 58. **Gallery tiles show the values, all of them.** A Media Gallery tile lists only the matched values, without the type label in front ("7548 9274 6939", not "Aadhaar Number 7548 9274 6939"), and lists every value it holds. Pictures that hold the same matched value set are one tile even when the images are not byte-identical, with the other pictures listed as further locations (operator, 2026-11-22).
+59. **Artifact page head is one block.** Under the artifact-type title sits its one-line description; there is no separate "About This Artifact Type" card. The view switcher sits in the title row, right-aligned, never on a row of its own (operator, 2026-11-22).
 
 ## 3. Procedure when the operator names a module or screen
 
