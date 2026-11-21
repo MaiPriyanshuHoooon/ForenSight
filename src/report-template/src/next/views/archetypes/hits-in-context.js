@@ -9,6 +9,8 @@ export const viable = (facts) => facts.length >= 5 && facts.some((f) => f.Fields
 const ENT = (f) => f.Fields.entityType ?? f.Fields.listName ?? f.Fields.matchKind ?? "Match";
 const entName = (k) => { const p = prettyEnum(String(k)); return p === k && /^[A-Z0-9_]+$/.test(k) ? nice(k) : p; }; // raw enum to a plain label
 const TIER = { pattern: "Pattern Only", "pattern+context": "Pattern and Nearby Label", "pattern+checksum": "Valid Checksum", "pattern+checksum+context": "Valid Checksum and Nearby Label" };
+// Spotlight property dumps ("kMDItemX=1 · kMDItemY=2") read as the one matched property with a plain name
+const propText = (s, v) => { if (!/kMDItem\w+=/.test(s)) return s; const seg = s.split(/\s·\s/).find((p) => v && p.includes(v)) ?? s.split(/\s·\s/)[0], m = /^\W*(?:kMDItem)?(\w+?)=(.*)$/.exec(seg.replace(/^…?(?=MDItem)/, "k")); return m ? `${m[1].replace(/([a-z])([A-Z])/g, "$1 $2")}: ${m[2]}` : seg; };
 const srcName = (k) => (k.startsWith("(") ? k.slice(1, -1) : null); // artifact-type groups arrive as "(Name)"
 
 export function mount(host, app, ctx) {
@@ -40,7 +42,7 @@ export function mount(host, app, ctx) {
         const verified = x.checksumValid === "True" || x.checksumValid === true;
         const card = el("button", { type: "button", style: "display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border-radius:var(--r-row);background:var(--fill-2);box-shadow:0 0 0 1px var(--hairline) inset" }, [
           el("div", { style: "display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap" }, [isScored(f) ? sevPill(f) : null, el("b", {}, entName(ENT(f))), x.confidenceTier ? el("span", { class: "vw-flag" }, TIER[x.confidenceTier] ?? nice(x.confidenceTier)) : verified ? el("span", { class: "vw-flag" }, "Valid Checksum") : null, el("span", { class: "av-meta", style: "margin-left:auto" }, x.fieldName ? fieldValueFor("fieldName", x.fieldName) : "")]),
-          el("div", { class: "av-mono", style: "color:var(--label-2);line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap" }, highlight(snip.slice(0, 400), v ? [v.toLowerCase()] : [], [], []))]);
+          el("div", { class: "av-mono", style: "color:var(--label-2);line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap" }, highlight(propText(snip, v).slice(0, 400), v ? [v.toLowerCase()] : [], [], []))]);
         card.addEventListener("click", () => open(f, shownList, { title: v.slice(0, 80) || entName(ENT(f)), subtitle: srcName(g.key) ?? g.key }));
         return card;
       }), shownList.length > st.more ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.more += 120; draw(); } }, `Show more (${fmtN(shownList.length - st.more)} left)`) : null].filter(Boolean));
