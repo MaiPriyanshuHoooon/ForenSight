@@ -14,7 +14,7 @@ import { W as SW, blobFor, matchBlob } from "./search.js";
 import brandUrl from "../../assets/forensight-icon-64.png";
 import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, atLeast, passesMin, suggestions, searchCatalog, INTENTS } from "./constellation-model.js";
 import { thumbSrc } from "../views/ui.js";
-import { factStory, humanWhen, rowLabel, photoBlock, factPictures } from "./constellation-detail.js";
+import { rowPanelFor, humanWhen, rowLabel, factPictures } from "./constellation-detail.js";
 import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS } from "./constellation-time.js";
 import { refTime, localOffset } from "./story-model.js";
 import { createSim } from "./constellation-sim.js";
@@ -698,14 +698,7 @@ export function mount(host, app, { args = [] } = {}) {
         el("div", { class: "grid" }, [statTile("layers", fmtN(modCount(m)), "Artefacts"), statTile("alert", fmtN(m.bucket.high + m.bucket.critical), "High or Critical"), statTile("folder", fmtN(m.subs.length), "Artefact types")]),
         el("p", { class: "hint" }, "Select an artefact type to list its highest-severity artefacts. Hover to preview; select to keep."), m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }
-  function rowPanel({ f, sub, siblings, preview }) {
-    const b = cur.subs.find((x) => x.sub === sub), tier = tierOf(f), story = factStory(f, { sub, brief: briefs[sub], findings, moduleName: cur.name }).filter(Boolean), pic = photoBlock(f, sub);
-    if (pic) story.splice(1, 0, pic);
-    return [el("div", { class: "ph" }, [el("span", { class: "chip" }, preview ? `${sub} · preview` : sub), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : el("span", { class: "chip" }, "Not scored")]),
-      el("div", { class: "pb" }, [...story,
-        el("div", { class: "grid" }, [statTile("layers", fmtN(b?.count ?? 0), "Artefacts here"), statTile("alert", fmtN((b?.bucket.high ?? 0) + (b?.bucket.critical ?? 0)), "High or Critical"), statTile("folder", `${cur.total ? Math.max(1, Math.round(((b?.count ?? 0) / cur.total) * 100)) : 0}%`, "Of this module")]),
-        el("div", { class: "row" }, [el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Open Full Artefact", icon("chevron")]), el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artefact type" }, ["Open in Table", icon("external")])])])];
-  }
+  const rowPanel = (d) => rowPanelFor({ cur, findings, app }, d);
 
   // ---- input: wheel zoom about the cursor, drag pan with momentum
   let drag = null, moved = false, hist = [];

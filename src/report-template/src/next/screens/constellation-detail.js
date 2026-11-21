@@ -7,6 +7,10 @@ import { icon } from "../shell/icons.js";
 import { tierOf, factTime, factTitle } from "./constellation-model.js";
 import { previewEl, thumbSrc } from "../views/ui.js";
 import { zoomPhotos } from "../views/lightbox.js";
+import briefs from "../../modules/sub-artifact-briefs.json";
+import { fmtN } from "../../modules/dom.js";
+import { sevPill } from "../shell/kit.js";
+import { subRoute } from "../shell/sidebar.js";
 
 const scalar = (v) => v != null && v !== "" && typeof v !== "object";
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -129,4 +133,15 @@ export function photoBlock(f, sub) {
   const open = (pi, from) => zoomPhotos({ cards: [card], card, pi, from, info: () => ({ note: pics[0].path || "" }) });
   const mk = (pi, cls) => { const b = el("button", { type: "button", class: cls, "aria-label": pi === 0 ? "Enlarge the picture" : `Enlarge picture ${pi + 1}` }, [previewEl(pics[pi].F, { onFail: () => b.classList.add("miss") }), pi === 0 ? el("span", { class: "zm" }, icon("expand")) : null]); b.addEventListener("click", () => open(pi, b)); return b; };
   return el("div", { class: "photo" }, [mk(0, "cover"), pics.length > 1 ? el("div", { class: "strip" }, pics.slice(0, 7).map((_, i) => mk(i, "thumb"))) : null, el("small", {}, `${pics.length} picture${pics.length === 1 ? "" : "s"}${pics[0].file ? ` · ${pics[0].file}` : ""}. Click to enlarge.`)]);
+}
+
+const statTile = (ic, v, l) => el("div", { class: "st" }, [icon(ic), el("b", { class: "num" }, v), el("small", {}, l)]);
+/** The Evidence Map right panel for one artefact row. */
+export function rowPanelFor({ cur, findings, app }, { f, sub, siblings, preview }) {
+  const b = cur.subs.find((x) => x.sub === sub), tier = tierOf(f), story = factStory(f, { sub, brief: briefs[sub], findings, moduleName: cur.name }).filter(Boolean), pic = photoBlock(f, sub);
+  if (pic) story.splice(1, 0, pic);
+  return [el("div", { class: "ph" }, [el("span", { class: "chip" }, preview ? `${sub} · preview` : sub), tier ? sevPill(tier, f.Severity === "CriticalFde" ? "fde" : f.Severity === "CriticalIoc" ? "ioc" : null) : el("span", { class: "chip" }, "Not scored")]),
+    el("div", { class: "pb" }, [...story,
+      el("div", { class: "grid" }, [statTile("layers", fmtN(b?.count ?? 0), "Artefacts here"), statTile("alert", fmtN((b?.bucket.high ?? 0) + (b?.bucket.critical ?? 0)), "High or Critical"), statTile("folder", `${cur.total ? Math.max(1, Math.round(((b?.count ?? 0) / cur.total) * 100)) : 0}%`, "Of this module")]),
+      el("div", { class: "row" }, [el("button", { type: "button", class: "cn-pill", onClick: () => app.openRecord(f, { title: sub, siblings }) }, ["Open Full Artefact", icon("chevron")]), el("a", { class: "cn-pill", href: subRoute(cur.id, sub), title: "The full table of this artefact type" }, ["Open in Table", icon("external")])])])];
 }
