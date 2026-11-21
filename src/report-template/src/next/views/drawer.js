@@ -119,12 +119,14 @@ export function openRecord(app, fact, opts = {}) {
       el("dl", { class: "vw-dl" }, shown.flatMap(([k, v]) => { const isX = typeof v === "string" && XML_RE.test(v), r = isX ? xmlRows(v) : null; if (isX && !r) return []; return r ? r.map(([l, x]) => el("div", { class: "vw-field" }, [el("dt", {}, l), el("dd", {}, x)])) : [fieldRow(k, v)]; })),
     ].filter(Boolean));
     body.scrollTop = 0;
+    if (!sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true }); // re-drawing the head drops focus; keep it inside so the arrow keys keep working
     prev.disabled = idx <= 0; next.disabled = idx < 0 || idx >= siblings.length - 1;
     pos.textContent = idx >= 0 ? `${(idx + 1).toLocaleString("en-US")} of ${siblings.length.toLocaleString("en-US")}` : "";
     opts.onShow?.(f);
   }
   const go = (d) => { const n = idx + d; if (n >= 0 && n < siblings.length) { idx = n; show(siblings[n]); } };
   prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1));
+  cur.go = go;
   sheet.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeRecord(); }
     else if (e.key === "ArrowLeft" && !/INPUT|TEXTAREA/.test(e.target.tagName)) go(-1);
@@ -140,7 +142,11 @@ export function openRecord(app, fact, opts = {}) {
   if (instant) { scrim.classList.add("in"); close.focus({ preventScroll: true }); } else requestAnimationFrame(() => requestAnimationFrame(enter));
 }
 // Esc works even when focus has moved out of the sheet.
-document.addEventListener("keydown", (e) => { if (cur && e.key === "Escape" && !cur.sheet.contains(e.target)) { e.preventDefault(); closeRecord(); } });
+document.addEventListener("keydown", (e) => {
+  if (!cur || cur.sheet.contains(e.target)) return;
+  if (e.key === "Escape") { e.preventDefault(); closeRecord(); }
+  else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); cur.go?.(e.key === "ArrowLeft" ? -1 : 1); }
+});
 
 /** Best one-line identity for a record: first populated name-like field, else the first short value. */
 export function headline(f, fields = Object.entries(f.Fields ?? {}).filter(([, v]) => v != null && v !== "")) {
