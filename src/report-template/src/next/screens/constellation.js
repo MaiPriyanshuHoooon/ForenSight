@@ -527,6 +527,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- wheel over the module area steps to the next or previous module: one step per gesture, then a short lock
   let wheelAcc = 0, wheelLock = false;
   root.addEventListener("wheel", (e) => {
+    if (scene !== "overview" && cur && e.target.closest(".cn-card") && cards.length && cards.some((c) => c.el.classList.contains("more"))) { e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return; wheelLock = true; setTimeout(() => { wheelLock = false; }, 220); pageCards(e.deltaY > 0 ? 1 : -1); return; }
     if (scene === "overview" || !cur || e.target.closest(".cn-panel, .cn-tlc, .cn-dockw, .cn-menu, .cn-card, .cn-fanhit, .cn-item")) return;
     if (e.clientX > modMetrics().colX - 12) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (wheelLock) return;
@@ -540,17 +541,19 @@ export function mount(host, app, { args = [] } = {}) {
     if (!m || m === cur || scene === "overview") return;
     const hadSub = !!selSub; clearFan(); if (tlOpen) { tlOpen = false; tlCard?.remove(); tlCard = null; tlG = null; }
     if (m.hub !== cur.hub) { groupFocus = null; saved = null; renderSide(); }
-    selSub = null; cur = m; const a = modMetrics(), k = tgt.k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
+    cardOff = 0; selSub = null; cur = m; const a = modMetrics(), k = tgt.k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
     setScene("module"); buildModule(m, true);
     const first = m.subs.find((x) => subCount(m, x) > 0); if (hadSub && first) selectSub(first.sub);
   }
   const iconFor = (g) => GROUPS.find((x) => x.id === g)?.icon ?? "doc";
   const sevCol = (t) => (t ? `var(${SEV[t]})` : "var(--label-3)");   // unscored is neutral grey, never a severity colour
+  let cardOff = 0;
+  function pageCards(d) { const was = cardOff; cardOff += d; if (!cur) return; const keep = selSub; buildModule(cur, true); if (cardOff !== was) { if (keep) selectSub(keep); } }
   let cards = [], linkSvg = null, fanSvg = null, items = [], orbEl = null, saved = null, fan = null, previewing = false, hvT = 0;
   function openModule(m) {
     if (scene !== "overview") return;
     if (focusMode) setFocus(false, true), fit();
-    killScene(); saved = { ...tgt }; cur = m; selSub = null; peek = null; menu.hidden = true; hovered = null;
+    killScene(); cardOff = 0; saved = { ...tgt }; cur = m; selSub = null; peek = null; menu.hidden = true; hovered = null;
     setScene("module");
     const a = modMetrics(), k = clamp(3.1, 2, 4);
     tgt.k = k; tgt.x = m.x - (a.orbX - W / 2) / k; tgt.y = m.y - (a.orbY - H / 2) / k;
@@ -558,7 +561,7 @@ export function mount(host, app, { args = [] } = {}) {
   }
   function buildModule(m, quiet) {
     mod.replaceChildren(); cards = []; items = []; fanSvg = null; mod.style.opacity = 1; tlCard = null; tlG = null; if (!quiet) tlOpen = false;
-    const a = modMetrics(), subs = m.subs.filter((s) => subCount(m, s) > 0), MAXC = 7, shown = subs.slice(0, MAXC), more = subs.length - shown.length;
+    const a = modMetrics(), subs = m.subs.filter((s) => subCount(m, s) > 0), MAXC = 7; cardOff = clamp(cardOff, 0, Math.max(0, subs.length - MAXC)); const shown = subs.slice(cardOff, cardOff + MAXC), more = subs.length > MAXC ? 1 : 0;
     const n = shown.length + (more > 0 ? 1 : 0), avail = H - 330, cardH = clamp(avail / Math.max(1, n) - 12, 62, 78), gap = 12, tot = n * cardH + (n - 1) * gap, top = 96 + (H - 96 - 220 - tot) / 2;
     const arcs = svg("svg", { class: "cn-arcs", width: W, height: H });
     [300, 440, 600].forEach((r) => arcs.append(svg("circle", { cx: a.orbX, cy: a.orbY, r, class: "arc" })));
@@ -575,7 +578,7 @@ export function mount(host, app, { args = [] } = {}) {
       c.dataset.sub = s.sub; cards.push({ el: c, y: y + cardH / 2, s, h: cardH }); mod.append(c);
     });
     if (more > 0) {
-      const y = top + shown.length * (cardH + gap), c = el("a", { class: "cn-card more", href: `#/m/${encodeURIComponent(m.id)}`, style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px` }, [el("span", { class: "ic" }, icon("layers")), el("span", { class: "tx" }, [el("b", { class: "num" }, `+${fmtN(more)}`), el("small", {}, "more artefact types")]), icon("chevron")]);
+      const y = top + shown.length * (cardH + gap), step = (d) => pageCards(d), c = el("div", { class: "cn-card more", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px` }, [el("span", { class: "tx" }, [el("b", { class: "num" }, `${cardOff + 1}-${cardOff + shown.length}`), el("small", {}, `of ${fmtN(subs.length)} artifact types`)]), el("button", { type: "button", class: "cn-b sm", "aria-label": "Previous artifact types", disabled: cardOff === 0, onClick: () => step(-MAXC) }, icon("chevron")), el("button", { type: "button", class: "cn-b sm", "aria-label": "Next artifact types", disabled: cardOff + MAXC >= subs.length, onClick: () => step(MAXC) }, icon("chevron"))]);
       cards.push({ el: c, y: y + cardH / 2, s: null, h: cardH }); mod.append(c);
     }
     if (!subs.length) mod.append(el("p", { class: "cn-empty", style: `left:${a.colX}px;top:${top}px;width:${a.cardW + 80}px` }, "No artefact types have artefacts at this severity in the selected period."));
