@@ -286,7 +286,8 @@ export function mount(host, app, { args = [] } = {}) {
     const keep = rBody.scrollTop; calYear != null ? renderCal(calYear) : renderYears(); rBody.scrollTop = keep;
     rAll.setAttribute("aria-pressed", String(!period));
     rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} artefacts, undated modules included` : `${fmtN(T.dated)} dated artefacts`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Timeline for this period" }, ["Open This Period in Timeline", icon("chevron")])] : []));
-    rFoot.textContent = `${fmtN(T.undated)} artefacts have no date and are not hidden by a period.${T.firstUse == null ? " No install date recorded." : ""}${T.pre.total ? ` ${fmtN(T.pre.total)} artefacts are dated before first use and not drawn.` : ""}`;
+    const art = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`, be = (n) => (n === 1 ? "is" : "are");
+    rFoot.replaceChildren(...[`${art(T.undated)} ${T.undated === 1 ? "has" : "have"} no date and ${be(T.undated)} not on the chart.`, T.firstUse == null ? "No install date was found." : null, T.pre.total ? `${art(T.pre.total)} ${be(T.pre.total)} dated before the system was first used and ${be(T.pre.total)} not on the chart.` : null].filter(Boolean).map((t) => el("p", {}, t)));
   }
   // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
   function pickSpan(p, shift) { if (!p) return; const q = shift && anchorP ? extendPeriod(anchorP, p) : p; if (!shift || !anchorP) anchorP = p; setPeriod(q, false); }
