@@ -22,6 +22,7 @@ import { scrubModuleIds } from "../next/shell/names.js";
 /** Explicit headers where prettifying the key is not good enough. */
 const FIELD_LABELS = {
   sourceModuleId: "Source Module",
+  raw_xml: "Event Record",
   sourceSubArtifact: "Found In",
   matchKind: "Match Type",
   listName: "List Name",
@@ -184,7 +185,7 @@ export const isHiddenField = (key) => HIDDEN_FIELDS.has(key);
 export function fieldLabelFor(key, convertedInstant = false) {
   if (!key) return "";
   // Only a column the report re-renders in the display zone drops "UTC"; the header toggle then states the zone.
-  return FIELD_LABELS[key] ?? prettify((convertedInstant && key.replace(/_utc$/i, "")) || key);
+  return FIELD_LABELS[key] ?? prettify(((convertedInstant && key.replace(/_utc$/i, "")) || key).replace(/^data_(?=.)/, "")); // event-log "data_" prefix is plumbing
 }
 
 /** The displayed value for a field, decoded where the raw form is not human-readable.
@@ -193,18 +194,71 @@ export function fieldValueFor(key, value) {
   if (value == null || value === "") return value;
   if (typeof value === "string") value = scrubModuleIds(value);
   if (JSON_LISTS[key] && String(value).startsWith("[")) return jsonList(JSON_LISTS[key], value);
+  if (SCANNER_TEXT.test(key) && typeof value === "string") value = calmCaps(value);
+  if (typeof value === "string" && /^\s*[[{]/.test(value) && value.length > 2 && !/text|snippet|content|script|preview/i.test(key)) { const j = plainJson(value); if (j != null) return j; } // rule 28: raw JSON never shows as the value
+  if (BASE64_KEY.test(key) && !/^Thumbnail/i.test(key) && typeof value === "string") return decodeBase64(value);
   const map = VALUE_LABELS[key];
-  if (!map) return value;
-  return map[String(value).toLowerCase()] ?? value;
+  if (key === "fieldName" && typeof value === "string" && !map?.[value]) return FIELD_LABELS[value] ?? (/^[a-z][a-z0-9_]*$/.test(value) ? prettify(value) : value); // the name of the field a match came from reads as that field's label
+  if (!map) return prettyEnum(value);
+  return map[String(value).toLowerCase()] ?? prettyEnum(value);
+}
+
+// Scanner-written explanations (rule 56): capitals used for emphasis read as plain words; extracted evidence is never touched.
+const SCANNER_TEXT = /(^|_)(note|ceiling|disclosure|statement|fidelity|meaning|indicator|detail|examination_note|caveat)$/;
+const ACRONYMS = new Set(["FDE", "RAM", "USB", "DMI", "SMBIOS", "ARP", "NTFS", "SHA", "LNK", "TCC", "MRU", "SSH", "PII", "UTC", "URL", "DNS", "UUID", "MAC", "IOC", "VSS", "MFT", "USN", "WMI", "PCI", "LEI", "BIOS", "GPS", "SIM", "UPI", "PAN", "API", "VPN", "GUI", "CLI", "APFS", "EFI", "AVML", "UEFI", "IPS", "IPV", "HTTP", "HTTPS", "TLS", "SSD", "HDD", "PDF", "ISO", "XML", "JSON", "CSV", "SQL", "OCR", "EXIF", "RDP", "SID", "UID", "GID", "PID", "BSD", "OS", "IP", "ID"]);
+const calmCaps = (t) => t.replace(/\b[A-Z]{2,}\b/g, (w) => (ACRONYMS.has(w) ? w : w.toLowerCase())).replace(/(^|[.!?]\s+)([a-z])/g, (_, a, c) => a + c.toUpperCase());
+const scalarText = (v) => (v == null ? "" : typeof v === "object" ? "" : String(v));
+/** Raw JSON arrays and objects as short plain text: scalar lists joined, nested lists counted; null when it will not parse or is empty. */
+function plainJson(text) {
+  let j; try { j = JSON.parse(text); } catch { return null; }
+  const count = (n, one, many) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  if (Array.isArray(j)) {
+    if (!j.length) return null;
+    if (j.every((x) => x == null || typeof x !== "object")) return j.map(scalarText).filter(Boolean).join(" \u00b7 ");
+    return count(j.length, "entry", "entries");
+  }
+  if (j && typeof j === "object") {
+    const e = Object.entries(j); if (!e.length) return null;
+    return e.map(([k, v]) => (v != null && typeof v === "object" ? `${k} (${Array.isArray(v) ? v.length : Object.keys(v).length})` : `${k}: ${scalarText(v)}`)).join(" \u00b7 ");
+  }
+  return null;
+}
+const ENUM_RE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
+/** True for a field that only repeats another on the same artifact (the match type says again what the entity type says). */
+export const isRedundantField = (key, F) => key === "matchKind" && /^pii:/i.test(String(F?.matchKind ?? "")) && F?.entityType != null && F.entityType !== "";
+const ENUM_NAMES = {
+  CRYPTO: "Cryptocurrency Address", IN_AADHAAR: "Aadhaar Number", IN_PAN: "PAN Number", IN_GSTIN: "GST Number", IN_IFSC: "IFSC Code", IN_UPI_ID: "UPI ID", IN_TIN: "Tax Identification Number",
+  IBAN_CODE: "Bank Account (IBAN)", BANK_ACCOUNT_NUMBER: "Bank Account Number", SWIFT_CODE: "SWIFT Code", EMAIL_ADDRESS: "Email Address", PHONE_NUMBER: "Phone Number",
+  CREDIT_CARD: "Card Number", CARD_SECURITY_CODE: "Card Security Code", IP_ADDRESS: "IP Address", MAC_ADDRESS: "MAC Address", API_KEY: "API Key", SIM_ICCID: "SIM Number",
+  CRYPTO_SEED_PHRASE: "Seed Phrase", PRIVATE_KEY: "Private Key", CLOUD_ACCESS_KEY: "Cloud Access Key", DB_CONNECTION_STRING: "Database Connection String",
+  PAYMENT_GATEWAY_KEY: "Payment Gateway Key", PAYMENT_GATEWAY_LINK: "Payment Link", PASSPORT_NUMBER: "Passport Number", GPS_COORDINATES: "GPS Coordinates",
+  TOR_ONION_ADDRESS: "Tor Onion Address", TELEGRAM_HANDLE: "Telegram Handle", SOCIAL_MEDIA_HANDLE: "Social Media Handle", US_SSN: "US Social Security Number", US_EIN: "US Employer ID",
+  UK_NINO: "UK National Insurance Number", EU_VAT_ID: "EU VAT Number", USER_PROCESS: "User Process", BOOT_TIME: "Boot Time",
+};
+/** Display only: SHOUTING_SNAKE enum values read as plain labels; the raw value stays in exports. */
+export const prettyEnum = (v) => (typeof v === "string" && (ENUM_RE.test(v) || Object.hasOwn(ENUM_NAMES, v)) ? (ENUM_NAMES[v] ?? v.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())) : v);
+
+// base64 payload fields read as the text they hold, or as a plain size when they hold bytes
+const BASE64_KEY = /base64$/i;
+function decodeBase64(b) {
+  if (b.length < 4 || !/^[A-Za-z0-9+/=\s]+$/.test(b)) return b;
+  try {
+    const bin = atob(b.replace(/\s+/g, "")), bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return /[\u0000-\u0008\u000e-\u001f]/.test(text) ? `Binary content, ${bytes.length.toLocaleString("en-US")} bytes` : text;
+  } catch { return b; }
 }
 
 // The correlation engine stores its finding steps and coverage rules as JSON arrays; shown as numbered lines.
 const JSON_LISTS = {
-  occurrences: (x) => x.snippet != null && [x.at, x.field, x.page && "p." + x.page, x.snippet].filter(Boolean).join(" · "),
-  sourceHits: (x) => x.src != null && [x.src, x.sev, x.conf, x.at, x.field, x.snippet].filter(Boolean).join(" · "),
+  occurrences: (x) => x.snippet != null && [x.at, fieldName(x.field), x.page && "p." + x.page, plainSnippet(x.snippet)].filter(Boolean).join(" · "),
+  sourceHits: (x) => x.src != null && [x.src, x.sev, x.conf, x.at, fieldName(x.field), plainSnippet(x.snippet)].filter(Boolean).join(" · "),
   steps: (x) => x.step && [x.step, fmtInstant(x.act_utc), x.item, x.account].filter(Boolean).join(" · "),
   rules: (x) => x.rule_id && `${x.name ?? ""}: ${x.status ?? ""}${x.found ? ` (${x.found} found)` : ""}`,
 };
+
+const fieldName = (f) => (f === "raw_xml" ? "Event Record" : f ? prettify(String(f)) : f);
+const plainSnippet = (t) => (t == null ? t : String(t).replace(/<[^>]*>?/g, " ").replace(/^[^<]*?>/, "").replace(/\s+/g, " ").trim());
 
 function jsonList(line, value) {
   let list;
