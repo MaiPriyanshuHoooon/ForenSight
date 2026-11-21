@@ -6,8 +6,8 @@
 .ev-tip .tl > span { white-space: nowrap; }
 .ev-tip .tl b { color: var(--label-1); font-weight: 560; text-align: right; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
-.ev-viz { padding: var(--s5) var(--s6) var(--s5); }
-.ev-viz .card-head { margin-bottom: var(--s3); }
+.ev-viz { padding: var(--s6); }
+.ev-viz .card-head { margin-bottom: var(--s4); }
 .ev-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
 .ev-body { position: relative; overflow: auto; border-radius: var(--r-row); }
 .ev-body.panable { cursor: grab; background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; }
