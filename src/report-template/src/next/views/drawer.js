@@ -19,7 +19,7 @@ export function closeRecord(instant) {
   if (!cur) return;
   const { sheet, scrim, opener, onClose } = cur; cur = null; tipHide();
   const done = () => { sheet.remove(); scrim.remove(); if (opener?.focus) opener.focus({ preventScroll: true }); onClose?.(); };
-  if (instant) return done();
+  if (instant) { const d = document.documentElement; d.setAttribute("data-handover", ""); requestAnimationFrame(() => requestAnimationFrame(() => d.removeAttribute("data-handover"))); return done(); }
   sheet.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 280);
 }
 
@@ -80,7 +80,7 @@ export function openRecord(app, fact, opts = {}) {
   const opener = reuse ? cur.opener : document.activeElement;
   if (cur) closeRecord(true);
   const scrim = el("div", { class: "vw-scrim" });
-  const instant = reuse || document.documentElement.hasAttribute("data-instant"); // data-instant: set by screenshot tooling, where off-screen transitions never tick
+  const instant = reuse || document.documentElement.hasAttribute("data-handover") || document.documentElement.hasAttribute("data-instant"); // data-instant: set by screenshot tooling, where off-screen transitions never tick
   const sheet = el("aside", { class: `vw-sheet ${instant ? "" : "pre"}`, role: "dialog", "aria-modal": "true", "aria-label": "Artefact Details", tabindex: "-1" });
   document.body.append(scrim, sheet);
   cur = { sheet, scrim, opener, onClose: opts.onClose };

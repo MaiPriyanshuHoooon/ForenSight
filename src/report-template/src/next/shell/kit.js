@@ -63,8 +63,11 @@ const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex=
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 // holds the page at its current dim for one frame so a sheet swapped for an artefact view (or back) does not flash the page
 const still = () => { const p = document.querySelector(".page"); if (!p) return; p.style.transition = "none"; requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = ""; })); };
+// flags a panel-to-panel hand-over for two frames so the next panel (sheet or record drawer) opens in place, with no slide or fade
+const handover = () => { const d = document.documentElement; d.setAttribute("data-handover", ""); requestAnimationFrame(() => requestAnimationFrame(() => d.removeAttribute("data-handover"))); };
 function close(instant) {
   if (!cur) return;
+  if (instant) handover();
   const { s, scrim, opener, onClose } = cur; cur = null; tip.hide();
   const done = () => { s.remove(); scrim.remove(); if (instant) still(); document.body.classList.remove("has-sheet"); opener?.focus?.({ preventScroll: true }); onClose?.(); };
   if (instant) return done();
@@ -89,12 +92,13 @@ function pop() {
 /** Detail sheet: { label, title, sub, body: Node|Node[], foot: Node|Node[], onClose }. Esc, scrim and [data-close] close it; focus is trapped and restored. */
 function open({ label, title, sub, body, foot, onClose }) {
   close(true);
-  const opener = document.activeElement, scrim = el("div", { class: "scrim" });
-  const s = el("aside", { class: "sheet pre anim", role: "dialog", "aria-modal": "true", tabindex: "-1" }, [el("div", { class: "sheet-head" }), el("div", { class: "sheet-body" })]);
+  const opener = document.activeElement, scrim = el("div", { class: "scrim" }), inPlace = document.documentElement.hasAttribute("data-handover");
+  const s = el("aside", { class: `sheet ${inPlace ? "" : "pre "}anim`, role: "dialog", "aria-modal": "true", tabindex: "-1" }, [el("div", { class: "sheet-head" }), el("div", { class: "sheet-body" })]);
   document.body.append(scrim, s); document.body.classList.add("has-sheet");
   cur = { s, scrim, opener, onClose, stack: [{ label, title, sub, body, foot }] };
   paint();
   scrim.addEventListener("click", () => close());
+  if (inPlace) { scrim.classList.add("in"); s.querySelector("[data-close]").focus({ preventScroll: true }); return s; }
   requestAnimationFrame(() => requestAnimationFrame(() => { s.classList.remove("pre"); scrim.classList.add("in"); s.querySelector("[data-close]").focus({ preventScroll: true }); }));
   return s;
 }
