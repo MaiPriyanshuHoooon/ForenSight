@@ -84,3 +84,4 @@
 .cor-story { margin: 0; padding-left: 20px; }
 .gv-host.cor-graph { height: 440px; }
 @media print { .cev-wrap[hidden] { display: block; } .cev-row .chev { display: none; } }
+.fpanel .fstrip { overflow-x: hidden; cursor: default; }

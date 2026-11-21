@@ -12,6 +12,7 @@ import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
+import { buildCards } from "./correlation-cards.js";
 import { flowCard } from "./correlation-flow-view.js";
 import { groupActs, mechanism, listMechs, rangeText, canonAccount, actSentence, gapText } from "../../modules/correlation-acts.js";
 
@@ -34,40 +35,17 @@ function build(host, app, facts, routeId) {
     host.append(head(), emptyState("No correlated findings recorded.", "This report has no Correlation Coverage record."));
     return;
   }
-  const all = mine.filter((f) => f.SubArtifact === "Correlated Finding").map(parseFinding);
-  // free text out of seized data: control characters are dropped for display only
-  all.forEach((f) => { f.accounts = f.accounts.map(canonAccount); f.title = ct(f.title); f.shortName = ct(f.shortName); f.evidence = f.evidence.map(ct); f.others = f.others.map(ct); f.steps.forEach((s) => { for (const k of ["step", "item", "process", "parent", "account", "join_value", "signal"]) if (s[k] != null) s[k] = ct(s[k]); s.account = canonAccount(s.account); }); });
-  const merged = sortMerge(all), findings = merged.list;
-  findings.forEach((f, i) => { f.index = i; buildChain(f); });
-  // an id the engine reported twice still resolves, to the one row kept
-  const byId = new Map(findings.map((f) => [f.id, f]));
-  merged.alias.forEach((to, from) => byId.set(from, byId.get(to)));
+  const { findings, byId, cited, citedOf, realFact, mechFields, rules } = buildCards(facts);
   const activityFacts = mine.filter((f) => f.SubArtifact === "Activity Day");
   const coverage = mine.find((f) => f.SubArtifact === "Correlation Coverage") ?? null;
   const moduleName = moduleLabel;
-  const cited = new Map();
-  for (const f of facts) { const refs = f.Fields?.finding_refs; if (!refs) continue; for (const r of String(refs).split(",")) { if (!cited.has(r)) cited.set(r, []); cited.get(r).push(f); } }
   const model = buildActivity(activityFacts);
   for (const f of findings) f.steps.forEach((s) => { s.lt = s.ms == null ? null : toLocal(s.ms); });
   const isQuiet = (s) => !!(model.quiet && s.lt != null && model.quiet[hourOf(s.lt)]);
   const accounts = [...new Set(findings.flatMap((f) => [...f.accounts, ...f.steps.map((s) => s.account).filter(Boolean)]))].sort();
   const noFindings = findings.length === 0;
-  const rules = parseRules(coverage);
 
   // ---- records ----
-  // the artefact a step cites, as stored in the report (null when the step has none)
-  const citedOf = (f) => (f.ids ?? [f.id]).flatMap((id) => cited.get(id) ?? []);
-  const realFact = (f, s) => {
-    const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact);
-    const best = rows.filter((c) => Object.values(c.Fields ?? {}).some((v) => v != null && s.item && String(v).includes(leaf(s.item))));
-    const pick = best.length ? best : rows;
-    return pick.length ? { fact: pick[0], siblings: pick.slice(0, 12) } : null;
-  };
-  // the cited artefact's fields for one step, matched by position among the finding's steps from the same source (null when the counts differ)
-  const mechFields = (f, s) => {
-    const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact), same = f.steps.filter((x) => x.module === s.module && x.sub_artifact === s.sub_artifact);
-    return rows.length && rows.length === same.length ? rows[same.indexOf(s)]?.Fields ?? null : null;
-  };
   // the graph: the item in the centre, and the real things that point to it, read from the cited artefacts
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
   const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "");
@@ -92,8 +70,6 @@ function build(host, app, facts, routeId) {
     // a generic "Service" or "Run key" node is dropped when a named one of the same kind exists
     return { center, nodes: [...nodes.values()], links };
   };
-  const ruleName = (id) => rules.find((r) => r.rule_id === id)?.name;
-  findings.forEach((f) => { f.d = describe(f, ruleName, (g, s) => realFact(g, s)?.fact ?? null, mechFields); f.who = accountsOf(f); });
   const stepTitle = (f, s) => {
     const m = f.d.match;
     if (m && m.step === s) { const F = realFact(f, s)?.fact.Fields; return F ? matchStepTitle(m.kind, F) : `${m.kind} Match`; }
@@ -148,9 +124,9 @@ function build(host, app, facts, routeId) {
           el("td", { class: "num" }, when0(o)),
           el("td", {}, [one(o), o.account && o.account !== "-" ? el("span", { class: "c-3" }, ` · ${o.account}`) : null, o.item && o.item !== "-" ? el("div", { class: "c-3 t-footnote" }, posture ? readable(o.item) : o.item) : null]),
           el("td", {}, el("button", { type: "button", class: "link", onClick: () => openStep(f, o), "aria-label": `Open artefact: ${one(o)}` }, cap(mechanism(o, mechFields(f, o)))))])))]));
-      const label = posture ? actSentence(a) : `${cap(listMechs(a.mechs))}${a.n > 1 ? ` (${a.n})` : ""}`;
+      const act = actSentence({ ...a, n: 1 }), srcs = `${cap(listMechs(a.mechs))}${a.n > 1 ? ` (${a.n})` : ""}`;
       const btn = el("button", { type: "button", class: "cev-row", "aria-expanded": "false", onClick: (e) => { const on = table.hidden; table.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); } }, [
-        el("span", { class: "t-body w6" }, label), el("span", { class: "t-subhead c-3 num" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)), el("span", { class: "chev" }, ico("chev", 14))]);
+        el("span", { class: "t-body" }, [act, posture ? null : el("span", { class: "c-3" }, ` · ${srcs}`)]), el("span", { class: "t-subhead c-3 num" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)), el("span", { class: "chev" }, ico("chev", 14))]);
       const li = el("li", { "data-act": a.key }, [btn, table]);
       li.showAll = () => { if (table.hidden) btn.click(); };
       return li;
