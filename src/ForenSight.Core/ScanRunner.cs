@@ -1329,8 +1329,8 @@ public static class ScanRunner
               "The check found no filesystem write outside the report output folder by any module: files changed during the scan, minus files changed in an equal period with no scan, contained nothing named 'triage' or 'forensight' and nothing from a module. " +
               "The licence rollback marker ('.forensight-hwm') is written beside the licence file on the tool media, never on the target. " +
               "'com.apple.LaunchServices.QuarantineEventsV2' was not changed because this binary was built locally. A copy that arrives with a download quarantine attribute adds a Gatekeeper record on first launch, so copy the program on physical media if that record matters. " +
-              "NOT VERIFIED (the check ran unprivileged): '/private/var/db/analyticsd/', '/private/var/db/SystemPolicyConfiguration/' (Gatekeeper), '/private/var/log/', and the Data volume's '.Spotlight-V100' and '.fseventsd' stores. " +
-              "FSEvents on the volume holding the output folder almost certainly records the report files being written. These five locations are not verified and are NOT a claim that they are clean. " + where
+              "Not verified (the check ran unprivileged): '/private/var/db/analyticsd/', '/private/var/db/SystemPolicyConfiguration/' (Gatekeeper), '/private/var/log/', and the Data volume's '.Spotlight-V100' and '.fseventsd' stores. " +
+              "FSEvents on the volume holding the output folder records the report files being written. These five locations are not verified, so none is stated to be clean. " + where
             : $"Running this program leaves traces on the machine it runs on. These have been checked on Windows, macOS and Linux only; no check has been run on {HostOsDetector.Current}, so none are listed for this host. " +
               "The absence of a list is a gap in verification and is not a claim that running the program on this OS leaves no trace.";
 

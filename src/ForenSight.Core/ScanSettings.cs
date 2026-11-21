@@ -160,9 +160,7 @@ public static class ScanSettings
                     "Deleted-file records with no recorded original folder were kept in the report with the ones that have a known location."),
 
             On("Match Previews and Camera Details",
-                "Always on and narrow. A preview thumbnail and the camera make, model, owner and serial number (EXIF) are read only for artifacts an analyser scored High or Critical that have a file path that still exists. " +
-                "No other file is opened by this step. A row without camera details was not in that group, and the file can still carry EXIF data. " +
-                "Each file this step opened is named in the Scan Activity Log."),
+                "Always on. A preview thumbnail and the camera make, model, owner and serial number (EXIF) are read only for artifacts scored High or Critical whose file still exists. Each file opened is named in the Scan Activity Log."),
 
             (context.RecoverFileVaultSnapshotsOptIn, mac) switch
             {
@@ -180,8 +178,7 @@ public static class ScanSettings
             {
                 (true, true) => On("Page and Hibernation File Export",
                     "Each of pagefile.sys, hiberfil.sys and swapfile.sys that was present was copied byte for byte to --output/memory-artifacts/ and hashed (SHA-256). hiberfil.sys was exported still compressed (Xpress-Huffman); it is not decompressed. " +
-                    "Windows can rewrite all three files at any time, so none is reproducible. A different SHA-256 on a second acquisition of the same file is expected for a live system. " +
-                    "In one test across three consecutive scans, pagefile.sys hashed differently every time, hiberfil.sys was unchanged for two scans and then changed, and swapfile.sys was unchanged because it was unused."),
+                    "Windows can rewrite all three files at any time, so a second export of the same file can hash differently."),
                 (true, false) => Inert("Page and Hibernation File Export",
                     $"The option was set but has no effect on {os}. This export is available on Windows only. Nothing was exported."),
                 (false, true) => Off("Page and Hibernation File Export",

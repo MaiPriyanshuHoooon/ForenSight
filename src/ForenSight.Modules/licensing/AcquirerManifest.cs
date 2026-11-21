@@ -81,8 +81,7 @@ internal static class AcquirerManifest
             return (false, $"acquirer '{acquirerName}' is not pinned in the signed manifest — refusing to exec.");
 
         if (!string.Equals(expected, actualSha256Hex, StringComparison.OrdinalIgnoreCase))
-            return (false, $"acquirer '{acquirerName}' sha256 {actualSha256Hex} does NOT match the pinned {expected} — " +
-                           "SWAPPED RESOURCE, refusing to exec.");
+            return (false, $"acquirer '{acquirerName}' sha256 {actualSha256Hex} does not match the pinned {expected}; the resource was swapped, so it was not run.");
 
         return (true, $"acquirer '{acquirerName}' sha256 matches the Ed25519-signed manifest — cleared to exec.");
     }

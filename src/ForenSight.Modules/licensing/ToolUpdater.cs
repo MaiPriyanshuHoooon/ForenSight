@@ -212,7 +212,7 @@ public static class ToolUpdater
                               "that exact build anyway, re-run with --force-rollback: it is permitted, and " +
                               "it is disclosed in the footprint log of every scan you run afterwards.");
 
-            var detail = $"FORCED ROLLBACK: pointer moved from {current} to {target}, BELOW the signed " +
+            var detail = $"Forced rollback: pointer moved from {current} to {target}, below the signed " +
                          $"min_rollback_version floor of {floor} ({floorSource}), using --force-rollback. The " +
                          "running build therefore predates a release the vendor marked as security-relevant.";
             // Fail closed: a forced rollback that leaves no record is the one outcome the floor exists to prevent.

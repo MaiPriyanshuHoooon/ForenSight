@@ -85,9 +85,7 @@ internal static class MemoryAcquirerRunner
         // — no new probe. Stated before any work so a report reader sees the requirement, not just
         // the manifest's after-the-fact `elevated` field.
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"RAM capture needs administrator or root rights. {spec.Os} physical RAM capture requires elevation; this process is " +
-            $"{(Environment.IsPrivilegedProcess ? "elevated" : "not elevated")}. Elevation ≠ installation; it is a " +
-            "runtime requirement, disclosed here.");
+            $"RAM capture needs administrator or root rights. {spec.Os} physical RAM capture requires elevation; this process is {(Environment.IsPrivilegedProcess ? "elevated" : "not elevated")}.");
 
         // (1) Resolve the vendored acquirer — embedded resource OR USB sidecar. Absent → disclosed skip.
         var (resourceStream, sidecarPath) = ResolveAcquirer(spec, context.SidecarBaseDirectory);
@@ -138,16 +136,11 @@ internal static class MemoryAcquirerRunner
         context.Footprint.Record(FootprintKind.Other, moduleId, sameVolume switch
         {
             true => $"RAM capture will write to the volume being examined. The --output destination ('{context.OutputDirectory}') is on the same volume as " +
-                    $"the scan target ('{context.TargetPath}'). A multi-GB memory image will be written to the volume " +
-                    "under examination: that consumes unallocated space and will overwrite deleted-file evidence on " +
-                    "it. This is correct and expected when testing ForenSight on the examiner's own machine. On a seized " +
-                    "machine it is not — point --output at the ForenSight USB stick or other external media.",
+                    $"the scan target ('{context.TargetPath}'), so the memory image uses unallocated space on that volume.",
             false => $"RAM: the --output destination ('{context.OutputDirectory}') is on a different volume from the " +
-                     $"scan target ('{context.TargetPath}') — the image is written to external media, and the target " +
-                     "volume is not written to.",
+                     $"scan target ('{context.TargetPath}'); the target volume is not written to.",
             null => $"RAM: could not determine whether the --output destination ('{context.OutputDirectory}') is on " +
-                    $"the same volume as the scan target ('{context.TargetPath}'). Treat the image destination as " +
-                    "possibly on-target; this is reported as unknown rather than assumed off-target.",
+                    $"the same volume as the scan target ('{context.TargetPath}').",
         });
 
         var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression, imageOverRamBytes);
@@ -189,9 +182,8 @@ internal static class MemoryAcquirerRunner
         {
             if (embedded is null && sidecarPath is null)
                 return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is absent: neither the embedded resource " +
-                       $"'{spec.EmbeddedResourceName}' nor the sidecar path '{spec.SidecarRelativePath}' is present, so an " +
-                       "on-scene --capture-ram run would be a disclosed skip and no memory image could be produced. " +
-                       "Probe is READ-ONLY: nothing was extracted, executed or loaded, and nothing was written.";
+                       $"'{spec.EmbeddedResourceName}' nor the sidecar path '{spec.SidecarRelativePath}' is present. " +
+                       "The probe read only; nothing was extracted, executed or loaded.";
 
             // Hash the SOURCE bytes: the runner hashes its extracted copy of these same bytes, and a probe
             // that wrote a copy first would put a file on disk for no gain.
@@ -203,7 +195,7 @@ internal static class MemoryAcquirerRunner
             var location = embedded is not null ? $"embedded resource '{spec.EmbeddedResourceName}'" : sidecarPath!;
             return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is present at {location}, sha256={sha256}, " +
                    $"signed-manifest verification {(cleared ? "PASSED" : "FAILED")}: {detail} " +
-                   "Probe is READ-ONLY: nothing was extracted, executed or loaded, and nothing was written.";
+                   "The probe read only; nothing was extracted, executed or loaded.";
         }
     }
 
@@ -311,10 +303,7 @@ internal static class MemoryAcquirerRunner
 
             if (spec.LoadsKernelCode)
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"RAM: {spec.Os} physical capture loads kernel code — the '{spec.Engine}' acquirer's own " +
-                    "signed driver/module is loaded to read physical memory. This is an affirmative kernel-state " +
-                    "change on the target (service/module registration + load/unload). Disclosed openly — this is " +
-                    "the one module that cannot be zero-Scan Activity Log on the target.");
+                    $"RAM: {spec.Os} physical capture loads kernel code: the '{spec.Engine}' acquirer's signed driver or module is loaded to read physical memory.");
 
             // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/DumpIt
             // are file-output tools, not stdout streamers) — we then hash the persisted file (§6 Q4,
@@ -444,11 +433,7 @@ internal static class MemoryAcquirerRunner
                 {
                     driverServiceMayRemain = true;
                     context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                        $"RAM: Windows driver-service cleanup itself failed ({ex.GetType().Name}: {ex.Message}) — the " +
-                        "stop/delete pass did not complete. If the acquirer registered A KERNEL-DRIVER service, it " +
-                        "MAY STILL BE REGISTERED on this machine. Verify manually with `sc query type= driver " +
-                        "state= all` and remove any acquirer service with `sc stop <name>` + `sc delete <name>`. " +
-                        "Disclosed rather than swallowed; the rest of the purge continued.");
+                        $"RAM: Windows driver-service cleanup failed ({ex.GetType().Name}: {ex.Message}); a kernel-driver service registered by the acquirer may still be registered.");
                 }
             }
             embedded?.Dispose(); // dispose the embedded-resource stream even if an early copy threw
@@ -459,12 +444,7 @@ internal static class MemoryAcquirerRunner
             if (driverServiceMayRemain)
             {
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"RAM: the extracted acquirer '{extractedBinary}' and its work dir '{workDir}' were retained on " +
-                    "purpose, not purged: a kernel-driver service attributed to that directory could not be " +
-                    "confirmed removed, and deleting the directory would leave a phantom service pointing at a " +
-                    "missing image — the very defect this cleanup exists to prevent. Remove the service first " +
-                    "(`sc delete <name>`), then delete this directory manually. Both paths are off-target (the " +
-                    "operator's --output media), never the target's persistent disk.");
+                    $"RAM: the extracted acquirer '{extractedBinary}' and its work dir '{workDir}' were kept because a kernel-driver service attributed to that directory could not be confirmed removed.");
             }
             else
             {
@@ -472,10 +452,7 @@ internal static class MemoryAcquirerRunner
                 TryDelete(extractedBinary);
                 if (!TryDeleteDir(workDir))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"RAM: the acquirer work dir '{workDir}' could not be deleted (it is still in use, or " +
-                        "permissions denied it). It is off-target (under the operator's --output media, never the " +
-                        "target's persistent disk) but it did survive the run — disclosed here rather than " +
-                        "reported as purged. Delete it manually.");
+                        $"RAM: the acquirer work dir '{workDir}' could not be deleted and remains on the output media.");
             }
             // On any failure/degradation, purge the PARTIAL image + its (possibly orphaned) .sha256
             // sidecar so a failed capture leaves NOTHING under --output (§4/§6). A successful capture
@@ -676,11 +653,7 @@ internal static class MemoryAcquirerRunner
         if (before is null || after is null)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "RAM: Windows driver-service cleanup could not be confirmed — the registered-driver census " +
-                "(sc.exe query type= driver state= all) did not complete, commonly since this process is not " +
-                "elevated. If the acquirer registered a kernel-driver service, it may still be registered on " +
-                "this machine. Verify manually with `sc query type= driver state= all` and remove any acquirer " +
-                "service with `sc stop <name>` + `sc delete <name>`. Recorded as unverified.");
+                "RAM: Windows driver-service cleanup could not be confirmed because the registered-driver check did not complete; a kernel-driver service may still be registered.");
             return false;
         }
 
@@ -688,10 +661,7 @@ internal static class MemoryAcquirerRunner
         if (appeared.Count == 0)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "RAM: Windows driver-service cleanup — no kernel-driver service that was absent before the run " +
-                "is registered after it, so the acquirer left no SCM service behind and nothing needed removing. " +
-                "This does not prove no kernel driver was loaded during the run (the acquirer may load and " +
-                "unload cleanly); it proves only that none remained registered afterwards.");
+                "RAM: Windows driver-service cleanup found no kernel-driver service registered after the run that was absent before it.");
             return false;
         }
 
@@ -712,27 +682,16 @@ internal static class MemoryAcquirerRunner
             if (!attributable)
             {
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"RAM: kernel-driver service '{name}' (ImagePath as reported by sc: {image ?? "unreadable"}) " +
-                    "became registered during the acquisition window but is not attributable to the acquirer — its " +
-                    "image does not resolve inside ForenSight's own extraction work dir, which is the only " +
-                    "attribution that can be proven. It was left untouched: deleting a driver service off a seized " +
-                    "machine on anything weaker than proof would be a far worse forensic outcome than leaving one " +
-                    "behind with a Scan Activity Log entry naming it. Recorded here so the examiner can account for it. " +
-                    "Note that ForenSight's extraction work dir is purged after this, so if this service should " +
-                    "later prove to be the acquirer's after all, its ImagePath as quoted above is the record of " +
-                    "where its image stood.");
+                    $"RAM: kernel-driver service '{name}' (image path: {image ?? "unreadable"}) " +
+                    "became registered during the acquisition window but its image is not inside the extraction work dir; it was left untouched.");
                 continue;
             }
 
             // H2: the disclosure is written BEFORE the modification, so a hard kill mid-pass can never
             // leave the target changed with no footprint entry describing the change.
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"RAM: the acquirer registered kernel-driver service '{name}' (image: {image}) on this target — an " +
-                "affirmative kernel-state change, attributed to ForenSight since its image lies inside " +
-                $"ForenSight's own extraction work dir '{workDir}'. ForenSight is now about to unload it " +
-                "(`sc stop`) and deregister it (`sc delete`). The outcome of both is recorded in the entry that " +
-                "follows this one; if no such entry exists, cleanup was interrupted after this point and the " +
-                "service state on this machine is UNKNOWN — verify with `sc query " + name + "`.");
+                $"RAM: the acquirer registered kernel-driver service '{name}' (image: {image}) inside its extraction work dir '{workDir}'; it is being stopped and deleted. " +
+                "The outcome is recorded in the next entry; without one, the service state is unknown.");
 
             try
             {
@@ -749,28 +708,19 @@ internal static class MemoryAcquirerRunner
                 mayRemain |= !confirmedGone;
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
                     $"RAM: driver-service removal outcome for '{name}' — `sc stop` exit {stopExit}" +
-                    (stopExit == 0 ? "" : $" (NON-ZERO{StderrSnippet(stopErr)}: this may mean already stopped, but it " +
-                                          "equally covers access denied and a driver that refused to unload — ForenSight does not " +
-                                          "claim to know which)") +
+                    (stopExit == 0 ? "" : $" (non-zero{StderrSnippet(stopErr)})") +
                     $"; `sc delete` exit {delExit}{(delExit == 0 ? "" : StderrSnippet(delErr))}; post-delete " +
                     $"`sc query {name}` exit {queryExit}. " +
                     (confirmedGone
-                        ? $"VERIFIED REMOVED — `sc query {name}` reports the service does not exist ({ErrorServiceDoesNotExist} " +
-                          "ERROR_SERVICE_DOES_NOT_EXIST), so no phantom service is left behind."
-                        : $"REMOVAL NOT CONFIRMED — `sc query {name}` did not report ERROR_SERVICE_DOES_NOT_EXIST, so THE " +
-                          "SERVICE MAY STILL BE REGISTERED on this machine (`sc delete` only marks a service for deletion; " +
-                          "the key survives until the last handle closes and the driver unloads). Verify and remove manually " +
-                          $"with `sc query {name}` / `sc delete {name}`."));
+                        ? $"Removal verified: `sc query {name}` reports the service does not exist ({ErrorServiceDoesNotExist})."
+                        : $"Removal not confirmed: `sc query {name}` did not report that the service does not exist, so it may still be registered."));
             }
             catch (Exception ex)
             {
                 // One service's failure must not skip the others, and must not escape into the finally.
                 mayRemain = true;
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"RAM: driver-service removal for '{name}' did not complete ({ex.GetType().Name}: {ex.Message}) — " +
-                    "the stop/delete/verify sequence was interrupted (commonly the cleanup time budget, or a driver " +
-                    "with outstanding IRPs refusing to unload). The service may still be registered; verify with " +
-                    $"`sc query {name}` and remove manually with `sc delete {name}`.");
+                    $"RAM: driver-service removal for '{name}' did not complete ({ex.GetType().Name}: {ex.Message}); the service may still be registered.");
             }
         }
 
@@ -900,8 +850,7 @@ internal static class MemoryAcquirerRunner
         if (spec.Os == HostOs.Windows && OperatingSystem.IsWindows())
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "RAM: falling back to a selective-process MINIDUMP (partial — process memory only, " +
-                "not a full physical RAM image). This is a labeled degraded consolation, never the deliverable.");
+                "RAM: falling back to a selective-process minidump (process memory only, not a full physical RAM image).");
             var dumps = await Windows.WindowsMinidumpFallback.CaptureAsync(moduleId, context, ct);
             return BuildMinidumpOutcome(why, dumps);
         }
@@ -909,7 +858,7 @@ internal static class MemoryAcquirerRunner
         // Attribute an unprivileged failure to likely-missing-elevation (honest "likely", not certain).
         var reason = Environment.IsPrivilegedProcess
             ? $"acquirer run failed: {why}"
-            : $"acquirer run failed: {why} — probably missing elevation (physical RAM capture requires admin/root; this process is not elevated)";
+            : $"acquirer run failed: {why}; physical RAM capture needs administrator or root rights and this process is not elevated";
         // DriverOrModuleLoaded=false: a FAILED capture confirms no successful driver/module load. The
         // up-front "loads KERNEL CODE" footprint line already discloses the ATTEMPT (§4); this boolean
         // never over-claims a kernel modification we couldn't confirm.

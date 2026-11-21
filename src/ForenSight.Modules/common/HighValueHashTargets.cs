@@ -101,8 +101,8 @@ internal static class HighValueHashTargets
               $"contributing {candidates.Count:N0} hash candidate{(candidates.Count == 1 ? "" : "s")} beyond the catalogue's own matches (depth " +
               $"{(wide ? WideMaxRecursionDepth : MaxRecursionDepth)}, {perRootCap:N0} files per root)." +
               (truncated.Count > 0
-                  ? $" the following root(S) hit that cap and were only partially covered: {string.Join(", ", truncated)} — " +
-                    "files past the cap were NOT hashed, so a non-match for this run is not a clearance for them."
+                  ? $" the following root(s) hit that cap and were only partly covered: {string.Join(", ", truncated)}; " +
+                    "files past the cap were not hashed."
                   : " No root hit the cap.") +
               " Only candidates whose size appears in a loaded known-bad set are actually opened.");
 
