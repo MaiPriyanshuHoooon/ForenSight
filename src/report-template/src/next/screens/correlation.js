@@ -1,22 +1,22 @@
 // Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place.
-import { moduleLabel } from "../shell/names.js";
+import { moduleLabel, displayName } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide, tipBind } from "./evkit.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
-import { buildChain, verbOf, stepRows, NO_TIME } from "../../modules/correlation-flow.js";
+import { buildChain, verbOf, stepRows, NO_TIME, kindOf, timeOrder } from "../../modules/correlation-flow.js";
 import { buildActivity } from "../../modules/correlation-activity.js";
 import { parseRules } from "../../modules/correlation-summary.js";
 import { buildVerdict } from "../../modules/correlation-verdict.js";
 import { toLocal, hourOf, shortWhen, leaf, onAccount } from "../../modules/correlation-ui.js";
-import { GROUP_TITLE, groupTitle, describe, accountsOf, sortMerge, tierCounts, matchStepTitle, mergedTitle, readable, stepName } from "../../modules/correlation-display.js";
+import { GROUP_TITLE, groupTitle, describe, accountsOf, objectKey, sortMerge, tierCounts, matchStepTitle, mergedTitle, readable, stepName } from "../../modules/correlation-display.js";
 import { fmtInstant, displayParts, fmtN } from "../../modules/dom.js";
 import { sheet, menu, landOn } from "../shell/kit.js";
 import { bindPick } from "../shell/pick.js";
 import { icon } from "../shell/icons.js";
 import { flowCard } from "./correlation-flow-view.js";
-import { groupActs, mechanism, listMechs, rangeText, canonAccount } from "../../modules/correlation-acts.js";
+import { groupActs, mechanism, listMechs, rangeText, canonAccount, actSentence, gapText } from "../../modules/correlation-acts.js";
 
 const POSTURE_RULE = "COR-POSTURE-01";
-const SHOW = 3;
+const SHOW = 3, PATH_RE = /[\\/]/, MATCH_SUB = /keyword|hash|yara|regex|pattern|c2 endpoint/i;
 
 export function mount(host, app, opts = {}) {
   let alive = true;
@@ -68,6 +68,30 @@ function build(host, app, facts, routeId) {
     const rows = citedOf(f).filter((c) => c.ModuleId === s.module && c.SubArtifact === s.sub_artifact), same = f.steps.filter((x) => x.module === s.module && x.sub_artifact === s.sub_artifact);
     return rows.length && rows.length === same.length ? rows[same.indexOf(s)]?.Fields ?? null : null;
   };
+  // the graph: the item in the centre, and the real things that point to it, read from the cited artefacts
+  const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "");
+  const relations = (f) => {
+    const key = objectKey(f), name = key?.name ?? f.who[0] ?? "Item", sub = f.steps.find((s) => leaf(s.item ?? "").toLowerCase() === name.toLowerCase());
+    const nodes = new Map(), links = [], center = { id: "@item", label: name, kind: sub ? kindOf(sub) : "program" };
+    const add = (id, label, kind, verb, out, step) => { if (nodes.has(id)) return; nodes.set(id, { id, label, kind, step, note: verb }); links.push(out ? { source: center.id, target: id, verb } : { source: id, target: center.id, verb }); };
+    const named = new Set(), act = (s) => stepName(s);
+    for (const s of timeOrder(f.steps)) {
+      const F = mechFields(f, s) ?? {}, a = act(s), m = mechanism(s, F);
+      if (/set to start|service installed|task points/i.test(a)) {
+        const nm = F.name ?? F.data_ServiceName ?? F.task_name ?? (s.item && !PATH_RE.test(s.item) && s.item.toLowerCase() !== name.toLowerCase() ? s.item : null);
+        if (nm) { named.add(m); add(`start:${m}:${nm}`, `${cap(m)} '${String(nm).replace(/^\\/, "")}'`, m === "Run key" ? "registry" : m === "scheduled task" ? "log" : "program", "starts", false, s); }
+      } else if (/remote session/i.test(a)) {
+        const who = F.user_account ?? s.account, at = F.data_Address;
+        add(`rdp:${who}:${at}`, `Remote session${who ? ` by ${String(who).replace(/^.*\\/, "")}` : ""}${at ? ` from ${at}` : ""}`, "endpoint", "ran during", true, s);
+      } else if (/^ran\b|program ran/i.test(a) && s.account && s.account !== "-") add(`@${String(s.account).toLowerCase()}`, s.account, "account", "ran as", true, s);
+      else if (MATCH_SUB.test(s.sub_artifact ?? "")) add(`match:${m}:${F.listName ?? F.listOrSet ?? F.matchedValue ?? ""}`, `${cap(m)}${F.listName ?? F.listOrSet ? ` '${F.listName ?? F.listOrSet}'` : ""}`, "file", "matched", true, s);
+      else if (/^downloads?$/i.test(s.sub_artifact ?? "") && s.item) add(`dl:${dirOf(s.item)}`, `${leaf(dirOf(s.item)) || "Downloads"} folder`, "file", "downloaded to", true, s);
+      else if (/cloud-sync folder/i.test(a) && s.item) add(`cloud:${s.item}`, `${leaf(s.item) || "Cloud-sync"} folder`, "container", "copied to", true, s);
+    }
+    // a generic "Service" or "Run key" node is dropped when a named one of the same kind exists
+    return { center, nodes: [...nodes.values()], links };
+  };
   const ruleName = (id) => rules.find((r) => r.rule_id === id)?.name;
   findings.forEach((f) => { f.d = describe(f, ruleName, (g, s) => realFact(g, s)?.fact ?? null, mechFields); f.who = accountsOf(f); });
   const stepTitle = (f, s) => {
@@ -113,41 +137,34 @@ function build(host, app, facts, routeId) {
     return n > acts.length ? `${plural(acts.length, "step")}, ${plural(n, "record")}` : plural(acts.length, "step");
   };
   const actsOf = (f) => (f.acts ??= groupActs(f.steps, stepName, (s) => mechFields(f, s)));
-  const detailOf = (f, s, posture) => {
-    const item = posture ? readable(s.item) : s.item && s.item !== "-" ? s.item : null;
-    const showAcct = s.account && s.account !== "-" && (f.who.length !== 1 || s.account.toLowerCase() !== f.who[0].toLowerCase());
-    return [item, ...[showAcct ? `Account: ${s.account}` : null, isQuiet(s) ? "Outside usual active hours" : null].filter(Boolean).map((t, k) => el("span", { class: "c-3" }, `${item || k ? "  · " : ""}${t}`))];
-  };
-  // one row per distinct act; a repeated act expands to every occurrence, each with its own time and source
+  // Evidence: one row per act naming where it was recorded; a row opens a table of every occurrence (When | Event | Recorded In)
   function stepsList(f) {
     const posture = f.rule === POSTURE_RULE;
-    return el("ol", { class: "csteps" }, actsOf(f).map((a, i) => {
-      const one = a.steps.length === 1, s = a.steps[0], title = one ? stepTitle(f, s) : `${a.name}${a.n > 1 ? ` ×${a.n}` : ""}`;
-      const merged = one && !posture && mergedTitle(s) != null;
-      const subs = one ? null : el("ol", { class: "csub", hidden: "" }, a.steps.map((o) => el("li", {}, [
-        el("span", { class: "t-subhead c-3 num cs-time" }, when0(o)),
-        el("span", { class: "t-subhead c-2 cs-item" }, [f.d.match && a.match ? stepTitle(f, o) : mechanism(o, mechFields(f, o)), ...(o.item && o.item !== "-" && !a.match ? [el("span", { class: "c-3" }, `  · ${o.item}`)] : [])]),
-        el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, o), "aria-label": `Open artefact for ${title}` }, `${moduleName(o.module)} › ${o.sub_artifact}`)])));
-      const toggle = one ? null : el("button", { type: "button", class: "link t-footnote cs-src", "aria-expanded": "false", onClick: (e) => { const on = subs.hidden; subs.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); e.currentTarget.textContent = on ? "Hide Occurrences" : `Show ${a.steps.length} Occurrences`; } }, `Show ${a.steps.length} Occurrences`);
-      const li = el("li", { "data-act": a.key }, [
-        el("span", { class: "cs-n num" }, String(i + 1)),
-        merged ? el("button", { type: "button", class: "link t-body w6 cs-name", onClick: () => openMerged(f, s) }, title) : el("b", { class: "t-body w6 cs-name" }, title),
-        el("span", { class: "t-subhead c-2 cs-item" }, one ? detailOf(f, s, posture) : listMechs(a.mechs)),
-        one ? el("button", { type: "button", class: "link t-footnote cs-src", onClick: () => openStep(f, s), "aria-label": `Open artefact for ${title}` }, `${moduleName(s.module)} › ${s.sub_artifact}`) : toggle,
-        el("span", { class: "t-subhead c-3 num cs-time" }, one ? when0(s) : a.first == null ? NO_TIME : rangeText(a.first, a.last)), subs]);
-      // the link value, account and source sit in the hover, not on the row
-      if (one) tipBind(li, () => (document.querySelector(".ev-tip")?.classList.add("wide"), [`${i + 1}. ${title}`, stepRows(f, s, isQuiet(s), moduleName)]));
-      li.showAll = () => { if (subs?.hidden) toggle.click(); };
+    return el("ol", { class: "cev" }, actsOf(f).map((a) => {
+      const one = (o) => (a.match ? stepTitle(f, o) : actSentence({ name: stepName(o), n: Math.max(1, o.record_count || 1), match: false }));
+      const table = el("div", { class: "cev-wrap", hidden: "" }, el("table", { class: "cev-tbl" }, [
+        el("thead", {}, el("tr", {}, ["When", "Event", "Recorded In"].map((h) => el("th", { scope: "col" }, h)))),
+        el("tbody", {}, a.steps.map((o) => el("tr", {}, [
+          el("td", { class: "num" }, when0(o)),
+          el("td", {}, [one(o), o.account && o.account !== "-" ? el("span", { class: "c-3" }, ` · ${o.account}`) : null, o.item && o.item !== "-" ? el("div", { class: "c-3 t-footnote" }, posture ? readable(o.item) : o.item) : null]),
+          el("td", {}, el("button", { type: "button", class: "link", onClick: () => openStep(f, o), "aria-label": `Open artefact: ${one(o)}` }, cap(mechanism(o, mechFields(f, o)))))])))]));
+      const label = posture ? actSentence(a) : `${cap(listMechs(a.mechs))}${a.n > 1 ? ` (${a.n})` : ""}`;
+      const btn = el("button", { type: "button", class: "cev-row", "aria-expanded": "false", onClick: (e) => { const on = table.hidden; table.hidden = !on; e.currentTarget.setAttribute("aria-expanded", String(on)); } }, [
+        el("span", { class: "t-body w6" }, label), el("span", { class: "t-subhead c-3 num" }, a.first == null ? NO_TIME : rangeText(a.first, a.last)), el("span", { class: "chev" }, ico("chev", 14))]);
+      const li = el("li", { "data-act": a.key }, [btn, table]);
+      li.showAll = () => { if (table.hidden) btn.click(); };
       return li;
     }));
   }
   // a strip box with several occurrences: its row opens in the list below
-  const focusAct = (f, a) => { const li = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`)?.closest(".fitem")?.querySelector(`.csteps [data-act="${CSS.escape(a.key)}"]`); if (li) { li.showAll(); landOn(li); } };
+  const focusAct = (f, a) => { const li = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`)?.closest(".fitem")?.querySelector(`.cev [data-act="${CSS.escape(a.key)}"]`); if (li) { li.showAll(); landOn(li); } };
   const othersCard = (f) => (f.others.length ? el("div", { class: "card flat cor-others-card" }, [el("h4", { class: "sheet-h" }, "Other Explanations"), el("ul", { class: "cor-others t-subhead c-2" }, f.others.map((t) => el("li", {}, t.replace(/\bflagged\b/gi, "matched"))))]) : null);
+  // print: the story as a numbered list (the strip and graph are screen-only)
+  const storyList = (f) => { const acts = actsOf(f); return el("ol", { class: "print-only cor-story" }, acts.map((a, i) => el("li", {}, `${a.first == null ? NO_TIME : rangeText(a.first, a.last)}: ${actSentence(a)}${i < acts.length - 1 && gapText(a.last ?? a.first, acts[i + 1].first) ? ` (${gapText(a.last ?? a.first, acts[i + 1].first)})` : ""}`))); };
   function panelBody(f, withStrip) {
-    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields }) : null;
-    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null].filter(Boolean));
-    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, el("h4", { class: "sheet-h" }, "Steps"), stepsList(f)]);
+    const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields, relations }) : null;
+    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, f.d.path ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
+    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, ...(strip ? [] : [storyList(f)]), el("h4", { class: "sheet-h" }, "Evidence"), stepsList(f)]);
     return { node, strip };
   }
 
@@ -217,11 +234,10 @@ function build(host, app, facts, routeId) {
   }
   function row(f) {
     const [day, ...tm] = f.first ? shortWhen(Date.parse(f.first)).split(" ") : [];
-    const quiet = [f.d.path, f.who.length ? `Accounts: ${f.who.join(", ")}` : null].filter(Boolean).join("  ·  ");
-    return el("button", { type: "button", class: "frow cor", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.d.title}, ${TIER_LABEL[f.tier]}. Show its steps.`, onClick: (e) => toggle(f, e.currentTarget) }, [
+    return el("button", { type: "button", class: "frow cor", "data-fid": f.id, "aria-expanded": "false", "aria-label": `${f.d.summary} ${TIER_LABEL[f.tier]}. Show the evidence.`, onClick: (e) => toggle(f, e.currentTarget) }, [
       el("span", { class: "ftime" }, f.first ? [tm.at(-1), el("small", {}, `${day} ${tm.slice(0, -1).join(" ")}`)] : el("small", { style: "display:block" }, NO_TIME)),
       el("span", { class: "fsev" }, pill(critKind(f) ? f.fact : f.tier)),
-      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle" }, f.d.title), el("span", { class: "fsub" }, f.d.summary), quiet ? el("span", { class: "fchain" }, quiet) : null]),
+      el("span", { class: "ftxt", style: "min-width:0" }, [el("span", { class: "ftitle" }, f.d.summary)]),
       el("span", { class: "chev" }, ico("chev", 14))]);
   }
 
