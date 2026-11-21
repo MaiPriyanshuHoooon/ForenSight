@@ -206,12 +206,8 @@ internal static class WindowsOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            "User accounts were listed from the SOFTWARE registry file. Enumerated from the ProfileList key — every account that has a " +
-            "profile on this machine. Ceiling, disclosed rather than implied: an account that exists in SAM " +
-            "but has never logged on has no ProfileList entry and does not appear here, and SAM's own " +
-            "per-account V/F binary blobs (password-last-set, logon count, account flags) are not decoded in " +
-            "this build. 'profile_hive_last_write_utc' is NTUSER.DAT's mtime — a last-logoff PROXY, not a " +
-            "logon record.");
+            "User accounts were listed from the ProfileList key of the SOFTWARE registry file. Accounts without a profile are not listed. " +
+            "'profile_hive_last_write_utc' is the NTUSER.DAT modification time, not a logon record.");
         return facts;
     }
 
@@ -346,10 +342,7 @@ internal static class WindowsOsMetricsCollector
                     ["source"] = live is not null
                         ? @"live HKLM\SYSTEM\CurrentControlSet\Control\SystemInformation (read-only)"
                         : @"on-disk SYSTEM hive (live key unavailable)",
-                    ["ceiling"] = "SMBIOS system UUID and chassis serial are not read: the only routes are WMI " +
-                                  "Win32_ComputerSystemProduct (a provider-host spawn) or a raw SMBIOS table " +
-                                  "read, neither of which this collector does. MachineGuid is a " +
-                                  "Windows-install identifier, not a hardware serial — it changes on reinstall.",
+                    ["ceiling"] = "The SMBIOS system UUID and chassis serial are not read; MachineGuid identifies the Windows install, not the hardware.",
                 }),
         };
     }

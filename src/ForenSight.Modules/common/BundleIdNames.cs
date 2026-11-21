@@ -148,8 +148,8 @@ internal static class BundleIdNames
             return (mapped, "app-declared");
         if (!string.IsNullOrEmpty(bundleId))
         {
-            if (CategoryBrowsers.Contains(bundleId)) return ("Browsers", "ForenSight table");
-            if (Terminals.Contains(bundleId)) return ("Developer", "ForenSight table");
+            if (CategoryBrowsers.Contains(bundleId)) return ("Browsers", "Built-in category list");
+            if (Terminals.Contains(bundleId)) return ("Developer", "Built-in category list");
         }
         return ("Other", mapped is null ? "none" : "app-declared");
     }

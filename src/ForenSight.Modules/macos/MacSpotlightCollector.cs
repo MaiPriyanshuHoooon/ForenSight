@@ -797,9 +797,7 @@ $"{stats.RecordsMalformedSkipped:N0} were malformed or skipped, and {stats.Recor
                 // reads as "this file sat at the volume root" — a claim about where evidence lived that the
                 // data does not support, so it stays unasserted.
                 if (!complete)
-                    fields["path_fidelity"] = "Not reconstructed: the parent chain did not resolve, so no path " +
-                        "is claimed for this record. The file name is reported on its own; where the file lived " +
-                        "is unknown from this artifact alone.";
+                    fields["path_fidelity"] = "Not reconstructed: the parent chain did not resolve.";
                 else
                 {
                     fields["reconstructed_path"] = path2;

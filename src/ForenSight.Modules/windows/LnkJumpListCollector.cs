@@ -464,38 +464,18 @@ internal static class LnkJumpListCollector
 
     private static string? NotProbedReason(CollectionContext context, string? targetPath, ProbeBudget budget)
     {
-        // No LinkInfo target to probe — say so instead of leaving target_status blank.
         if (targetPath is null)
-            return "not probed. No target path was recoverable from this LNK: its LinkInfo structure " +
-                   "is absent or unreadable. Real shortcuts routinely carry the target only in the " +
-                   "LinkTargetIDList's shell items or in an ExtraData block (e.g. the " +
-                   "EnvironmentVariableDataBlock a UNC/unresolvable target is stored in), neither of " +
-                   "which this bounded parser decodes — see LnkParser's scope note. Absence of a " +
-                   "target path here is a parser-scope limit, not evidence that the shortcut had no " +
-                   "target, so no exists/missing verdict is asserted.";
+            return "Target not probed: no target path was recovered from this shortcut.";
 
         if (!WindowsHiveAccess.IsTargetHostBootVolume(
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
-            return "not probed. The only existence check available here is host-rooted (it tests this " +
-                   "examiner process's own live filesystem), and the requested target is not this " +
-                   "machine's own boot volume — so a probe result would describe the examiner's " +
-                   "machine, not the evidence. Reported as undeterminable rather than fabricating an " +
-                   "'exists'/'missing' verdict about a volume that was never asked.";
+            return "Target not probed: the scanned volume is not this machine's boot volume.";
 
         if (!IsProbeableLocalPath(targetPath))
-            return "not probed. This target path is a UNC/network share, a mapped network drive, or " +
-                   "not a rooted local drive-letter path. A LNK's target path is seized-media content " +
-                   "and therefore attacker-controllable: probing it would have made this machine open " +
-                   "a connection to a destination named by the evidence (an SMB/WebDAV connect, and on " +
-                   "Windows an NTLM credential exchange with whatever answers). No packet was emitted " +
-                   "and no verdict is asserted — reported as undeterminable, never as 'missing'.";
+            return "Target not probed: the path is a network share or not a local drive path.";
 
         if (!budget.TryConsume())
-            return $"not probed. The per-scan existence-probe budget ({MaxTargetProbes} probes or " +
-                   $"{TargetProbeTotalBudget.TotalMinutes:0} minutes, whichever comes first) was " +
-                   "already spent by earlier LNKs in this run — the cap exists so a planted folder of " +
-                   "LNKs pointing at unreachable paths cannot stall the scan. Reported as " +
-                   "undeterminable, never as 'missing'.";
+            return "Target not probed: the existence-probe limit for this scan was reached.";
 
         return null;
     }

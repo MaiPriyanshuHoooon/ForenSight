@@ -124,10 +124,7 @@ public static class AuthenticodeVerifier
             notes.Add("signature present but not valid");
 
         if (inUserWritable && borrowsSystemName)
-            notes.Add("carries the name of a Windows system binary but runs from a user-writable " +
-                      "location — the shape of masquerading, and true even when the FILE is validly " +
-                      "signed, since copying a real signed system binary somewhere it does not " +
-                      "belong keeps its signature intact");
+            notes.Add("carries the name of a Windows system binary but runs from a user-writable location");
         else if (inUserWritable)
             notes.Add("runs from a user-writable location rather than a program directory");
 

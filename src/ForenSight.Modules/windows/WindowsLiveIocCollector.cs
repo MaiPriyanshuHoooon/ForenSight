@@ -117,7 +117,7 @@ internal static class WindowsLiveIocCollector
                     ["is_path_verified"] = fullPath is not null ? "verified" : "unverified",
                     ["cmdline"] = null,
                     ["user"] = null,
-                    ["ceiling"] = "cmdline/user not populated in v1 — see class doc",
+                    ["ceiling"] = "Command line and user are not collected.",
                 }));
         }
 
