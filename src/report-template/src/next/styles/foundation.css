@@ -169,21 +169,22 @@ svg { display: block; }
 .page { padding: var(--s4) var(--page-pad) var(--s16); max-width: 1372px; }
 
 /* ---------- 5. PAGE HEADER ---------- */
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s6); margin: var(--s2) 0 var(--s8); }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s6); margin: var(--s2) 0 var(--s6); }
 .page-head h1 { margin: 0; font-size: var(--fs-title1); line-height: var(--lh-title1); letter-spacing: var(--tr-title1); font-weight: 700; }
 .page-head p { margin: var(--s2) 0 0; max-width: 62ch; color: var(--label-2); font-size: var(--fs-callout); line-height: var(--lh-callout); letter-spacing: var(--tr-callout); }
-.section-h { display: flex; align-items: baseline; justify-content: space-between; margin: var(--s10) 0 var(--s4); }
+.section-h { display: flex; align-items: baseline; justify-content: space-between; margin: var(--s8) 0 var(--s4); }
 .section-h h2 { margin: 0; font-size: var(--fs-title3); line-height: var(--lh-title3); letter-spacing: var(--tr-title3); font-weight: 650; }
 .section-h .aside { color: var(--label-3); font-size: var(--fs-subhead); }
 
 /* ---------- 6. GRID + CARDS ---------- */
 .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--s5); }
+.card > :last-child { margin-bottom: 0; } /* rhythm: no trailing margin inside a card */
 .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; } .span-6 { grid-column: span 6; }
 .span-7 { grid-column: span 7; } .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
 .card { position: relative; border-radius: var(--r-card); background: var(--card-bg, linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.028))); box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; padding: var(--s6); min-width: 0; }
 .card[aria-pressed="true"] { box-shadow: var(--shadow-card), 0 0 0 1px var(--hairline) inset; background: linear-gradient(180deg, var(--tint-fill), var(--tint-fill-weak)); }
 .card.flat { background: var(--fill-3); }
-.card-head { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); }
+.card-head { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); }
 .card-head > :first-child { flex: 1 1 240px; min-width: 0; } /* controls wrap under the title instead of squeezing it */
 .card-head h3 { margin: 0; font-size: var(--fs-headline); line-height: var(--lh-headline); letter-spacing: var(--tr-headline); font-weight: 620; }
 .card-head .sub { margin: 2px 0 0; color: var(--label-3); font-size: var(--fs-subhead); line-height: var(--lh-subhead); }

@@ -27,12 +27,13 @@
 .chart-wrap { position: relative; } .chart .hit { cursor: pointer; } .chart .bar:hover { filter: brightness(1.25); } .chart .daybar { cursor: pointer; }
 .sel-rect { fill: var(--tint-fill); stroke: var(--tint); stroke-width: 1; }
 .filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin: 0 0 var(--s6); }
-.gcard { padding: var(--s3) var(--s3) var(--s4); }
+.gcard { padding: var(--s3) var(--s2); } /* text inset 24 = card pad 8 + row pad 16 */
 .ghead { display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) var(--s4) var(--s2); }
 .empty { padding: var(--s10) var(--s5); text-align: center; color: var(--label-3); }
-.sect { padding: var(--s6) 0; border-top: 1px solid var(--hairline); display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s8); }
-.sect:first-of-type { border-top: 0; }
-.sect h2 { margin: 0; font-size: var(--fs-headline); line-height: var(--lh-headline); letter-spacing: var(--tr-headline); font-weight: 620; } .sect .lead { margin: 6px 0 0; color: var(--label-3); font-size: var(--fs-subhead); line-height: 18px; }
+.sect { padding: var(--s6) 0; border-top: 1px solid var(--hairline); display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s4) var(--s8); } /* rhythm: heading to card s4, between sections s6+s6 */
+.sect:first-of-type { border-top: 0; padding-top: 0; }
+.page-head + .sect, .page-head + .section-h { margin-top: 0; }
+.sect h2 { margin: 0; font-size: var(--fs-headline); line-height: var(--lh-headline); letter-spacing: var(--tr-headline); font-weight: 620; } .sect .lead { margin: var(--s1) 0 0; color: var(--label-3); font-size: var(--fs-subhead); line-height: 18px; }
 .kv { display: flex; justify-content: space-between; gap: var(--s5); padding: 11px 0; border-top: 1px solid var(--hairline); font-size: var(--fs-body); } .kv:first-child { border-top: 0; }
 .kv .k { color: var(--label-2); } .kv .v { text-align: right; } .kv .v small { display: block; color: var(--label-3); font-size: var(--fs-subhead); }
 button.kv { width: 100%; text-align: left; border-radius: var(--r-control); } button.kv:hover { background: var(--fill-2); }
@@ -97,3 +98,5 @@ button.acal-c { cursor: pointer; } button.acal-c:hover { outline: 1.5px solid va
 .acal-wd { gap: 0; padding-bottom: 3px; }
 .layout2.notoc { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .layout2-main { min-width: 0; }
+
+.card > .dl { margin: 0; } .card > .dl + * { margin-top: var(--s3); } /* rhythm: one s3 step between a card's blocks */

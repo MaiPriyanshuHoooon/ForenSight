@@ -144,8 +144,8 @@
 .vw-tip .tl > span { white-space: nowrap; }
 .vw-tip .tl { display: flex; justify-content: space-between; gap: var(--s5); color: var(--label-2); line-height: 20px; }
 .vw-tip .tl b { color: var(--label-1); font-weight: 560; font-variant-numeric: tabular-nums; text-align: right; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.vw-card { position: relative; border-radius: var(--r-card); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; padding: var(--s5); min-width: 0; }
-.vw-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s3); }
+.vw-card { position: relative; border-radius: var(--r-card); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; padding: var(--s6); min-width: 0; }
+.vw-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); }
 .vw-card-h h3 { margin: 0; font-size: var(--fs-headline); font-weight: 620; letter-spacing: var(--tr-headline); }
 .vw-card-h .sub { color: var(--label-3); font-size: var(--fs-subhead); margin-top: 2px; }
 .vw-viztools { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-control); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; flex: none; }
@@ -187,11 +187,11 @@
 @media print { .fp-row .fp-d { white-space: normal; overflow-wrap: anywhere; } .fp-scroll { max-height: none !important; overflow: visible !important; } }
 
 /* one card-grid rule for every archetype: cards in a row share a height and every row, the last included, spans the full width */
-.ss-hero, .ss-grid, .vw-flow, .vw-grid, .pe-grid, .sf-grid { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: stretch; }
+.ss-hero, .ss-grid, .vw-flow, .vw-grid, .pe-grid, .sf-grid { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: stretch; }
 .ss-hero > *, .ss-grid > *, .vw-flow > *, .vw-grid > *, .pe-grid > *, .sf-grid > * { flex: 1 1 var(--min, 320px); min-width: 0; margin: 0; }
 .ss-grid > .wide, .vw-flow > .wide, .pe-grid > .pe-letter, .pe-grid > .pe-sec { flex-basis: 100%; }
-.ss-hero, .vw-flow { margin-bottom: var(--s4); }
-.pe-grid { --min: 290px; } .sf-grid { --min: 250px; gap: var(--s3); }
+.ss-hero, .vw-flow { margin-bottom: var(--s5); }
+.pe-grid { --min: 290px; } .sf-grid { --min: 250px; }
 .vw-flow > .vw-card h3 { margin: 0 0 var(--s3); font-size: var(--fs-footnote); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--label-3); }
 
 .vw-table:has(.vw-foot:not([hidden])).more-x::after { bottom: 52px; }
