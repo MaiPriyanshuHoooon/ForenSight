@@ -92,6 +92,8 @@ How to analyse and restructure any report screen or module so that an investigat
 54. **Paging never loses state.** Wheel paging moves by the same step as the page buttons, does nothing at either end, and keeps whatever is open (the artifact list, the panel) rebuilt after the page changes. Back always returns to the previous level.
 55. **One value, one hit, even in glued text.** A matched value (email, number, keyword) never includes neighbouring words joined by text extraction ("Kaksha1mallik…@gmail.comMobile"). It is folded into the real value, with every place kept; misreads (0O3) stay separate.
 56. **Scanner text is one neutral line.** An explanatory field value written by a module (timestamp meaning, recovery note, heuristic note) is one short neutral sentence: no capitals for emphasis, no caveat paragraph, no instructions.
+57. **Table rows stay one line.** Every table cell holds its value on one line at a fixed row height and ends in "…" when it is longer than the column; text never spills into or overlaps the next row, and rows never grow to fit a long value. The full value is in the hover and the record drawer. Rule 5 still governs headlines, cards and panels, not table cells (operator, 2026-11-22).
+58. **Gallery tiles show the values, all of them.** A Media Gallery tile lists only the matched values, without the type label in front ("7548 9274 6939", not "Aadhaar Number 7548 9274 6939"), and lists every value it holds. Pictures that hold the same matched value set are one tile even when the images are not byte-identical, with the other pictures listed as further locations (operator, 2026-11-22).
 
 ## 3. Procedure when the operator names a module or screen
 
