@@ -15,6 +15,8 @@ import brandUrl from "../../assets/forensight-icon-64.png";
 import { buildModel, layout, factTitle, rankByTime, factTime, tierOf, RANK, iconForModule, iconForSub, GROUPS, SEV_STEPS, suggestions, searchCatalog, INTENTS, inTier, isTier, refineLow } from "./constellation-model.js";
 import { thumbSrc } from "../views/ui.js";
 import { rowPanelFor, humanWhen, rowLabel, factPictures } from "./constellation-detail.js";
+import { MERGED_HIT_SUBS } from "./gallery-model.js";
+import { buildCards } from "./correlation-cards.js";
 import { criticalItems } from "./critical.js";
 import { makeCtx, reasonItems, openReason } from "../dash/verdict.js";
 import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS } from "./constellation-time.js";
@@ -309,7 +311,8 @@ export function mount(host, app, { args = [] } = {}) {
     if (t.dated > 0) { railOn = true; ruler.hidden = scene !== "overview"; chrome(); renderRuler(); refreshDim(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; if (scene === "overview" && !groupFocus && !viewRestored) fit(); }
     if (scene === "module") buildModule(cur, true);
   };
-  C.tp ??= app.allFacts().then((fs) => { const lowBy = new Map(); for (const f of fs) if (f.Severity === "Low") { const k = keyOf(f.ModuleId, f.SubArtifact); lowBy.set(k, (lowBy.get(k) ?? 0) + 1); } refineLow(model, (id, sub) => lowBy.get(keyOf(id, sub)) ?? 0); C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
+  C.tp ??= app.allFacts().then(async (fs) => { const lowBy = new Map(); for (const f of fs) if (f.Severity === "Low") { const k = keyOf(f.ModuleId, f.SubArtifact); lowBy.set(k, (lowBy.get(k) ?? 0) + 1); } for (const sub of MERGED_HIT_SUBS) { const k = keyOf("analyzers.keywordhash", sub); lowBy.delete(k); const l = (await app.subFacts("analyzers.keywordhash", sub).catch(() => [])).filter((f) => f.Severity === "Low").length; if (l) lowBy.set(k, l); }   // merged hit types count Low from the merged rows
+    refineLow(model, (id, sub) => lowBy.get(keyOf(id, sub)) ?? 0); C.firstUse = findFirstUse(fs); return (C.T = null, buildTimeIndex(fs, { firstUse: C.firstUse?.ms ?? null, off: localOffset(refTime(fs)) })); }).then((t) => (C.T = t));
   if (C.T) { T = C.T; railOn = T.dated > 0; if (railOn) { ruler.hidden = false; renderRuler(); for (const n of nodes) if (undatedMod(n.d)) n.btn.title = "No dates recorded for this module"; } } else C.tp.then(onTime).catch(() => {});
 
   // ---- search: groups, sizes, severities and intents on focus; typeahead over names and plain-language briefs; records below
@@ -363,13 +366,12 @@ export function mount(host, app, { args = [] } = {}) {
     aBuilt = true;
     analysis.replaceChildren(el("p", { class: "c-3 t-footnote", style: "padding:18px" }, "Loading assessment and correlated findings…"));
     let fs = [], all = [];
-    try { all = await app.allFacts(); await vP; fs = (await app.subFacts(CORRELATION_MODULE, "Correlated Finding")).map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01"); } catch { /* the finding island may be absent */ }
-    fs.sort((a, b) => (RANK[b.tier] ?? 0) - (RANK[a.tier] ?? 0));
+    try { all = await app.allFacts(); await vP; fs = buildCards(all).findings; } catch { /* the finding island may be absent */ }
     const crit = criticalItems(all, app.meta.HostOs), nCrit = crit.filter((c) => c.tier === "critical").length, cards = [], more = (n, href) => (n > 0 ? el("button", { type: "button", class: "lk more", onClick: () => app.go(href) }, [el("span", {}, `${fmtN(n)} more`), icon("chevron")]) : null);
     cards.push(el("section", { class: `cn-ins${nCrit ? " hot" : ""}` }, [el("h3", {}, "Critical Findings"), el("p", {}, crit.length ? `${fmtN(nCrit)} Critical, ${fmtN(crit.length - nCrit)} High` : "None recorded."),
       ...crit.slice(0, 5).map((c) => el("button", { type: "button", class: "lk", onClick: () => app.go(`#/critical/${c.i}`) }, [el("i", { class: `sevdot ${c.tier}`, "aria-hidden": "true" }), el("span", {}, cleanText(c.title)), icon("external")])), more(crit.length - 5, "#/critical")]));
     if (V && vFact) { const rs = reasonItems(makeCtx(app, V, all)).filter((x) => x.id); if (rs.length) cards.push(el("section", { class: "cn-ins" }, [el("h3", {}, "Triage Assessment Reasons"), el("p", {}, `${V.word} · ${V.score} out of 100`), ...rs.map((r) => el("button", { type: "button", class: "lk", onClick: () => openReason(app, vFact, all, r.id) }, [el("span", {}, cleanText(r.heading)), el("b", { class: "num" }, `+${r.pts}`), icon("external")]))])); }
-    if (fs.length) cards.push(el("section", { class: "cn-ins" }, [el("h3", {}, "Correlated Findings"), el("p", {}, `${fmtN(fs.length)} correlated finding${fs.length === 1 ? "" : "s"}`), ...fs.slice(0, 4).map((f) => el("a", { class: "lk", href: `#/correlation/${encodeURIComponent(f.id)}` }, [el("i", { class: `sevdot ${f.tier}`, "aria-hidden": "true" }), el("span", {}, cleanText(f.title)), icon("external")])), more(fs.length - 4, "#/correlation")]));
+    if (fs.length) cards.push(el("section", { class: "cn-ins" }, [el("h3", {}, "Correlated Findings"), el("p", {}, `${fmtN(fs.length)} correlated finding${fs.length === 1 ? "" : "s"}`), ...fs.slice(0, 4).map((f) => el("a", { class: "lk", href: `#/correlation/${encodeURIComponent(f.id)}` }, [el("i", { class: `sevdot ${f.tier}`, "aria-hidden": "true" }), el("span", {}, cleanText(f.d?.summary ?? f.title)), icon("external")])), more(fs.length - 4, "#/correlation")]));
     analysis.replaceChildren(el("div", { class: "ah" }, [el("b", {}, "Analysis"), el("button", { type: "button", class: "cn-b", "aria-label": "Close the analysis", onClick: () => toggleAnalysis(false) }, icon("x"))]), el("div", { class: "ag" }, cards));
   }
 
