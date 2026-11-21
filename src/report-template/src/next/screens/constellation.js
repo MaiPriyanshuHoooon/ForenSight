@@ -224,9 +224,9 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- calendar rail: a fixed-height button per year with a heat strip of its weeks; a year opens as a vertical calendar of day grids
   const rBody = el("div", { class: "cal", role: "group", "aria-label": "Years" });
   const rAll = el("button", { type: "button", class: "cn-pill sm", "aria-pressed": "true", onClick: () => resetTime() }, "All Time");
-  const rSel = el("div", { class: "rsel" }, ""), rFoot = el("div", { class: "rf" }, "");
+  const rSel = el("div", { class: "rsel" }, "");
   const rtip = el("div", { class: "cn-rtip", hidden: "" });
-  const ruler = el("aside", { class: "cn-glass cn-ruler", "aria-label": "Time period", hidden: "" }, [el("div", { class: "rh" }, [el("b", {}, "Time Period"), rAll]), rSel, rBody, rFoot]);
+  const ruler = el("aside", { class: "cn-glass cn-ruler", "aria-label": "Time period", hidden: "" }, [el("div", { class: "rh" }, [el("b", {}, "Time Period"), rAll]), rSel, rBody]);
   let calYear = C.calYear ?? null, anchorP = null, dragSel = null;
   const sameP = (a, b) => !!a && !!b && a.d0 === b.d0 && a.d1 === b.d1;
   const periodText = () => describePeriod(T, period);
@@ -291,7 +291,6 @@ export function mount(host, app, { args = [] } = {}) {
     rAll.setAttribute("aria-pressed", String(!period));
     rSel.replaceChildren(el("b", {}, periodText()), el("small", {}, period ? `${fmtN(model.modules.reduce((a, m) => a + m.cnt, 0))} artifacts, undated modules included` : `${fmtN(T.dated)} dated artifacts`), ...(period ? [el("a", { class: "cn-pill sm story", href: storyHref(period), title: "Timeline for this period" }, ["Open This Period in Timeline", icon("chevron")])] : []));
     const art = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`, be = (n) => (n === 1 ? "is" : "are");
-    rFoot.replaceChildren(...[T.firstUse == null ? "No install date was found." : null, T.pre.total ? `${art(T.pre.total)} ${be(T.pre.total)} dated before the system was first used and ${be(T.pre.total)} not on the chart.` : null].filter(Boolean).map((t) => el("p", {}, t)));
   }
   // a click on a day or a month, a drag across days, or a shift-click that extends the last pick
   function pickSpan(p, shift) { if (!p) return; const q = shift && anchorP ? extendPeriod(anchorP, p) : p; if (!shift || !anchorP) anchorP = p; setPeriod(q, false); }
