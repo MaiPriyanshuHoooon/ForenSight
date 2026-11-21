@@ -28,36 +28,21 @@ export async function mount(host, app, { args = [] } = {}) {
   P.events.forEach((e) => { e.text = cleanText(e.text); });
   P.docs.forEach((d) => { d.path = cleanText(d.path); });
   if (P.empty) { host.appendChild(card("User Activity", null, empty("No user activity recorded."))); return {}; }
-  const S = { acct: "all", kind: "all", range: "all", limit: 30 };
+  const ts = P.events.map((e) => e.t).filter((t) => t && t <= P.ref), t0 = ts.length ? Math.min(...ts) : null, t1 = ts.length ? Math.max(...ts) : null;
+  if (t0) host.querySelector(".page-head p").textContent = `${plural(P.events.length, "recorded event")}, ${dlabel(dkey(t0))} to ${dlabel(dkey(t1))}`;
+  const S = { acct: "all", range: "all" };
   const okA = (a) => S.acct === "all" || !a || a === S.acct;
   const inR = (t) => { const d = RANGES.find((r) => r[0] === S.range)[2]; return d === Infinity || (t != null && t <= P.ref && t >= P.ref - d * DAY); };
-  const weekHost = el("div", {}), tlHost = el("div", {}), docHost = el("div", {}), usbHost = el("div", {}), cloudHost = el("div", {});
-  const redraw = () => { S.limit = 30; week(); timeline(); docs(); usb(); calendar(); };
+  const docHost = el("div", {}), usbHost = el("div", {}), cloudHost = el("div", {});
+  const redraw = () => { docs(); usb(); calendar(); };
 
   const eventSheet = (e) => sheet.push({ title: e.text, sub: `${e.kind}, ${when(e.t)}`, body: [kvRows([["When", when(e.t)], ["What", e.text], ["Account", e.acct || "Not recorded"]])] });
-  function week() {
-    const days = Array.from({ length: 7 }, (_, i) => dkey(P.ref - (6 - i) * DAY)), by = new Map(days.map((d) => [d, []]));
-    P.events.filter((e) => okA(e.acct) && e.t <= P.ref).forEach((e) => by.get(dkey(e.t))?.push(e));
-    const mx = Math.max(1, ...days.map((d) => by.get(d).length));
-    weekHost.replaceChildren(el("div", { class: "strip", style: "height:120px;gap:10px" }, days.map((d) => { const ev = by.get(d);
-      return el("button", { type: "button", class: "day", style: "width:auto;flex:1", "data-d": d, onClick: () => sheet.open({ title: dlabel(d), sub: plural(ev.length, "event"), body: ev.length ? el("div", { class: "rows" }, ev.slice(0, 120).map((e) => el("button", { class: "row", type: "button", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450" }, e.text)]))) : el("p", { class: "t-subhead c-3" }, "No activity recorded on this day.") }) }, [el("b", {}, String(ev.length)), el("i", { style: `width:100%;max-width:56px;height:${Math.max(4, (ev.length / mx) * 56)}px` }), el("span", {}, dlabel(d).slice(0, 10))]); })));
-  }
-  tipKit.bind(weekHost, "[data-d]", (t) => { const d = t.dataset.d, ev = P.events.filter((e) => okA(e.acct) && dkey(e.t) === d); return { title: dlabel(d), rows: [["Events", String(ev.length)], ...KINDS.map((k) => [k, ev.filter((e) => e.kind === k).length || null])], note: "Select for the list" }; });
-
-  function timeline() {
-    const ev = P.events.filter((e) => (S.kind === "all" || e.kind === S.kind) && okA(e.acct) && inR(e.t) && e.t <= P.ref);
-    if (!ev.length) return tlHost.replaceChildren(empty("No activity recorded in this range."));
-    let last = "";
-    tlHost.replaceChildren(...ev.slice(0, S.limit).flatMap((e) => { const d = dkey(e.t), head = d !== last ? (last = d, [el("div", { class: "ghead", style: "margin-top:12px" }, el("h3", { class: "t-subhead w6" }, dlabel(d)))]) : [];
-      return [...head, el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450;white-space:normal" }, e.text), e.acct ? el("span", { class: "t-footnote c-3" }, e.acct) : null])]; }),
-      el("p", { class: "note", style: "margin-top:10px" }, `${plural(ev.length, "event")}${ev.length > S.limit ? `; showing the newest ${fmtN(S.limit)}` : ""}.`), ev.length > S.limit ? el("button", { class: "btn", onClick: () => { inPlace(() => { S.limit += 100; timeline(); }); } }, "Show 100 More") : null);
-  }
   function docs() {
     const ds = P.docs.filter((d) => okA(d.acct) && inR(d.t));
     if (!P.docs.length) return docHost.replaceChildren(empty("No documents opened recorded."));
     const timed = ds.some((d) => d.t);
     const dirOf = (d) => d.path.slice(0, d.path.length - base(d.path).length).replace(/[\\/]+$/, "") || d.path;
-    docHost.replaceChildren(!timed && ds.length ? el("p", { class: "note", style: "margin:0 0 12px" }, "No time recorded for these documents.") : "", miniTable([
+    docHost.replaceChildren(miniTable([
       { label: "Document", get: (d) => base(d.path).toLowerCase(), cell: (d) => el("b", { class: "w5", style: "word-break:break-word" }, base(d.path)) },
       ...(timed ? [{ label: "Last opened", get: (d) => d.t, cell: (d) => el("span", { style: "white-space:nowrap" }, d.t ? when(d.t) : "No time recorded") }] : []),
       { label: "Where", get: (d) => d.path, cell: (d) => el("span", { class: "mono t-footnote c-3 cellpath", title: d.path }, dirOf(d)) },
@@ -81,7 +66,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const lim = { lo: lo0, hi: hi0 };
     return { svg, lim };
   }
-  const usbSheet = (u) => sheet.open({ title: u.dev, sub: "USB device", body: [kvRows([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Mounted at", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", u.first ? when(u.first) : "no time recorded"], ["Last removed", u.removed ? when(u.removed) : null]]), u.times.length ? h4("Every Connection Time") : null, u.times.length ? preBox(u.times.slice(0, 200).map((t) => when(t))) : null] });
+  const usbSheet = (u) => sheet.open({ title: u.dev, sub: "USB device", body: [kvRows([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Mounted at", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", u.first ? when(u.first) : "No time recorded"], ["Last removed", u.removed ? when(u.removed) : null]]), u.times.length ? h4("Every Connection Time") : null, u.times.length ? preBox(u.times.slice(0, 200).map((t) => when(t))) : null] });
   let xs = null; const offX = () => { xs?.remove(); xs = null; };
   function usb() {
     offX();
@@ -95,13 +80,14 @@ export async function mount(host, app, { args = [] } = {}) {
     const conn = list.some((u) => u.count), rem = list.some((u) => u.removed), dropped = [conn ? null : "Connections", rem ? null : "Last removed"].filter(Boolean);
     usbHost.replaceChildren(el("div", { class: "card card-like" }, [chart ? el("div", { style: "margin-bottom:16px" }, [el("div", { class: "flex between", style: "margin-bottom:8px" }, [el("span", { class: "t-subhead c-2" }, "When Each Device Was Connected"), tools.node]), chart.svg]) : el("p", { class: "note", style: "margin-bottom:12px" }, "No connection time recorded for these devices."), miniTable([
       { label: "Device", get: (u) => u.dev.toLowerCase(), cell: (u) => el("b", { class: "w5" }, u.dev) },
-      { label: "First connected", get: (u) => u.first, cell: (u) => (u.first ? when(u.first) : "no time recorded") },
+      { label: "First connected", get: (u) => u.first, cell: (u) => (u.first ? when(u.first) : "No time recorded") },
       ...(rem ? [{ label: "Last removed", get: (u) => u.removed, cell: (u) => (u.removed ? when(u.removed) : "—") }] : []),
       ...(conn ? [{ label: "Connections", num: true, get: (u) => u.count, cell: (u) => fmtN(u.count) }] : []),
       { label: "Capacity", get: (u) => u.cap ?? "", cell: (u) => el("span", { style: "white-space:nowrap" }, u.cap ?? "—") },
-    ], list, { page: 10, empty: "No USB devices in this range.", onRow: (u) => sheet.open({ title: u.dev, sub: "USB device", body: [kvRows([["Vendor", u.vendor], ["Product", u.product], ["Serial", u.serial], ["Capacity", u.cap], ["Mounted at", u.mount], ["Volume name", u.vol], ["Connections", u.count], ["First connected", u.first ? when(u.first) : "no time recorded"], ["Last removed", u.removed ? when(u.removed) : null]]), P.usb.length && u.times.length ? h4("Every Connection Time") : null, u.times.length ? preBox(u.times.slice(0, 200).map((t) => when(t))) : null] }) }), dropped.length ? el("p", { class: "note", style: "margin:12px 0 0" }, `${dropped.join(" and ")} not shown: no value recorded.`) : null]));
+    ], list, { page: 10, empty: "No USB devices in this range.", onRow: usbSheet }), dropped.length ? el("p", { class: "note", style: "margin:12px 0 0" }, `${dropped.join(" and ")} not shown: no value recorded.`) : null]));
   }
-  cloudHost.replaceChildren(P.cloud.length ? el("div", { class: "rows" }, P.cloud.map((x) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => sheet.open({ title: x.app ?? x.provider ?? "Cloud", sub: "Cloud sync", body: [kvRows(Object.entries(x).filter(([, v]) => v != null && v !== "" && v !== "None").slice(0, 16))] }) }, [el("span", { class: "grow" }, [el("span", { class: "title", style: "display:block" }, x.app ?? x.provider ?? "Cloud service"), el("span", { class: "meta", style: "display:block" }, x.path ?? x.cloud_root ?? x.record_type ?? "")])]))) : empty("No cloud-sync records recorded."));
+  const acctOf = (x) => (String(x.path ?? x.cloud_root ?? "").match(/[\\/]Users[\\/]([^\\/]+)|[\\/]home[\\/]([^\\/]+)/i) ?? []).slice(1).find(Boolean) ?? "";
+  cloudHost.replaceChildren(P.cloud.length ? el("div", { class: "rows" }, P.cloud.map((x) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => sheet.open({ title: x.app ?? x.provider ?? "Cloud", sub: "Cloud sync", body: [kvRows(Object.entries(x).filter(([, v]) => v != null && v !== "" && v !== "None").slice(0, 16))] }) }, [el("span", { class: "grow" }, [el("span", { class: "title", style: "display:block" }, `${x.app ?? x.provider ?? "Cloud service"}${acctOf(x) ? ` — ${acctOf(x)}` : ""}`), el("span", { class: "meta", style: "display:block" }, x.path ?? x.cloud_root ?? x.record_type ?? "")])]))) : empty("No cloud-sync records recorded."));
 
   const acctSel = P.accounts.length > 1 ? el("select", { class: "theme-pick", "aria-label": "Account", onChange: (e) => { S.acct = e.target.value; redraw(); } }, [["all", "All Accounts"], ...P.accounts.map((a) => [a, a])].map(([v, t]) => el("option", { value: v }, t))) : null;
   // calendar counts per local day with the quarter-hour split, from the engine's Activity Day facts
@@ -129,11 +115,12 @@ export async function mount(host, app, { args = [] } = {}) {
     const panel = (day) => {
       const ev = (evBy.get(day) ?? []).slice().sort((a, b) => a.t - b.t), fl = finBy.get(day) ?? [];
       if (!ev.length && !fl.length) return null;
-      let lim = 8; const list = el("div", { class: "acal-acts rows" });
-      const paint = () => list.replaceChildren(...ev.slice(0, lim).map((e) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title oneline", style: "font-weight:450" }, e.text)])), ev.length > lim ? el("button", { type: "button", class: "btn ghost", onClick: () => { lim += 40; paint(); } }, `Show ${fmtN(Math.min(40, ev.length - lim))} More of ${fmtN(ev.length - lim)}`) : null);
-      paint();
+      let lim = 8, kind = "all"; const list = el("div", { class: "acal-acts rows" }), chips = el("div", {});
+      const paint = () => { const vis = ev.filter((e) => kind === "all" || e.kind === kind); list.replaceChildren(...vis.slice(0, lim).map((e) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title oneline", style: "font-weight:450" }, e.text)])), vis.length > lim ? el("button", { type: "button", class: "btn ghost", onClick: () => { lim += 40; paint(); } }, `Show ${fmtN(Math.min(40, vis.length - lim))} More of ${fmtN(vis.length - lim)}`) : null); };
+      const kc = kinds(day), drawChips = () => chips.replaceChildren(kc.length > 1 ? chipRow([["all", "All Kinds", ev.length], ...kc.map(([k, n]) => [k, k, n])], () => kind, (v) => { kind = v; lim = 8; drawChips(); paint(); }) : "");
+      drawChips(); paint();
       return el("div", { class: "acal-day" }, [
-        kinds(day).length ? el("div", { class: "acal-kinds" }, kinds(day).map(([k, n]) => el("span", { class: "chip" }, [el("span", { "aria-hidden": "true" }, GLYPH[k]), k, el("b", { class: "num" }, String(n))]))) : null,
+        chips,
         fl.length ? el("div", { class: "rows" }, fl.map((f) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => app.go(`#/correlation/${encodeURIComponent(f.id)}`) }, [el("span", { class: `sevdot ${f.tier}`, role: "img", "aria-label": f.tier }), el("span", { class: "grow title", style: "font-weight:560" }, cleanText(f.line)), el("span", { class: "num t-footnote c-3" }, hm(f.t0))]))) : null,
         list, fl.length ? el("div", {}, el("button", { type: "button", class: "btn", onClick: () => app.go(`#/story/${day}`) }, "Open This Day in Timeline")) : null]);
     };
@@ -145,13 +132,14 @@ export async function mount(host, app, { args = [] } = {}) {
   const progPart = buildProgramsPart({ facts, app, byId });
   const sections = [
     cal.model.buckets.length ? sect("calendar", "Activity Calendar", null, el("div", { class: "card" }, calHost), true) : null,
-    sect("week", "Last 7 Days", `Up to ${dlabel(dkey(P.ref))}.`, el("div", { class: "card" }, weekHost)),
-    sect("timeline", "Activity Timeline", "Newest first.", el("div", { class: "card" }, [el("div", { style: "margin-bottom:12px" }, chipRow([["all", "All Kinds"], ...KINDS.filter((k) => P.events.some((e) => e.kind === k)).map((k) => [k, k, P.events.filter((e) => e.kind === k).length])], () => S.kind, (v) => { S.kind = v; timeline(); })), el("div", { class: "rows-scroll tl-scroll", tabindex: "0", "aria-label": "Activity timeline, scrollable" }, tlHost)])),
-    P.docs.length ? sect("documents", "Documents", "Opened, from shortcuts and recent items.", el("div", { class: "card" }, docHost)) : null,
-    progPart.count ? sect("programs", "Programs", "Seen running, or set to run.", el("div", { class: "card" }, progPart.node)) : null,
-    P.usb.length ? sect("usb", "USB Devices", "Devices with connection history.", usbHost) : null,
-    P.cloud.length ? sect("cloud", "Cloud", "Sync services recorded.", el("div", { class: "card" }, cloudHost)) : null,
+    P.docs.length ? sect("documents", "Documents", null, el("div", { class: "card" }, docHost)) : null,
+    progPart.count ? sect("programs", "Programs", null, el("div", { class: "card" }, progPart.node)) : null,
+    P.usb.length ? sect("usb", "USB Devices", null, usbHost) : null,
+    P.cloud.length ? sect("cloud", "Cloud", null, el("div", { class: "card" }, cloudHost)) : null,
   ].filter(Boolean);
+  const nDays = new Set(P.events.map((e) => dkey(e.t))).size, nRan = P.events.filter((e) => e.kind === "Ran").length;
+  const stat = (v, l, id) => el("button", { type: "button", class: "card stat", style: "text-align:left", onClick: () => landOn(document.getElementById(id)) }, [el("div", { class: "v" }, fmtN(v)), el("div", { class: "l" }, l)]);
+  host.append(el("div", { class: "vw-grid", style: "--min:150px;margin-bottom:16px" }, [stat(nDays, "Active Days", "calendar"), stat(nRan, "Programs Run", "programs"), P.docs.length ? stat(P.docs.length, "Documents Opened", "documents") : null, P.usb.length ? stat(P.usb.length, "USB Devices", "usb") : null, P.cloud.length ? stat(P.cloud.length, "Cloud Records", "cloud") : null]));
   host.append(el("div", { class: "filters" }, [chipRow(RANGES.map(([v, t]) => [v, t]), () => S.range, (v) => { S.range = v; redraw(); }), acctSel]), sectionNav(sections));
   redraw(); calendar();
   if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
