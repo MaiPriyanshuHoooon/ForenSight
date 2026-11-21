@@ -8,18 +8,20 @@ import { calm, reduced, flowOffset } from "./graph-calm.js";
 import "./graphs.css";
 import { FONT_STACK } from "../../modules/font.js";
 
+// raw owner placeholders read as plain names
+const shown = (n) => (n === "owner not resolved" ? "Program not identified" : String(n).replace(/^pid (\d+)$/, "Process $1"));
 const portOf = (a) => String(a ?? "").split(":").pop();
 const LW = 190, RW = 240, GAP = 90, PAD = 24, COLG = 40, RH = 30, GROUP_GAP = 16, PH = 22;
 
 /** E: buildEndpoints result; flagOf(fact) -> {tier,text}|null; open(fact) opens a record. Returns the card element. */
 export function networkMap(E, flagOf, open) {
   const worst = (fs) => fs.map(flagOf).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0] ?? null;
-  const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["PIDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Flag", worst(fs)?.text]];
+  const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["Process IDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Flag", worst(fs)?.text]];
   const st = { state: "all", flagged: false, q: "" };
   const host = el("div", { class: "gv-host", role: "img", "aria-label": "Programs and the addresses they connect to." });
   const count = el("span", { class: "ev-note c-3 t-subhead num", "aria-live": "polite" });
   const card = vizCard({
-    title: "Network Map", sub: "Programs on the left, remote addresses on the right. A still dashed line means listening. Edges in a severity colour are flagged. Drag a node to move it; Reset Layout releases it. Ctrl or Cmd with the wheel zooms.",
+    title: "Network Map",
     ctrl: [seg([{ key: "all", label: "All" }, { key: "conn", label: "Connected" }, { key: "listen", label: "Listening" }], "all", (k) => { st.state = k; build(); }, "Connection state").node,
       chip("Flagged Only", false, (on) => { st.flagged = on; build(); }),
       el("input", { type: "search", class: "ev-select", placeholder: "Search programs and addresses", "aria-label": "Search programs and addresses", style: "margin-left:auto;width:240px", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(); } }), count],
@@ -29,7 +31,7 @@ export function networkMap(E, flagOf, open) {
   const empty = el("div", { class: "gv-empty", hidden: "" }, "No connections match these filters.");
   card.body.append(host, empty);
   card.body.style.overflow = "hidden";
-  card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t}`]))]));
+  card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t[0].toUpperCase()}${t.slice(1)}`])), el("span", {}, [el("i", { style: "background:none;border:1px dashed var(--label-2)" }), "Listening"])]));
   card.node.classList.add("net-map");
 
   let G = null, cal = null, nodes = [], links = [], hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, lastW = 0, cols = 0, C = {}, animating = false;
@@ -77,14 +79,14 @@ export function networkMap(E, flagOf, open) {
       const x0 = ci * (colW + COLG) + PAD;
       let y = 0;
       for (const g of cg) {
-        const n = rowsOf(g), prog = { id: `p|${g.p.name}`, kind: "prog", label: clip(g.p.name, 26), full: g.p.name, fs: g.facts, w: LW, tx: x0 + LW / 2, ty: y + (n * RH) / 2, m: worst(g.facts) };
+        const n = rowsOf(g), prog = { id: `p|${g.p.name}`, kind: "prog", label: clip(shown(g.p.name), 26), full: shown(g.p.name), fs: g.facts, w: LW, tx: x0 + LW / 2, ty: y + (n * RH) / 2, m: worst(g.facts) };
         nodes.push(prog);
         const tgt = g.remotes.map(([addr, fs], i) => ({ id: `r|${g.p.name}|${addr}`, kind: "remote", label: clip(addr, 28), sub: placeOf(hostOf(addr)), full: addr, fs, w: RW, ty: y + (i + 0.5) * RH }));
         if (g.listen.length) {
           const ports = [...new Set(g.listen.map((f) => portOf(f.Fields.local_address)))];
-          tgt.push({ id: `l|${g.p.name}`, kind: "listen", label: clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 40), full: `${g.p.name} listening on ${ports.map((x) => `:${x}`).join(" ")}`, fs: g.listen, w: RW, ty: y + (g.remotes.length + 0.5) * RH });
+          tgt.push({ id: `l|${g.p.name}`, kind: "listen", label: clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 40), full: `${shown(g.p.name)} listening on ${ports.map((x) => `:${x}`).join(" ")}`, fs: g.listen, w: RW, ty: y + (g.remotes.length + 0.5) * RH });
         }
-        for (const t of tgt) { t.tx = x0 + LW + GAP + RW / 2; t.m = worst(t.fs); nodes.push(t); links.push({ source: prog.id, target: t.id, fs: t.fs, listen: t.kind === "listen", m: t.m, from: g.p.name }); }
+        for (const t of tgt) { t.tx = x0 + LW + GAP + RW / 2; t.m = worst(t.fs); nodes.push(t); links.push({ source: prog.id, target: t.id, fs: t.fs, listen: t.kind === "listen", m: t.m, from: shown(g.p.name) }); }
         y += hOf(g);
       }
     });
