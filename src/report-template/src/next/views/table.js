@@ -2,11 +2,11 @@
 import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, PREVIEW_KEY } from "./ui.js";
 import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange, instantSearchSpellings } from "../../modules/dom.js";
 import { collectColumns, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
-import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField, isRedundantField } from "../../modules/field-labels.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../../modules/column-filters.js";
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
 import { severityTier } from "../../modules/theme.js";
-import { openRecord, prettyEnum } from "./drawer.js";
+import { openRecord, prettyEnum, XML_RE } from "./drawer.js";
 import { menu, landOn } from "../shell/kit.js";
 import { viewExport } from "../shell/viewexport.js";
 
@@ -44,26 +44,38 @@ const byOrphan = (a, b) => {
   const pr = (e) => { const n = parseInt(e.fact.Fields?.parent_record, 10); return Number.isNaN(n) ? Infinity : n; }, ap = pr(a), bp = pr(b);
   return ap === bp ? 0 : ap < bp ? -1 : 1;
 };
+const HEX_DUMP = /^(?:[0-9a-f]{8}\s+)?(?:[0-9a-f]{2}\s+){7,}/i;
 const cellText = (k, v) => {
   if (blank(v)) return "";
+  if (typeof v === "string" && HEX_DUMP.test(v)) return `Hex dump, ${fmtN((v.match(/(?:^|\s)[0-9a-f]{2}(?=\s)/gi) ?? []).length)} bytes`; // rule 28: raw hex never shows as the value
   if (BYTE_KEY.test(k) && /^\d+$/.test(String(v))) return fmtBytes(v) ?? String(v);
   const d = prettyEnum(fmtInstant(fieldValueFor(k, v)));
-  return typeof d === "object" ? JSON.stringify(d) : String(d);
+  return typeof d === "object" ? JSON.stringify(d) : String(d).replace(/\s*\n\s*/g, " \u00b7 "); // a one-line cell: line breaks read as separators
 };
 const csvCell = (v) => { let s = blank(v) ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 /** Mounts the table into `host`; the CSV/JSON/row-count line goes into opts.controls (the page head) when given. opts: { facts, subArtifact, stem, controls, onChange(count) } -> { destroy, matched() } */
 export function mountTable(host, app, opts) {
   const { facts, subArtifact } = opts;
-  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c) && !isHiddenField(c) && !PREVIEW_KEY.test(c)); // preview keys stay in exports and search
-  const constant = facts.length < 2 ? [] : populated.filter((c) => {
+  const isXml = (c) => facts.some((f) => !blank(f.Fields?.[c])) && facts.every((f) => blank(f.Fields?.[c]) || XML_RE.test(String(f.Fields[c])));
+  const avgLen = (c) => { let n = 0, t = 0; for (const f of facts.slice(0, 200)) { const v = f.Fields?.[c]; if (!blank(v)) { n++; t += String(v).length; } } return n ? t / n : 0; };
+  const populated = collectColumns(facts).filter((c) => !HIDDEN.has(c) && !isHiddenField(c) && !PREVIEW_KEY.test(c) && !isXml(c) && !facts.every((f) => blank(f.Fields?.[c]) || isRedundantField(c, f.Fields))); // preview keys and event XML stay in the drawer (decoded), search and exports
+  const constant = facts.length < 3 ? [] : populated.filter((c) => {
     const seen = new Set();
     for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) return false; seen.add(v); if (seen.size > 1) return false; }
     return seen.size === 1;
   });
   const sparse = populated.filter((c) => !constant.includes(c) && facts.length >= 2 && facts.filter((f) => !blank(f.Fields?.[c])).length <= facts.length * 0.05);
   const keep = populated.filter((c) => !constant.includes(c) && !sparse.includes(c));
-  const columns = keep.length ? keep : populated.filter((c) => !constant.includes(c));
+  // column order by what an officer reads first: the object, then when, then the rest, then long text, then bookkeeping ids
+  const OBJECT = /(file_?name|process_?name|command_?line|command|cmdline|path|executable|url|host|domain|title|term|ssid|matchedvalue|entitytype)$|(^|_)(name|exe|image|app|application|label)$/i;
+  const ACTOR = /(user|username|account|user_?name)$/i;
+  const WHEN = /_utc$|time|date|(^|_)(at|when|modified|created|accessed)$/i;
+  const PLUMB = /(sid|_id|record_number|rowid|sequence|offset|provider|channel|keywords|task|opcode|level|version|correlation|computer|inode|parent_record)$/i;
+  const rank = (c) => (/(^|_)event_id$/i.test(c) ? 1 : PLUMB.test(c) ? 4 : avgLen(c) > 160 ? 3 : OBJECT.test(c) ? 0 : ACTOR.test(c) ? 0.5 : WHEN.test(c) ? 1 : 2);
+  const sameAs = (c, e) => { let n = 0; for (const f of facts.slice(0, 300)) { const v = f.Fields?.[c]; if (blank(v)) continue; n++; if (cellText(c, v) !== cellText(e, f.Fields?.[e])) return false; } return n > 0; }; // a column that repeats an earlier one adds nothing
+  const base0 = keep.length ? keep : populated.filter((c) => !constant.includes(c));
+  const columns = base0.filter((c, i) => !base0.slice(0, i).some((e) => sameAs(c, e))).map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
   const emptied = sparse.filter((c) => !columns.includes(c)); // empty columns stay in the drawer and exports
   const scored = facts.some(isScored);
   const dated = facts.some((f) => tsOf(f) != null);
@@ -134,7 +146,7 @@ export function mountTable(host, app, opts) {
   };
   const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows().map((f) => ({ ...f, Fields: Object.fromEntries(Object.entries(f.Fields ?? {}).map(([k, v]) => [k, mask(k, v)])) })), null, 2), "application/json");
 
-  const dl = btn("Download", "download", () => menu(dl, [[`CSV (${fmtN(matched.length)} rows)`, doCsv], [`JSON (${fmtN(matched.length)} rows)`, doJson]]));
+  const dl = btn("Download", "download", () => menu(dl, [[`CSV (${plural(matched.length, "artifact", "artifacts")})`, doCsv], [`JSON (${plural(matched.length, "artifact", "artifacts")})`, doJson]]));
   dl.setAttribute("aria-haspopup", "menu");
   const me = { label: subArtifact, rows: () => matched.length, csv: doCsv, json: doJson };
   if (!document.documentElement.dataset.printMode) viewExport.cur = me; // print-root copies must not hijack the toolbar export
@@ -261,7 +273,7 @@ export function mountTable(host, app, opts) {
   function syncPager() {
     const pc = pageCount(), a = page * PAGE_SIZE;
     foot.hidden = matched.length <= PAGE_SIZE || unpaged();
-    pgLabel.textContent = matched.length ? `Rows ${fmtN(a + 1)}\u2013${fmtN(Math.min(matched.length, a + PAGE_SIZE))} of ${fmtN(matched.length)} (page ${fmtN(page + 1)} of ${fmtN(pc)})` : "No rows match these filters.";
+    pgLabel.textContent = matched.length ? `${fmtN(a + 1)}\u2013${fmtN(Math.min(matched.length, a + PAGE_SIZE))} of ${fmtN(matched.length)} \u00b7 Page ${fmtN(page + 1)} of ${fmtN(pc)}` : "No artifacts match these filters.";
     pgFirst.disabled = pgPrev.disabled = page === 0; pgNext.disabled = pgLast.disabled = page >= pc - 1;
   }
   function setPage(n) { page = Math.min(Math.max(0, n), pageCount() - 1); syncPager(); scroll.scrollTop = 0; renderRows(true); root.scrollIntoView({ block: "nearest" }); }
@@ -279,7 +291,7 @@ export function mountTable(host, app, opts) {
       const top = scroll.scrollTop, vh = scroll.clientHeight || 600;
       a = Math.max(0, Math.floor(top / ROW_H) - OVERSCAN); z = Math.min(n, Math.ceil((top + vh) / ROW_H) + OVERSCAN);
     }
-    if (n === 0) { lastKey = ""; body.style.height = `${ROW_H}px`; body.replaceChildren(el("div", { class: "vw-brk", style: "top:0" }, "No rows match these filters.")); return; }
+    if (n === 0) { lastKey = ""; body.style.height = `${ROW_H}px`; body.replaceChildren(el("div", { class: "vw-brk", style: "top:0" }, "No artifacts match these filters.")); return; }
     const key = `${a}:${z}:${n}:${page}`;
     if (!force && key === lastKey) return;
     lastKey = key;
@@ -299,7 +311,7 @@ export function mountTable(host, app, opts) {
     matched = sort ? sortRows(out, sort.col, colState.get(sort.col)?.kind ?? "text", sort.dir) : out;
     clearBtn.hidden = !(active.size || sort || query);
     const how = [query ? `search \u201c${query}\u201d` : "", active.size ? `${active.size} column filter${active.size > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
-    status.textContent = `${fmtN(matched.length)} of ${plural(facts.length, "row", "rows")}${how ? ` (${how})` : ""}`;
+    status.textContent = how ? `${fmtN(matched.length)} of ${plural(facts.length, "artifact", "artifacts")} (${how})` : ""; // the page head already counts them
     page = 0; syncPager();
     scroll.scrollTop = 0;
     fitWidth(); buildHead(); renderRows(true); cue();
@@ -315,8 +327,8 @@ export function mountTable(host, app, opts) {
     const kv = el("div", { class: "vw-flow" }, columns.filter((c) => !blank(f.Fields?.[c])).map((c) => { const t = cellText(c, f.Fields[c]); return el("section", { class: `vw-card${t.length > 600 ? " wide" : ""}`, style: "--min:280px" }, [el("h3", {}, nice(labels[columns.indexOf(c)])), el("p", { class: `ss-prose${MONO_RE.test(String(f.Fields[c])) ? " mono" : ""}` }, t.length > 1500 ? t.slice(0, 1500) : t)]); }));
     host.append(kv, btn("Open Full Record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
   } else host.append(root);
-  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Identical on every row: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}. Shown in Artifact Details.`));
-  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}. Shown in Artifact Details and exports.`));
+  if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every artifact: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}`));
+  if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}`));
   refilter();
   if (landTarget) { const t = landTarget, i = matched.findIndex((e) => sameFact(e.fact, t)); if (i >= 0) { landTarget = null; landAt(i); } }
   const ro = new ResizeObserver(() => { const b = scale; fitWidth(); if (b !== scale) { buildHead(); renderRows(true); } cue(); }); ro.observe(scroll);
