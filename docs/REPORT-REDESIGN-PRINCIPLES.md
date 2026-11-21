@@ -83,8 +83,15 @@ How to analyse and restructure any report screen or module so that an investigat
 45. **Explain jargon in one line.** A sub-module or module name a non-technical officer would not understand (Prefetch, ShellBags, Persistence Path Evasion, Threat Signals) gets one plain line under it. Plain names get none.
 46. **Unscored is grey.** An artifact or module with no score is drawn in a neutral grey, never in the Low colour. Each severity filter shows exactly its tier. Medium and High are clearly different hues.
 47. **Click outside closes.** Clicking anywhere outside an open card, popover, menu or panel closes it, on every screen.
-48. **Step through details.** A detail panel opened from a list has Previous and Next arrows (and arrow keys) to move through that list.
+48. **Step through details.** A detail panel opened from a list has Previous and Next arrows (and arrow keys) to move through that list. The arrows sit in a fixed footer at the BOTTOM of the panel, with "3 of 14" between them; the fields scroll above it.
 49. **Return to the start.** Coming back to a map or graph screen opens it at its default overview, not at the last zoom. A click on empty space zooms back out. Wheel stepping covers every module, not only the zoomed region.
+50. **Open in Table lands on the row.** A link from a detail to its table opens the Table view, pages to the artifact, scrolls that row to the top under the column headers and highlights it for 1 s (`landInTable` in `views/table.js`). The same holds for any link that names one artifact.
+51. **One light across panels.** Every side panel (Dashboard sheets and the artifact drawer) uses the same backdrop and the same page dim. On a hand-over or Back the backdrop is created already visible: no fade in, no fade out, no flash between dark and light.
+52. **Maps stay large.** A map or graph never splits into more than two columns; it picks one or two, whichever fills the card best.
+53. **No footnotes about what is not drawn.** Lines such as "1,761 artifacts have no date and are not on the chart" or "54 artifacts are dated before first use" are removed. A chart shows what it shows.
+54. **Paging never loses state.** Wheel paging moves by the same step as the page buttons, does nothing at either end, and keeps whatever is open (the artifact list, the panel) rebuilt after the page changes. Back always returns to the previous level.
+55. **One value, one hit, even in glued text.** A matched value (email, number, keyword) never includes neighbouring words joined by text extraction ("Kaksha1mallik…@gmail.comMobile"). It is folded into the real value, with every place kept; misreads (0O3) stay separate.
+56. **Scanner text is one neutral line.** An explanatory field value written by a module (timestamp meaning, recovery note, heuristic note) is one short neutral sentence: no capitals for emphasis, no caveat paragraph, no instructions.
 
 ## 3. Procedure when the operator names a module or screen
 
@@ -163,4 +170,5 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] Verdict word full size; no retired modules or module ids; one count source; topic member lines terse
 - [ ] Artifact detail: one headline (fewest words), jargon explained in one line, no chips/risk/description/stat cards, time once, All Fields open, Prev/Next
 - [ ] Unscored grey; filters exact; outside click closes; maps return to overview
+- [ ] Prev/Next at the panel bottom; Open in Table lands on the row; one backdrop, no fade; maps at most two columns; no "not drawn" footnotes; paging keeps state; glued values folded
 - [ ] One measured spacing rhythm; side panels full height; hairlines between list items; flow arrows move; interactions tested with real clicks and wheel
