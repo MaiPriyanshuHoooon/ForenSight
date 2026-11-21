@@ -44,6 +44,9 @@ export function drawFlow(f, ctx) {
   const pos = (i) => ({ x: X0 + (i % per) * (BW + GAP), y: Y0 + Math.floor(i / per) * (BH + ROW) });
   const head = (x, y, dx, dy) => S("path", { d: `M${x - 6 * dx - 4 * dy} ${y - 6 * dy - 4 * dx}L${x} ${y}L${x - 6 * dx + 4 * dy} ${y - 6 * dy + 4 * dx}`, fill: "none", stroke: col, "stroke-opacity": 0.8, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" });
   const line = (d) => S("path", { d, fill: "none", stroke: col, "stroke-opacity": 0.6, "stroke-width": 1.6, "stroke-linejoin": "round" });
+  // two chevrons travel along each arrow at the graph's 26 px/s; hidden in print and under reduced motion (graphs.css)
+  const flowing = (d, len) => [0, 1].map((k) => S("path", { class: "gv-chev", d: "M-3.5 -3.5L0 0L-3.5 3.5", fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" },
+    [S("animateMotion", { path: d, dur: `${(len / 26).toFixed(2)}s`, begin: `-${((k * len) / 52).toFixed(2)}s`, repeatCount: "indefinite", rotate: "auto" })]));
   acts.forEach((a, i) => {
     const { x, y } = pos(i), cy = y + BH / 2, on = a.steps.some(ctx.stepOn), g = S("g", { opacity: on ? 1 : 0.25 }), lines = wrapped[i];
     g.append(S("rect", { x, y, width: BW, height: BH, rx: 8, fill: "var(--fill-1, var(--fill-2))", stroke: "var(--hairline-strong)" }));
@@ -53,8 +56,8 @@ export function drawFlow(f, ctx) {
     g.appendChild(t);
     if (i < acts.length - 1) {
       const gap = gapText(a.last ?? a.first, acts[i + 1].first), n = pos(i + 1), label = (lx, ly) => gap && g.appendChild(S("text", { x: lx, y: ly, fill: "var(--label-2)", "font-size": 11, "text-anchor": "middle" }, gap));
-      if (n.y === y) { const x1 = x + BW + 8, x2 = n.x - 8; g.append(line(`M${x1} ${cy}L${x2} ${cy}`), head(x2, cy, 1, 0)); label((x1 + x2) / 2, cy - 8); }
-      else { const sx = x + BW / 2, ex = n.x + BW / 2, my = y + BH + ROW / 2; g.append(line(`M${sx} ${y + BH + 4}L${sx} ${my}L${ex} ${my}L${ex} ${n.y - 8}`), head(ex, n.y - 6, 0, 1)); label((sx + ex) / 2, my - 7); }
+      if (n.y === y) { const x1 = x + BW + 8, x2 = n.x - 8, d = `M${x1} ${cy}L${x2} ${cy}`; g.append(line(d), head(x2, cy, 1, 0), ...flowing(`M${x1} ${cy}L${x2 - 8} ${cy}`, x2 - 8 - x1)); label((x1 + x2) / 2, cy - 8); }
+      else { const sx = x + BW / 2, ex = n.x + BW / 2, my = y + BH + ROW / 2, d = `M${sx} ${y + BH + 4}L${sx} ${my}L${ex} ${my}L${ex} ${n.y - 8}`; g.append(line(d), head(ex, n.y - 6, 0, 1), ...flowing(`M${sx} ${y + BH + 4}L${sx} ${my}L${ex} ${my}L${ex} ${n.y - 14}`, (my - y - BH - 4) + Math.abs(ex - sx) + (n.y - 14 - my))); label((sx + ex) / 2, my - 7); }
     }
     svg.appendChild(g);
     const one = a.steps.length === 1, open = () => (one ? ctx.openStep(f, a.steps[0]) : ctx.focusAct(f, a));
