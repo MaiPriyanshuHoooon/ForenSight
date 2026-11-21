@@ -92,7 +92,7 @@ export const RULE_INFO = {
   "COR-CHAIN-01": { meaning: (c) => (c.has(/set to start/i) ? "Persistence" : "Program Activity"), frags: (c) => [...arrF(c), ...startF(c), ...ranF(c)] },
   "COR-SVCUSER-01": { meaning: "Persistence", frags: (c) => [{ k: "start", t: c.obj !== c.subj ? `was installed as the service '${c.obj}', which starts from a user folder` : "was installed as a service that starts from a user folder" }, ...ranF(c)] },
   "COR-TASKUSER-01": { meaning: "Persistence", frags: (c) => [{ k: "start", t: "is started by a scheduled task that points to a user folder" }, ...ranF(c)] },
-  "COR-ROOTCRON-01": { meaning: "Persistence With Root Access", frags: () => [{ k: "root", t: "is in a startup entry in a temporary folder, and the same account gained root access" }] },
+  "COR-ROOTCRON-01": { meaning: "Persistence With Root Access", frags: () => [{ k: "root", t: "is in a startup entry in a temporary folder of an account that gained root access" }] },
   "COR-DROPPER-01": { meaning: "Downloaded Program Ran", frags: (c) => [{ k: "arr", t: "was downloaded" }, ...ranF(c)] },
   "COR-DLRUN-01": { meaning: "Download Command Then Program Ran", frags: (c) => [{ k: "arr", t: "was fetched by a download command" }, ...ranF(c)] },
   "COR-SHELLDLRUN-01": { meaning: "Shell Download Then Program Ran", frags: () => [{ k: "arr", t: "was fetched by a shell command" }, { k: "ran", n: 1 }] },
@@ -138,6 +138,8 @@ function objectOf(f) {
   return { obj, path: paths[0] ?? "" };
 }
 /** The one object a card is about: the first path-like item or process (a service's binary counts), else the account. */
+// a command line is its program: "p5tool -c pass" and ".systemd-helper 5" name p5tool and .systemd-helper (a leaf with an extension is a file name and stays whole)
+const cmdProg = (o) => (/\s/.test(o) && !/\.[a-z][a-z0-9]{1,4}$/i.test(o) ? o.split(/\s+/)[0] : o);
 const progOf = (f) => { for (const s of f.steps) for (const v of [s.process, s.item]) { const t = String(v ?? "").trim(), o = t && PATHLIKE(t) ? objectName(t) : ""; if (o) return o; } return ""; };
 export function objectKey(f) {
   if (f.rule === "COR-POSTURE-01") return null;
@@ -146,11 +148,11 @@ export function objectKey(f) {
   if (!ACCOUNT_RULES.has(f.rule)) {
     const m = matchStep(f);
     for (const v of [m?.step.item, f.rule === "COR-CHAIN-01" ? programOf(f) : null, ...f.steps.flatMap((s) => [s.process, s.item])]) {
-      const t = String(v ?? "").trim(), o = t && PATHLIKE(t) ? objectName(t) : "";
-      if (o) return { key: o.toLowerCase(), name: o };
+      const t = String(v ?? "").trim(), o = t && (PATHLIKE(t) || t.split(/\s+/).some((w) => PATHISH.test(w))) ? objectName(t) : "";
+      if (o) return { key: cmdProg(o).toLowerCase(), name: cmdProg(o) };
     }
   }
-  const o = objectOf(f).obj;
+  const o = cmdProg(objectOf(f).obj);
   return o ? { key: o.toLowerCase(), name: o } : null;
 }
 
@@ -166,7 +168,7 @@ export function describe(f, ruleName, getFact = () => null, factOf = null) {
     const names = uniq(f.steps.map(postureShort)), head = names.slice(0, 4), list = `${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`;
     return { title: `${RULE_INFO[f.rule].meaning}${DASH}${list}`, summary: `Tools that hide activity or data were found: ${list}.`, path: "", posture: true, same: `posture|${names.join(",").toLowerCase()}` };
   }
-  const members = f.members ?? [MEMBER_FIELDS(f)], key = objectKey(f), subj = key?.name ?? objectOf(f).obj ?? "";
+  const members = f.members ?? [MEMBER_FIELDS(f)], key = objectKey(members[0]), subj = key?.name ?? objectOf(members[0]).obj ?? "";
   let first = null, path = "", matched = false;
   const logs = uniq(members.filter((m) => m.rule === "COR-COVER-01").map((m) => objectOf(m).obj).filter(Boolean));
   const frags = [];
@@ -306,10 +308,11 @@ export function ruleSections(rules, found, notEval, moduleName) {
 /** Most severe first, then earliest; identical reports merged. The page, the sidebar count and the tests read this one list. */
 export function sortMerge(findings) {
   const sorted = findings.filter((f) => f.rule !== "COR-UNLINKED-01").sort((a, b) => RANK[b.tier] - RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
-  const a = mergeIdentical(sorted, findingKey), b = mergeSame(a.list), c = mergeObject(b.list);
-  b.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, b.alias.get(to) ?? to));
+  // objects first (while each finding's steps are untouched), then any leftover look-alikes
+  const a = mergeIdentical(sorted, findingKey), c = mergeObject(a.list), b = mergeSame(c.list);
   c.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, c.alias.get(to) ?? to));
-  return { list: c.list, alias: a.alias };
+  b.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, b.alias.get(to) ?? to));
+  return { list: b.list, alias: a.alias };
 }
 /** The findings the page lists, from the raw Correlated Finding facts. */
 export const listFindings = (facts) => sortMerge(facts.map(parseFinding)).list;
