@@ -284,8 +284,7 @@ export function footprintElapsedMinutes(entries, scanStartUtc) {
 export const FP_KIND = { CliChild: "Programs Started", Elevation: "Administrator Access", TargetMount: "Drive Mounted", Network: "Network Use", Other: "Other Actions" };
 export const fpKindName = (k) => (Object.hasOwn(FP_KIND, k) ? FP_KIND[k] : String(k));
 
-const FP_CAP = 90;
-const capWords = (t, n = FP_CAP) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, ""));
+const capWords = (t) => t;   // one short line; the cell wraps, nothing is cut
 /** One short line for a Scan Activity entry; the full text stays in the entry. Handles the "[performed once ...]" prefix and the "Component: ..." lead-in. */
 export function fpSummary(e) {
   const d = String(e?.Detail ?? "").replace(/^\[performed once[^\]]*\]\s*/i, "").replace(/\s*\[performed once[^\]]*\]\s*$/i, "").replace(/\s+/g, " ").trim();
