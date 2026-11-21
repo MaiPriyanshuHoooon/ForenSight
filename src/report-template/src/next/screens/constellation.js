@@ -219,7 +219,7 @@ export function mount(host, app, { args = [] } = {}) {
   const analysis = el("div", { class: "cn-glass cn-analysis", hidden: "" });
   const dockw = el("div", { class: "cn-dockw" }, [results, analysis, dock]);
 
-  // ---- calendar rail: a button per year (its height proportional to its days, together filling the rail) with a heat strip of its weeks; a year opens as a vertical calendar of day grids
+  // ---- calendar rail: a fixed-height button per year with a heat strip of its weeks; a year opens as a vertical calendar of day grids
   const rBody = el("div", { class: "cal", role: "group", "aria-label": "Years" });
   const rAll = el("button", { type: "button", class: "cn-pill sm", "aria-pressed": "true", onClick: () => resetTime() }, "All Time");
   const rSel = el("div", { class: "rsel" }, ""), rFoot = el("div", { class: "rf" }, "");
@@ -256,7 +256,7 @@ export function mount(host, app, { args = [] } = {}) {
       const ch = el("span", { class: "ch" }, sparkOf(bins[i]));
       ch.addEventListener("pointermove", (e) => { const r = ch.getBoundingClientRect(), b = bins[i][clamp(Math.floor(((e.clientX - r.left) / r.width) * bins[i].length), 0, bins[i].length - 1)]; railTip(e, [describePeriod(T, { d0: b.d0, d1: b.d1 }), `${fmtN(b.tot)} artefacts`, ...(b.med ? [`${fmtN(b.med)} Medium or above`] : []), ...(b.high ? [`${fmtN(b.high)} High or Critical`] : [])]); });
       ch.addEventListener("pointerleave", hideRailTip);
-      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: "flex:1 1 0", "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} artefacts. Open the calendar for the year. Shift-click selects without opening`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), ch]);
+      return el("button", { type: "button", class: `yr${on ? " on" : part ? " part" : ""}`, style: "flex:0 0 100px", "aria-pressed": String(on), "aria-label": `${sp.yr}: ${fmtN(tot)} artefacts. Open the calendar for the year. Shift-click selects without opening`, onClick: (e) => (e.shiftKey ? pickSpan(yearSpan(T, sp.yr), true) : openYear(sp.yr)) }, [el("span", { class: "yl" }, [el("b", {}, String(sp.yr)), el("small", {}, fmtN(tot))]), ch]);
     }));
   }
   function renderCal(yr) {
