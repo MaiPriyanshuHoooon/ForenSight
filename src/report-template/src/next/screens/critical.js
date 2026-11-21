@@ -57,6 +57,8 @@ function groupOf(f) {
   if (s === "Correlated Finding") return "corr";
   return "other";
 }
+const LIST = { "credentials-secrets": "Password", "financial-crime-terms": "Financial crime term", "identity-documents": "Identity document", "social-handles": "Social media handle" };
+const listName = (n) => LIST[n] ?? lbl(String(n));
 const pick = (F, ...k) => { for (const x of k) if (F[x] != null && F[x] !== "" && F[x] !== "None") return String(F[x]); return ""; };
 const val = (v) => String(v).replace(/\s+/g, " ").trim();
 const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "") || String(p);
@@ -68,9 +70,9 @@ function headParts(f) {
   const F = f.Fields ?? {}, path = F.path ?? F.file_path, file = baseName(path), at = path ? ` found in ${home(path)}` : "", v = pick(F, "matchedValue", "excerpt");
   switch (f.SubArtifact) {
     case "PII Hit": return [`${ENTITY[F.entityType] ?? lbl(F.entityType ?? "Personal data")} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
-    case "Regex Hit": return [`Pattern match on ${F.listName ? `“${F.listName}”` : "a pattern"} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
+    case "Regex Hit": return [v && F.listName && v.toLowerCase().startsWith(listName(F.listName).toLowerCase()) ? "" : `${F.listName ? listName(F.listName) : "Pattern match"} `, v && val(v), v ? at : path ? ` in ${home(path)}` : ""];
     case "Hash Match": return [`${file || "A file"} matches a known-bad hash list${F.listOrSet ? ` (${F.listOrSet})` : ""}`, "", path ? ` — ${home(dirOf(path))}` : ""];
-    case "Keyword Hit": return ["Keyword ", pick(F, "matchedValue") && val(pick(F, "matchedValue")), `${F.listName ? ` from list ${F.listName}` : ""}${path ? ` found in ${home(path)}` : ""}`];
+    case "Keyword Hit": return ["Keyword ", pick(F, "matchedValue") && val(pick(F, "matchedValue")), `${F.listName ? ` (${listName(F.listName)})` : ""}${path ? ` found in ${home(path)}` : ""}`];
     case "Persistence Path Evasion": { const s = pick(F, "subject"), t = pathIn(s); return [t ? `${baseName(t)} set to start from ${dirOf(t)}` : `Startup entry in an unusual folder: ${val(s)}`, "", ""]; }
     case "Suspicious Command Behaviour": { const cmd = String(F.subject ?? "").split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#")); return ["Suspicious startup command ", cmd ? val(cmd) : "", ""]; }
     case "C2 Endpoint Match": return [pick(F, "owner_command") ? `${pick(F, "owner_command")} connected to a known command server ` : "Connection to a known command server ", pick(F, "remote_address"), ""];
@@ -83,7 +85,7 @@ function headParts(f) {
   return [pick(F, "subject", "process_name", "remote_address", "path", "note") ? `${f.SubArtifact}: ${pick(F, "subject", "process_name", "remote_address", "path", "note")}` : f.SubArtifact, "", ""];
 }
 const headline = (f) => headParts(f).join("");
-const basis = (f) => { const F = f.Fields ?? {}; return pick(F, "severity_basis") || (f.SubArtifact === "Privacy Grant Risk" ? pick(F, "reach", "scope") : "") || pick(F, "listName", "listOrSet"); };
+const basis = (f) => (f.SubArtifact === "Privacy Grant Risk" ? pick(f.Fields ?? {}, "reach", "scope") : "");
 
 /** Every High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index for #/critical/<index>. */
 export function criticalItems(facts, os) {
@@ -119,7 +121,7 @@ export function mount(host, app, { args = [] } = {}) {
       return el("div", { class: "crow dz-irow", "data-hi": String(i) }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
         el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. ${f.SubArtifact === "Correlated Finding" ? "Open in Correlated Findings" : "Open Details"}.`, onClick: () => (f.SubArtifact === "Correlated Finding" && F.finding_id ? app.go(`#/correlation/${encodeURIComponent(F.finding_id)}`) : app.openRecord(f, { title: f.SubArtifact, siblings })) }, [
           el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
-            el("div", { class: "why", title: b ? `Severity basis (${t}): ${b}` : "" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
+            el("div", { class: "why" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
           sevPill(f)])]); };
     function render() {
       clear(list);
@@ -130,7 +132,7 @@ export function mount(host, app, { args = [] } = {}) {
         const lim = open.has(id) || printing() ? rs.length : 5, sib = rs.slice(0, 50).map((r) => r.f);
         list.appendChild(el("section", { class: "card gcard dz-igroup", "aria-label": title }, [
           el("div", { class: "ghead" }, [el("h3", { class: "t-headline", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, fmt(rs.length))]),
-          el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, rs.slice(0, lim).some((x) => thumbSrc(x.f.Fields))))),
+          el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, false))),
           rs.length > lim ? el("div", { style: "padding:var(--s2) var(--s3) 0" }, el("button", { class: "btn ghost", onClick: () => inPlace(() => { open.add(id); render(); }) }, [`Show ${fmt(rs.length - lim)} More`, icon("chevron")])) : null]));
       }
       if (!list.children.length) list.appendChild(emptyState("No findings match these filters."));
