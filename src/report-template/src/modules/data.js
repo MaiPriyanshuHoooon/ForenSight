@@ -99,11 +99,15 @@ export function regroupShell(parsed) {
   });
 }
 
+// retired analyzers never shown in the report (older payloads still carry them)
+const HIDDEN_MODULES = new Set(["analyzers.posture"]);
+
 async function decodeInjectedData() {
   try {
     const parsed = await decodeIsland(DATA_ELEMENT_ID);
     if (!parsed || typeof parsed !== "object") return null;
-    islandIdByModule = new Map((parsed.ModuleIslands ?? []).map((m) => [m.ModuleId, m.ElementId]));
+    islandIdByModule = new Map((parsed.ModuleIslands ?? []).filter((m) => !HIDDEN_MODULES.has(m.ModuleId)).map((m) => [m.ModuleId, m.ElementId]));
+    const md = parsed.ScanMetadata; if (Array.isArray(md?.ModulesRun)) md.ModulesRun = md.ModulesRun.filter((m) => !HIDDEN_MODULES.has(m.Id));
     regroupShell(parsed);
     return parsed;
   } catch {
