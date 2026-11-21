@@ -139,7 +139,7 @@ function build(host, app, facts, routeId) {
   const storyList = (f) => { const acts = actsOf(f); return el("ol", { class: "print-only cor-story" }, acts.map((a, i) => el("li", {}, `${a.first == null ? NO_TIME : rangeText(a.first, a.last)}: ${actSentence(a)}${i < acts.length - 1 && gapText(a.last ?? a.first, acts[i + 1].first) ? ` (${gapText(a.last ?? a.first, acts[i + 1].first)})` : ""}`))); };
   function panelBody(f, withStrip) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields, relations }) : null;
-    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", fmtInstant(f.first)) : null, f.d.path ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
+    const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", rangeText(Date.parse(f.first))) : null, f.d.path ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
     const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, ...(strip ? [] : [storyList(f)]), el("h4", { class: "sheet-h" }, "Evidence"), stepsList(f)]);
     return { node, strip };
   }
