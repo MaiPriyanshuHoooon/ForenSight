@@ -63,12 +63,11 @@ export function mount(host, app, ctx) {
   const st = { q: "", src: new Set(), flagged: false, win: 0, user: new Set(), lim: { out: PAGE, third: PAGE, os: PAGE }, osOpen: false };
 
   const bar = [];
-  if (universe.length > 1) for (const [s, n] of universe.slice(0, 7)) bar.push(pickChip(s, st.src, s, () => { redo(); }, n));
-  bar.push(chip("Flagged Only", false, (on) => { st.flagged = on; redo(); }, rows.filter((g) => g.zone === "out").length));
+  if (universe.length > 1) for (const [s, n] of universe.slice(0, 7)) bar.push(pickChip(`In ${s}`, st.src, s, () => { redo(); }, n));
+  if (rows.some((g) => g.zone === "out")) bar.push(chip("Flagged Only", false, (on) => { st.flagged = on; redo(); }, rows.filter((g) => g.zone === "out").length));
   if (hi) bar.push(seg([{ key: "0", label: "Any Time" }, { key: "7", label: "Last 7 Days" }, { key: "30", label: "Last 30 Days" }], "0", (k) => { st.win = Number(k); redo(); }, "Time range, counted back from the newest artifact").node);
   if (users.length > 1 && users.length <= 6) for (const u of users) bar.push(pickChip(u, st.user, u, () => { redo(); }));
-  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search program or path")]));
-  if (dots.length) host.appendChild(el("div", { class: "av-legend", style: "margin:-6px 0 var(--s3)" }, [el("span", {}, "Dots show which sources recorded the program:"), ...dots.map((d, i) => el("span", {}, d))]));
+  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")]));
   const list = el("div", { class: "av-stage ex-list" });
   host.appendChild(list);
   const hasT = all.length > 0;
@@ -79,9 +78,9 @@ export function mount(host, app, ctx) {
   function rowEl(g, terms) {
     const dotNodes = dots.length ? el("div", { class: "ex-dots" }, dots.map((s) => el("i", { class: g.srcs.has(s) ? "on" : "", title: `${s}: ${g.srcs.has(s) ? "seen" : "not seen"}` }))) : null;
     const r = el("div", { class: "ex-row", role: "button", tabindex: "0" }, [
-      el("div", { class: "ex-id" }, [el("div", { class: "ex-nm" }, [el("b", {}, highlight(g.name, terms, [], [])), g.sev ? sevPill(g.sev) : null, ...[...g.flags].slice(0, 3).map((x) => el("span", { class: "vw-flag" }, x)), g.flags.size > 3 ? el("span", { class: "av-meta" }, `+${g.flags.size - 3}`) : null]), g.path ? el("div", { class: "av-mono ex-path", title: g.path }, highlight(trunc(g.path, 110), terms, [], [])) : g.users.size ? el("div", { class: "av-meta" }, [...g.users].slice(0, 2).join(", ")) : null]),
+      el("div", { class: "ex-id" }, [el("div", { class: "ex-nm" }, [el("b", {}, highlight(g.name, terms, [], [])), g.sev ? sevPill(g.sev) : null, ...[...g.flags].slice(0, 3).map((x) => el("span", { class: "vw-flag" }, x)), g.flags.size > 3 ? el("span", { class: "av-meta" }, `+${g.flags.size - 3}`) : null]), g.path ? el("div", { class: "av-mono ex-path", title: g.path }, highlight(g.path, terms, [], [])) : g.users.size ? el("div", { class: "av-meta" }, [...g.users].slice(0, 2).join(", ")) : null]),
       hasT ? el("div", { class: "ex-strip" }, [g.t.length ? sparkTicks(g.t.filter((t) => t >= lo), lo, hi, 130, 22) : el("span", { class: "av-meta" }, "no run times")]) : null,
-      el("div", { class: "ex-runs" }, [el("b", {}, fmtN(g.runs)), el("span", { class: "av-meta" }, g.runs === 1 ? g.unit.replace(/s$/, "") : g.unit)]),
+      el("div", { class: "ex-runs" }, el("b", {}, fmtN(g.runs))),
       dotNodes ? el("div", { class: "ex-src" }, [dotNodes, el("span", { class: "av-meta" }, `${g.srcs.size} source${g.srcs.size === 1 ? "" : "s"}`)]) : null,
       hasT ? el("div", { class: "ex-last" }, [el("div", {}, g.last ? shortDay(g.last) : "—"), el("div", { class: "av-meta" }, g.when)]) : null,
     ]);
@@ -95,6 +94,7 @@ export function mount(host, app, ctx) {
     const terms = st.q ? [st.q] : [], cut = st.win ? hi - st.win * DAY : 0;
     const keep = rows.filter((g) => (!st.q || `${g.name} ${g.path ?? ""}`.toLowerCase().includes(st.q)) && (!st.flagged || g.zone === "out") && (!st.src.size || [...st.src].every((s) => g.srcs.has(s))) && (!st.user.size || [...g.users].some((u) => st.user.has(u))) && (!cut || g.last >= cut));
     const nodes = [];
+    if (keep.length) nodes.push(el("div", { class: "ex-head" }, [["Program"], hasT && ["Last 30 Days"], [rows[0].unit === "seen" ? "Times Seen" : nice(rows[0].unit), "r"], dots.length && ["Recorded In"], hasT && [rows[0].when || "Last Seen", "r"]].filter(Boolean).map(([t, c]) => el("span", { class: c ?? "" }, t))));
     for (const [z, title, note] of ZONES) {
       const zr = keep.filter((g) => g.zone === z).sort((a, b) => (b.flags.size - a.flags.size) || (b.last - a.last) || (b.runs - a.runs));
       if (!zr.length) continue;
