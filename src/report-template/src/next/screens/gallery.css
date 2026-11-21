@@ -14,9 +14,13 @@
 .gl-grid .hg-cell { content-visibility: auto; contain-intrinsic-size: auto 260px; }   /* off-screen tiles skip layout and paint */
 @media print { .gl-grid .hg-cell { content-visibility: visible; } }
 
-.gl-m { font-size: var(--fs-footnote); color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-m { font-size: var(--fs-footnote); color: var(--label-2); margin-top: 2px; }
 .gl-grid .hg-pv .ct-b.tl { top: auto; bottom: 8px; }   /* severity badge clear of the highlighted value */
-.gl-m b { color: var(--label-3); font-weight: 560; }
+.gl-m b { display: block; color: var(--label-3); font-weight: 560; }
+.gl-m span { display: block; overflow-wrap: anywhere; }
+.gl-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vw-lbp-loc { padding: var(--s3) var(--s4); display: grid; gap: 4px; border-top: 1px solid var(--hairline); }
+.vw-lbp-p { font-size: var(--fs-footnote); color: var(--label-2); overflow-wrap: anywhere; }
 .gl-more { margin-top: 2px; }
 .vw-lb-layer.has-hot .vw-region:not(.hot) { opacity: .3; }
 .vw-region.hot { outline-width: 2.5px; background: color-mix(in srgb, var(--tint) 45%, transparent); }
@@ -24,3 +28,4 @@
 .vw-lbp-m:hover { background: var(--fill-2); } .vw-lbp-m.on { background: var(--fill-1); color: var(--label-1); }
 .vw-lbp-m .mk { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-weight: 560; }
 .vw-lbp-m .mv { overflow-wrap: anywhere; font-size: var(--fs-subhead); color: var(--label-1); }
+.gl-grid .gl-more { white-space: normal; }

@@ -8,7 +8,9 @@ export const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const nameTime = (name) => { const m = /(\d{4})-(\d\d)-(\d\d)(?:[ _]at[ _](\d\d)[.:](\d\d)[.:](\d\d))?/.exec(name ?? ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : 0; };
 const USER_PATH = /^(\/Users\/|\/home\/|[A-Za-z]:\\Users\\)/i;
 const pathsOf = (x) => [x.path, ...String(x.alsoFoundAt ?? "").split("; ")].filter(Boolean);
-const picKey = (x) => x.ThumbnailFile ?? `${String(x.ThumbnailBase64 ?? "").length}:${String(x.ThumbnailBase64 ?? "").slice(0, 96)}`;
+const b64Key = (x) => { const b = String(x.ThumbnailBase64 ?? ""); return b ? `${b.length}:${b.slice(0, 96)}:${b.slice(-96)}` : ""; };
+let byFile = new Map();   // thumb file -> content key, so a strip entry joins its byte-identical copies
+const picKey = (x) => b64Key(x) || (x.ThumbnailFile && byFile.get(x.ThumbnailFile)) || x.ThumbnailFile || "";
 const hasRegion = (x) => !!x.matchRegion && Number(x.ThumbnailSourceWidth) > 0 && Number(x.ThumbnailSourceHeight) > 0;
 
 const num = (v) => Number(v) || 0;
@@ -36,6 +38,7 @@ const entry = (F, file, path = "") => ({ F, file: file || "", path });
 export function galleryTiles(facts, modName = (id) => id) {
   setEmailCanon(facts);
   const pages = new Map(); let n = 0;
+  byFile = new Map(); for (const f of facts) { const x = f.Fields; if (x?.ThumbnailFile && x.ThumbnailBase64) byFile.set(x.ThumbnailFile, b64Key(x)); }
   for (const f of facts) {
     const x = f.Fields; if (!x) continue;
     const own = thumbSrc(x) != null, strip = x.ThumbnailStrip ? stripOf(x) : [];
@@ -43,7 +46,8 @@ export function galleryTiles(facts, modName = (id) => id) {
     n++;
     const it = hitItem(f), key = hitKey(f), src = { sub: f.SubArtifact, mod: modName(x.sourceModuleId ?? f.ModuleId) };
     const at = (F, file, path, region) => {
-      const pk = picKey(F); let p = pages.get(pk); if (!p) pages.set(pk, p = { F, file: file || "", path, ms: new Map() });
+      const pk = picKey(F); let p = pages.get(pk); if (!p) pages.set(pk, p = { F, file: file || "", path, locs: new Set(), ms: new Map() });
+      if (path) p.locs.add(path); if (!p.file && file) p.file = file;
       if (own && F === x && !p.own) { p.F = x; p.own = true; }
       let m = p.ms.get(key); if (!m) p.ms.set(key, m = { key, kind: it.kind, value: it.value, tier: it.tier, f, facts: [], srcs: [], regions: new Set(), hay: "" });
       m.facts.push(f); if (!m.srcs.some((q) => q.sub === src.sub && q.mod === src.mod)) m.srcs.push(src); m.hay += ` ${it.hay}`;
@@ -62,7 +66,7 @@ export function galleryTiles(facts, modName = (id) => id) {
     for (const m of matches) { m.ri = []; for (const r of m.regions) for (const q of r.split(";")) { m.ri.push(rs.length); rs.push(q); } m.also = where.get(m.key) - 1; delete m.regions; }
     const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path }];
     tiles.push({ ...it, f: top.f, tier: top.tier, kind: top.kind, value: top.value, file: p.file, x: F, img: true, matches, facts: matches.flatMap((m) => m.facts), srcs: [...new Map(matches.flatMap((m) => m.srcs).map((q) => [q.sub + q.mod, q])).values()], kinds: new Set(matches.map((m) => m.kind)),
-      region: rs.length > 0, strip, photos: 1, places: 1, hay: `${p.file} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
+      region: rs.length > 0, strip, locations: [...p.locs], photos: 1, places: 1, hay: `${p.file} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
       title: `${p.file || "Picture"}: ${matches.map((m) => `${m.kind} ${m.value}`.trim()).join("; ")}` });
   }
   return { tiles, facts: n };
