@@ -162,8 +162,6 @@ button.cited-row { color: var(--tint-strong); }
 .kf-more .link { color: var(--tint-strong); }
 button.cited-row { cursor: pointer; }
 button.cited-row::after { content: "\203A"; float: right; margin-left: var(--s2); color: var(--label-3); }
-.ev-lead { font-size: var(--fs-headline, 17px); font-weight: 600; line-height: 24px; color: var(--label-1, var(--label)); }
-button.ev-lead { color: var(--tint-strong); }
 /* the Not Examined note sits under the shorter of the two hero columns (class set by a measure step) */
 .hero-grid { column-gap: var(--s16); row-gap: var(--s4); }
 .hero-grid > .hero-left { grid-column: 1; align-self: start; }
