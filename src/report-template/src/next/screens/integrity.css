@@ -1,0 +1,10 @@
+.int-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s3); }
+.int-tile { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s4); text-align: left; color: inherit; font: inherit; }
+button.int-tile { cursor: pointer; }
+button.int-tile:hover { background: var(--fill-2); }
+.int-tile .v, .int-tile .k { display: block; }
+.int-tile .v { font-size: 26px; font-weight: 600; line-height: 1.15; }
+.int-tile .k { color: var(--label-3); font-size: var(--fs-footnote); }
+.int-verify { margin-top: var(--s3); }
+.int-morebtn { display: inline; padding: 0; background: none; border: 0; cursor: pointer; }
+@media print { .int-rest[hidden] { display: inline !important; } .int-tile { break-inside: avoid; } }
