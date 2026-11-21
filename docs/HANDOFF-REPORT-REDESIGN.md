@@ -1,153 +1,104 @@
-# Handoff — report redesign round, part 3 (2026-11-22)
+# Handoff — report redesign round, part 4 (2026-11-22)
 
 > **START HERE (new chat):** read, in order:
 > 1. CLAUDE.md
-> 2. `docs/REPORT-REDESIGN-PRINCIPLES.md`: the operator's 56 rules plus the §5 agent checklist. This is the spec for every screen. Add a rule there in the same session whenever the operator settles one.
-> 3. `docs/WRITING-STANDARD.md`. Note the spelling: **artifact**, never "artefact"; every other word stays British.
-> 4. This file.
+> 2. `docs/REPORT-REDESIGN-PRINCIPLES.md`: the operator's 58 rules plus the §5 agent checklist. This is the spec for every screen. Add a rule there in the same session whenever the operator settles one.
+> 3. `docs/WRITING-STANDARD.md`. Spell **artifact**, never "artefact"; every other word stays British.
+> 4. This file. Then do §1 (two fixes) before Task B (§2).
 
-## 0. What the operator asked for next (2026-11-22)
+## 0. Where the round stands
 
-The main complex screens are done: **Dashboard, Evidence Map, Timeline (Chapters only), Correlated Findings**. The principles file holds everything learnt from them.
+- **Done and operator-reviewed:** Dashboard, Evidence Map, Timeline (Chapters), Correlated Findings.
+- **Done in Task A (2026-11-22), operator reviewed in Brave:** System Summary, User Activity, Network Activity, Media Gallery, Critical Findings, Malware Detection, Search, Scan Integrity, artifact pages (page head, Table, drawer, all archetype views). The operator found the two defects in §1; everything else in Task A stands.
+- **C# done in Task A:** PII shape rules (`077bda9d`: cards need Luhn/boundaries, passports need a label, version strings are not IPs, failed-checksum crypto Low, Brave Wallet token lists dropped); analyser wording (`cafd9c36`); collector/Core wording (3 commits) and the plain-English sweep (`605a1028`: no "probed", "enumerate", "emitted", tool or API names; no Gateway/§/CLAUDE.md in any string). The sample payloads come from the older scanner, so these show only after a new scan.
+- All work is pushed on `main` (HEAD `876f58a0` at writing, ~120 commits since `65c5228`). `template.html` is **not** copied into `src/ForenSight.Core/Resources/` yet — wait for operator approval.
 
-**Task A — every other module and screen, laptop reports.** Walk each remaining screen and apply the principles the same way. Do not wait for the operator to point out each defect. Analyse, decide and build.
-- Spawn Sonnet agents (`report-frontend`, plus `collector-dev` / `analyzer-dev` for C# wording), one area each.
-- Keep file ownership disjoint so agents never edit the same file at once (§3).
+## 1. Fix first (operator, 2026-11-22) — before Task B
 
-**Task B — the phone reports.** Do the same for the **Android** and **iPhone** reports, covering the phone-only screens and every shared screen as it renders for a phone.
+### 1.1 Table cells overflow every table (rule 57)
+- **Symptom:** in every artifact Table view (example: Browser Data → Browsing History), long values show at full length. They spill into the next row and overlap its text, and rows grow tall for one long value.
+- **Wanted:** one line per cell at a fixed row height, ending in "…" when longer than the column. Full value in the hover and the drawer.
+- **Cause:** the Task A artifact-page agent made table cells wrap (rule 5) and set row height per table from the longest cells, capped at 3 lines (`afb42337`, `views/table.js` + `views/views.css`). Wrapped text past the cap overflows because the virtualised rows have a fixed height.
+- **Fix:** in `views/table.js` / `views/views.css`: `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` on cells, one fixed row height, `title` (or the existing hover card) carrying the full value. Remove the per-table tall-row logic. Check every table on all three laptop reports (walk each sidebar module page; the survey driver `a5/drv/survey.mjs` lists them), and the phone reports.
+- Rule 5 still applies to headlines, cards and panels — do not add "…" anywhere else.
 
-**Working rules for both:**
-- Fix, don't test. Compile-check only (`cd src/report-template && npm run build:next`; `dotnet build ForenSight.sln -c Release` for C#). **No `npm test` / `dotnet test`, review or audit until the operator says everything is done.** Tests, review and audit are batched at the end (§5).
-- Screenshot the states yourself and fix what you would flag before handing over (rules 17 and 43). Interactive changes are driven with real CDP clicks, wheel and keys.
-- Opus orchestrates and checks screenshots. Sonnet agents code.
-- Commit named paths only, one commit per change, tests separate from code. Author Priyanshu Malik, **no Co-Authored-By trailer**. Run `git pull --rebase --autostash` before every push.
-- Do not copy `template.html` into `src/ForenSight.Core/Resources/` until the operator approves.
-- At every hand-over, open **all three** laptop reports in Brave, and the two phone reports when phone work changed.
+### 1.2 Media Gallery (rule 58 and rule 55)
+1. **Glued email is back.** `mallikpriyanshu03@gmail.com` again shows joined to words that sit far away on the PDF page (the address is at the right edge, the glued word at the end of the page).
+   - Front-end fold: `setEmailCanon` in `screens/gallery-model.js`, called from `next/app.js:63` over `MERGED_HIT_SUBS`. Check whether the Task A per-picture grouping (`3f90f0e`, `1571db2`: keys pictures on image bytes) now builds tiles from values that bypass the canonical fold — likely regression point.
+   - Root cause is the PDF text order: runs far apart on the page are joined with no space. Fix at the source in C#: the PDF extractor (`ContentOrderTextExtractor`, see `2286285`) should insert a space or newline between text runs separated by a large horizontal gap or a line change. The matcher already cuts glued words (`a2569f3`, `PiiEngine.cs`); keep both.
+   - Verify on the Mac sweep that holds the glued-email PDFs: `/Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep/2026-CF-1112/report.html` (reinject it).
+2. **Merge pictures by matched value.** Byte-identical copies are already one tile. Also merge pictures that hold the **same matched value set** even when the images differ (same PAN on several photos/scans) into one tile; the other pictures are listed as further locations in the lightbox.
+3. **Values only, all of them.** A tile shows only the matched values, without the type label ("7548 9274 6939", not "Aadhaar Number 7548 9274 6939"), and lists **every** value, not "2 more matches". Keep tile heights in a row equal (rule 12): wrap values, let the row take the tallest tile.
+- Files: `screens/gallery.js`, `gallery-model.js`, `gallery.css`, `views/lightbox.js`; C# PDF extractor under `src/ForenSight.Modules` (search `ContentOrderTextExtractor`).
+
+## 2. Task B — the phone reports
+
+Do the same pass for the **Android** and **iPhone** reports: the four phone-only screens and every shared screen as it renders for a phone payload. Apply the principles directly (analyse, delete/merge/reword/make specific, build) — the operator does not want proposals first.
+
+| Screen | Files | Notes |
+|---|---|---|
+| Device Summary | `screens/device.js`, `dossier.css` | Reads `caveat` from the verdict — now empty (`CorrelationVerdict.Caveat = ""`); hide the row when empty |
+| Call Logs | `screens/calls.js` | |
+| Call Network | `screens/call-network.js` | Graph rules 10, 29, 39, 49, 52 |
+| Financial Activity | `screens/money.js` | |
+| Shared screens on phone payloads | Dashboard (`dash/phone.js`), Evidence Map, Timeline, Correlated Findings, Media Gallery, Critical Findings, Search, Scan Integrity, artifact pages and archetypes (Conversation, People, Calendar, Lifespans and Screen Time are reachable only on phone data — they were never seen in Task A) | Check after §1 lands |
+
+**Suggested agent split** (disjoint files): (1) Device Summary + Financial Activity; (2) Call Logs + Call Network; (3) phone-only archetypes (conversation, people, calendar, lifespan, screen-time) + `dash/phone.js`; (4) one agent walking every shared screen on both phone reports, reporting defects per file to the orchestrator, who routes them (the shared files have no owner otherwise).
+
+Payloads: `/Volumes/exFAT/ForenSight-runs/wording-check/final/{ip/iphone,and/android}.html`.
+
+## 3. Working rules (both §1 and §2)
+
+- **Fix, don't test.** Compile-check only: `cd src/report-template && npm run build:next`; `dotnet build ForenSight.sln -c Release` for C#. No `npm test` / `dotnet test`, review or audit until the operator says everything is done. Small interaction checks are expected (headless CDP clicks, drag, wheel, Esc, Back) — run them without asking.
+- Screenshot the states yourself and fix what you would flag before handing over (rules 17, 43). Opus orchestrates and checks screenshots; Sonnet agents code.
+- **Git with parallel agents (learnt the hard way in Task A):** all agents share ONE working tree and one local `main`. **Never `git pull` / `stash` / `rebase` while agents run** — one agent's `pull --autostash` wiped another's uncommitted edits. Each agent: `git add <its paths>` (never `-a`), commit, `git push origin main`; if the push is rejected, stop and report. One commit per change, author Priyanshu Malik, **no Co-Authored-By trailer**.
+- **Disjoint file ownership.** Give each agent an explicit file list. Shared files (`screens/evkit.js`, `evidence.css`, `top.css`, `dossier.css`, `graphs.css`, `shell/*`, `modules/*`, `views/*`) get one owner at a time or none; agents report needed shared changes instead of editing.
+- **Builds collide** if agents all run `npm run build:next` (one `dist-next/`). Each agent builds to its own folder: `npx vite build --config vite.next.config.js --outDir /Volumes/exFAT/ForenSight-runs/wording-check/<agent-dir>/dist` (output is `next.html`).
+- **Payloads are read-only.** Never write under `wording-check/final/`. `driver-r4/dump.py <path>` WRITES its JSON to the path given — never pass a payload path; import `facts()` from it instead (`python3 -I`). A Task A agent overwrote `final/win/windows.html` this way; it was restored (11,986 artifacts). Check counts before trusting a payload: Windows 11,986 · Mac 45,907 · Linux 14,287.
+- Never remove an alternate view the operator built for readability (Spec Sheet) without asking. Rule 25 is for views that repeat another *screen*.
+- At every hand-over, open **all three** laptop reports in Brave, plus the two phone reports when phone work changed.
 - Start replies that report a result with "Hey Priyanshu,".
 
-## 1. Screens and their state
+## 4. Reports and drivers
 
-| Screen | Route / file | State |
-|---|---|---|
-| Dashboard | `screens/dashboard.js`, `dash/*` | Done (rounds 1–2) |
-| Evidence Map | `screens/constellation*.js` | Done (this round, §2) |
-| Timeline | `screens/story.js` (Chapters only) | Done |
-| Correlated Findings | `screens/correlation*.js` | Done; hairlines between findings, moving chevrons on strip arrows |
-| **System Summary** | `screens/machine.js`, `machine-net.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **User Activity** | `screens/activity.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Network Activity** | `screens/network.js`, `machine-net.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Media Gallery** | `screens/gallery*.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Critical Findings** | `screens/critical.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Malware Detection** | `screens/malware.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Search** | `screens/search*.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Scan Integrity** | `screens/integrity.js` | Done in Task A (2026-11-22); awaiting operator review |
-| **Artifact pages** | `views/page.js`, `views/table.js`, `views/drawer.js`, all 24 `views/archetypes/*.js` (In Context, web-journey, persistence-board, execution-ledger, conversation, people, calendar, screen-time and the rest) | Done in Task A (2026-11-22); awaiting operator review |
-| **Phone: Device Summary** | `screens/device.js` | To do (Task B) |
-| **Phone: Call Logs** | `screens/calls.js` | To do (Task B) |
-| **Phone: Call Network** | `screens/call-network.js` | To do (Task B) |
-| **Phone: Financial Activity** | `screens/money.js` | To do (Task B) |
-| Phone: shared screens | Dashboard, Evidence Map, Timeline, Correlated Findings, Gallery and artifact pages as they render for a phone | Check after the laptop changes land (Task B) |
-| GUI (Avalonia) | `src/ForenSight.Gui` | Not in scope unless the operator asks |
-
-**Suggested agent split for Task A** (disjoint files):
-1. System Summary + Network Activity: `machine.js`, `machine-net.js`, `network.js`.
-2. User Activity: `activity.js`.
-3. Media Gallery + Critical Findings + Malware Detection: `gallery*.js`, `critical.js`, `malware.js`.
-4. Search + Scan Integrity: `search*.js`, `integrity.js`.
-5. Artifact pages: `views/page.js`, `table.js`, `drawer.js`, `views/archetypes/*`. Split into two agents by archetype if it is too big.
-6. C# wording for anything the front end cannot fix: `collector-dev`, `src/ForenSight.Modules` only.
-
-Task B runs after Task A lands, so phone agents build on the new shared screens: one agent for the four phone screens, one for the shared screens on phone payloads.
-
-**Procedure per screen** (principles §3): see every state on all OSes → interrogate every element → classify (Keep / Reword / Make Specific / Add Intelligence / Merge / Move / Delete) → build → screenshot → fix. For these screens the operator wants the redesign **applied directly**, not proposed first.
-
-## 2. State at handoff
-
-All work is pushed on `main`, about 53 commits since `65c5228`.
-
-### Sample reports
-- Payloads (do not edit): `/Volumes/exFAT/ForenSight-runs/wording-check/final/{win/windows,mac/mac,linuxd/linux,ip/iphone,and/android}.html`
-- Latest rebuilt reports (all five, after Task A): `/Volumes/exFAT/ForenSight-runs/wording-check/r9/`
-- Rebuild and reinject:
+- Rebuild and reinject all five:
   ```bash
   cd src/report-template && npm run build:next && cd ../..
-  W=/Volumes/exFAT/ForenSight-runs/wording-check; O=$W/r9; mkdir -p $O
+  W=/Volumes/exFAT/ForenSight-runs/wording-check; O=$W/r10; mkdir -p $O
   for p in win/windows mac/mac linuxd/linux ip/iphone and/android; do python3 -I tools/ui-next/reinject.py $W/final/$p.html src/report-template/dist-next/template.html $O/$(basename $p).html; done
   open -a "Brave Browser" $O/windows.html $O/linux.html $O/mac.html
   ```
-- The samples were scanned by an older scanner, so C# wording changes do not show in them. Front-end fixes do.
-- A Mac sweep that contains the glued-email PDFs: `/Volumes/exFAT/ForenSight-runs/2026-11-12-mac-sweep/2026-CF-1112/report.html`.
-
-### Drivers (headless Brave over CDP)
-- Generic screenshot driver: `$W/r3/driver/shot.mjs <report> <outdir> <prefix> <hash>[,<hash>] [js]`.
-- The harness used this round is copied to `$W/driver-r4/` (set `R=<report dir>` for `land.mjs` / `pg.mjs`):
-  - `h.mjs`: open, click, clickSel, wheel, key, shot.
-  - `r8.mjs`: opens Evidence Map cards.
-  - `pg.mjs`: wheel paging.
-  - `land.mjs`: Open in Table landing.
-  - `fade.mjs`: samples the backdrop and page dim per frame.
-  - `dump.py`: decodes payload facts.
+- Latest rebuilt reports (after Task A): `$W/r9/`.
+- Screenshot driver: `node $W/r3/driver/shot.mjs <report> <outdir> <prefix> "<hash>,<hash>" [js]`.
+- Interaction harness: `$W/driver-r4/h.mjs` (open, click, clickSel, wheel, key, shot), `land.mjs`, `pg.mjs`, `fade.mjs`. Task A agents' drivers: `$W/a1/t2.mjs`, `t3.mjs` (map), `$W/a3/gl.mjs` (gallery lightbox), `cf.mjs` (Critical landing), `$W/a5/drv/survey.mjs` (every module page, table + drawer), `int.mjs` (drawer keys, outside click, filter popover).
 - The external SSD (`/Volumes/exFAT`) must be mounted.
 
-### Built this round (operator reviewed most in the reports)
+## 5. Open items and pending decisions
 
-**Evidence Map**
-- **Artifact panel:**
-  - Order: the Artifact type · Module line, then a one-line explanation for jargon names (`screens/constellation-headline.js` `JARGON`), then a headline in the fewest words.
-  - Headlines exist for all 128 artifact types (`headlineOf`), for example "Discord", "VeraCrypt" or a MAC address, never a module id.
-  - The time shows once.
-  - Correlated findings show as compact rows from `buildCards`.
-  - All Fields is open, with event XML decoded into labelled rows.
-  - Previous/Next sit at the bottom.
-  - Open in Table lands on the row.
-  - Removed: chips, the risk card, the description card, stat tiles and the Open Artifact button.
-- **Map:**
-  - Returning opens the fitted overview; an empty click zooms out.
-  - The wheel steps through every module.
-  - Card pager: 7 cards per page; the wheel pages by 7 and keeps the open list.
-  - Unscored is grey; filters show exact tiers; counts are merged (rule 37, period counts too).
-  - The Analysis card is glass, built from `buildCards`, real reasons (open the Dashboard reason) and real Critical items (open `#/critical/<n>`).
-  - Removed: the Legend, the search-card chips and the time-card footnotes.
-
-**Whole report**
-- Side panels span the full height, and an outside click closes any card.
-- One backdrop and dim across hand-overs, with no fade (`views/drawer.js`, `shell/kit.js`).
-- Medium is yellow `#eee617`; High is orange-red `#ff6f1c` (UI.md updated).
-- Finding refs and rule ids are hidden everywhere (`isHiddenField` in `modules/field-labels.js`).
-- Module ids are replaced by names (`shell/names.js` fallback table).
-- "Artifact" spelling across the front end, the C# strings, the tests and the manual.
-- The network map shows at most two columns.
-- Glued email variants fold into the real address (`gallery-model.js` `setEmailCanon`).
-
-**C#**
-- Explanatory field values shortened to one neutral line (`5d4648e`, 23 files).
-- The email matcher cuts glued words (`a2569f3`, `PiiEngine.cs`).
-- PDF extraction already uses `ContentOrderTextExtractor` (`2286285`).
-
-## 3. Open items (not blocking)
-- **Tests (batched at the end):**
-  - Known stale pins: `test/correlation-display.test.mjs`.
-  - C# title and step tests: CorrelationEngineSmokeTests:36, CorrelationAccountAbuseTests:22, CorrelationP2B3Tests:514/523/532, CorrelationP2B1Tests:226, CorrelationP2B4Tests:368, CorrelationLayersTests:73.
-  - Field-value rewrites: AntiForensicsTorVpnTests:111-112, EncryptionCorroborationTests:45, CloudSyncCollectorTests:121, SqliteDeletedRecordsDecoderTests:612/625/626, and the Linux deleted-file tests on `path_note`.
-  - New `PiiEmailGlueTests.cs`, never run.
-  - The wording test now bans "artefact".
-  - Task A round (2026-11-22) C# wording and PII changes, expected stale (not run): AntiForensicsTorVpnTests:111, AuthenticodeVerifierTests:74, MacAppUsageTests:261-262, SqliteDeletedRecordsDecoderTests:466-467, RamAcquisitionModuleTests:452, PdfPageRenderTests:183, SelfExecutionFootprintTests:42,46, WindowsArtifactsPhase1bTests:522, AuditFixTests:41, ActiveNetworkSweepTests:202/312/402, ContentIdentityTests:205, WalletDeepParseTests:342, ArchiveConcealmentTests:76, CancelledScanFootprintTests:10 (maybe), LiveIocAnalyzerTests:44/111, KeywordHashAnalyzerTests:424, CorrelationVerdictTests:59 (Caveat now empty), and possibly PiiEngineFixRoundTests / PiiHexGuidCryptoTests:101 / IP-version and Solana fixtures (PII shape rules in 077bda9d).
-- **Delete the `ShortNames` array** in `CorrelationTable.cs` after the tests are updated.
-- **Email collapse trade-off:** a real alias `john.doe@x.com` next to `doe@x.com` in one text folds into the shorter address. The operator has not decided whether to keep this.
-- **Glued-email fold in tables:** the PII Hit tables learn addresses only from Keyword Hits; the Gallery learns from every module.
-- **Scan Activity Log wording:** text with emphasis capitals (READ-ONLY, NOT) sits next to frozen prefixes and was left alone.
-- **Triage Assessment caveat:** the `CorrelationVerdict.Caveat` constant ("A low score does not show…") is still there.
-- **Archetype views:** the "Linked to a Finding" flag is kept.
-- **Dashboard:** the Scan Activity, Integrity and Malware cards stretch to row height with 30–66 px of empty space at the bottom.
+- **Operator decisions pending:** (a) restore the Steps view on Correlated Finding artifact pages? It was removed as repeating the Correlated Findings screen. (b) Reword the licensing refusal text "CLOCK ROLLBACK SUSPECTED" (security text tests match; left as is).
+- **Email collapse trade-off:** a real alias `john.doe@x.com` next to `doe@x.com` in one text folds into the shorter address; operator has not decided.
+- **Glued-email fold in tables:** PII tables learn addresses only from Keyword Hits; the Gallery learns from every module.
+- **Dashboard:** Scan Activity, Integrity and Malware cards stretch with 30–66 px empty at the bottom.
 - **Correlation:** shared-hash and shared-session topic links are not exercised by the samples.
+- **Archetypes left as is:** graph node labels still cut at 24 characters (IPv6), full value on hover.
+- **Delete the `ShortNames` array** in `CorrelationTable.cs` after the tests are updated.
+- **Tests (batched at the end), known stale:**
+  - `test/correlation-display.test.mjs`; the wording test now bans "artefact".
+  - Correlation title/step tests: CorrelationEngineSmokeTests:36, CorrelationAccountAbuseTests:22, CorrelationP2B3Tests:514/523/532, CorrelationP2B1Tests:226, CorrelationP2B4Tests:368, CorrelationLayersTests:73.
+  - Earlier field-value rewrites: AntiForensicsTorVpnTests:111-112, EncryptionCorroborationTests:45, CloudSyncCollectorTests:121, SqliteDeletedRecordsDecoderTests:612/625/626, the Linux deleted-file tests on `path_note`; new `PiiEmailGlueTests.cs`, never run.
+  - Task A C#: AuthenticodeVerifierTests:74, MacAppUsageTests:261-262, SqliteDeletedRecordsDecoderTests:466-467, RamAcquisitionModuleTests:452, PdfPageRenderTests:183, SelfExecutionFootprintTests:42,46, WindowsArtifactsPhase1bTests:522, AuditFixTests:41, ActiveNetworkSweepTests:202/312/402, ContentIdentityTests:205, WalletDeepParseTests:342, ArchiveConcealmentTests:76, CancelledScanFootprintTests:10 (maybe), LiveIocAnalyzerTests:44/111, KeywordHashAnalyzerTests:424, CorrelationVerdictTests:59 (Caveat now empty), and possibly PiiEngineFixRoundTests, PiiHexGuidCryptoTests:101, IP-version and Solana fixtures.
+  - Front-end display maps added in Task A (names.js aliases, field-labels confidence/enum/Spotlight maps, critical.js list names) need tripwire tests against the C# ids (principles §3 step 6).
 
-## 4. Paste-ready agent brief header (agents die with the chat)
+## 6. Paste-ready agent brief header (agents die with the chat)
 
 ```
-You are working in the ForenSight repo at /Users/priyanshu/Desktop/Forensic Tool/ForenSight, report front end under src/report-template/src/next. Read CLAUDE.md, docs/REPORT-REDESIGN-PRINCIPLES.md (all 56 rules + §5 checklist) and docs/WRITING-STANDARD.md (spell "artifact"; otherwise British). Operator's redesign round: apply the principles to your screen directly — analyse every element and state, delete/merge/reword/make specific, then build. Compile-check only (`cd src/report-template && npm run build:next`), NO tests, do not copy template.html into Resources. You own ONLY these files: <list>. Another agent owns other files; do not touch them; pull before every commit. Commit only named paths, one commit per change, author Priyanshu Malik, NO Co-Authored-By/Claude trailer; `git pull --rebase --autostash` before push; push to origin main. One-line code comments only. Reinject with `python3 -I tools/ui-next/reinject.py /Volumes/exFAT/ForenSight-runs/wording-check/final/{win/windows,mac/mac,linuxd/linux,ip/iphone,and/android}.html src/report-template/dist-next/template.html <out under /Volumes/exFAT/ForenSight-runs/wording-check/<your-dir>/>`, check every state with headless screenshots and real CDP click/wheel/key events (harness: /Volumes/exFAT/ForenSight-runs/wording-check/driver-r4/h.mjs), fix what you would flag yourself, do not open Brave. Report commit hashes, a table of element → change → rule, and screenshot paths. Simple professional English, insight at first glance, no duplication.
+You are working in the ForenSight repo at /Users/priyanshu/Desktop/Forensic Tool/ForenSight, report front end under src/report-template/src/next. Read CLAUDE.md, docs/REPORT-REDESIGN-PRINCIPLES.md (all 58 rules + §5 checklist) and docs/WRITING-STANDARD.md (spell "artifact"; otherwise British; no developer references such as Gateway #, §, CLAUDE.md; easy words — "checked", not "probed"). Operator's redesign round: apply the principles to your screen directly — analyse every element and state, delete/merge/reword/make specific, then build; do not propose first. Never remove an alternate view built for readability without asking. Compile-check only (build below), NO npm test / dotnet test, do not copy template.html into Resources. Small interaction checks with real CDP clicks, drag, wheel and keys are expected.
+You own ONLY these files: <list>. Other agents edit other files in the SAME working tree at the same time: do not touch their files; NEVER run git pull, stash or rebase; `git add <your paths>` (never -a), commit, `git push origin main`; if the push is rejected, stop and report. One commit per change, author Priyanshu Malik, NO Co-Authored-By/Claude trailer. One-line code comments only.
+Build to your own folder: from src/report-template run `npx vite build --config vite.next.config.js --outDir /Volumes/exFAT/ForenSight-runs/wording-check/<your-dir>/dist` (output next.html). Reinject from repo root: `python3 -I tools/ui-next/reinject.py /Volumes/exFAT/ForenSight-runs/wording-check/final/<payload>.html <your-dir>/dist/next.html <your-dir>/<name>.html` for payloads win/windows, mac/mac, linuxd/linux, ip/iphone, and/android. Payloads under final/ are READ-ONLY; never pass a payload path to driver-r4/dump.py (it overwrites its argument) — import its facts() instead. Check every state with headless screenshots and real events (harness: /Volumes/exFAT/ForenSight-runs/wording-check/driver-r4/h.mjs; shot driver r3/driver/shot.mjs); fix what you would flag yourself; do not open Brave.
+Report: commit hashes; a table of element → change → rule; shared-file changes you need (exact); C# changes you need (file + string); screenshot paths. Simple professional English, insight at first glance, no duplication.
 ```
 
-## 5. End of the round (when the operator says everything is done)
-1. Fix every stale test listed in §3, then run the CI filter on Mac, Windows and Linux, per the cross-OS memory.
+## 7. End of the round (when the operator says everything is done)
+1. Fix every stale test in §5 and add the display-map tripwires, then run the CI filter on Mac, Windows and Linux, per the cross-OS memory.
 2. Run one code review and one security audit over the whole round's diff.
 3. Copy `dist-next/template.html` into `src/ForenSight.Core/Resources/template.html` and commit.
