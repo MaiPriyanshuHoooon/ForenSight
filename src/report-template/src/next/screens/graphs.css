@@ -85,3 +85,7 @@
 .gv-host.cor-graph { height: 440px; }
 @media print { .cev-wrap[hidden] { display: block; } .cev-row .chev { display: none; } }
 .fpanel .fstrip { overflow-x: hidden; cursor: default; }
+.cor-members { margin: 0; padding-left: 20px; }
+.cor-members li { margin: 2px 0; }
+.cev > li.cev-head { border-top: 0; padding: var(--s3) var(--s2) var(--s1); font-size: var(--fs-footnote); font-weight: 600; color: var(--label-3); letter-spacing: .02em; }
+.cev > li.cev-head:not(:first-child) { border-top: 1px solid var(--hairline-strong); margin-top: var(--s2); }

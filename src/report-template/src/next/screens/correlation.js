@@ -49,26 +49,36 @@ function build(host, app, facts, routeId) {
   // the graph: the item in the centre, and the real things that point to it, read from the cited artefacts
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
   const dirOf = (p) => String(p).replace(/[\\/][^\\/]*$/, "");
+  const LINK_VERB = { name: "same name", hash: "same hash", folder: "same folder", source: "same download source", session: "same session" };
   const relations = (f) => {
-    const key = objectKey(f), name = key?.name ?? f.who[0] ?? "Item", sub = f.steps.find((s) => leaf(s.item ?? "").toLowerCase() === name.toLowerCase());
-    const nodes = new Map(), links = [], center = { id: "@item", label: name, kind: sub ? kindOf(sub) : "program" };
-    const add = (id, label, kind, verb, out, step) => { if (nodes.has(id)) return; nodes.set(id, { id, label, kind, step, note: verb }); links.push(out ? { source: center.id, target: id, verb } : { source: id, target: center.id, verb }); };
-    const named = new Set(), act = (s) => stepName(s);
-    for (const s of timeOrder(f.steps)) {
-      const F = mechFields(f, s) ?? {}, a = act(s), m = mechanism(s, F);
-      if (/set to start|service installed|task points/i.test(a)) {
-        const nm = F.name ?? F.data_ServiceName ?? F.task_name ?? (s.item && !PATH_RE.test(s.item) && s.item.toLowerCase() !== name.toLowerCase() ? s.item : null);
-        if (nm) { named.add(m); add(`start:${m}:${nm}`, `${cap(m)} '${String(nm).replace(/^\\/, "")}'`, m === "Run key" ? "registry" : m === "scheduled task" ? "log" : "program", "starts", false, s); }
-      } else if (/remote session/i.test(a)) {
-        const who = F.user_account ?? s.account, at = F.data_Address;
-        add(`rdp:${who}:${at}`, `Remote session${who ? ` by ${String(who).replace(/^.*\\/, "")}` : ""}${at ? ` from ${at}` : ""}`, "endpoint", "ran during", true, s);
-      } else if (/^ran\b|program ran/i.test(a) && s.account && s.account !== "-") add(`@${String(s.account).toLowerCase()}`, s.account, "account", "ran as", true, s);
-      else if (MATCH_SUB.test(s.sub_artifact ?? "")) add(`match:${m}:${F.listName ?? F.listOrSet ?? F.matchedValue ?? ""}`, `${cap(m)}${F.listName ?? F.listOrSet ? ` '${F.listName ?? F.listOrSet}'` : ""}`, "file", "matched", true, s);
-      else if (/^downloads?$/i.test(s.sub_artifact ?? "") && s.item) add(`dl:${dirOf(s.item)}`, `${leaf(dirOf(s.item)) || "Downloads"} folder`, "file", "downloaded to", true, s);
-      else if (/cloud-sync folder/i.test(a) && s.item) add(`cloud:${s.item}`, `${leaf(s.item) || "Cloud-sync"} folder`, "container", "copied to", true, s);
-    }
-    // a generic "Service" or "Run key" node is dropped when a named one of the same kind exists
-    return { center, nodes: [...nodes.values()], links };
+    const cards = f.topic?.cards ?? [f], nodes = new Map(), links = [], centers = [];
+    const add = (cid, id, label, kind, verb, out, step) => {
+      if (!nodes.has(id)) nodes.set(id, { id, label, kind, step, note: verb });
+      const l = out ? { source: cid, target: id, verb } : { source: id, target: cid, verb };
+      if (!links.some((x) => x.source === l.source && x.target === l.target && x.verb === l.verb)) links.push(l);
+    };
+    cards.forEach((c, ci) => {
+      const key = objectKey(c.members?.[0] ?? c), name = key?.name ?? f.who[0] ?? "Item", sub = c.steps.find((s) => leaf(s.item ?? "").toLowerCase() === name.toLowerCase());
+      const id = ci ? `@item:${ci}` : "@item", center = { id, label: name, kind: sub ? kindOf(sub) : "program" };
+      centers.push(center);
+      for (const s of timeOrder(c.steps)) {
+        const F = mechFields(c, s) ?? {}, a = stepName(s), m = mechanism(s, F);
+        if (/set to start|service installed|task points/i.test(a)) {
+          const nm = F.name ?? F.data_ServiceName ?? F.task_name ?? (s.item && !PATH_RE.test(s.item) && s.item.toLowerCase() !== name.toLowerCase() ? s.item : null);
+          if (nm) add(id, `start:${m}:${nm}`, `${cap(m)} '${String(nm).replace(/^\\/, "")}'`, m === "Run key" ? "registry" : m === "scheduled task" ? "log" : "program", "starts", false, s);
+        } else if (/remote session/i.test(a)) {
+          const who = F.user_account ?? s.account, at = F.data_Address;
+          add(id, `rdp:${who}:${at}`, `Remote session${who ? ` by ${String(who).replace(/^.*\\/, "")}` : ""}${at ? ` from ${at}` : ""}`, "endpoint", "ran during", true, s);
+        } else if (/^ran\b|program ran/i.test(a) && s.account && s.account !== "-") add(id, `@${String(s.account).toLowerCase()}`, s.account, "account", "ran as", true, s);
+        else if (MATCH_SUB.test(s.sub_artifact ?? "")) add(id, `match:${m}:${F.listName ?? F.listOrSet ?? F.matchedValue ?? ""}`, `${cap(m)}${F.listName ?? F.listOrSet ? ` '${F.listName ?? F.listOrSet}'` : ""}`, "file", "matched", true, s);
+        else if (/^downloads?$/i.test(s.sub_artifact ?? "") && s.item) add(id, `dl:${dirOf(s.item)}`, `${leaf(dirOf(s.item)) || "Downloads"} folder`, "file", "downloaded to", true, s);
+        else if (/cloud-sync folder/i.test(a) && s.item) add(id, `cloud:${s.item}`, `${leaf(s.item) || "Cloud-sync"} folder`, "container", "copied to", true, s);
+      }
+    });
+    // a topic's other members sit beside the lead, joined by an edge naming the link
+    centers.slice(1).forEach((c) => nodes.set(c.id, { ...c, note: "Linked item" }));
+    for (const l of f.topic?.links ?? []) { const x = { source: centers[l.a].id, target: centers[l.b].id, verb: LINK_VERB[l.kind] }; if (!links.some((y) => y.source === x.source && y.target === x.target && y.verb === x.verb)) links.push(x); }
+    return { center: centers[0], nodes: [...nodes.values()], links };
   };
   const stepTitle = (f, s) => {
     const m = f.d.match;
@@ -116,7 +126,7 @@ function build(host, app, facts, routeId) {
   // Evidence: one row per act naming where it was recorded; a row opens a table of every occurrence (When | Event | Recorded In)
   function stepsList(f) {
     const posture = f.rule === POSTURE_RULE;
-    return el("ol", { class: "cev" }, actsOf(f).map((a) => {
+    const rowsFor = (acts) => acts.map((a) => {
       const one = (o) => (a.match ? stepTitle(f, o) : actSentence({ name: stepName(o), n: Math.max(1, o.record_count || 1), match: false }));
       const table = el("div", { class: "cev-wrap", hidden: "" }, el("table", { class: "cev-tbl" }, [
         el("thead", {}, el("tr", {}, ["When", "Event", "Recorded In"].map((h) => el("th", { scope: "col" }, h)))),
@@ -130,7 +140,10 @@ function build(host, app, facts, routeId) {
       const li = el("li", { "data-act": a.key }, [btn, table]);
       li.showAll = () => { if (table.hidden) btn.click(); };
       return li;
-    }));
+    });
+    // a topic lists the evidence under a small header per member
+    const parts = f.topic ? f.topic.cards.flatMap((c, i) => [el("li", { class: "cev-head" }, f.d.members[i]?.name ?? ""), ...rowsFor(groupActs(c.steps, stepName, (s) => mechFields(c, s)))]) : rowsFor(actsOf(f));
+    return el("ol", { class: "cev" }, parts);
   }
   // a strip box with several occurrences: its row opens in the list below
   const focusAct = (f, a) => { const li = mainHost.querySelector(`[data-fid="${CSS.escape(f.id)}"]`)?.closest(".fitem")?.querySelector(`.cev [data-act="${CSS.escape(a.key)}"]`); if (li) { li.showAll(); landOn(li); } };
@@ -140,7 +153,8 @@ function build(host, app, facts, routeId) {
   function panelBody(f, withStrip) {
     const strip = withStrip && f.rule !== POSTURE_RULE ? flowCard(f, { findings, moduleName, stepOn: (s) => (!state.from && !state.to) || dayOk(s), isQuiet, stepTitle, openStep, title: f.d.title, focusAct, factOf: mechFields, relations }) : null;
     const meta = el("div", { class: "cor-meta" }, [el("span", { class: "t-footnote c-3" }, stepsFound(f)), f.first ? fieldOf("First Activity", rangeText(Date.parse(f.first))) : null, f.d.path ? fieldOf("Path", f.d.path) : null, f.who.length ? fieldOf("Accounts", f.who.join(", ")) : null].filter(Boolean));
-    const node = el("div", { class: "fpanel-body" }, [meta, othersCard(f), strip?.node, ...(strip ? [] : [storyList(f)]), el("h4", { class: "sheet-h" }, "Evidence"), stepsList(f)]);
+    const members = f.d.members ? el("ul", { class: "cor-members t-subhead c-2" }, f.d.members.map((m) => el("li", {}, m.line))) : null;
+    const node = el("div", { class: "fpanel-body" }, [members, meta, othersCard(f), strip?.node, ...(strip ? [] : [storyList(f)]), el("h4", { class: "sheet-h" }, "Evidence"), stepsList(f)]);
     return { node, strip };
   }
 
