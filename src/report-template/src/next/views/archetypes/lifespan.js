@@ -24,8 +24,8 @@ export function mount(host, app, ctx) {
   // overview: sessions per month, click to jump
   const months = new Map(); for (const r of rows) { const d = new Date(r.a); const k = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; months.set(k, (months.get(k) ?? 0) + 1); }
   const mkeys = [...months.keys()].sort(), mmax = Math.max(...months.values());
-  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 70`, role: "img", "aria-label": "Sessions per month, click a bar to jump there", style: "height:70px" });
-  const ovc = card({ title: "Usage Over Time", sub: "Sessions per month. Click a month to jump to it." });
+  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 70`, role: "img", "aria-label": "Sessions per month", style: "height:70px" });
+  const ovc = card({ title: "Usage Over Time", sub: "Sessions per month" });
   const bw = Math.max(2, (W - LBL) / Math.max(1, mkeys.length));
   mkeys.forEach((k, i) => {
     const h = Math.max(2, (months.get(k) / mmax) * 46), x = LBL + i * bw;
@@ -40,7 +40,7 @@ export function mount(host, app, ctx) {
   ovc.card.style.marginBottom = "16px";
 
   const sv = svg("svg", { class: "av-svg", role: "img", "aria-label": "App Sessions", style: "cursor:grab" });
-  const c = card({ title: "App Sessions", sub: "One bar per session. Dark bars are sustained use, light bars are brief. Drag to pan. Scroll to zoom." });
+  const c = card({ title: "App Sessions", sub: "Dark bars are sustained use, light bars are brief use" });
   const zoom = (f, cx = .5) => { const span = st.t1 - st.t0, nspan = Math.min(Math.max(span / f, 20 * 60e3), (max - min) * 1.2 + DAY); const c0 = st.t0 + span * cx; st.t0 = c0 - nspan * cx; st.t1 = st.t0 + nspan; draw(); };
   c.card.querySelector(".vw-card-h").appendChild(toolsFor(c.card, { zoomIn: () => zoom(1.6), zoomOut: () => zoom(1 / 1.6), reset: def }));
   c.body.appendChild(sv); host.appendChild(c.card);
@@ -76,7 +76,7 @@ export function mount(host, app, ctx) {
         kids.push(rect);
       }
     });
-    if (!drawn) kids.push(svg("text", { x: LBL + 20, y: 70 }, "No sessions in this period. Zoom out or choose another month."));
+    if (!drawn) kids.push(svg("text", { x: LBL + 20, y: 70 }, "No sessions in this period."));
     sv.replaceChildren(...kids);
     note.textContent = `${fmtN(drawn)} sessions in view, ${shown.length} apps`;
   }

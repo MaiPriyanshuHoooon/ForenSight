@@ -129,7 +129,7 @@ export function mount(host, app, ctx) {
     let delta;
     if (S.mode === "all") delta = [`Across the whole record: ${live.length} recorded day${live.length === 1 ? "" : "s"}.`];
     else if (pl.length && pavg > 0) { const pc = Math.round((avg - pavg) / pavg * 100); delta = [el("b", {}, `${pc >= 0 ? "↑" : "↓"} ${Math.abs(pc)}%`), ` ${S.mode === "day" ? "vs the day before" : `daily average vs the ${S.mode} before`} (${fmt(S.mode === "day" ? P.tot : pavg)})`]; }
-    else delta = [`No earlier ${S.mode} recorded. macOS keeps about four weeks.`];
+    else delta = [`No earlier ${S.mode} recorded.`];
     return { A, avg, live, delta };
   }
 
@@ -166,13 +166,11 @@ export function mount(host, app, ctx) {
       amTot ? el("table", {}, am.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, s]) => el("tr", {}, [el("td", {}, weekdayDate(k)), el("td", {}, fmt(s))]))) : null]);
     const withFl = keys.filter((k) => U.fl.get(k));
     const q2 = el("div", { class: "st-q" }, [el("h3", {}, "First and Last Use Each Day"), withFl.length ? el("table", {}, withFl.slice(-7).map((k) => { const f = U.fl.get(k); return el("tr", {}, [el("td", {}, weekdayDate(k)), el("td", {}, `${hm(f[0])} – ${f[2] ? "past midnight" : hm(f[1])}`)]); })) : el("div", {}, "No use recorded in this period."), withFl.length > 7 ? el("div", { class: "note" }, `The last 7 of ${withFl.length} days.`) : null]);
-    const q3 = el("div", { class: "st-q" }, [el("h3", {}, "Period Covered"), el("div", {}, `${weekdayDate(U.FIRST)} to ${weekdayDate(U.LAST)}. macOS keeps about four weeks of Screen Time.`),
-      el("div", { class: "note" }, U.modern ? `${fmtN(U.nbrief)} activations under ${BRIEF}s are in the totals but not listed as sittings.` : `Focus records under ${BRIEF}s are in the totals but not listed as sittings.`)]);
+    const q3 = el("div", { class: "st-q" }, [el("h3", {}, "Period Covered"), el("div", {}, `${weekdayDate(U.FIRST)} to ${weekdayDate(U.LAST)}`)]);
     // older rows in the table that are not screen time (siri signals, intents, sync windows) are listed here instead of being drawn as sittings
     const q4 = U.other.length ? el("div", { class: "st-q" }, [el("h3", {}, "Other Artifacts in Table"), el("div", { class: "v" }, fmtN(U.other.reduce((a, o) => a + o.n, 0))),
-      el("table", {}, U.other.map((o) => el("tr", {}, [el("td", {}, o.label), el("td", {}, `${fmtN(o.n)}${Number.isFinite(o.first) && o.n > 0 ? `, ${o.first === o.last ? oneDate(dkey(o.first)) : `${oneDate(dkey(o.first))} – ${oneDate(dkey(o.last))}`}` : ""}`)]))),
-      el("div", { class: "note" }, "Events and background windows with no screen time. Not charted. All remain in the Table view.")]) : null;
-    return [el("p", { class: "st-sub" }, `Time each app was in front, from the Mac Screen Time store. A sitting joins focus records of one app less than 5 minutes apart. ${fmtN(U.nsit)} sittings from ${fmtN(U.nraw)} focus records.`), navBar(), hero, el("h2", { class: "st-h2" }, ["Most Used", el("small", {}, `${apps.length} apps`)]), list, el("h2", { class: "st-h2" }, "Also Recorded"), el("div", { class: "st-quiet" }, (S.mode === "day" ? [q1, q3] : [q1, q2, q3]).concat(q4 ? [q4] : []))];
+      el("table", {}, U.other.map((o) => el("tr", {}, [el("td", {}, o.label), el("td", {}, `${fmtN(o.n)}${Number.isFinite(o.first) && o.n > 0 ? `, ${o.first === o.last ? oneDate(dkey(o.first)) : `${oneDate(dkey(o.first))} – ${oneDate(dkey(o.last))}`}` : ""}`)])))]) : null;
+    return [navBar(), hero, el("h2", { class: "st-h2" }, ["Most Used", el("small", {}, `${apps.length} apps`)]), list, el("h2", { class: "st-h2" }, "Also Recorded"), el("div", { class: "st-quiet" }, (S.mode === "day" ? [q1, q3] : [q1, q2, q3]).concat(q4 ? [q4] : []))];
   }
 
   function detail(id) {

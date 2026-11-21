@@ -86,18 +86,18 @@ export function mount(host, app, ctx) {
   const count = el("span", { class: "vw-status" }, "");
   const states = [...new Set(ctx.facts.map((f) => f.Fields.state).filter(Boolean))];
   const protos = [...new Set(ctx.facts.map((f) => f.Fields.protocol).filter(Boolean))];
-  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search process or address", "aria-label": "Search connections" });
+  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search connections" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); filter(); });
   host.appendChild(el("div", { class: "av-bar" }, [
     seg([{ key: "all", label: "All" }, { key: "ESTABLISHED", label: "Connected" }, { key: "LISTEN", label: "Listening or Other" }], "all", (k) => { st.state = k; filter(); }, "Connection state").node,
     ...protos.map((p) => pickChip(p, st.proto, p, () => { filter(); })),
     chip("Include Loopback", true, (on) => { st.loopback = on; filter(); }),
     el("span", { class: "grow" }), count, el("span", { class: "vw-search" }, [icon("search"), q])]));
-  const c = card({ title: "Connection Graph", sub: "Processes are blue, remote hosts amber, listening addresses grey. Drag a node to move it. Scroll to zoom.", cls: "" });
+  const c = card({ title: "Connection Graph", cls: "" });
   const fit = () => { const xs = N.map((n) => n.x), ys = N.map((n) => n.y), x0 = Math.min(...xs) - 50, x1 = Math.max(...xs) + 50, y0 = Math.min(...ys) - 40, y1 = Math.max(...ys) + 50, k = Math.min(W / (x1 - x0), H / (y1 - y0), 1.6); pz.set(k, (W - (x1 - x0) * k) / 2 - x0 * k, (H - (y1 - y0) * k) / 2 - y0 * k); };
   const tools = toolsFor(c.card, { ...pz, reset: fit }); c.card.querySelector(".vw-card-h").appendChild(tools);
   c.body.appendChild(sv);
-  c.body.appendChild(el("div", { class: "av-legend" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Process"]), el("span", {}, [el("i", { style: "background:var(--sev-medium)" }), "Remote host"]), el("span", {}, [el("i", { style: "background:var(--label-3)" }), "Listening address"]), el("span", {}, `${ctx.facts.length} connections, ${nodes.size} nodes`)]));
+  c.body.appendChild(el("div", { class: "av-legend" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Process"]), el("span", {}, [el("i", { style: "background:var(--sev-medium)" }), "Remote host"]), el("span", {}, [el("i", { style: "background:var(--label-3)" }), "Listening address"])]));
   host.appendChild(c.card);
   paint(); filter(); fit();
   return { destroy() {} };

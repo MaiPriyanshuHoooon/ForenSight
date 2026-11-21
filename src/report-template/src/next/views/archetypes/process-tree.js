@@ -29,14 +29,14 @@ export function mount(host, app, ctx) {
   const nHuman = [...nodes.values()].filter(human).length, nRoot = users.get("root") ?? 0;
 
   const who = seg([{ key: "all", label: "Everyone", n: nodes.size }, { key: "human", label: "People", n: nHuman }, { key: "root", label: "root", n: nRoot }], "all", (k) => { state.who = k; draw(); }, "Owner");
-  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search name, command or pid", "aria-label": "Search processes" });
+  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search processes" });
   q.addEventListener("input", () => { state.q = q.value.trim().toLowerCase(); draw(); });
   const nFlag = [...nodes.values()].filter(flagged).length;
-  host.appendChild(el("div", { class: "av-bar" }, [who.node, chip("Non-OS Only", false, (on) => { state.nonOs = on; draw(); }), chip("Flagged", false, (on) => { state.flagged = on; draw(); }, nFlag), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
+  host.appendChild(el("div", { class: "av-bar" }, [who.node, chip("Non-OS Only", false, (on) => { state.nonOs = on; draw(); }), nFlag ? chip("Flagged", false, (on) => { state.flagged = on; draw(); }, nFlag) : null, el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
 
   const wrap = el("div", { class: "pt-wrap", role: "tree", "aria-label": "Process tree" });
-  const status = el("div", { class: "vw-foot" }, [el("span", {}, ""), el("span", {}, "Click a row for details")]);
-  const c = card({ title: "Process tree", sub: "Starts at the first process. A left-edge marker shows a linked finding. Click an arrow to open a branch." });
+  const status = el("div", { class: "vw-foot" }, [el("span", {}, "")]);
+  const c = card({ title: "Process Tree" });
   c.body.append(wrap, status);
   host.appendChild(c.card);
 
@@ -79,7 +79,7 @@ export function mount(host, app, ctx) {
   function rowNode(r) {
     const pad = 8 + r.depth * 22;
     if (r.fold) {
-      const row = el("div", { class: "pt-row", style: `padding-left:${pad}px`, role: "treeitem", tabindex: "0" }, [el("span", { class: "tw" }, [icon(r.open ? "chevD" : "chevR", 13)]), el("span", { class: "pt-fold" }, `${r.fold.length} × ${r.fold[0].name}`), el("span", { class: "cmd" }, r.open ? "identical processes, listed below" : "identical processes grouped, click to list")]);
+      const row = el("div", { class: "pt-row", style: `padding-left:${pad}px`, role: "treeitem", tabindex: "0" }, [el("span", { class: "tw" }, [icon(r.open ? "chevD" : "chevR", 13)]), el("span", { class: "pt-fold" }, `${r.fold.length} × ${r.fold[0].name}`), el("span", { class: "cmd" }, "identical processes")]);
       const t = () => { expanded.has(r.fid) ? expanded.delete(r.fid) : expanded.add(r.fid); draw(); };
       row.addEventListener("click", t); row.addEventListener("keydown", (e) => { if (e.key === "Enter") t(); });
       return row;
@@ -100,7 +100,7 @@ export function mount(host, app, ctx) {
   function chain(n) {
     const path = []; let p = n; const seen = new Set();
     while (p && !seen.has(p.pid)) { seen.add(p.pid); path.unshift(p); p = nodes.get(p.ppid); }
-    return el("div", {}, [el("h4", {}, "Parent Process"), ...path.map((s, i) => el("div", { class: "av-row", style: `padding-left:${8 + i * 14}px;cursor:default` }, [el("span", { class: "grow" }, [el("b", {}, s.name), " ", el("span", { class: "av-mono" }, s.pid), el("div", { class: "sub" }, s.user)])]))]);
+    return el("div", {}, [el("h4", {}, "Started By"), ...path.map((s, i) => el("div", { class: "av-row", style: `padding-left:${8 + i * 14}px;cursor:default` }, [el("span", { class: "grow" }, [el("b", {}, s.name), " ", el("span", { class: "av-mono" }, s.pid), el("div", { class: "sub" }, s.user)])]))]);
   }
   draw();
   return { destroy() {} };

@@ -22,10 +22,10 @@ export function mount(host, app, ctx) {
   const clients = [...byClient.keys()].sort((a, b) => allowed(byClient.get(b)) - allowed(byClient.get(a)) || a.localeCompare(b));
   const odd = (c) => c.startsWith("/");
   const s = risky ? seg([{ key: "all", label: "All", n: ctx.facts.length }, ...TIERS.map((t) => ({ key: t, label: t[0].toUpperCase() + t.slice(1), n: ctx.facts.filter((f) => tierOf(f) === t).length })).filter((x) => x.n)], "all", (k) => { st.show = k; draw(); }, "Risk") : seg([{ key: "all", label: "All", n: ctx.facts.length }, { key: "Allowed", label: "Allowed", n: ctx.facts.filter((f) => f.Fields.auth_value === "Allowed").length }, { key: "Denied", label: "Denied", n: ctx.facts.filter((f) => f.Fields.auth_value === "Denied").length }], "all", (k) => { st.show = k; draw(); }, "Permission State");
-  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search apps", "aria-label": "Search apps" });
+  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search apps" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); draw(); });
   host.appendChild(el("div", { class: "av-bar" }, [s.node, chip(risky ? "Held by a Bare Path" : "Run from a Path, Not an Installed App", false, (on) => { st.odd = on; draw(); }, clients.filter(odd).length), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
-  const c = card({ title: risky ? "App Permissions" : "Recorded Permissions", sub: risky ? "Each cell is one permission, coloured by risk. A permission does not show that it was used. Click a cell for details." : "Each cell is one recorded decision. Click a cell for details." });
+  const c = card({ title: risky ? "App Permissions" : "Recorded Permissions", sub: risky ? "One cell per permission, coloured by risk" : "One cell per recorded decision" });
   const wrap = el("div", { class: "pt-wrap" }); c.body.appendChild(wrap); host.appendChild(c.card);
   function draw() {
     const rows = clients.filter((cl) => (!st.q || cl.toLowerCase().includes(st.q)) && (!st.odd || odd(cl)) && (st.show === "all" || [...byClient.get(cl).values()].some((f) => (risky ? tierOf(f) : f.Fields.auth_value) === st.show)));

@@ -22,13 +22,13 @@ export function mount(host, app, ctx) {
   const monthOf = (t) => new Date(t).toISOString().slice(0, 7);
   const months = new Map(); rows.forEach((r) => months.set(monthOf(r.t), (months.get(monthOf(r.t)) ?? 0) + 1));
 
-  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search titles and addresses", "aria-label": "Search" });
+  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 250; drawMain(); });
   host.appendChild(el("div", { class: "av-bar" }, [...browsers.map((b) => pickChip(b, st.browsers, b, () => { st.more = 250; drawMain(); }, rows.filter((r) => r.browser === b).length)), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
 
   // month overview
   const mk = [...months.keys()].sort(), mmax = Math.max(...months.values()), W = 1000;
-  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 74`, style: "height:74px", role: "img", "aria-label": "Activity per month. Click a bar to filter." });
+  const ov = svg("svg", { class: "av-svg", viewBox: `0 0 ${W} 74`, style: "height:74px", role: "img", "aria-label": "Activity per month" });
   const bw = W / mk.length, bars = new Map();
   mk.forEach((k, i) => {
     const h = Math.max(2, (months.get(k) / mmax) * 48);
@@ -39,7 +39,7 @@ export function mount(host, app, ctx) {
     ov.appendChild(r); bars.set(k, r);
     if (i % Math.ceil(mk.length / 10) === 0) ov.appendChild(svg("text", { x: i * bw, y: 70, class: "axt" }, k));
   });
-  const oc = card({ title: "Activity Over Time", sub: "Entries per month. Click a month to filter. Click again to clear." }); oc.body.appendChild(ov); oc.card.style.marginBottom = "16px"; host.appendChild(oc.card);
+  const oc = card({ title: "Activity Over Time", sub: "Entries per month" }); oc.body.appendChild(ov); oc.card.style.marginBottom = "16px"; host.appendChild(oc.card);
 
   const rail = el("div", { class: "l" }), main = el("div", { class: "r" });
   host.appendChild(el("div", { class: "av-stage av-split" }, [rail, main]));

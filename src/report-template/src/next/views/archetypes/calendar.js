@@ -16,7 +16,7 @@ export function mount(host, app, ctx) {
   host.append(stage, detail);
   function draw() {
     const m = days(), counts = new Map([...m].map(([d, e]) => [d, e.n]));
-    const c = card({ title: "Daily Activity", sub: "Darker days have more recorded activity. Click a day for its quarter-hour profile (UTC)." });
+    const c = card({ title: "Daily Activity", sub: "Recorded acts per day" });
     c.body.append(activityCalendar(counts, { end: [...counts.keys()].filter((d) => !scanDay || d <= scanDay).sort().pop(), selected: st.sel, label: "Activity by Day", tip: (d, n) => [["Recorded acts", n ? fmtN(n) : "none"]], onDay: (d) => { st.sel = d; drawDetail(days()); } }));
     stage.replaceChildren(c.card);
     drawDetail(m);
