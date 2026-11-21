@@ -24,7 +24,7 @@ export function buildProgramsPart({ facts, app, byId }) {
   const reasons = (p) => { const f = linked(p), r = []; if (f) r.push("in correlated finding"); if (isBad(p)) r.push(p.sig === "unsigned" ? "unsigned" : "invalid signature"); if (USER_DIR.test(dirOf(p))) r.push("user folder"); return r; };
   const rankOf = (p) => { const f = linked(p); return f && RANK[f.tier] >= 2 ? 0 : f ? 1 : isBad(p) ? 2 : USER_DIR.test(dirOf(p)) ? 3 : 4; };
   const openProgram = (p) => { const f = linked(p), t = latest(p); sheet.open({ title: p.label ?? p.name, sub: "Program recorded as run or set to run", body: [
-    kvRows([["Artefacts naming it", fmtN(p.seen)], ["Executions", basisText(p)], ["Signed", p.sig ?? "Not checked"], ["Latest time", t ? fmtInstant(new Date(t).toISOString()) : null], ["Accounts", [...p.accounts].join(", ")]]),
+    kvRows([["Artefacts naming it", fmtN(p.seen)], ["Runs", basisText(p)], ["Signed", p.sig ?? "Not checked"], ["Latest time", t ? fmtInstant(new Date(t).toISOString()) : null], ["Accounts", [...p.accounts].join(", ")]]),
     h4("Path"), preBox([p.path ?? "Not recorded"]), h4("Seen in"), preBox([...p.sources]), ...(p.folders.size ? [h4("Ran from"), preBox([...p.folders])] : [])],
     foot: f ? el("button", { class: "btn primary grow", onClick: () => { sheet.close(true); app.go(`#/correlation/${encodeURIComponent(f.id)}`); } }, `Open Correlated Finding: ${f.title.slice(0, 48)}`) : null }); };
   const PS = { acct: "all", bad: false, all: false, order: "most" };
@@ -41,18 +41,18 @@ export function buildProgramsPart({ facts, app, byId }) {
   // run count from the artefact when it holds one, else distinct dated executions, else artefacts naming the program
   const basis = (p) => { const d = dated.get(p.name)?.size ?? 0; return p.runs != null && p.runs >= d ? { n: p.runs, kind: "runs" } : d ? { n: d, kind: "dated" } : { n: p.seen, kind: "seen" }; };
   const countOf = (p) => basis(p).n;
-  const basisText = (p) => { const b = basis(p); return b.kind === "seen" ? `Seen ${plural(b.n, "time")}` : b.kind === "dated" ? plural(b.n, "dated execution") : `Executed ${plural(b.n, "time")}`; };
+  const basisText = (p) => { const b = basis(p); return b.kind === "seen" ? `Seen ${plural(b.n, "time")}` : b.kind === "dated" ? plural(b.n, "dated run") : `Ran ${plural(b.n, "time")}`; };
   function drawPrograms() {
     const rows = P.rows.filter((p) => (PS.acct === "all" || p.accounts.has(PS.acct)) && (!PS.bad || isBad(p))).sort((a, b) => rankOf(a) - rankOf(b) || (PS.order === "most" ? countOf(b) - countOf(a) || b.seen - a.seen : countOf(a) - countOf(b) || a.seen - b.seen) || a.name.localeCompare(b.name)); // risk first, count breaks ties
     const shown = PS.all ? rows : rows.slice(0, 10);
     const filt = el("div", { class: "filters", style: "margin:0 0 var(--s3)" }, [
       accounts.length > 1 ? el("button", { type: "button", class: "chip", "aria-haspopup": "menu", "aria-pressed": String(PS.acct !== "all"), onClick: (e) => menu(e.currentTarget, [["Any account", () => { PS.acct = "all"; drawPrograms(); }, PS.acct === "all"], ...accounts.map((a) => [a, () => { PS.acct = a; drawPrograms(); }, PS.acct === a])]) }, [icon("user"), `Account: ${PS.acct === "all" ? "any" : PS.acct}`, icon("chevron")]) : null,
-      seg([["most", "Most Executed"], ["rare", "Least Executed"]], () => PS.order, (v) => { PS.order = v; drawPrograms(); }),
+      seg([["most", "Most Run"], ["rare", "Least Run"]], () => PS.order, (v) => { PS.order = v; drawPrograms(); }),
       el("button", { type: "button", class: "chip", "aria-pressed": String(PS.bad), onClick: () => { PS.bad = !PS.bad; drawPrograms(); } }, ["Unsigned Only", el("span", { class: "n c-3" }, String(P.rows.filter(isBad).length))])]);
     const list = PS.all ? miniTable([
       { label: "Program", get: (p) => (p.label ?? p.name).toLowerCase(), cell: (p) => el("span", { style: "display:inline-flex;gap:8px;align-items:center" }, [linked(p) ? el("i", { class: `sevdot ${linked(p).tier}`, title: `Correlated finding: ${linked(p).title}` }) : null, el("b", { class: "w5" }, p.label ?? p.name), ...reasons(p).slice(0, 2).map((r) => el("span", { class: "chip chip-sm" }, r))]) },
       { label: "Artefacts Naming It", num: true, get: (p) => p.seen, cell: (p) => fmtN(p.seen) },
-      { label: "Executions", num: true, get: (p) => countOf(p), cell: (p) => basisText(p) },
+      { label: "Runs", num: true, get: (p) => countOf(p), cell: (p) => basisText(p) },
       { label: "Signed", get: (p) => p.sig ?? "zz", cell: (p) => el("span", { style: isBad(p) ? "color:var(--sev-medium);font-weight:560" : "", class: p.sig ? "" : "c-3" }, p.sig ?? "Not checked") },
       { label: "Latest time", get: (p) => latest(p), cell: (p) => (latest(p) ? shortWhen(latest(p)) : "—") },
       { label: "Ran from", get: (p) => [...p.folders][0] ?? "", cell: (p) => { const d = [...p.folders][0] ?? ""; return el("span", { class: "mono t-footnote", style: RISKY_DIR.test(d) ? "color:var(--sev-medium)" : "", title: d }, d.length > 40 ? `…${d.slice(-39)}` : d || "—"); } },
