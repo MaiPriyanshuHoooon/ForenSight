@@ -76,13 +76,13 @@ export function mount(host, app, ctx) {
   const ZONES = [["out", "Out of Place", "Flagged, or running from a user folder"], ["third", "Third-Party and Other", ""], ["os", "Windows and System", "Standard operating-system locations"]];
 
   function rowEl(g, terms) {
-    const dotNodes = dots.length ? el("div", { class: "ex-dots" }, dots.map((s) => el("i", { class: g.srcs.has(s) ? "on" : "", title: `${s}: ${g.srcs.has(s) ? "seen" : "not seen"}` }))) : null;
+    const dotNodes = dots.length ? el("div", { class: "ex-dots" }, dots.map((s) => { const d = el("i", { class: g.srcs.has(s) ? "on" : "" }); tipBind(d, () => [el("div", { class: "tt" }, s), tipLine("Recorded", g.srcs.has(s) ? "Yes" : "No")]); return d; })) : null;
     const r = el("div", { class: "ex-row", role: "button", tabindex: "0" }, [
       el("div", { class: "ex-id" }, [el("div", { class: "ex-nm" }, [el("b", {}, highlight(g.name, terms, [], [])), g.sev ? sevPill(g.sev) : null, ...[...g.flags].slice(0, 3).map((x) => el("span", { class: "vw-flag" }, x)), g.flags.size > 3 ? el("span", { class: "av-meta" }, `+${g.flags.size - 3}`) : null]), g.path ? el("div", { class: "av-mono ex-path", title: g.path }, highlight(g.path, terms, [], [])) : g.users.size ? el("div", { class: "av-meta" }, [...g.users].slice(0, 2).join(", ")) : null]),
       hasT ? el("div", { class: "ex-strip" }, [g.t.length ? sparkTicks(g.t.filter((t) => t >= lo), lo, hi, 130, 22) : el("span", { class: "av-meta" }, "no run times")]) : null,
       el("div", { class: "ex-runs" }, el("b", {}, fmtN(g.runs))),
       dotNodes ? el("div", { class: "ex-src" }, [dotNodes, el("span", { class: "av-meta" }, `${g.srcs.size} source${g.srcs.size === 1 ? "" : "s"}`)]) : null,
-      hasT ? el("div", { class: "ex-last" }, [el("div", {}, g.last ? shortDay(g.last) : "—"), el("div", { class: "av-meta" }, g.when)]) : null,
+      hasT ? el("div", { class: "ex-last" }, el("div", {}, g.last ? shortDay(g.last) : "—")) : null,
     ]);
     tipBind(r, () => [el("div", { class: "tt" }, g.name), tipLine("Artifacts", g.facts.length), tipLine(g.when || "Time", g.last ? fmtInstant(new Date(g.last).toISOString()) : "—"), tipLine("Seen in", [...g.srcs].join(", ") || ctx.subArtifact)]);
     const extra = el("div", {}, [el("h4", {}, `All artifacts for this program (${g.facts.length})`), el("p", { class: "av-meta" }, g.t.length ? `${g.when || "Times"}: ${g.t.slice(-12).reverse().map((t) => fmtInstant(new Date(t).toISOString())).join("; ")}${g.t.length > 12 ? `; and ${g.t.length - 12} earlier` : ""}` : "No time recorded."), g.srcs.size ? el("p", { class: "av-meta" }, `Corroborated by: ${[...g.srcs].join(", ")}`) : null]);
