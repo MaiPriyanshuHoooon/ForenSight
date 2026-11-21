@@ -18,7 +18,7 @@ const sameFact = (a, b) => a === b || (a?.SubArtifact === b?.SubArtifact && a?.M
 
 const savedWidths = new Map(); // column widths the operator dragged, kept per sub-artifact for the session
 
-const ROW_H = 40, OVERSCAN = 8, LONG_FIELD = 500, PAGE_SIZE = 250; // page size matches main's facts-table
+const OVERSCAN = 8, LONG_FIELD = 500, PAGE_SIZE = 250; // page size matches main's facts-table
 const HIDDEN = new Set(["noise_class", "noise_reason"]);
 const NOISE = "noise_class";
 const SEARCH_LONG = 500;
@@ -106,12 +106,22 @@ export function mountTable(host, app, opts) {
   const base = () => widths.reduce((a, b) => a + b, 0);
   const wOf = (i) => Math.round(widths[i] * scale);
   const total = () => widths.reduce((a, _, i) => a + wOf(i), 0);
+  const fitRowH = () => { // lines needed by the 90th-percentile row; long paths wrap instead of ending in an ellipsis
+    let lines = 1;
+    const sample = matched.slice(0, 300);
+    columns.forEach((c, i) => {
+      const w = Math.max(40, wOf(i + sevOffset) - 24), need = sample.map((e) => { const v = e.fact.Fields?.[c]; return blank(v) ? 1 : Math.min(3, Math.ceil(Math.min(300, cellText(c, v).length) * 7 / w)); }).sort((a, b) => a - b);
+      lines = Math.max(lines, need[Math.floor(need.length * 0.9)] ?? 1);
+    });
+    ROW_H = Math.max(40, 22 + lines * 18);
+  };
   const fitWidth = () => { scale = Math.max(1, ((scroll.clientWidth || 0) - 2) / base()); };
-  const applyWidths = () => { fitWidth(); [...thead.children].forEach((c, k) => { c.style.width = `${wOf(k)}px`; }); thead.style.width = `${total()}px`; renderRows(true); };
+  const applyWidths = () => { fitWidth(); fitRowH(); [...thead.children].forEach((c, k) => { c.style.width = `${wOf(k)}px`; }); thead.style.width = `${total()}px`; renderRows(true); };
   const infer = columns.map((c) => inferColumn(facts.map((f) => f.Fields?.[c]), (v) => fieldValueFor(c, v)));
   const monoCol = columns.map((c) => { let n = 0, m = 0; for (const f of facts) { const v = f.Fields?.[c]; if (blank(v)) continue; n++; if (typeof v === "string" && MONO_RE.test(v)) m++; } return n > 0 && m >= n * 0.8; });
   columns.forEach((c, i) => { if (infer[i]) colState.set(c, { kind: infer[i].kind, state: newColumnState(), disp: (v) => fieldValueFor(c, v), choices: infer[i].choices }); });
 
+  let ROW_H = 40; // grows with the longest wrapped cell so no value is cut off
   let matched = entries, printing = false, query = "", showNoise = false, page = 0;
   const unpaged = () => printing || !!document.documentElement.dataset.printMode; // an exhibit prints every matched row
   const pageCount = () => Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
@@ -263,7 +273,7 @@ export function mountTable(host, app, opts) {
       const num = infer[ci]?.kind === "number";
       cells.push(el("div", { class: `vw-td ${num ? "num" : ""} ${monoCol[ci] ? "mono" : ""}`, style: `width:${w}px`, title: t.length > 40 ? t.slice(0, 600) : null }, t.length > 300 ? t.slice(0, 300) : t));
     });
-    const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", "data-i": String(i), style: `top:${i * ROW_H}px;width:${total()}px` }, cells);
+    const row = el("div", { class: `vw-row ${scored && ["medium", "high", "critical"].includes(tier) && isScored(f) ? "sev-" + tier : ""}`, role: "row", tabindex: "0", "data-i": String(i), style: `top:${i * ROW_H}px;height:${ROW_H}px;width:${total()}px` }, cells);
     const open = () => openRecord(app, f, { siblings: matched.map((m) => m.fact) });
     row.addEventListener("click", () => { if (!window.getSelection().toString()) open(); });
     row.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
@@ -314,7 +324,7 @@ export function mountTable(host, app, opts) {
     status.textContent = how ? `${fmtN(matched.length)} of ${plural(facts.length, "artifact", "artifacts")} (${how})` : ""; // the page head already counts them
     page = 0; syncPager();
     scroll.scrollTop = 0;
-    fitWidth(); buildHead(); renderRows(true); cue();
+    fitWidth(); fitRowH(); buildHead(); renderRows(true); cue();
     opts.onChange?.(matched.length);
   }
 
