@@ -442,11 +442,7 @@ internal static class SafariBrowserCollector
                     ["date_last_used_utc"] = info.LastWriteTimeUtc.ToString("O"),
                     ["store"] = path,
                     ["size_bytes"] = info.Length.ToString(),
-                    ["disclosure"] = "Saved form entries exist for Safari on this machine, but they are encrypted " +
-                                     "and cannot be read. No field names or values can be recovered. This is recorded " +
-                                     "rather than omitted from the report, so an empty Safari autofill list is not " +
-                                     "mistaken for a user who never used autofill. The timestamp shown is when the " +
-                                     "saved-form data was last changed, not when any single entry was last used.",
+                    ["disclosure"] = "Saved form entries exist but are encrypted and cannot be read.",
                 }),
         };
     }
@@ -573,11 +569,7 @@ internal static class SafariBrowserCollector
                     ["store"] = keychain,
                     ["size_bytes"] = info.Length.ToString(),
                     ["last_write_utc"] = info.LastWriteTimeUtc.ToString("O"),
-                    ["disclosure"] = "Safari's saved website logins are held in an encrypted system store that can " +
-                                     "only be opened with the user account's own login password. Without that " +
-                                     "password neither usernames nor the presence of saved passwords can be listed. " +
-                                     "Its existence and last-changed time are reported instead. An empty Safari row " +
-                                     "here means unreadable, not absent.",
+                    ["disclosure"] = "Saved website logins are held in an encrypted store that needs the account password; only its last-changed time is reported.",
                 }),
         };
     }
@@ -737,13 +729,8 @@ internal static class SafariBrowserCollector
                 ["domain"] = "[cache summary]",
                 ["cached_entries"] = total.ToString(),
                 ["disclosure"] =
-                    $"{total} entries across {domains.Count} domains recovered from Safari's CFURL cache index " +
-                    "for Safari. Note: this index typically holds Safari's own configuration downloads rather than " +
-                    "the user's page traffic, so a short domain list here is normal and is not evidence of little " +
-                    $"browsing. Safari's main page cache holds a further {blobCount} stored items whose web addresses " +
-                    "Safari does not record alongside them, so no site can be attributed to those. This limitation is " +
-                    "recorded rather than omitted from the report. Document, image and media counts are based on the " +
-                    "web address only.",
+                    $"{total} entries across {domains.Count} domains from the cache index; a further {blobCount} stored items carry no web address. " +
+                    "Document, image and media counts are based on the web address only.",
             }));
         return facts;
     }
@@ -958,7 +945,6 @@ internal static class SafariBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = "Safari",
-                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
-                                 "store. This limitation is recorded here rather than omitted from the report.",
+                ["statement"] = "Deleted history and private browsing sessions are not recoverable from this store.",
             });
 }

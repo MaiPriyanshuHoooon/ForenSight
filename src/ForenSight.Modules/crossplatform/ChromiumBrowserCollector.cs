@@ -934,11 +934,7 @@ internal static class ChromiumBrowserCollector
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["title"] = "[session files not parsed]",
-                    ["disclosure"] = $"{unparsed} saved session file(s) for this profile yielded no tabs. Some hold " +
-                                     "recently-closed tabs in a format this report does not cover, and are skipped " +
-                                     "rather than reported inaccurately. A session file can also be legitimately " +
-                                     "empty when the browser had just started a new session. Recorded rather than " +
-                                     "omitted from the report.",
+                    ["disclosure"] = $"{unparsed} saved session file(s) for this profile yielded no tabs.",
                 }));
 
         return facts;
@@ -1073,18 +1069,14 @@ internal static class ChromiumBrowserCollector
                 ["most_recent_write_utc"] = mostRecent == DateTime.MinValue ? null : mostRecent.ToString("O"),
                 ["disclosure"] =
                     $"{domains.Count} distinct sites identified from {entryCount - unreadableKeys} stored items; " +
-                    $"{unreadableKeys} further items carried no readable web address and could not be attributed to " +
-                    "a site. " +
+                    $"{unreadableKeys} further items carried no readable web address. " +
                     (sampled
-                        ? $"Examination stopped at {RowCap} items — this profile holds more, so every count here is a " +
-                          "sample, not a total. "
+                        ? $"Examination stopped at {RowCap} items; counts are a sample. "
                         : "") +
                     (domains.Count >= CacheDomainCap
-                        ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond that were " +
-                          "counted in the summary but not listed individually. "
+                        ? $"The site list reached its {CacheDomainCap}-site limit. "
                         : "") +
-                    "Document, image and media counts are based on the web address only, so an item served from an " +
-                    "address without a file extension is not counted here. Recorded rather than omitted from the report.",
+                    "Document, image and media counts are based on the web address only.",
             }));
         return facts;
     }
@@ -1212,11 +1204,7 @@ internal static class ChromiumBrowserCollector
                     : null,
                 ["typed_text"] = pair.Value.TypedText.Count > 0 ? string.Join(", ", pair.Value.TypedText.Take(20)) : null,
                 ["recovered_from"] = string.Join(", ", pair.Value.Sources),
-                ["statement"] = "This site is recorded elsewhere in the browser's own data but does not appear " +
-                                "in its browsing history, which matches the history having been cleared " +
-                                "while this record was left behind. It is not proof of deletion on its own — a site " +
-                                "can also be recorded here without ever having had a history entry. Recorded rather " +
-                                "than omitted from the report.",
+                ["statement"] = "This site is recorded in the browser's other data but has no browsing history entry.",
             })).ToList();
     }
 
@@ -1391,8 +1379,7 @@ internal static class ChromiumBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = family,
-                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
-                                 "store. This limitation is recorded here rather than omitted from the report.",
+                ["statement"] = "Deleted history and private browsing sessions are not recoverable from this store.",
             });
 
 }

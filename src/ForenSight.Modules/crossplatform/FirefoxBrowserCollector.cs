@@ -378,26 +378,12 @@ internal static class FirefoxBrowserCollector
                     $"{domains.Count} distinct site(s) identified from {entryCount - unreadable} stored item(s) in " +
                     $"'{entriesDir}'; {unreadable} further item(s) carried no readable web address. " +
                     (sampled
-                        ? $"Examination stopped at {entryCap:N0} item(s) — this profile holds more, so every count " +
-                          "here is a sample, not a total. Entry files are named by hash, so the order they are read " +
-                          "in is effectively random with respect to site: every site listed was really visited, but " +
-                          "a site's absence from this list proves nothing. " +
-                          (context.LabMode
-                              ? "This is the Lab Mode limit."
-                              : $"This is the live triage limit, set so an on-scene pass stays in minutes — walking " +
-                                $"{RowCap:N0} entries measured ~1.2 minutes per profile on a real host. Re-run with " +
-                                "--lab for the deeper walk.") + " "
+                        ? $"Examination stopped at {entryCap:N0} item(s); counts are a sample. "
                         : "") +
                     (domains.Count >= CacheDomainCap
-                        ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond " +
-                          "that were counted in the summary but not listed individually. "
+                        ? $"The site list reached its {CacheDomainCap}-site limit. "
                         : "") +
-                    "why this artifact matters separately from history: a cache entry is proof the content was " +
-                    "actually fetched, and it survives a history wipe — places.sqlite can be cleared while this " +
-                    "store sits untouched. Rows are aggregated per site rather than per entry, since one page " +
-                    "view writes dozens of entries and reporting each would inflate one act into many. Document, " +
-                    "image and media counts come from the web address alone, so an item served from an address " +
-                    "with no file extension is not counted in them.",
+                    "Document, image and media counts are based on the web address only.",
             }));
         return facts;
     }
@@ -843,7 +829,6 @@ internal static class FirefoxBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = "Firefox",
-                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
-                                 "store. This limitation is recorded here rather than omitted from the report.",
+                ["statement"] = "Deleted history and private browsing sessions are not recoverable from this store.",
             });
 }

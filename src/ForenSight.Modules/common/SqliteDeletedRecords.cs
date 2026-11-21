@@ -849,9 +849,7 @@ internal static class SqliteDeletedRecords
     }
 
     private const string IncognitoStatement =
-        "Private/incognito browsing sessions leave no record in this store and cannot be recovered " +
-        "from it. Only saved, on-disk browsing data is covered here. This limitation is recorded " +
-        "rather than omitted from the report.";
+        "Private browsing sessions leave no record in this store.";
 
     /// <summary>
     /// Shared measured-disclosure fields for the Lab-Mode "Recoverability Disclosure" fact (§4 of
@@ -906,10 +904,7 @@ internal static class SqliteDeletedRecords
             ["browser_family"] = browserFamily,
             ["profile"] = profile,
             ["read_failed"] = "true",
-            ["statement"] = $"Deleted-record recovery could not be completed for this profile: {reason}. " +
-                             "This store was not examined. This is an unresolved read failure and must not be read as " +
-                             "evidence that no deleted browsing history exists. It is recorded here rather than omitted " +
-                             "from the report.",
+            ["statement"] = $"Deleted-record recovery could not be completed for this profile: {reason}.",
         };
 
     public static Dictionary<string, string?> BuildMeasuredDisclosureFields(
@@ -925,7 +920,7 @@ internal static class SqliteDeletedRecords
 
         if (!outcome.MainDbPresent)
         {
-            fields["statement"] = "No stored data exists for this profile — there was nothing to examine.";
+            fields["statement"] = "No stored data exists for this profile.";
             return fields;
         }
 
@@ -933,10 +928,7 @@ internal static class SqliteDeletedRecords
             outcome.Freelist == EmptyFreelist && outcome.Journal == EmptyJournal && outcome.Wal == EmptyWal)
         {
             fields["read_failed"] = "true";
-            fields["statement"] = $"This store could not be read: {totalFailure}. It was not examined, " +
-                                   "and this must not be read as a zero-recovery result — it is an unresolved read " +
-                                   "failure, not evidence that no deleted data exists. It is recorded here rather " +
-                                   "than omitted from the report.";
+            fields["statement"] = $"This store could not be read: {totalFailure}.";
             return fields;
         }
 
@@ -944,19 +936,15 @@ internal static class SqliteDeletedRecords
         if (freelist.NotScanned)
         {
             fields["deleted_data_erased_by_browser"] = "unknown";
-            fields["freelist_statement"] = "This profile's free space was not examined since the result limit for the " +
-                                            "profile was reached first. No conclusion about deleted rows may be drawn from " +
-                                            "its absence. Recorded here rather than omitted from the report.";
+            fields["freelist_statement"] = "This profile's free space was not examined because the result limit was reached first.";
         }
         else
         {
         string freelistStatement = freelist.LeafPageCount == 0
-            ? "This profile had no free space available to examine. That establishes no evidence either way about " +
-              "whether deleted data was retained."
+            ? "This profile had no free space to examine."
             : freelist.NonZeroLeafPageCount == 0
-                ? "This profile is configured to erase deleted data as it is removed, so no deleted rows remain " +
-                  "recoverable from its free space. Recorded here rather than omitted from the report."
-                : "This profile retains deleted data in its free space, and that space was examined for recoverable rows.";
+                ? "This profile erases deleted data as it is removed, so its free space holds no deleted rows."
+                : "This profile retains deleted data in its free space, which was examined.";
 
         string secureDeleteInferred = freelist.LeafPageCount == 0
             ? "unknown"
