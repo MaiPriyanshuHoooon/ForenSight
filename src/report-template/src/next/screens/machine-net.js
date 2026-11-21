@@ -10,13 +10,14 @@ import { FONT_STACK } from "../../modules/font.js";
 
 // raw owner placeholders read as plain names
 const shown = (n) => (n === "owner not resolved" ? "Program not identified" : String(n).replace(/^pid (\d+)$/, "Process $1"));
+const stateWord = (v) => ({ LISTEN: "Listening", ESTABLISHED: "Connected" })[String(v).toUpperCase()] ?? v;
 const portOf = (a) => String(a ?? "").split(":").pop();
-const LW = 190, RW = 240, GAP = 90, PAD = 24, COLG = 40, RH = 30, GROUP_GAP = 16, PH = 22;
+const LW = 190, RW = 390, GAP = 90, PAD = 24, COLG = 40, RH = 30, GROUP_GAP = 16, PH = 22;
 
 /** E: buildEndpoints result; flagOf(fact) -> {tier,text}|null; open(fact) opens a record. Returns the card element. */
 export function networkMap(E, flagOf, open) {
   const worst = (fs) => fs.map(flagOf).filter(Boolean).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0] ?? null;
-  const tipRows = (fs) => [["Sockets", fs.length], ["States", [...new Set(fs.map((f) => f.Fields.state ?? "—"))].join(", ")], ["Process IDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Flag", worst(fs)?.text]];
+  const tipRows = (fs) => [["Connections", fs.length], ["States", [...new Set(fs.map((f) => (f.Fields.state ? stateWord(f.Fields.state) : "—")))].join(", ")], ["Process IDs", [...new Set(fs.map((f) => f.Fields.pid ?? "—"))].join(", ")], ["Protocol", [...new Set(fs.map((f) => f.Fields.protocol ?? "—"))].join(", ")], ["Flag", worst(fs)?.text]];
   const st = { state: "all", flagged: false, q: "" };
   const host = el("div", { class: "gv-host", role: "img", "aria-label": "Programs and the addresses they connect to." });
   const count = el("span", { class: "ev-note c-3 t-subhead num", "aria-live": "polite" });
@@ -39,7 +40,7 @@ export function networkMap(E, flagOf, open) {
   // fit the whole drawing, pill extents included, with padding on every side
   const fit = () => {
     if (!G || !nodes.length) return;
-    const x0 = Math.min(...nodes.map((n) => n.x - n.w / 2)), x1 = Math.max(...nodes.map((n) => n.x + n.w / 2)), y0 = Math.min(...nodes.map((n) => n.y - PH / 2)), y1 = Math.max(...nodes.map((n) => n.y + PH / 2));
+    const x0 = Math.min(...nodes.map((n) => n.x - n.w / 2)), x1 = Math.max(...nodes.map((n) => n.x + n.w / 2)), y0 = Math.min(...nodes.map((n) => n.y - (n.h ?? PH) / 2)), y1 = Math.max(...nodes.map((n) => n.y + (n.h ?? PH) / 2));
     const k = Math.max(0.05, Math.min(3, Math.min((host.clientWidth - 48) / (x1 - x0), (host.clientHeight - 48) / (y1 - y0))));
     G.zoom(k, 0); G.centerAt((x0 + x1) / 2, (y0 + y1) / 2, 0);
   };
@@ -65,7 +66,9 @@ export function networkMap(E, flagOf, open) {
     tipHide(); hov = null;
     lastW = host.clientWidth;
     const groups = model(), cw = host.clientWidth || 1000, colW = PAD + LW + GAP + RW + PAD;
-    const rowsOf = (g) => g.remotes.length + (g.listen.length ? 1 : 0), hOf = (g) => rowsOf(g) * RH + GROUP_GAP;
+    const listenLines = (g) => { const ports = [...new Set(g.listen.map((f) => portOf(f.Fields.local_address)))], out = ["listening"]; for (const x of ports.map((q) => `:${q}`)) { if (out.at(-1).length + x.length > 30) out.push(x); else out[out.length - 1] += ` ${x}`; } return out; };
+    const listenRows = (g) => (g.listen.length ? Math.ceil(Math.max(PH, listenLines(g).length * 14 + 8) / RH) : 0);
+    const rowsOf = (g) => g.remotes.length + listenRows(g), hOf = (g) => rowsOf(g) * RH + GROUP_GAP;
     // one or two columns, whichever fills the card best; never more than two, so the map stays large
     const totalH = groups.reduce((n, g) => n + hOf(g), 0), maxG = Math.max(0, ...groups.map(hOf)), ch0 = host.clientHeight || 560;
     let bestK = 0;
@@ -81,10 +84,10 @@ export function networkMap(E, flagOf, open) {
       for (const g of cg) {
         const n = rowsOf(g), prog = { id: `p|${g.p.name}`, kind: "prog", label: clip(shown(g.p.name), 26), full: shown(g.p.name), fs: g.facts, w: LW, tx: x0 + LW / 2, ty: y + (n * RH) / 2, m: worst(g.facts) };
         nodes.push(prog);
-        const tgt = g.remotes.map(([addr, fs], i) => ({ id: `r|${g.p.name}|${addr}`, kind: "remote", label: clip(addr, 28), sub: placeOf(hostOf(addr)), full: addr, fs, w: RW, ty: y + (i + 0.5) * RH }));
+        const tgt = g.remotes.map(([addr, fs], i) => ({ id: `r|${g.p.name}|${addr}`, kind: "remote", label: clip(addr, 60), sub: placeOf(hostOf(addr)), full: addr, fs, w: RW, ty: y + (i + 0.5) * RH }));
         if (g.listen.length) {
-          const ports = [...new Set(g.listen.map((f) => portOf(f.Fields.local_address)))];
-          tgt.push({ id: `l|${g.p.name}`, kind: "listen", label: clip(`listening ${ports.slice(0, 5).map((x) => `:${x}`).join(" ")}${ports.length > 5 ? ` +${ports.length - 5}` : ""}`, 40), full: `${shown(g.p.name)} listening on ${ports.map((x) => `:${x}`).join(" ")}`, fs: g.listen, w: RW, ty: y + (g.remotes.length + 0.5) * RH });
+          const lines = listenLines(g), lh = Math.max(PH, lines.length * 14 + 8), ports = [...new Set(g.listen.map((f) => portOf(f.Fields.local_address)))];
+          tgt.push({ id: `l|${g.p.name}`, kind: "listen", label: lines[0], lines, h: lh, full: `${shown(g.p.name)} listening on ${ports.map((x) => `:${x}`).join(" ")}`, fs: g.listen, w: RW, ty: y + g.remotes.length * RH + (listenRows(g) * RH) / 2 });
         }
         for (const t of tgt) { t.tx = x0 + LW + GAP + RW / 2; t.m = worst(t.fs); nodes.push(t); links.push({ source: prog.id, target: t.id, fs: t.fs, listen: t.kind === "listen", m: t.m, from: shown(g.p.name) }); }
         y += hOf(g);
@@ -98,9 +101,9 @@ export function networkMap(E, flagOf, open) {
     G.graphData({ nodes, links });
   }
   const pill = (g, n, s, k) => {
-    const x = n.x - n.w / 2, y = n.y - PH / 2, col = colour(n.m);
+    const H = n.h ?? PH, x = n.x - n.w / 2, y = n.y - H / 2, col = colour(n.m);
     g.globalAlpha = k;
-    g.beginPath(); if (g.roundRect) g.roundRect(x, y, n.w, PH, PH / 2); else g.rect(x, y, n.w, PH);
+    g.beginPath(); if (g.roundRect) g.roundRect(x, y, n.w, H, PH / 2); else g.rect(x, y, n.w, H);
     g.fillStyle = C.fill; g.fill();
     g.lineWidth = (col ? 1.6 : 1) / Math.min(Math.max(s, 0.8), 2); g.strokeStyle = col ?? C.line; g.setLineDash(n.kind === "listen" ? [4, 3] : []); g.stroke(); g.setLineDash([]);
     g.textBaseline = "middle"; g.textAlign = "left"; g.font = `${n.kind === "listen" ? "italic " : ""}11.5px ${FONT_STACK}`; g.fillStyle = col ?? (n.kind === "listen" ? C.l2 : C.l1);
@@ -110,6 +113,7 @@ export function networkMap(E, flagOf, open) {
     const room = n.w - 22 - subW - (n.kind === "prog" ? 24 : 0);
     let lab = n.label;
     while (lab.length > 2 && g.measureText(lab).width > room) lab = `${lab.slice(0, -2)}…`;
+    if (n.lines) { n.lines.forEach((ln, i) => g.fillText(ln, x + 11, n.y - ((n.lines.length - 1) * 14) / 2 + i * 14 + 0.5)); g.globalAlpha = 1; return; }
     g.fillText(lab, x + 11, n.y + 0.5);
     if (n.sub) { const w = g.measureText(lab).width; g.font = `10.5px ${FONT_STACK}`; g.fillStyle = C.l3; g.fillText(`  ${n.sub}`, x + 11 + w, n.y + 0.5); }
     if (n.kind === "prog") { g.textAlign = "right"; g.font = `10.5px ${FONT_STACK}`; g.fillStyle = C.l3; g.fillText(String(n.fs.length), x + n.w - 11, n.y + 0.5); }
@@ -140,11 +144,11 @@ export function networkMap(E, flagOf, open) {
       })
       .linkPointerAreaPaint((l, color, g) => { const c = curve(l); g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = color; g.lineWidth = 9; g.stroke(); })
       .nodeCanvasObject((n, g, s) => pill(g, n, s, related(n) ? 1 : 0.45))
-      .nodePointerAreaPaint((n, color, g) => { g.fillStyle = color; g.fillRect(n.x - n.w / 2, n.y - PH / 2, n.w, PH); })
+      .nodePointerAreaPaint((n, color, g) => { g.fillStyle = color; g.fillRect(n.x - n.w / 2, n.y - (n.h ?? PH) / 2, n.w, n.h ?? PH); })
       .onNodeHover((n) => { hov = n; host.style.cursor = n ? "pointer" : ""; if (n) tipShow(last, titleFor(n), rowsFor(n), colour(n.m)); else tipHide(); animate(); })
       .onLinkHover((l) => { if (hov && hov.kind) return; hov = l; host.style.cursor = l ? "pointer" : ""; if (l) tipShow(last, titleFor(l), rowsFor(l), colour(l.m)); else tipHide(); animate(); })
-      .onNodeClick((n) => open(n.fs[0]))
-      .onLinkClick((l) => open(l.fs[0]));
+      .onNodeClick((n) => { tipHide(); open(n.fs[0]); })
+      .onLinkClick((l) => { tipHide(); open(l.fs[0]); });
     G.d3Force("center", null); G.d3Force("charge").strength(0); G.d3Force("link").strength(0);
     let ns = [];
     const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); };
