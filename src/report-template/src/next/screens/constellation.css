@@ -370,3 +370,16 @@ html.cn-on body::before { display: none; }
 .cn-ruler .rsel .story { margin-top: 6px; justify-self: start; }
 .cn-ruler .rsel .story svg { width: 12px; height: 12px; }
 
+
+/* Artefact detail panel: headline block, nav arrows, correlated finding rows */
+.cn-panel .ph .nav { display: inline-flex; gap: 2px; }
+.cn-panel .nav .cn-b svg { transform: rotate(90deg); }
+.cn-panel .nav .cn-b.up svg { transform: rotate(-90deg); }
+.cn-panel .story { display: grid; gap: 4px; }
+.cn-panel .story small { margin-bottom: 0; }
+.cn-panel .story small.jl { text-transform: none; letter-spacing: 0; font-size: 12.5px; line-height: 1.4; color: var(--label-2); }
+.cn-panel .hd { display: grid; gap: 4px; }
+.cn-panel .hd .hs { font-size: 21px; font-weight: 560; letter-spacing: -.02em; color: var(--label-1); }
+.cn-panel .hd .when { font-size: 12.5px; color: var(--label-3); }
+.cn-panel .cn-cited small { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--label-3); margin-bottom: 4px; }
+.cn-panel .pb:focus { outline: none; }
