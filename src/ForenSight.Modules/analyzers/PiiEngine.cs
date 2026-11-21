@@ -290,6 +290,27 @@ internal static class PiiEngine
         @"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
+    private static readonly Regex GluedTld = new(@"^([a-z]{2,})[A-Z][A-Za-z]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
+
+    /// <summary>Repairs text-extraction glue: a lowercase TLD running into an Uppercase word is cut, and a candidate that is another candidate plus a joined prefix (or domain suffix) in the same text collapses to the standalone one.</summary>
+    private static List<(Match Match, string Value)> CanonicalEmails(List<Match> matches)
+    {
+        var cut = new List<(Match Match, string Value)>(matches.Count);
+        foreach (var m in matches)
+        {
+            var v = m.Value;
+            var dot = v.LastIndexOf('.');
+            var g = GluedTld.Match(v[(dot + 1)..]);
+            cut.Add((m, g.Success ? v[..(dot + 1)] + g.Groups[1].Value : v));
+        }
+
+        var distinct = cut.Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return cut.Where(c => !distinct.Any(b =>
+            b.Length < c.Value.Length
+            && ((c.Value.EndsWith(b, StringComparison.OrdinalIgnoreCase) && b[0] != '.')
+                || (c.Value.StartsWith(b, StringComparison.OrdinalIgnoreCase) && c.Value[b.Length] is not ('.' or '-'))))).ToList();
+    }
+
     // UPI VPA shape: "handle@bank-suffix" with a single-word (no dot) domain part — the trait
     // that structurally distinguishes it from an email address (§ "UpiId vs Email" dedup below).
     private static readonly Regex UpiPattern = new(
@@ -483,17 +504,17 @@ internal static class PiiEngine
         var emailMatches = hasAt && IsEmailEligibleField(fieldName, subArtifact)
             ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList()
             : new List<Match>();
-        foreach (var m in emailMatches)
+        foreach (var (m, emailValue) in CanonicalEmails(emailMatches))
         {
             // Still counted as an email match for the UPI dedup below — it IS an address, just not
             // one that belongs to a person, so removing it from the hit list must not let the same
             // string reappear under another kind.
-            if (IsVendorMetadataAddress(m.Value))
+            if (IsVendorMetadataAddress(emailValue))
             {
                 vendorAddressesSkipped++;
                 continue;
             }
-            hits.Add(new PiiHit(PiiKind.Email, m.Value, m.Index, ChecksumValid: false));
+            hits.Add(new PiiHit(PiiKind.Email, emailValue, m.Index, ChecksumValid: false));
         }
 
         // A UPI-shaped candidate whose start coincides with an already-counted email (the same
