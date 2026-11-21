@@ -90,7 +90,7 @@ export function mount(host, app, ctx) {
     mode === "m" ? seg(kindItems, "all", (k) => { st.kind = k; redraw(); }, "Kind").node : null,
     chip("Deleted Only", false, (on) => { st.del = on; redraw(); }),
     ctx.facts.some((f) => f.Fields.finding_refs) ? chip("Linked to a Finding", false, (on) => { st.hit = on; redraw(); }) : null,
-    el("span", { class: "grow" }), searchBox((q) => { st.q = q; st.rail = RAIL_PAGE; drawRail(); }, "Search conversations and text"),
+    el("span", { class: "grow" }), searchBox((q) => { st.q = q; st.rail = RAIL_PAGE; drawRail(); }, "Search"),
   ].filter(Boolean)));
   const stage = el("div", { class: "av-stage cv-stage" }, [rail, main]);
   host.appendChild(stage);

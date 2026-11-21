@@ -46,7 +46,7 @@ function grid(host, app, ctx) {
   if (count((i) => i.gps)) bar.push(chip("Has Location", false, (on) => { st.gps = on; redo(); }, count((i) => i.gps)));
   if (apps.length > 1) for (const [a, n] of apps) bar.push(pickChip(`Saved by ${a}`, st.apps, a, () => { redo(); }, n));
   const root = el("div", { class: "ct-grid-host", style: "--tile:150px" });
-  bar.push(el("span", { class: "grow" }), seg([{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }], "150px", (k) => root.style.setProperty("--tile", k), "Tile Size").node, searchBox((q) => { st.q = q; redo(); }, "Search file names"));
+  bar.push(el("span", { class: "grow" }), seg([{ key: "112px", label: "Small" }, { key: "150px", label: "Medium" }, { key: "210px", label: "Large" }], "150px", (k) => root.style.setProperty("--tile", k), "Tile Size").node, searchBox((q) => { st.q = q; redo(); }, "Search"));
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };
 
@@ -90,7 +90,7 @@ function reader(host, app, ctx) {
   if (folders.length > 1) for (const [k, n] of folders.slice(0, 6)) bar.push(pickChip(k, st.folders, k, () => { redo(); }, n));
   if (items.some((i) => i.hits)) bar.push(chip("Has Matches", false, (on) => { st.hits = on; redo(); }, items.filter((i) => i.hits).length));
   if (items.some((i) => i.locked)) bar.push(chip("Locked", false, (on) => { st.locked = on; redo(); }, items.filter((i) => i.locked).length));
-  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search titles and text")]));
+  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")]));
   const l = el("div", { class: "l" }), r = el("div", { class: "r ct-read" });
   host.appendChild(el("div", { class: "av-stage av-split" }, [l, r]));
   const redo = () => { st.lim = 120; draw(); };
@@ -114,7 +114,7 @@ function reader(host, app, ctx) {
     const piiMod = modulesWith(app, "PII Hit")[0];
     r.replaceChildren(...[
       el("div", { style: "display:flex;gap:12px;align-items:flex-start" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "av-title", style: "font-size:var(--fs-title3)" }, i.title), el("div", { class: "av-meta" }, [i.folder, i.t ? `Modified ${shortDay(i.t)}` : null, x.format, x.page_count ? `${x.page_count} page(s)` : null, x.account].filter(Boolean).join(" · ")), x.path ? el("div", { class: "av-mono", style: "overflow-wrap:anywhere;margin-top:4px" }, x.path) : null]), el("button", { type: "button", class: "vw-btn", onClick: () => open(i.f, list.map((z) => z.f), { title: i.title, subtitle: i.folder }) }, "Open Details")]),
-      x.ocr_confidence != null || String(x.probabilistic_transcription) === "true" ? el("div", { class: "vw-note", style: "margin:12px 0" }, [icon("warn", 16), el("div", {}, `Text read from an image by OCR (optical character recognition)${x.ocr_confidence != null ? ` (confidence ${x.ocr_confidence}%)` : ""}. It may contain errors.`)]) : null,
+      x.ocr_confidence != null || String(x.probabilistic_transcription) === "true" ? el("div", { class: "vw-note", style: "margin:12px 0" }, [icon("warn", 16), el("div", {}, `Text read from an image by OCR (optical character recognition)${x.ocr_confidence != null ? ` (confidence ${x.ocr_confidence}%)` : ""}.`)]) : null,
       i.hits ? el("div", { class: "av-meta", style: "margin:10px 0" }, ["This text contains personal data or keyword matches. ", piiMod ? el("a", { href: `#/m/${encodeURIComponent(piiMod)}/PII%20Hit`, style: "color:var(--tint-strong)" }, "Open Matches in Context") : null]) : null,
       i.locked ? el("div", { class: "av-empty" }, "This note is locked. Its content is not readable without the password.") : text ? el("div", { class: "ct-body" }, [...(terms.length ? highlight(text.slice(0, cap), terms, [], []) : [text.slice(0, cap)]), text.length > cap ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.full = true; draw(); } }, `Show the remaining ${fmtN(text.length - cap)} characters`) : null]) : el("div", { class: "av-empty" }, [x.extraction_error ?? x.content_class_reason ?? "No text extracted.", x.hex_preview ? el("div", { class: "av-mono", style: "margin-top:8px;overflow-wrap:anywhere" }, trunc(x.hex_preview, 400)) : null])].filter(Boolean));
   }

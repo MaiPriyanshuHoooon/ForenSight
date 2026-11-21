@@ -32,8 +32,7 @@ function mk(fact) {
       row("Filename", f.filename, true), row("Byte size", f.byte_count ? fmtBytes(f.byte_count) : null), row("SHA-256", f.sha256, true), row("MD5", f.md5, true),
       row("Destination Path (absolute)", f.destination_path, true), row("Relative Path (from report folder)", f.relative_path, true),
     ]),
-    !degraded && f.relative_path ? el("div", {}, [el("a", { class: "vw-btn primary", href: relativeHref(f.relative_path), download: f.filename || "" }, `Download memory image (${f.filename ?? f.relative_path})`),
-      el("p", { class: "ss-prose", style: "margin:var(--s2) 0 0;color:var(--label-3)" }, "The link opens only when report.html and the image are in the same folder. Otherwise use the absolute path above.")]) : null,
+    !degraded && f.relative_path ? el("div", {}, [el("a", { class: "vw-btn primary", href: relativeHref(f.relative_path), download: f.filename || "" }, `Download memory image (${f.filename ?? f.relative_path})`)]) : null,
     el("section", { class: "vw-card ss-card" }, [el("h3", {}, "Scan Activity Log"), el("p", { class: "ss-prose", style: "margin:0" }, f.footprint_disclosure || "No activity recorded.")]),
   ].filter(Boolean));
 }

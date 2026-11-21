@@ -19,12 +19,13 @@ export function mount(host, app, ctx) {
   const pk = pathKeyOf(ctx.facts);
   const rooted = ctx.facts.some((f) => String(f.Fields[pk] ?? "").startsWith("/"));
   const root = { name: rooted ? "/" : "Volume root", path: "", kids: new Map(), items: [], total: 0 };
+  const SEP = !rooted && ctx.facts.some((f) => String(f.Fields[pk] ?? "").includes("\\")) ? "\\" : "/"; // folder paths keep the separator of the source
   const tk = TIME_KEYS.find((k) => ctx.facts.some((f) => f.Fields[k]));
   const items = [];
   for (const f of ctx.facts) {
     const p = f.Fields[pk]; if (typeof p !== "string" || !p) continue;
     const parts = p.split(/[\\/]/).filter(Boolean); const name = parts.pop() ?? p; let n = root;
-    for (const s of parts) { if (!n.kids.has(s)) n.kids.set(s, { name: s, path: `${n.path}/${s}`, kids: new Map(), items: [], total: 0, parent: n }); n = n.kids.get(s); }
+    for (const s of parts) { if (!n.kids.has(s)) n.kids.set(s, { name: s, path: n.path ? n.path + SEP + s : rooted ? `/${s}` : s, kids: new Map(), items: [], total: 0, parent: n }); n = n.kids.get(s); }
     const it = { f, name, node: n, dir: f.Fields.item_type === "Directory" || f.Fields.is_directory === "true" || f.Fields.is_directory === true, flag: flagOf(f), t: tk ? f.Fields[tk] : null, size: f.Fields.file_size ?? f.Fields.size_bytes };
     n.items.push(it); items.push(it);
   }
@@ -34,11 +35,11 @@ export function mount(host, app, ctx) {
   // open down the first branching path so the tree is not a closed root
   let n0 = root; while (n0.kids.size === 1 && !n0.items.length) { st.open.add(n0); n0 = [...n0.kids.values()][0]; } st.open.add(n0); st.sel = n0;
 
-  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search names", "aria-label": "Search names" });
+  const q = el("input", { type: "search", class: "vw-input", placeholder: "Search", "aria-label": "Search names" });
   q.addEventListener("input", () => { st.q = q.value.trim().toLowerCase(); st.more = 300; drawList(); });
   const nFlag = items.filter((i) => i.flag).length;
   const types = seg([{ key: "all", label: "All" }, { key: "Folders", label: "Folders" }, ...Object.keys(EXT).map((k) => ({ key: k, label: k }))], "all", (k) => { st.type = k; st.more = 300; drawList(); }, "Type");
-  host.appendChild(el("div", { class: "av-bar" }, [chip("Flagged Only", false, (on) => { st.flagged = on; st.more = 300; drawList(); }, nFlag), types.node, chip("Include Subfolders", true, (on) => { st.sub = on; st.more = 300; drawList(); }), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
+  host.appendChild(el("div", { class: "av-bar" }, [nFlag ? chip("Flagged Only", false, (on) => { st.flagged = on; st.more = 300; drawList(); }, nFlag) : null, types.node, chip("Include Subfolders", true, (on) => { st.sub = on; st.more = 300; drawList(); }), el("span", { class: "grow" }), el("span", { class: "vw-search" }, [icon("search"), q])]));
   const tree = el("div", { class: "l", role: "tree", "aria-label": "Folders" }), list = el("div", { class: "r" });
   const stage = el("div", { class: "av-stage av-split" }, [tree, list]);
   host.appendChild(stage);

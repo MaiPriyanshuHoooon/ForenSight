@@ -16,7 +16,7 @@ export const viable = (facts) => facts.length > 0;
 export function mount(host, app, ctx) {
   const open = opener(app);
   let dead = false;
-  const note = el("div", { class: "av-meta", style: "padding:var(--s4)" }, "Loading extracted text…");
+  const note = el("div", { class: "av-meta", style: "padding:var(--s4)" }, "Loading…");
   host.appendChild(note);
   loadBodies().then((map) => { if (!dead) { note.remove(); build(map); } });
 
@@ -31,7 +31,7 @@ export function mount(host, app, ctx) {
     const st = { formats: new Set(), nobody: false, q: "", sel: items[0] ?? null, lim: 120, full: false };
     const noBody = items.filter((i) => !i.body).length;
     const bar = [...(formats.length > 1 ? formats.slice(0, 6).map(([k, n]) => pickChip(k, st.formats, k, () => { redo(); }, n)) : []),
-      ...(noBody ? [chip("No text extracted", false, (on) => { st.nobody = on; redo(); }, noBody)] : []), el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search files and text")];
+      ...(noBody ? [chip("No text extracted", false, (on) => { st.nobody = on; redo(); }, noBody)] : []), el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")];
     host.appendChild(el("div", { class: "av-bar" }, bar));
     const l = el("div", { class: "l" }), r = el("div", { class: "r ct-read" });
     host.appendChild(el("div", { class: "av-stage av-split" }, [l, r]));
@@ -55,10 +55,10 @@ export function mount(host, app, ctx) {
       r.replaceChildren(
         el("div", { style: "display:flex;gap:12px;align-items:flex-start" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { class: "av-title", style: "font-size:var(--fs-title3)" }, i.title), el("div", { class: "av-meta", style: "overflow-wrap:anywhere" }, meta)]),
           el("button", { type: "button", class: "vw-btn", onClick: () => open(i.f, i.fs, { title: i.title, subtitle: "File With No Findings" }) }, "Open Details")]),
-        x.ocr_confidence != null && x.ocr_confidence !== "None" || String(x.probabilistic_transcription) === "true" ? el("div", { class: "vw-note", style: "margin:12px 0" }, [icon("warn", 16), el("div", {}, `Read from an image by character recognition${x.ocr_confidence && x.ocr_confidence !== "None" ? ` (${x.ocr_confidence}% confidence)` : ""}. Words may be misread.`)]) : "", // "" not null: replaceChildren(null) prints "null"
+        x.ocr_confidence != null && x.ocr_confidence !== "None" || String(x.probabilistic_transcription) === "true" ? el("div", { class: "vw-note", style: "margin:12px 0" }, [icon("warn", 16), el("div", {}, `Read from an image by character recognition${x.ocr_confidence && x.ocr_confidence !== "None" ? ` (${x.ocr_confidence}% confidence)` : ""}. `)]) : "", // "" not null: replaceChildren(null) prints "null"
         el("h4", { class: "dr-h" }, "Extracted Text"),
         i.body ? el("div", { class: "ct-body dr-text" }, [i.body.slice(0, cap), i.body.length > cap ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.full = true; draw(); } }, `Show the remaining ${fmtN(i.body.length - cap)} characters`) : null])
-          : el("div", { class: "vw-note", style: "margin:4px 0" }, [icon("warn", 16), el("div", {}, i.err ? `Unable to read this file: ${i.err}. No text was extracted.` : "No extracted text for this file. The file may contain no text, or its text was left out of the report to limit size. The full record is in facts.json.")]));
+          : el("div", { class: "vw-note", style: "margin:4px 0" }, [icon("warn", 16), el("div", {}, i.err ? `Unable to read this file: ${i.err}. No text was extracted.` : "No text was extracted from this file.")]));
     }
     draw();
   }

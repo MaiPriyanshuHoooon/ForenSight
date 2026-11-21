@@ -46,7 +46,7 @@ export function mount(host, app, ctx) {
         r.who && !r.isCmd ? el("span", { style: "color:var(--tint-strong);flex:none" }, `${r.who}`) : null,
         r.isCmd ? el("span", { style: "color:var(--sev-low);flex:none" }, "$") : null,
         el("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--label-2)" }, r.isCmd && !terms.length ? tokens(r.text.slice(0, 600)) : highlight(r.text.slice(0, 600), terms, [], [])),
-        risk ? el("span", { class: "vw-flag" }, risk) : null, r.isCmd && r.who ? el("span", { class: "av-meta" }, r.who) : null]);
+        risk ? el("span", { class: "vw-flag" }, risk) : null, r.isCmd && r.who && whos.size > 1 ? el("span", { class: "av-meta" }, r.who) : null]);
       const go = () => open(r.f, list.map((z) => z.f), { title: r.text.slice(0, 100), subtitle: r.who });
       row.addEventListener("click", go); row.addEventListener("keydown", (e) => e.key === "Enter" && go());
       return row;

@@ -8,7 +8,7 @@ const PAGE = 40;
 const norm = (s) => String(s ?? "").toLowerCase().replace(/\.[a-z0-9]{1,5}$/, "").replace(/[^a-z0-9]/g, "");
 export const viable = (facts) => facts.length >= 1;
 
-const node = (k, v, s, cls = "") => el("div", { class: `ec-node ${cls}` }, [el("div", { class: "k" }, k), el("div", { class: "v" }, v), s ? el("div", { class: "s", title: s }, trunc(s, 70)) : null]);
+const node = (k, v, s, cls = "") => el("div", { class: `ec-node ${cls}` }, [el("div", { class: "k" }, k), el("div", { class: "v" }, v), s ? el("div", { class: "s", title: s }, s) : null]);
 const link = (broken) => el("span", { class: `ec-link ${broken ? "broken" : ""}`, "aria-hidden": "true" }, icon("chevR", 14));
 function steps(f) { try { const a = JSON.parse(f.Fields.steps); return Array.isArray(a) ? a : []; } catch { return []; } }
 
@@ -47,8 +47,8 @@ export function mount(host, app, ctx) {
     barHost.replaceChildren(...[
       ...(A.length > 1 ? A.map(([k, n]) => pickChip(mode === "finding" ? k : k, st.a, k, () => { redo(); }, n)) : []),
       ...(mode !== "finding" && B.length > 1 ? B.map(([k, n]) => pickChip(`From ${k}`, st.b, k, () => { redo(); }, n)) : []),
-      mode === "dl" ? chip("Has a Next Step", st.next, (on) => { st.next = on; redo(); }, rows.filter((r) => r.next).length) : null,
-      el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search findings and downloads"),
+      mode === "dl" && rows.some((r) => r.next) ? chip("Has a Next Step", st.next, (on) => { st.next = on; redo(); }, rows.filter((r) => r.next).length) : null,
+      el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search"),
     ].filter(Boolean));
   }
 
@@ -59,7 +59,7 @@ export function mount(host, app, ctx) {
       return el("div", { class: "ec-card" }, [
         el("div", { class: "ec-head" }, [el("b", {}, highlight(trunc(t, 120), terms, [], [])), isScored(r.f) ? sevPill(r.f) : null, el("span", { class: "vw-flag" }, x.triage_group ?? "Finding")]),
         el("div", { class: "ec-chain" }, r.steps.flatMap((s, i) => [i ? link(false) : null, node(s.step ?? "Step", trunc(s.item ?? s.sub_artifact ?? "", 60), `${s.sub_artifact ?? ""}${s.act_utc ? ` · ${shortDay(msOf(s.act_utc) ?? 0)}` : " · No time recorded"}`, s.act_utc ? "" : "undated")].filter(Boolean))),
-        el("div", { class: "ec-foot" }, [x.completeness, x.other_explanations ? `Other explanations: ${trunc(x.other_explanations.replace(/\s*\n\s*/g, " "), 160)}` : null, x.label ?? "Investigative lead"].filter(Boolean).join("  ·  ")),
+        el("div", { class: "ec-foot" }, [x.completeness, x.other_explanations ? `Other explanations: ${x.other_explanations.replace(/\s*\n\s*/g, " ")}` : null, x.label].filter(Boolean).join("  ·  ")),
       ]);
     }
     if (mode === "nosrc") {
@@ -76,7 +76,7 @@ export function mount(host, app, ctx) {
     return el("div", { class: "ec-card" }, [
       el("div", { class: "ec-head" }, [el("span", { class: "av-meta" }, r.t ? shortDay(r.t) : "No date recorded"), isScored(r.f) ? sevPill(r.f) : null, x.why_it_matters ? el("span", { class: "ec-why" }, nice(x.why_it_matters)) : null]),
       el("div", { class: "ec-chain" }, nodes.flatMap((n, i) => (i ? [link(false), n] : [n]))),
-      x.scoring_note ? el("div", { class: "ec-foot" }, trunc(x.scoring_note, 200)) : (!r.next ? el("div", { class: "ec-foot" }, "A quarantine record shows that a file arrived. It does not show that the file was opened or run.") : null),
+      x.scoring_note ? el("div", { class: "ec-foot" }, x.scoring_note) : null,
     ]);
   }
   function draw() {

@@ -89,7 +89,7 @@ export function mount(host, app, ctx) {
   if (isContacts || sub === "Contact Interactions") bar.push(chip("Has Messages or Calls", false, (on) => { st.act = on; redo(); }));
   if (cards.some((c) => c.starred)) bar.push(chip("Starred", false, (on) => { st.star = on; redo(); }, cards.filter((c) => c.starred).length));
   if (accts.length > 1 && accts.length <= 8) for (const a of accts) bar.push(pickChip(nice(String(a).replace(/^com\./, "")), st.accts, a, () => { redo(); }, acctN.get(a)));
-  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search name, number or app")]));
+  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")]));
   const grid = el("div", { class: "pe-grid" }), idx = el("nav", { class: "pe-index", "aria-label": "Jump to letter" });
   host.appendChild(el("div", { class: "pe-wrap" }, [grid, idx]));
   const redo = () => { st.lim = PAGE; draw(); };

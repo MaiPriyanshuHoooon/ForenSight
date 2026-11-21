@@ -3,7 +3,7 @@ import { el, icon, seg, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, fmtInstant, highlight } from "../../../modules/dom.js";
 import { headline } from "../drawer.js";
-import { fx, msOf, hhmm, dayKey, dayLabel, searchBox, hueOf, trunc, nice } from "./shared.js";
+import { fx, msOf, hhmm, dayKey, dayLabel, shortDay, searchBox, hueOf, trunc, nice } from "./shared.js";
 
 const PAGE = 300, GAP = 10 * 60e3;
 const base = (p) => String(p ?? "").split(/[\\/]/).pop();
@@ -58,7 +58,7 @@ export function mount(host, app, ctx) {
   const nf = groups.filter((g) => g.outcome === "Failure").reduce((a, g) => a + g.n, 0);
   if (nf) bar.push(chip("Failures Only", false, (on) => { st.fail = on; redo(); }, nf));
   if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(pickChip(u, st.users, u, () => { redo(); }, n));
-  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search events")]));
+  host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")]));
   const stage = el("div", { class: "av-stage tl-stage" });
   host.appendChild(stage);
 
@@ -75,8 +75,8 @@ export function mount(host, app, ctx) {
         el("div", { class: "tl-time" }, g.first != null ? hhmm(g.first) : "—"),
         el("div", { class: "tl-ico" }, icon(glyph(g.cat), 15)),
         el("div", { class: "tl-main" }, [
-          el("div", { class: "tl-text" }, [...highlight(trunc(g.text, 220), terms, [], []), g.n > 1 ? el("span", { class: "tl-x" }, `×${fmtN(g.n)}`) : null]),
-          el("div", { class: "av-meta" }, [g.cat, g.who, g.user && !g.text.includes(g.user) ? g.user : null, spanned ? `${hhmm(g.first)} to ${hhmm(g.last)}${dayKey(g.first) !== dayKey(g.last) ? ` on ${dayKey(g.last)}` : ""}` : null].filter(Boolean).join(" · ")),
+          el("div", { class: "tl-text" }, [...highlight(g.text, terms, [], []), g.n > 1 ? el("span", { class: "tl-x" }, `×${fmtN(g.n)}`) : null]),
+          el("div", { class: "av-meta" }, [g.cat, g.who ? String(g.who).replace(/^Microsoft-Windows-/, "") : null, g.user && !g.text.includes(g.user) ? g.user : null, spanned ? `${hhmm(g.first)} to ${hhmm(g.last)}${dayKey(g.first) !== dayKey(g.last) ? ` on ${shortDay(g.last)}` : ""}` : null].filter(Boolean).join(" · ")),
         ]),
         el("div", { class: "tl-end" }, [g.hit ? sevPill(g.hit) : null, g.outcome ? el("span", { class: `tl-out ${g.outcome === "Failure" ? "bad" : ""}` }, g.outcome) : null]),
       ]);
