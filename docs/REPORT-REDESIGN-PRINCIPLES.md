@@ -69,6 +69,16 @@ How to analyse and restructure any report screen or module so that an investigat
 31. **Rank by what happened, not by what the report holds.** "Most used" or "most run" is ranked by the real counts in the artefacts (run counts, executions). When no count exists, the basis is labelled ("seen 3 times").
 32. **Stay in the screen.** In a master-detail screen, every column scrolls on its own (hidden scrollbar). Scrolling the master list moves the selection, and the detail follows.
 33. **Group names are investigator areas.** Use names such as "Hash and Keyword Matches" and "Anti-Forensics and Concealment", never engine words such as "flagged".
+34. **The verdict is a statement.** The Triage Assessment word (Seize, Review, Low) is the biggest text on the Dashboard, at one size for every tier. When sizes differ, raise the smaller ones; never shrink the larger.
+35. **No retired or internal modules.** Retired analysers (Machine Posture) and any module the investigator cannot act on are hidden from every screen, including their mentions inside other artefacts.
+36. **Module names, never module ids, anywhere.** Every field, hover, cited-by entry, search result and log line shows the sidebar display name (`crossplatform.liveioc` → its real module name), through one shared formatter.
+37. **One count everywhere.** A count that appears on several screens (correlated findings on the sidebar, Dashboard and Evidence Map) comes from the same source as the page it opens.
+38. **Topic cards: the summary says it once, member lines add detail.** Under a topic summary, each member gets a terse line with its own folder and acts ("svchost-helper.exe — AppData\Local\Temp · set to start · ran 3 times"), never a repeat of the summary sentence.
+39. **Graphs give each member room.** In a graph with several members, each member has its own neighbourhood; shared nodes sit between them; no label hides another.
+40. **One spacing rhythm.** One value each for: page head → first section, section heading → card, between sections, card padding and grid gap. These come from the UI.md tokens and are applied in shared CSS. A per-screen margin that breaks the rhythm is a defect. Check by measuring the gaps, not by eye.
+41. **Balanced columns keep a clear gap.** When blocks move to balance two columns, there is a visible gap and a neutral hairline between the moved block and what is above it; the moved blocks stay together.
+42. **Side panels fit their content.** A panel has a tight head, 8 px from a section header to its content and 16 px between sections, and is only as tall as its content. A subtitle that repeats the rows below is removed.
+43. **Verify interactions, not just compilation.** Every interactive change is tested in a headless browser with real clicks and wheel events (open, Back, Esc, scroll) on all three reports before hand-over.
 
 ## 3. Procedure when the operator names a module or screen
 
@@ -144,3 +154,5 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] Meaning-first plain summary; repeats collapsed with times; raw XML decoded
 - [ ] Easy professional English; fixed-size balanced cards; no redundant views
 - [ ] One focused graph with zoom buttons; other explanations above the flow; rankings by real counts; master lists scroll in place
+- [ ] Verdict word full size; no retired modules or module ids; one count source; topic member lines terse
+- [ ] One measured spacing rhythm; panels fit content; interactions tested with real clicks and wheel
