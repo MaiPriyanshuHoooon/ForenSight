@@ -27,7 +27,8 @@ const exe = (F) => tail(g(F, "data_NewProcessName", "data_Image", "data_ProcessN
 function persists(subject) {
   const s = str(subject).split("\n").find((l) => l.trim() && !l.trim().startsWith("#")) ?? str(subject);
   if (/^(["']?[A-Za-z]:\\|["']?\/)[^\s]*$/.test(s) || /^"[^"]+"/.test(s)) { const p = s.replace(/^"([^"]*)".*$/, "$1"); return dot(tail(p), dir(p)); }
-  return clip(s.trim(), 90);
+  const p = s.split(/\s+/).find((x) => /^\/[^\s]+/.test(x)); if (p) return dot(tail(p), dir(p));
+  return clip(s.trim(), 400);
 }
 
 /** Per artefact type: the fields that state what the row is. A value that is not a string means no headline. */
@@ -84,7 +85,7 @@ const BY_SUB = {
   "Duplicate MAC Address": (F) => g(F, "mac"),
   "Persistence Path Evasion": (F) => persists(F.subject),
   "Binary Integrity Heuristic": (F) => persists(F.subject),
-  "Suspicious Command Behaviour": (F) => { const l = String(F.subject ?? "").split("\n").find((x) => /\beval\b|base64|curl|wget|\|\s*(ba)?sh\b|nohup|\/dev\/tcp|\bnc\b/.test(x) && !x.trim().startsWith("#")); return l ? clip(l.trim(), 90) : g(F, "signals").split(/[:(]/)[0].replace(/^./, (c) => c.toUpperCase()); },
+  "Suspicious Command Behaviour": (F) => { const l = String(F.subject ?? "").split("\n").find((x) => /\beval\b|base64|curl|wget|\|\s*(ba)?sh\b|nohup|\/dev\/tcp|\bnc\b/.test(x) && !x.trim().startsWith("#")); return l ? clip(l.trim(), 400) : g(F, "signals").split(/[:(]/)[0].replace(/^./, (c) => c.toUpperCase()); },
   "Hash Match": (F) => tail(g(F, "path")),
   "Crypto Address Watchlist Hit": (F) => dot(g(F, "chain"), g(F, "address")),
   "Keyword Hit": (F) => dot("Keyword", g(F, "matchedValue")),
@@ -105,18 +106,18 @@ const BY_SUB = {
   "RAM Capture Manifest": (F) => g(F, "filename") || tail(g(F, "destination_path")),
   // Linux
   "Audit Log (auditd)": (F) => dot(g(F, "event_type"), tail(g(F, "executable"))),
-  "System Journal (journald)": (F) => dot(g(F, "syslog_identifier"), clip(g(F, "message"), 90)),
-  "System Log (syslog/messages)": (F) => dot(g(F, "process"), clip(g(F, "message"), 90)),
+  "System Journal (journald)": (F) => dot(g(F, "syslog_identifier"), clip(g(F, "message"), 400)),
+  "System Log (syslog/messages)": (F) => dot(g(F, "process"), clip(g(F, "message"), 400)),
   "Accounts (passwd/group)": (F) => g(F, "username", "group_name"),
   "Auth / Logons (journald)": (F) => dot(g(F, "user"), g(F, "event_type")),
   "Auth / Logons (wtmp/btmp/utmp)": (F) => dot(g(F, "user"), g(F, "remote_host_or_addr", "tty_line")),
   "Mount Config (fstab)": (F) => dot(g(F, "mount_point"), g(F, "device_or_uuid")),
   "Persistence (XDG autostart)": (F) => g(F, "name") || tail(g(F, "exec")),
-  "Persistence (cron)": (F) => clip(g(F, "entry"), 90),
+  "Persistence (cron)": (F) => clip(g(F, "entry"), 400),
   "Persistence (systemd units)": (F) => g(F, "unit_name"),
   "Recent Files (XBEL)": (F) => decodeURIComponentSafe(tail(g(F, "href"))),
   "SSH Keys/Trust": (F) => dot(g(F, "artifact"), g(F, "host", "comment", "name")),
-  "Shell Command History": (F) => clip(g(F, "command"), 120),
+  "Shell Command History": (F) => clip(g(F, "command"), 400),
   "Container Log Summary": (F) => dot(g(F, "runtime"), g(F, "container_id").slice(0, 12)),
   "Docker Container": (F) => g(F, "name").replace(/^\//, "") || g(F, "container_id").slice(0, 12),
   "Docker Daemon Socket": (F) => g(F, "path"),
@@ -137,7 +138,7 @@ const BY_SUB = {
   "Download Provenance (Quarantine)": (F) => g(F, "file_name"),
   "Downloads Without Source URL": (F) => g(F, "responsible_app_name") ? `Download by ${g(F, "responsible_app_name")}` : "Download",
   "Gatekeeper Configuration": (F) => (/^(true|1|yes|enabled)$/i.test(g(F, "gatekeeper_enabled")) ? "Gatekeeper on" : "Gatekeeper off"),
-  "OS Install Log": (F) => clip(g(F, "message"), 90),
+  "OS Install Log": (F) => clip(g(F, "message"), 400),
   "Persistence (On-Disk Catalog)": (F) => g(F, "name") || tail(g(F, "program", "source_file")),
   "Privacy Grants (TCC)": (F) => dot0(tccName(g(F, "service")), "for", appName(tail(g(F, "client")))),
   "Recent Items (MRU)": (F) => g(F, "name") || tail(g(F, "path")),
@@ -156,7 +157,7 @@ const BY_SUB = {
   "Shimcache": (F) => tail(g(F, "path")) || g(F, "package_name"),
   "UserAssist": (F) => tail(g(F, "name_rot13_decoded", "name_raw")),
   // Windows event logs
-  "Process Execution": (F) => exe(F) || dot(evt(F), g(F, "data_CommandLine") ? clip(g(F, "data_CommandLine"), 70) : ""),
+  "Process Execution": (F) => exe(F) || dot(evt(F), g(F, "data_CommandLine") ? clip(g(F, "data_CommandLine"), 400) : ""),
   "Account Changes": (F) => dot(evt(F), acct(F, "data_TargetUserName", "data_MemberName")),
   "Logon Events": (F) => dot(evt(F), acct(F, "data_TargetUserName", "data_SubjectUserName")),
   "Interactive Sessions": (F) => dot(acct(F, "user_account", "data_User"), "Session"),
@@ -186,7 +187,7 @@ export function headlineOf(f) {
   let t = ""; try { t = str(BY_SUB[sub]?.(F)); } catch { t = ""; }
   if (!t) t = g(F, ...FALLBACK) || tail(g(F, "path", "file_path", "target_path", "image_path")) || host(F.url) || g(F, "remote_address");
   if (!t) t = sub || "Record";
-  return clip(scrubModuleIds(t.replace(/\s+/g, " ")), 140);
+  return clip(scrubModuleIds(t.replace(/\s+/g, " ")), 400);
 }
 
 // plain one-liners for names a non-technical reader would not know; one map, short and neutral
@@ -287,21 +288,24 @@ export const JARGON = {
 export const JARGON_MODULES = {
   "Threat Signals": "Checks for known-bad connections, hidden start-up entries and unusual programs.",
   "Live System": "What was running and connected when the scan was taken.",
-  "Windows Artefacts": "Windows records of what ran, what was opened and what starts on its own.",
-  "Windows Artefacts (Lab)": "Windows records that take longer to read, such as the file index and logs.",
-  "Linux Artefacts": "Linux records of logins, commands and what starts on its own.",
-  "Linux Artefacts (Lab)": "Linux records that take longer to read, such as the audit and system logs.",
-  "macOS Artefacts": "macOS records of what ran, what was opened and what starts on its own.",
-  "macOS Artefacts (Lab)": "macOS records that take longer to read, such as the search index and file changes.",
-  "OS Artefacts": "Operating-system records of what ran and what starts on its own.",
-  "Encryption Risk": "Signs that data or a disk is encrypted.",
-  "Artefact Risk": "Records scored for risk from other artefacts.",
+  "Windows Live": "Windows records of what ran, what was opened and what starts on its own.",
+  "Windows Lab": "Windows records that take longer to read, such as the file index and logs.",
+  "Linux Live": "Linux records of logins, commands and what starts on its own.",
+  "Linux Lab": "Linux records that take longer to read, such as the audit and system logs.",
+  "macOS Live": "macOS records of what ran, what was opened and what starts on its own.",
+  "macOS Lab": "macOS records that take longer to read, such as the search index and file changes.",
+  "OS Artifacts": "Operating-system records such as installed programs, accounts and Wi-Fi networks.",
+  "Event Lab": "Windows event logs read in full, such as logons, services and PowerShell.",
+  "Keyword Hits": "Words and values from the case lists found in files.",
+  "Encryption Risk": "Signs that a disk or file is encrypted.",
+  "Artifact Risk": "Records from other artifacts that were scored for risk.",
   "Carved Files": "Files recovered from unused disk space.",
   "Carved Names": "File names recovered from unused disk space.",
-  "Sysdiagnose": "Diagnostic bundle taken from an iPhone.",
-  "Syslogs": "iPhone system logs.",
+  "Containers Lab": "Docker and Podman container contents.",
   "RAM Capture": "A copy of the machine's memory.",
   "Live Memory": "A copy of the machine's memory.",
+  "Sysdiagnose": "Diagnostic bundle taken from an iPhone.",
+  "Syslogs": "iPhone system logs.",
 };
 /** One plain line for a name that needs it: the artefact type first, else its module; null for plain names. */
-export const jargonLine = (sub, moduleName) => JARGON[sub] ?? JARGON_MODULES[moduleName] ?? null;
+export const jargonLine = (sub, moduleName) => JARGON[sub] ?? JARGON_MODULES[String(moduleName).replace(/Artefact/g, "Artifact")] ?? null;
