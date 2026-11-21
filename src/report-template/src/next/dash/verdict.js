@@ -78,7 +78,7 @@ function indicatorView(ctx, ind, { t = (x) => x } = {}) {
   for (const id of all) { const key = cardOf(ctx, id)?.id ?? findingLabel(ctx, id); if (seen.has(key)) continue; seen.add(key); ids.push(id); const e = evidenceOf(ctx, id); if (e && !lead.has(e.text)) lead.set(e.text, e); }
   const shown = ids.slice(0, 10), more = ids.length - shown.length;
   const evidence = [...lead.values()].map((e) => (e.hit ? el("button", { type: "button", class: "cited-row link-row ev-lead", title: "Open this artefact", onClick: () => openFrom(ctx, e.hit) }, e.text) : el("div", { class: "cited-row ev-lead" }, e.text)));
-  return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: evidence.length ? null : detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
+  return { title: t(headingOf(ctx, ind.id, ind.label, ind.finding_ids)), sub: evidence.length || ids.length ? null : detailOf(ctx, ind.id, ind.finding_ids, ind.rows) || null, body: [
     ...(evidence.length ? [el("div", { class: "cited-g" }, evidence)] : []),
     ...(shown.length ? [h4("Correlated Findings"), el("div", { class: "cited-g" }, shown.map((id) => findingBtn(ctx, id))), more > 0 ? el("p", { class: "t-subhead c-3" }, `+${fmtN(more)} more in Correlated Findings`) : null] : []),
     ...citedBlocks(ctx, ind)] };
