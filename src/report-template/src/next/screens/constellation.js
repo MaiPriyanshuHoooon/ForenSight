@@ -78,7 +78,7 @@ export function mount(host, app, { args = [] } = {}) {
 
   // ---- camera: critically damped spring toward a target, interruptible, velocity-inheriting
   const cam = { x: 0, y: 0, k: 0.8, vx: 0, vy: 0, vk: 0 }, tgt = { x: 0, y: 0, k: 0.8 };
-  let fitK = 0.8;
+  let fitK = 0.8; const fitT = { x: 0, y: 0 };
   function boundsOf(mods, subs = true) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     const add = (x, y, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
@@ -94,7 +94,7 @@ export function mount(host, app, { args = [] } = {}) {
   function fit(instant) {
     if (!model.modules.length) return;
     const b = boundsOf(model.modules, false); b.x0 = Math.min(b.x0, -80); b.x1 = Math.max(b.x1, 80); b.y0 = Math.min(b.y0, -80); b.y1 = Math.max(b.y1, 80);
-    fitK = aim(b, 1.6);
+    fitK = aim(b, 1.6); fitT.x = tgt.x; fitT.y = tgt.y;
     if (instant) Object.assign(cam, tgt, { vx: 0, vy: 0, vk: 0 });
     wake();
   }
@@ -698,7 +698,7 @@ export function mount(host, app, { args = [] } = {}) {
         el("div", { class: "grid" }, [statTile("layers", fmtN(modCount(m)), "Artefacts"), statTile("alert", fmtN(m.bucket.high + m.bucket.critical), "High or Critical"), statTile("folder", fmtN(m.subs.length), "Artefact types")]),
         el("p", { class: "hint" }, "Select an artefact type to list its highest-severity artefacts. Hover to preview; select to keep."), m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }
-  const rowPanel = (d) => rowPanelFor({ cur, findings, app }, d);
+  const rowPanel = (d) => rowPanelFor({ cur, app, nav: { index: (f) => fan?.ranked.indexOf(f) ?? -1, count: () => fan?.N ?? 0, go: (i) => fan?.goTo(i) } }, d);
 
   // ---- input: wheel zoom about the cursor, drag pan with momentum
   let drag = null, moved = false, hist = [];
@@ -739,11 +739,13 @@ export function mount(host, app, { args = [] } = {}) {
     if (moved && hist.length > 1) { const a = hist[0], b = hist[hist.length - 1], dt = Math.max(16, b[0] - a[0]); tgt.x -= ((b[1] - a[1]) / dt) * 160 / cam.k; tgt.y -= ((b[2] - a[2]) / dt) * 160 / cam.k; }
     drag = null; root.classList.remove("grab");
   }
+  // a click on empty map zooms back out (overview), or steps one level up inside a module
+  const offFit = () => !!groupFocus || Math.abs(Math.log(tgt.k / fitK)) > 0.05 || Math.hypot(tgt.x - fitT.x, tgt.y - fitT.y) * tgt.k > 24;
   cv.addEventListener("click", (e) => {
-    if (moved || scene !== "overview") return;
-    const r = regionAt(e.clientX, e.clientY);
-    if (r && r.h !== groupFocus) { focusGroup(r.h); return; }
-    if (!r && (peek || groupFocus)) toOverview();
+    if (moved) return;
+    if (scene !== "overview") { back(); return; }
+    if (offFit()) { toAll(); return; }
+    const r = regionAt(e.clientX, e.clientY); if (r) focusGroup(r.h); else if (peek) { peek = null; renderSide(); crumbRender(); }
   });
   const onDocDown = (e) => { if (!dockw.contains(e.target)) closeResults(); if (!menu.contains(e.target) && !menuBtn.contains(e.target)) { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); } };
   document.addEventListener("pointerdown", onDocDown);
