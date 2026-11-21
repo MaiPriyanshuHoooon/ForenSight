@@ -98,20 +98,23 @@ export function mount(host, app, { args = [] } = {}) {
   app.allFacts().then((facts) => { if (alive) build(facts); });
   function build(facts) {
     clear(host);
-    const hits = facts.filter((f) => TIERS[severityTier(f)] >= 2), names = { get: moduleLabel };
+    const seen = new Set();   // identical headline, kind and tier is one finding
+    const hits = facts.filter((f) => { if (TIERS[severityTier(f)] < 2) return false; const k = `${f.SubArtifact}|${severityTier(f)}|${headline(f)}`; return seen.has(k) ? false : (seen.add(k), true); }), names = { get: moduleLabel };
     const headR = el("div", { class: "flex gap2", style: "align-items:center" }), galHost = el("div", { class: "no-print", hidden: true }), listWrap = el("div", {});
-    host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, el("h1", {}, "Critical Findings")), headR]));
+    host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, [el("h1", {}, "Critical Findings"), el("p", { id: "cf-sub" })]), headR]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }
+    const nC = hits.filter((f) => severityTier(f) === "critical").length;
+    host.querySelector("#cf-sub").textContent = `${fmt(hits.length)} ${hits.length === 1 ? "finding" : "findings"}${nC ? `: ${fmt(nC)} Critical, ${fmt(hits.length - nC)} High` : " rated High"}.`;
     const rows = hits.map((f, i) => ({ f, i, g: groupOf(f), t: severityTier(f) })), st = { sev: "all", grp: null }, open = new Set();
     const nCrit = rows.filter((r) => r.t === "critical").length, gcount = (id) => rows.filter((r) => r.g === id).length, used = GROUPS.filter(([id]) => gcount(id));
     const list = el("div", { class: "stack gap4" });
-    const row = ({ f, t, i }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {}, tgt = pick(F, "path", "file_path", "remote_address", "address", "process_name");
+    const row = ({ f, t, i }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {};
       return el("div", { class: "crow dz-irow", "data-hi": String(i) }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
-        el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings }) }, [
+        el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. ${f.SubArtifact === "Correlated Finding" ? "Open in Correlated Findings" : "Open Details"}.`, onClick: () => (f.SubArtifact === "Correlated Finding" && F.finding_id ? app.go(`#/correlation/${encodeURIComponent(F.finding_id)}`) : app.openRecord(f, { title: f.SubArtifact, siblings })) }, [
           el("span", { class: "sevfill", style: `background:var(--sev-${t})`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical · Encryption" : f.Severity === "CriticalIoc" ? "Critical · Live Indicator" : t }),
           el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
             el("div", { class: "why", title: b ? `Severity basis (${t}): ${b}` : "" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
-          el("span", { class: "flex gap2", style: "align-items:center;flex-wrap:wrap;justify-content:flex-end" }, [sevPill(f), tgt ? el("span", { class: "go", title: ct(tgt) }, [ct(home(tgt)).slice(-36), " ↗"]) : null])])]); };
+          sevPill(f)])]); };
     function render() {
       clear(list);
       for (const [id, title] of GROUPS) {
