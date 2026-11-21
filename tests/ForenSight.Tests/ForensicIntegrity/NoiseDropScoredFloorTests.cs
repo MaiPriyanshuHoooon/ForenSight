@@ -322,7 +322,7 @@ public sealed class NoiseDropScoredFloorTests
 
         Assert.Single(kept);
         Assert.Equal("/var/log/cited.log", kept[0].Fields["path"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 classified artefact kept because a correlated finding cites"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("1 classified artifact kept because a correlated finding cites"));
     }
 
     private static Fact Cite(Fact f, string refs) =>

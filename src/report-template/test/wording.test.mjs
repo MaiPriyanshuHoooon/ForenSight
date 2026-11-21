@@ -21,16 +21,16 @@ const RULES = [
   ["second person", /\b(you|your)\b/i],
   ["'the tool'", /\bthe tool\b/i],
   ["developer reference", /Gateway #|§|CLAUDE\.md/],
-  ["American spelling", /\b(artifacts?|analyzers?|analyz(e[sd]?|ing)|color|behavior|organization|catalog)\b/i],
+  ["Spelling (artifact, British otherwise)", /\b(artefacts?|analyzers?|analyz(e[sd]?|ing)|color|behavior|organization|catalog)\b/i],
 ];
 
 // Strings that are data keys, markers or code, not shown prose: exact string -> reason.
 const ALLOW = new Map([
-  ["Potential Encrypted Container (heuristic — not confirmable)", "artefact-type data key (alias source)"],
-  ["Triage Verdict", "artefact-type data key"],
-  ["Hardware Footprint", "artefact-type data key"],
-  ["Persistence (On-Disk Catalog)", "artefact-type data key"],
-  ["Encrypted Container (corroborated by the container tool's own history)", "artefact-type data key (alias source)"],
+  ["Potential Encrypted Container (heuristic — not confirmable)", "artifact-type data key (alias source)"],
+  ["Triage Verdict", "artifact-type data key"],
+  ["Hardware Footprint", "artifact-type data key"],
+  ["Persistence (On-Disk Catalog)", "artifact-type data key"],
+  ["Encrypted Container (corroborated by the container tool's own history)", "artifact-type data key (alias source)"],
 ]);
 // Allowed only where the pattern's own rule name matches: data-key comparisons and machine-read markers (WRITING-STANDARD section 7).
 const ALLOW_RE = [

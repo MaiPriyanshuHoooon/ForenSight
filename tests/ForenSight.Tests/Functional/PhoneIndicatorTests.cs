@@ -127,7 +127,7 @@ public sealed class PhoneIndicatorTests
         Assert.Contains("No indicator files supplied. The compromise check did not run", none);
         var (_, zero) = await Run(Bundle, Phone("Crash Logs", ("process", "fine")), Phone("Crash Logs", ("process", "fine2")));
         Assert.Contains("No known indicators found (", zero);
-        Assert.Contains("indicators from 1 files checked against 2 artefacts)", zero);
+        Assert.Contains("indicators from 1 files checked against 2 artifacts)", zero);
         Assert.DoesNotContain("not compromised", zero, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("clean", zero.Split('\n').Single(l => l.Contains("No known indicators found")), StringComparison.OrdinalIgnoreCase);
     }

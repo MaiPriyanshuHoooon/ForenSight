@@ -613,7 +613,7 @@ public sealed class CorrelationP2B4Tests
     public void Remoterun_a_session_end_past_the_latest_dated_record_is_clamped_and_says_so()
     {
         var f = One(Remote(), "COR-REMOTERUN-01");
-        Assert.Contains("session end set to the latest dated artefact on this machine", f.Fields["evidence"]);
+        Assert.Contains("session end set to the latest dated artifact on this machine", f.Fields["evidence"]);
     }
 
     [Fact]

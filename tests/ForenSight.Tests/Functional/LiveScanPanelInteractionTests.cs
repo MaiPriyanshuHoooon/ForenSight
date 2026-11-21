@@ -40,8 +40,8 @@ public sealed class LiveScanPanelInteractionTests
         var dataLine = lines.First(l => l.Contains("Browser Data", StringComparison.Ordinal));
 
         Assert.Contains("Module", header);
-        Assert.Contains("Artefact Type", header);
-        Assert.Contains("Artefacts Collected", header);
+        Assert.Contains("Artifact Type", header);
+        Assert.Contains("Artifacts Collected", header);
         Assert.Contains("Chrome History", text);
         Assert.Contains("42", text);
         Assert.DoesNotContain("{", text);

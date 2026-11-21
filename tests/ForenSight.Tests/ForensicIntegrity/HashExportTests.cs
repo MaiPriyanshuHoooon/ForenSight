@@ -10,7 +10,7 @@ public sealed class HashExportTests
     private static readonly string Md5 = new('a', 32);
     private static readonly string Sha = new('b', 64);
     private static readonly string Sha2 = new('c', 64);
-    private const string Header = "Artefact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256,Record / Container";
+    private const string Header = "Artifact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256,Record / Container";
 
     // Returns the given synthetic facts; touches nothing but its own output folder.
     private sealed class Emitter(params Fact[] facts) : ICollectorModule
@@ -85,7 +85,7 @@ public sealed class HashExportTests
         Assert.False(File.Exists(Path.Combine(output, HashExport.FolderName, "linux.ssh.csv")));
         Assert.False(File.Exists(Path.Combine(output, HashExport.FolderName, "analyzers.keywordhash.csv")));
         var line = Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("hashes/ written", StringComparison.Ordinal)).Detail;
-        Assert.Contains("2 artefacts with a hash were left out", line);
+        Assert.Contains("2 artifacts with a hash were left out", line);
         Assert.Contains("linux.ssh / Authorized Keys: SSH key fingerprint", line);
         Assert.Contains("analyzers.keywordhash / YARA Scan Result: restates a digest", line);
     }
@@ -101,13 +101,13 @@ public sealed class HashExportTests
             F("windows.artifacts", "Amcache", new() { ["path"] = @"c:\bad.exe", ["sha1"] = "too-short" }));
 
         var amcache = Csv(output, "windows.artifacts");
-        Assert.Equal("Artefact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256,SHA-1,Record / Container", amcache[0]);
+        Assert.Equal("Artifact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256,SHA-1,Record / Container", amcache[0]);
         Assert.Equal($"Amcache,\"SHA-1 recorded by Windows Amcache (first 31,457,280 bytes of the file, not computed by this scan)\",c:\\users\\a\\x.exe,7,,,{sha1},", amcache[1]);
         Assert.Equal(2, amcache.Length); // a malformed SHA-1 is never exported
         Assert.Equal(Header, Csv(output, "crossplatform.filecategory")[0]); // no SHA-1 column where no module row can carry one
         var line = Assert.Single(result.FootprintEntries, e => e.Detail.StartsWith("hashes/ written", StringComparison.Ordinal)).Detail;
         Assert.Contains("windows.artifacts.csv = 1 rows", line);
-        Assert.Contains("1 artefact with a hash was left out", line); // only the malformed one
+        Assert.Contains("1 artifact with a hash was left out", line); // only the malformed one
         Assert.Contains("windows.artifacts / Amcache: field 'sha1' is not mapped to an object = 1", line);
     }
 

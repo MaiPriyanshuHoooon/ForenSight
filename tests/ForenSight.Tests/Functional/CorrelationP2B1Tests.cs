@@ -102,7 +102,7 @@ public sealed class CorrelationP2B1Tests
     {
         var fp = new FootprintLog();
         Run(DropChain(Exe).Concat(new[] { Usn(Exe, Vol(), "5"), Usn("other.bin", Vol("other.bin"), "9") }), fp);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Correlation: 2 file-system artefacts used as supporting evidence only; 1 matched a correlated item. They never start a finding, raise a signal or count as activity.", StringComparison.Ordinal));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.StartsWith("Correlation: 2 file-system artifacts used as supporting evidence only; 1 matched a correlated item. They never start a finding, raise a signal or count as activity.", StringComparison.Ordinal));
     }
 
     // ---- negatives ----
@@ -129,7 +129,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Empty(Findings(with));
         Assert.Equal(Coverage(without).Fields["dated_acts_counted"], Coverage(with).Fields["dated_acts_counted"]);
         Assert.Equal(Coverage(without).Fields["reference_time_utc"], Coverage(with).Fields["reference_time_utc"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("300 shared a file or parent-program name with another artefact."));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("300 shared a file or parent-program name with another artifact."));
     }
 
     [Fact]
@@ -353,7 +353,7 @@ public sealed class CorrelationP2B1Tests
         Assert.Equal(6, Steps(chain).Count(s => s.GetProperty("sub_artifact").GetString() == "NTFS $UsnJrnl"));
         var id = chain.Fields["finding_id"];
         Assert.Equal(8, all.Count(f => f.SubArtifact == "NTFS $UsnJrnl" && f.Fields.GetValueOrDefault("finding_refs") == id));
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("2 attached artefacts are not listed"));
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("2 attached artifacts are not listed"));
         var kept = ScanRunner.DropSystemNoise(all.ToList(), new FootprintLog());
         Assert.Equal(8, kept.Count(f => f.SubArtifact == "NTFS $UsnJrnl"));
     }

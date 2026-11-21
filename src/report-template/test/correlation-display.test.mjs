@@ -33,7 +33,7 @@ test("a chain finding is named from its stages and the program", () => {
   assert.equal(describe(f, rn).title, "Program Set to Start and Run \u2014 svchost-update.exe");
 });
 
-test("a match finding names the match kind from the step's artefact type and the cited artefact's fields", () => {
+test("a match finding names the match kind from the step's artifact type and the cited artifact's fields", () => {
   const f = mk("COR-FLAGIN-01", [{ step: "Flagged file", sub_artifact: "Keyword Hit", item: "/Users/p/Downloads/Feature List.docx" }, { step: "Arrived", sub_artifact: "Downloads", item: "/Users/p/Downloads/Feature List.docx", link_type: "record", join_key: "Path" }]);
   const d = describe(f, rn, () => ({ Fields: { matchedValue: "Encrypted Container", listName: "financial-crime-terms" } }));
   assert.equal(d.title, "Keyword Match in Downloaded File \u2014 Feature List.docx");

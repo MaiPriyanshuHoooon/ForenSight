@@ -34,7 +34,7 @@ public sealed class CaseFolderLayoutTests
             CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, caseNumber: caseNumber);
 
     [Fact]
-    public async Task Every_artefact_lands_in_a_folder_named_for_the_case_number()
+    public async Task Every_artifact_lands_in_a_folder_named_for_the_case_number()
     {
         using var scratch = new TempDirectory();
         var outputRoot = Path.Combine(scratch.Path, "reports");

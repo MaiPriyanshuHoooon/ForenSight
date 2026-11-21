@@ -42,7 +42,7 @@ public sealed class SilentZeroDisclosureTests
     }
 
     private static bool HasZeroDisclosure(IReadOnlyList<FootprintEntry> entries) =>
-        entries.Any(e => e.Detail.Contains("finished with no artefacts", StringComparison.Ordinal));
+        entries.Any(e => e.Detail.Contains("finished with no artifacts", StringComparison.Ordinal));
 
     [Fact]
     public async Task A_collector_that_returns_nothing_says_so_in_the_footprint()

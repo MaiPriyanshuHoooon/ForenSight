@@ -418,7 +418,7 @@ public sealed class CorrelationLayersTests
         var steps = Steps(chain);
         Assert.Equal(12, steps.Count);
         Assert.Contains(steps, e => e.GetProperty("sub_artifact").GetString() == "Persistence Path Evasion");
-        Assert.Contains("12 of 17 artefacts shown", chain.Fields["completeness"]);
+        Assert.Contains("12 of 17 artifacts shown", chain.Fields["completeness"]);
     }
 
     [Fact]

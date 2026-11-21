@@ -271,7 +271,7 @@ public sealed class CorrelationP2B2Tests
     {
         var facts = new[] { UserAccount(Sid, "raj"), Session("raj", "2026-10-02T10:00:00Z", "2099-01-01T00:00:00Z"), Bam(Sid, "2026-10-02T10:30:00Z", Drop()) };
         var f = Assert.Single(RunPb(Inside, facts));
-        Assert.Contains("session end set to the latest dated artefact on this machine", f.Fields["evidence"]);
+        Assert.Contains("session end set to the latest dated artifact on this machine", f.Fields["evidence"]);
         var plain = Assert.Single(RunPb(Inside, new[] { UserAccount(Sid, "raj"), Session("raj", "2026-10-02T10:00:00Z", "2026-10-02T11:00:00Z"), Bam(Sid, "2026-10-02T12:00:00Z", Drop("b.exe")), Bam(Sid, "2026-10-02T10:30:00Z", Drop()) }));
         Assert.DoesNotContain("clamped", plain.Fields["evidence"]);
     }

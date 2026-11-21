@@ -68,8 +68,8 @@ test("shortGap reads both the older and the current not-examined wording", () =>
     ["2,156 content hit(s) outside user document folders not scored (app data: 1,430).", "2,156 matches outside user folders"],
     ["2,156 content matches outside user document folders were not scored (app data: 1,430).", "2,156 matches outside user folders"],
     ["1 content match outside user document folders were not scored (tool cache: 1).", "1 match outside user folders"],
-    ["2 row(s) from ForenSight's own run (its process, binary and output folder) were not scored.", "2 artefacts from the scan's own run"],
-    ["2 artefacts from the scan's own run were not scored.", "2 artefacts from the scan's own run"],
+    ["2 row(s) from ForenSight's own run (its process, binary and output folder) were not scored.", "2 artifacts from the scan's own run"],
+    ["2 artifacts from the scan's own run were not scored.", "2 artifacts from the scan's own run"],
     ["No C2 indicator list was loaded.", "C2 list not loaded"],
     ["No command-and-control (C2) indicator list was loaded.", "C2 list not loaded"],
     ["No known-bad hash set was loaded.", "Hash list not loaded"],
@@ -88,7 +88,7 @@ test("shortGap reads both the older and the current not-examined wording", () =>
 });
 
 const flagF = (rule, sub, path) => ({ rule_id: rule, title: "x", steps: JSON.stringify([{ step: "Flagged file", sub_artifact: sub, item: path }, { step: "Arrived", sub_artifact: "Downloads", item: path }]) });
-test("a flagged-file reason is named from its findings' steps and detailed from the matched artefact", () => {
+test("a flagged-file reason is named from its findings' steps and detailed from the matched artifact", () => {
   const by = new Map([["A", flagF("COR-FLAGIN-01", "Keyword Hit", "/u/Downloads/insurance.pdf")], ["B", flagF("COR-FLAGIN-01", "Keyword Hit", "/u/Downloads/x.docx")], ["C", flagF("COR-P2PSHARE-01", "Hash Match", "/u/t/y.rar")]]);
   assert.equal(headingFor("flagged-act", "x", ["A", "B", "C"], by), "Downloaded File Matches Keyword List");
   assert.equal(headingFor("flagged-act", "x", ["C"], by), "File Shared by Torrent Matches Hash List");

@@ -53,8 +53,8 @@ public sealed class CorrelationVerdictFalsePositiveTests
         Assert.True(Has(VerdictAs(Me, decoy, userHit), "keyword"));
         var fp = new FootprintLog();
         var v = Assert.Single(RunAs(Me, fp, SelfProc(), decoy, userHit), f => f.ModuleId == Corr && f.SubArtifact == CorrelationVerdict.Sub);
-        Assert.Contains("artefact from the scan", v.Fields["not_examined"]);
-        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("from the scan\u0027s own run") || e.Detail.Contains("artefact from the scan"));
+        Assert.Contains("artifact from the scan", v.Fields["not_examined"]);
+        Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("from the scan\u0027s own run") || e.Detail.Contains("artifact from the scan"));
     }
 
     [Fact]

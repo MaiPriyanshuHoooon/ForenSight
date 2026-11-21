@@ -588,6 +588,6 @@ public sealed class KeywordHashAnalyzerTests
         await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
 
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("1 file was unresolved by the hash tiers"));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("deleted-file artefact") && e.Detail.Contains("not offered to YARA"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("deleted-file artifact") && e.Detail.Contains("not offered to YARA"));
     }
 }

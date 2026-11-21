@@ -74,14 +74,14 @@ test("Checks line puts each rule in exactly one bucket, summing to the rule coun
     { rule_id: "G", status: "ran" },
   ];
   const line = checksLine(fact("Correlation Coverage", { rules: JSON.stringify(rules), unlinked_signals: "1" }));
-  assert.equal(line, "Checks: 7 rules · 2 found · 2 no match · 3 not evaluable · 1 unlinked artefact");
+  assert.equal(line, "Checks: 7 rules · 2 found · 2 no match · 3 not evaluable · 1 unlinked artifact");
   const [, n, found, none, notEval] = line.match(/(\d+) rules · (\d+) found · (\d+) no match · (\d+) not evaluable/).map(Number);
   assert.equal(found + none + notEval, n);
 });
 
 test("Checks line degrades on a missing record or a broken rules blob", () => {
   assert.match(checksLine(null), /no Correlation Coverage record/);
-  assert.equal(checksLine(fact("Correlation Coverage", { rules: "[oops" })), "Checks: 0 rules · 0 found · 0 no match · 0 not evaluable · 0 unlinked artefacts");
+  assert.equal(checksLine(fact("Correlation Coverage", { rules: "[oops" })), "Checks: 0 rules · 0 found · 0 no match · 0 not evaluable · 0 unlinked artifacts");
 });
 
 // ---- Programs and the signing join --------------------------------------------------------------

@@ -52,12 +52,12 @@ const byLabel = (c) => Object.fromEntries(c.map((x) => [x.label, x.value]));
 test("count cards keep the chain: collected = saved + excluded; in report = saved - rows held only in facts.json", () => {
   const cards = countCards({ meta: { FactsFileFactCount: 10000, ItemsProcessed: 55 }, summary: { totalCollected: 1 }, footprint: fp, truncations: [{ Total: 700, Carried: 200 }], elapsed: "4m 02s" });
   assert.equal(excludedCount(fp), 1200);
-  assert.deepEqual(cards.map((c) => c.label), ["Artefacts Collected", "Excluded as System Activity", "Saved to facts.json", "Artefacts in Report", "Items Examined", "Scan Time"]);
+  assert.deepEqual(cards.map((c) => c.label), ["Artifacts Collected", "Excluded as System Activity", "Saved to facts.json", "Artifacts in Report", "Items Examined", "Scan Time"]);
   const v = byLabel(cards);
-  assert.equal(v["Artefacts Collected"], "11,200"); assert.equal(v["Saved to facts.json"], "10,000"); assert.equal(v["Artefacts in Report"], "9,500"); assert.equal(v["Scan Time"], "4m 02s");
+  assert.equal(v["Artifacts Collected"], "11,200"); assert.equal(v["Saved to facts.json"], "10,000"); assert.equal(v["Artifacts in Report"], "9,500"); assert.equal(v["Scan Time"], "4m 02s");
 });
 
 test("count cards drop the figures a report did not record", () => {
   const cards = countCards({ meta: {}, summary: { totalCollected: 40 }, footprint: [], truncations: [], elapsed: "1m" });
-  assert.deepEqual(cards.map((c) => c.label), ["Artefacts Collected", "Artefacts in Report", "Scan Time"]);
+  assert.deepEqual(cards.map((c) => c.label), ["Artifacts Collected", "Artifacts in Report", "Scan Time"]);
 });

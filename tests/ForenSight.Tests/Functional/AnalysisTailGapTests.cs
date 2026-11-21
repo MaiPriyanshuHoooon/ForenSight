@@ -337,7 +337,7 @@ public sealed class AnalysisTailGapTests
 
         var emails = findings.Where(f => f.SubArtifact == "PII Hit" && f.Fields["entityType"] == "EMAIL_ADDRESS").Select(f => f.Fields["matchedValue"]).ToList();
         Assert.Equal(Enumerable.Range(0, n).Select(i => $"user{i}@example.com"), emails);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("20,000-fact chunk") || e.Detail.Contains("20.000-fact chunk") || e.Detail.Contains("-artefact chunk"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("20,000-fact chunk") || e.Detail.Contains("20.000-fact chunk") || e.Detail.Contains("-artifact chunk"));
     }
 
     // ---- 6. digit-run gate agrees with the regexes ----
