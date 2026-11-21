@@ -108,6 +108,7 @@ The latest reports were rebuilt and opened from:
 - Artifact panel: headline per artifact type (`screens/constellation-headline.js`, 128 types), jargon lines, no chips/risk/description/stat tiles, time once, All Fields open (event XML decoded), Prev/Next, correlated finding rows.
 - Map: returns to overview, empty click zooms out, wheel steps every module, every artifact type reachable (pager card), unscored grey, exact severity filters, merged counts (rule 37), Analysis card from `buildCards` and real reasons/critical items, Legend and search chips removed.
 - Whole report: side panels full height, outside click closes, Medium/High recoloured (UI.md), finding refs/rule ids hidden (`isHiddenField`), "artifact" spelling everywhere (code + C# + tests + manual).
+- C# field-value caveats shortened in `5d4648e`. Stale test pins: AntiForensicsTorVpnTests:111-112, EncryptionCorroborationTests:45, CloudSyncCollectorTests:121, SqliteDeletedRecordsDecoderTests:612/625/626, plus the Linux deleted-file tests on path_note.
 - Open: period counts for merged hit types still come from raw rows; "Linked to a Finding" flag in archetype views kept.
 
 ## 1. NEXT (operator, 2026-11-21): Evidence Map, then Correlated Findings again
