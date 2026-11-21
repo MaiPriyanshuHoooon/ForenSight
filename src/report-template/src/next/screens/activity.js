@@ -139,7 +139,7 @@ export async function mount(host, app, { args = [] } = {}) {
   ].filter(Boolean);
   const nDays = new Set(P.events.map((e) => dkey(e.t))).size, nRan = P.events.filter((e) => e.kind === "Ran").length;
   const stat = (v, l, id) => el("button", { type: "button", class: "card stat", style: "text-align:left", onClick: () => landOn(document.getElementById(id)) }, [el("div", { class: "v" }, fmtN(v)), el("div", { class: "l" }, l)]);
-  host.append(el("div", { class: "vw-grid", style: "--min:150px;margin-bottom:16px" }, [stat(nDays, "Active Days", "calendar"), stat(nRan, "Programs Run", "programs"), P.docs.length ? stat(P.docs.length, "Documents Opened", "documents") : null, P.usb.length ? stat(P.usb.length, "USB Devices", "usb") : null, P.cloud.length ? stat(P.cloud.length, "Cloud Records", "cloud") : null]));
+  host.append(el("div", { class: "vw-grid", style: "--min:150px;margin-bottom:16px" }, [stat(nDays, "Active Days", "calendar"), stat(nRan, "Dated Program Runs", "programs"), P.docs.length ? stat(P.docs.length, "Documents Opened", "documents") : null, P.usb.length ? stat(P.usb.length, "USB Devices", "usb") : null, P.cloud.length ? stat(P.cloud.length, "Cloud Records", "cloud") : null]));
   host.append(el("div", { class: "filters" }, [chipRow(RANGES.map(([v, t]) => [v, t]), () => S.range, (v) => { S.range = v; redraw(); }), acctSel]), sectionNav(sections));
   redraw(); calendar();
   if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
