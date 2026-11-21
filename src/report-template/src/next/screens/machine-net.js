@@ -64,11 +64,11 @@ export function networkMap(E, flagOf, open) {
     lastW = host.clientWidth;
     const groups = model(), cw = host.clientWidth || 1000, colW = PAD + LW + GAP + RW + PAD;
     const rowsOf = (g) => g.remotes.length + (g.listen.length ? 1 : 0), hOf = (g) => rowsOf(g) * RH + GROUP_GAP;
-    // pick the column count that fills the card best (largest fit scale), not just the one that fits the width
+    // one or two columns, whichever fills the card best; never more than two, so the map stays large
     const totalH = groups.reduce((n, g) => n + hOf(g), 0), maxG = Math.max(0, ...groups.map(hOf)), ch0 = host.clientHeight || 560;
     let bestK = 0;
     cols = 1;
-    for (let c = 1; c <= 5; c++) { const k = Math.min(cw / (c * colW + (c - 1) * COLG), ch0 / (totalH / c + maxG)); if (k > bestK) { bestK = k; cols = c; } }
+    for (let c = 1; c <= 2; c++) { const k = Math.min(cw / (c * colW + (c - 1) * COLG), ch0 / (totalH / c + maxG)); if (k > bestK) { bestK = k; cols = c; } }
     const share = groups.reduce((n, g) => n + hOf(g), 0) / cols, columns = [[]];
     let used = 0;
     for (const g of groups) { if (used >= share && columns.length < cols) { columns.push([]); used = 0; } columns.at(-1).push(g); used += hOf(g); }
