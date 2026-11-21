@@ -47,7 +47,7 @@ export async function createApp(shell, hooks = {}) {
   const modules = resolveModules(meta, rawIndex);
   const shown = modules.filter((m) => m.Id !== CORRELATION_MODULE);
   setModuleNames(modules);
-  const summary = summarizeIndex(rawIndex, index, shown);
+  let summary = summarizeIndex(rawIndex, index, shown);
 
   const grouping = new Map();
   const loaded = new Map();
@@ -65,6 +65,14 @@ export async function createApp(shell, hooks = {}) {
     }));
     return loaded.get(moduleId);
   };
+  // one count everywhere: a merged hit type is counted from the same merged rows its table lists, so the nav, charts and Evidence Map agree with the page
+  if ([...(index.get("analyzers.keywordhash")?.keys() ?? [])].some((sub) => MERGED_HIT_SUBS.has(sub))) {
+    try {
+      const g = await load("analyzers.keywordhash"), subs = new Map(index.get("analyzers.keywordhash"));
+      for (const sub of MERGED_HIT_SUBS) if (subs.has(sub) && g.has(sub)) { const { rawHits, ...old } = subs.get(sub), b = { ...old, ...indexFromFacts(new Map([[sub, g.get(sub)]])).get(sub) }; subs.set(sub, b); }
+      index.set("analyzers.keywordhash", subs); summary = summarizeIndex(rawIndex, index, shown);
+    } catch { /* an unreadable island keeps the raw counts */ }
+  }
   let all, pics, cards;
   const app = {
     shell, meta, modules, shown, index, rawIndex, summary, truncations, footprint,
