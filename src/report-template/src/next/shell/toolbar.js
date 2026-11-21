@@ -19,7 +19,7 @@ function zoneToggle() {
 }
 
 function searchBox(app) {
-  const input = el("input", { type: "search", placeholder: "Search artifact types", "aria-label": "Search all artifact types", autocomplete: "off" });
+  const input = el("input", { type: "search", placeholder: "Search Artifacts", "aria-label": "Search all artifact types", autocomplete: "off" });
   const pop = el("div", { class: "menu nav-search-pop", role: "listbox", hidden: "" });
   const items = () => import("./sidebar.js").then((m) => m.navItems(app));
   const hide = () => { pop.hidden = true; };
