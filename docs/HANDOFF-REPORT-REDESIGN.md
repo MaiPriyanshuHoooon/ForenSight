@@ -33,15 +33,15 @@ The main complex screens are done: **Dashboard, Evidence Map, Timeline (Chapters
 | Evidence Map | `screens/constellation*.js` | Done (this round, §2) |
 | Timeline | `screens/story.js` (Chapters only) | Done |
 | Correlated Findings | `screens/correlation*.js` | Done; hairlines between findings, moving chevrons on strip arrows |
-| **System Summary** | `screens/machine.js`, `machine-net.js` | **To do** |
-| **User Activity** | `screens/activity.js` | **To do.** Rankings by run count were done earlier; the rest of the screen still needs its pass. |
-| **Network Activity** | `screens/network.js`, `machine-net.js` | **To do.** Only the two-column map cap is done. Carries descriptions and control hints ("Drag a node…") and raw labels (rule 4). |
-| **Media Gallery** | `screens/gallery*.js` | **To do.** The glued-email fold is done. |
-| **Critical Findings** | `screens/critical.js` | **To do.** `#/critical/<n>` landing is done. |
-| **Malware Detection** | `screens/malware.js` | To do |
-| **Search** | `screens/search*.js` | To do |
-| **Scan Integrity** | `screens/integrity.js` | To do (module ids already replaced) |
-| **Artifact pages** | `views/page.js`, `views/table.js`, `views/drawer.js`, all 24 `views/archetypes/*.js` (In Context, web-journey, persistence-board, execution-ledger, conversation, people, calendar, screen-time and the rest) | **To do: the biggest area.** For example, hit pages still show raw enum chips (`CREDIT_CARD`, `EMAIL_ADDRESS`) and long caveat text. |
+| **System Summary** | `screens/machine.js`, `machine-net.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **User Activity** | `screens/activity.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Network Activity** | `screens/network.js`, `machine-net.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Media Gallery** | `screens/gallery*.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Critical Findings** | `screens/critical.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Malware Detection** | `screens/malware.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Search** | `screens/search*.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Scan Integrity** | `screens/integrity.js` | Done in Task A (2026-11-22); awaiting operator review |
+| **Artifact pages** | `views/page.js`, `views/table.js`, `views/drawer.js`, all 24 `views/archetypes/*.js` (In Context, web-journey, persistence-board, execution-ledger, conversation, people, calendar, screen-time and the rest) | Done in Task A (2026-11-22); awaiting operator review |
 | **Phone: Device Summary** | `screens/device.js` | To do (Task B) |
 | **Phone: Call Logs** | `screens/calls.js` | To do (Task B) |
 | **Phone: Call Network** | `screens/call-network.js` | To do (Task B) |
@@ -67,7 +67,7 @@ All work is pushed on `main`, about 53 commits since `65c5228`.
 
 ### Sample reports
 - Payloads (do not edit): `/Volumes/exFAT/ForenSight-runs/wording-check/final/{win/windows,mac/mac,linuxd/linux,ip/iphone,and/android}.html`
-- Latest rebuilt laptop reports: `/Volumes/exFAT/ForenSight-runs/wording-check/r8/{windows,linux,mac}.html`
+- Latest rebuilt reports (all five, after Task A): `/Volumes/exFAT/ForenSight-runs/wording-check/r9/`
 - Rebuild and reinject:
   ```bash
   cd src/report-template && npm run build:next && cd ../..
