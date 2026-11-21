@@ -52,8 +52,11 @@ export function whenPhrase(first, last) {
 export function groupActs(steps, nameOf, factOf = null) {
   const by = new Map();
   for (const s of timeOrder(steps)) {
-    const match = /flagged/i.test(s.step) || MATCH_SUB.test(s.sub_artifact ?? ""), key = match ? "matched" : String(s.step).replace(/\s*\([^)]*\)\s*$/, "").toLowerCase();
-    if (!by.has(key)) by.set(key, { key, match, name: match ? MATCHED : nameOf(s), steps: [] });
+    const match = /flagged/i.test(s.step) || MATCH_SUB.test(s.sub_artifact ?? ""), raw = String(s.step).replace(/\s*\([^)]*\)\s*$/, "");
+    // the engine's many spellings of one act (Ran, That binary ran, Installed as a service) become one act
+    const kind = match ? "matched" : /during the (remote )?session|remote session/i.test(raw) ? null : /\bran\b/i.test(raw) ? "ran" : /set to start|service installed|task points/i.test(raw) ? "start" : null;
+    const key = kind ?? raw.toLowerCase(), name = kind === "matched" ? MATCHED : kind === "ran" ? "Ran" : kind === "start" ? "Set to start automatically" : nameOf(s);
+    if (!by.has(key)) by.set(key, { key, match, name, steps: [] });
     by.get(key).steps.push(s);
   }
   const acts = [...by.values()].map((a) => {
@@ -61,4 +64,44 @@ export function groupActs(steps, nameOf, factOf = null) {
     return { ...a, n: a.steps.reduce((n, s) => n + Math.max(1, s.record_count || 1), 0), first: t.length ? Math.min(...t) : null, last: t.length ? Math.max(...t) : null, mechs: uniq(a.steps.map((s) => mechanism(s, factOf?.(s)))) };
   });
   return acts.map((a, i) => [a, i]).sort(([a, i], [b, j]) => (a.first == null) - (b.first == null) || (a.first ?? 0) - (b.first ?? 0) || i - j).map(([a]) => a);
+}
+
+// ---- plain, formal sentences for one act (story boxes, evidence rows) ----
+const SENT = [
+  [/^ran\b/i, (a) => (a.n > 1 ? `Ran ${a.n} times` : "Ran")],
+  [/set to start|startup entry|^set to start$/i, null],
+  [/service installed/i, () => "Installed as a service"],
+  [/task points/i, () => "Set up as a scheduled task"],
+  [/program ran during the session/i, () => "Ran during a remote session"],
+  [/remote session/i, () => "Remote session recorded"],
+  [/arrived|installer downloaded|^downloaded$/i, () => "File created"],
+  [/seen on disk/i, () => "Seen on disk"],
+  [/removed from disk/i, () => "Removed from disk"],
+  [/deletion corroborated/i, () => "Deletion confirmed by a second record"],
+  [/^deleted$/i, () => "Deleted"],
+  [/failed sign-ins/i, (a) => `${a.n} failed sign-ins`],
+  [/signed in/i, () => "Signed in successfully"],
+  [/account created/i, () => "Account created"],
+  [/administrators/i, () => "Added to Administrators"],
+  [/opened or run|^opened/i, () => "Opened"],
+  [/cloud-sync folder/i, () => "In a cloud-sync folder"],
+];
+const withCount = (t, n) => (n > 1 ? `${t} (${n})` : t);
+/** One act as a short formal sentence: "Ran 6 times", "Set to start automatically (2)". */
+export function actSentence(a) {
+  if (a.match) return withCount("Matched an indicator", a.n);
+  const hit = SENT.find(([re]) => re.test(a.name));
+  if (hit?.[1]) return hit[1](a);
+  if (hit) return withCount("Set to start automatically", a.n);
+  const t = String(a.name).replace(/^./, (c) => c.toUpperCase());
+  return withCount(t, a.n);
+}
+/** The wait between two acts: "Same minute", "2 hours later", "7 days later"; "" when either is undated. */
+export function gapText(prevEnd, nextStart) {
+  if (prevEnd == null || nextStart == null) return "";
+  const m = Math.max(0, Math.round((nextStart - prevEnd) / 60000)), p = (n, u) => `${n} ${u}${n === 1 ? "" : "s"} later`;
+  if (m < 1) return "Same minute";
+  if (m < 60) return p(m, "minute");
+  if (m < 2880) return p(Math.round(m / 60), "hour");
+  return p(Math.round(m / 1440), "day");
 }

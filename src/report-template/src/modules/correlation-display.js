@@ -19,7 +19,7 @@ const PATHISH = /^(\/|[A-Za-z]:\\|~)/;
 export function objectName(item) {
   const t = String(item ?? "").trim();
   if (!t || t === "-" || ABSENT(t)) return "";
-  if (PATHISH.test(t) || t.startsWith('"') || !/\s/.test(t)) return leaf(t);
+  if (PATHISH.test(t) || t.startsWith('"') || !/\s/.test(t) || /^[^\s\\/]+(\\[^\\]+)+$/.test(t)) return leaf(t);
   const tok = t.split(/\s+/).find((w) => PATHISH.test(w));
   return tok ? leaf(tok) : t;
 }
@@ -77,54 +77,57 @@ function programOf(f) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n) => (n === 1 ? "once" : `${n} times`);
-const clause = (c, bits) => `${c.obj} ${joinWords(bits.filter(Boolean))}${c.on}.`;
-const ranBit = (c) => (c.n(/^ran\b/i) ? `ran ${times(c.n(/^ran\b/i))}` : null);
-const startBit = (c) => (c.has(/set to start|installed|task points/i) ? `was set to start automatically${c.mech(/set to start|installed|task points/i) ? ` (${c.mech(/set to start|installed|task points/i)})` : ""}` : null);
-const FLAG = (tail) => (c) => `${c.obj} ${c.m}, ${tail}${c.on}.`;
+const ranN = (c) => c.acts.filter((a) => /\bran\b/i.test(a.name) && !/during the session/i.test(a.name)).reduce((n, a) => n + a.n, 0);
+const ranF = (c) => (ranN(c) ? [{ k: "ran", n: ranN(c) }] : []);
+const startF = (c) => (c.has(/set to start|service installed|task points/i) ? [{ k: "start", t: "was set to start automatically" }] : []);
+const arrF = (c) => (c.has(/arrived|download/i) ? [{ k: "arr", t: "was created on the system" }] : []);
+const matchF = (tail, k) => (c) => [c.i === 0 || !c.matched ? { k: "match", t: `matched ${c.m}` } : null, { k, t: tail }].filter(Boolean);
 
 /**
- * Rule id -> { meaning, summary(c) }: the plain heading ("Persistence") and the one summary sentence that joins the steps.
- * c: obj (the file, program or account), acts, on (" between 31 Aug and 21 Oct" or ""), m (the match in words), n(re) / has(re) / mech(re) over the act names.
- * Neutral third person: what the pattern is and what it means, never what the person intended.
+ * Rule id -> { meaning, subject?(c), frags(c) }. frags are short clauses that follow the subject; k dedupes them across merged findings.
+ * c: obj (this finding's own object), subj (the card's object), acts, m (the match in words), acct (remote session account), n(re) / has(re) / mech(re) over the act names.
+ * Plain, short, neutral wording: what happened, never what the person intended.
  */
 export const RULE_INFO = {
-  "COR-CHAIN-01": { meaning: (c) => (c.has(/set to start/i) ? "Persistence" : "Program Activity"), summary: (c) => `${clause(c, [c.has(/arrived|download/i) ? "arrived on the machine" : null, startBit(c), ranBit(c)])}${c.has(/set to start/i) ? " A program set to start on its own runs again after every restart (persistence)." : ""}` },
-  "COR-SVCUSER-01": { meaning: "Persistence", summary: (c) => `${clause(c, ["was installed as a service that starts from a user folder", c.has(/ran/i) ? "the binary ran" : null])} A service starts again with the machine.` },
-  "COR-TASKUSER-01": { meaning: "Persistence", summary: (c) => `${clause(c, ["is run by a scheduled task that points into a user folder", c.has(/ran/i) ? "the program ran" : null])} A scheduled task repeats on its own.` },
-  "COR-ROOTCRON-01": { meaning: "Persistence With Root Access", summary: (c) => `A startup entry that runs ${c.obj} from a temporary folder was found, and the same account gained root access${c.on}. Root access allows any change to the machine.` },
-  "COR-DROPPER-01": { meaning: "Downloaded Program Ran", summary: (c) => `${clause(c, ["was downloaded", ranBit(c)])} Downloaded programs are a common way for new software to reach a machine.` },
-  "COR-DLRUN-01": { meaning: "Download Command Then Program Ran", summary: (c) => `A download command was recorded, then ${c.obj} ran${c.on}. The file came from the command, not from a browser download.` },
-  "COR-SHELLDLRUN-01": { meaning: "Shell Download Then Program Ran", summary: (c) => `${clause(c, ["was fetched by a shell command", "was made executable or run"])} The shell history records the command.` },
-  "COR-GATEKEEPER-01": { meaning: "Downloaded Program Opened", summary: (c) => clause(c, ["was downloaded and then opened"]) },
-  "COR-DOCPROG-01": { meaning: "Document Launched a Program", summary: (c) => `A document was opened and then launched ${c.obj}${c.on}.` },
-  "COR-RAT-01": { meaning: "Remote Access Tool Ran", summary: (c) => `${clause(c, ["ran"])} A remote-access tool lets another person control the machine.` },
-  "COR-REMOTERUN-01": { meaning: "Remote Access Then New Program", summary: (c) => `A remote session was recorded, and new programs ran during it${c.on}. Those programs were started while another person was connected.` },
-  "COR-C2ORIGIN-01": { meaning: "Connection to a Listed Address", summary: (c) => `A live connection to ${c.obj}, an address on an indicator list, was recorded with the program that owns it${c.on}.` },
-  "COR-PWGUESS-01": { meaning: "Account Takeover Pattern", summary: (c) => `${c.n(/failed/i) ? `${c.n(/failed/i)} failed sign-ins` : "Failed sign-ins"} to ${c.obj} were followed by a successful sign-in${c.on}.` },
-  "COR-EXPLICITCRED-01": { meaning: "Sign-in With Another Account's Credentials", summary: (c) => `A sign-in with another account's credentials was recorded for ${c.obj}, then a program started under that account within 15 minutes${c.on}.` },
-  "COR-ACCTABUSE-01": { meaning: "New Administrator Account", summary: (c) => `Account ${c.obj} was created and added to the Administrators group${c.on}. An administrator account can change any setting on the machine.` },
-  "COR-ACCTREVIVE-01": { meaning: "Account Takeover Pattern", summary: (c) => `Account ${c.obj} was re-enabled and then used${c.on}.` },
-  "COR-SSHKEY-01": { meaning: "SSH Key Added and Used", summary: (c) => `A key was added to authorized_keys and then used to sign in${c.on}. A listed key lets its holder sign in without a password.` },
-  "COR-COVER-01": { meaning: "Deleted Evidence", summary: (c) => `The ${c.obj} log was cleared and an anti-forensic program ran${c.on}. Clearing a log removes the record of earlier events from it.` },
-  "COR-DLDEL-01": { meaning: "Downloaded Then Deleted", summary: (c) => `${clause(c, ["was downloaded", ranBit(c), "was then deleted"])} A deleted file can remain recoverable from the Recycle Bin or the file-system records.` },
-  "COR-BROWSERWIPE-01": { meaning: "Deleted Evidence", summary: (c) => `${c.obj} is missing from the browser history, and a deleted history record for it was recovered from the same profile${c.on}. The recovered record shows the visit took place.` },
-  "COR-VSSDEL-01": { meaning: "Deleted Evidence", summary: (c) => `Restore points were deleted${c.on}. Restore points hold earlier copies of files.` },
-  "COR-ENCHIDE-01": { meaning: "Encrypted Container Use", summary: (c) => `${c.obj} ran, and its own history lists an encrypted container opened on a volume${c.on}. An encrypted container cannot be read without its key.` },
-  "COR-ANON-01": { meaning: "Anonymous Browsing Tool", summary: (c) => `${clause(c, [c.has(/download/i) ? "was downloaded" : null, ranBit(c) ?? "ran"])} An anonymity tool hides the sites a person visits from the network.` },
-  "COR-HIDDENVM-01": { meaning: "Virtual Machine With Disk Files", summary: (c) => `${c.obj} is a registered virtual machine with its disk files in the machine's folder. A virtual machine keeps its own programs and files apart from the host.` },
-  "COR-FLAGIN-01": { meaning: "Matched File Downloaded", summary: FLAG("and arrived from outside as a download") },
-  "COR-FLAGOPEN-01": { meaning: "Matched File Opened", summary: FLAG("and was opened or run") },
-  "COR-CLOUDHIT-01": { meaning: "Matched File in Cloud Sync", summary: (c) => `${c.obj} ${c.m}, and sits in a cloud-sync folder${c.on}. Files in a cloud-sync folder are copied to the provider's servers.` },
-  "COR-P2PSHARE-01": { meaning: "Matched File in File-Sharing Folder", summary: (c) => `${c.obj} ${c.m}, and sits in a folder that a file-sharing program shares${c.on}.` },
-  "COR-WALLET-01": { meaning: "Crypto Wallet in Use", summary: (c) => `${c.obj} is a crypto wallet${c.has(/seed phrase|extended public key/i) ? " that holds a seed phrase or extended public key" : ""}. A seed phrase gives full control of the wallet's funds.` },
-  "COR-USBOUT-01": { meaning: "Files Copied to a USB Drive", summary: (c) => `Files were copied to a removable drive${c.on}.` },
-  "COR-USBRUN-01": { meaning: "Program Ran From a USB Drive", summary: (c) => `${clause(c, ["ran from a removable drive"])}` },
-  "COR-ARCHIVESTAGE-01": { meaning: "Archive Placed in Cloud Sync", summary: (c) => `An archive (${c.obj}) was placed in a cloud-sync folder${c.on}.` },
-  "COR-SIGNALS-01": { meaning: "Several Matches on One Item", summary: (c) => `${c.obj} carries matches from more than one source${c.on}.` },
-  "COR-PH11-01": { meaning: "Media on a Hash List Sent On", summary: (c) => `Media on a hash list was sent on to another party${c.on}.` },
-  "COR-POSTURE-01": { meaning: "Hidden or Anonymous Tools", summary: (c) => `${c.obj}. These tools are used to hide activity or data.` },
+  "COR-CHAIN-01": { meaning: (c) => (c.has(/set to start/i) ? "Persistence" : "Program Activity"), frags: (c) => [...arrF(c), ...startF(c), ...ranF(c)] },
+  "COR-SVCUSER-01": { meaning: "Persistence", frags: (c) => [{ k: "start", t: c.obj !== c.subj ? `was installed as the service '${c.obj}', which starts from a user folder` : "was installed as a service that starts from a user folder" }, ...ranF(c)] },
+  "COR-TASKUSER-01": { meaning: "Persistence", frags: (c) => [{ k: "start", t: "is started by a scheduled task that points to a user folder" }, ...ranF(c)] },
+  "COR-ROOTCRON-01": { meaning: "Persistence With Root Access", frags: () => [{ k: "root", t: "is in a startup entry in a temporary folder, and the same account gained root access" }] },
+  "COR-DROPPER-01": { meaning: "Downloaded Program Ran", frags: (c) => [{ k: "arr", t: "was downloaded" }, ...ranF(c)] },
+  "COR-DLRUN-01": { meaning: "Download Command Then Program Ran", frags: (c) => [{ k: "arr", t: "was fetched by a download command" }, ...ranF(c)] },
+  "COR-SHELLDLRUN-01": { meaning: "Shell Download Then Program Ran", frags: () => [{ k: "arr", t: "was fetched by a shell command" }, { k: "ran", n: 1 }] },
+  "COR-GATEKEEPER-01": { meaning: "Downloaded Program Opened", frags: () => [{ k: "arr", t: "was downloaded" }, { k: "open", t: "was opened" }] },
+  "COR-DOCPROG-01": { meaning: "Document Launched a Program", frags: () => [{ k: "doc", t: "was launched from a document" }] },
+  "COR-RAT-01": { meaning: "Remote Access Tool Ran", frags: (c) => [{ k: "rat", t: "is a remote-access tool" }, ...ranF(c)] },
+  "COR-REMOTERUN-01": { meaning: "Remote Access Then New Program", frags: (c) => [{ k: "remote", acct: c.acct }] },
+  "COR-C2ORIGIN-01": { meaning: "Connection to a Listed Address", frags: () => [{ k: "c2", t: "has a live connection to an address on an indicator list" }] },
+  "COR-PWGUESS-01": { meaning: "Account Takeover Pattern", frags: (c) => [{ k: "pw", t: `had ${c.n(/failed/i) || "several"} failed sign-ins, then signed in` }] },
+  "COR-EXPLICITCRED-01": { meaning: "Sign-in With Another Account's Credentials", frags: () => [{ k: "cred", t: "was used to sign in with the credentials of another account" }] },
+  "COR-ACCTABUSE-01": { meaning: "New Administrator Account", frags: () => [{ k: "admin", t: "was created and added to Administrators" }] },
+  "COR-ACCTREVIVE-01": { meaning: "Account Takeover Pattern", frags: () => [{ k: "revive", t: "was re-enabled and then used" }] },
+  "COR-SSHKEY-01": { meaning: "SSH Key Added and Used", frags: () => [{ k: "ssh", t: "had a key added to authorized_keys that was then used to sign in" }] },
+  "COR-COVER-01": { meaning: "Deleted Evidence", subject: (c) => `The ${c.obj} log`, frags: () => [{ k: "cover", t: "was cleared, and an anti-forensic program ran" }] },
+  "COR-DLDEL-01": { meaning: "Downloaded Then Deleted", frags: (c) => [{ k: "arr", t: "was downloaded" }, ...ranF(c), { k: "del", t: "was then deleted" }] },
+  "COR-BROWSERWIPE-01": { meaning: "Deleted Evidence", frags: () => [{ k: "wipe", t: "is missing from the browser history, but a deleted record of it was recovered" }] },
+  "COR-VSSDEL-01": { meaning: "Deleted Evidence", subject: () => "Restore points", frags: () => [{ k: "vss", t: "were deleted" }] },
+  "COR-ENCHIDE-01": { meaning: "Encrypted Container Use", frags: () => [{ k: "enc", t: "ran, and its history lists an encrypted container opened on a volume" }] },
+  "COR-ANON-01": { meaning: "Anonymous Browsing Tool", frags: (c) => [{ k: "anon", t: "is an anonymity tool" }, ...ranF(c)] },
+  "COR-HIDDENVM-01": { meaning: "Virtual Machine With Disk Files", frags: () => [{ k: "vm", t: "is a virtual machine with its disk files in its folder" }] },
+  "COR-FLAGIN-01": { meaning: "Matched File Downloaded", frags: matchF("was downloaded", "arr") },
+  "COR-FLAGOPEN-01": { meaning: "Matched File Opened", frags: matchF("was opened", "open") },
+  "COR-CLOUDHIT-01": { meaning: "Matched File in Cloud Sync", frags: matchF("is in a cloud-sync folder", "cloud") },
+  "COR-P2PSHARE-01": { meaning: "Matched File in File-Sharing Folder", frags: matchF("is in a folder shared by a file-sharing program", "p2p") },
+  "COR-WALLET-01": { meaning: "Crypto Wallet in Use", frags: (c) => [{ k: "wallet", t: c.has(/seed phrase|extended public key/i) ? "is a crypto wallet that holds a seed phrase or extended public key" : "is a crypto wallet" }] },
+  "COR-USBOUT-01": { meaning: "Files Copied to a USB Drive", subject: () => "Files", frags: () => [{ k: "usb", t: "were copied to a removable drive" }] },
+  "COR-USBRUN-01": { meaning: "Program Ran From a USB Drive", frags: () => [{ k: "usb", t: "ran from a removable drive" }] },
+  "COR-ARCHIVESTAGE-01": { meaning: "Archive Placed in Cloud Sync", frags: () => [{ k: "arch", t: "was placed in a cloud-sync folder" }] },
+  "COR-SIGNALS-01": { meaning: "Several Matches on One Item", frags: () => [{ k: "sig", t: "has matches from more than one source" }] },
+  "COR-PH11-01": { meaning: "Media on a Hash List Sent On", subject: () => "Media on a hash list", frags: () => [{ k: "ph", t: "was sent on" }] },
+  "COR-POSTURE-01": { meaning: "Hidden or Anonymous Tools", frags: () => [] },
 };
 
+const PATHLIKE = (t) => PATHISH.test(t) || /\.[a-z][a-z0-9]{1,3}$/i.test(t);
+const ACCOUNT_RULES = new Set(["COR-COVER-01", "COR-ACCTABUSE-01", "COR-ACCTREVIVE-01", "COR-PWGUESS-01", "COR-EXPLICITCRED-01", "COR-SSHKEY-01"]);
 /** The program, file or account a finding is about, and its full path when the items carry one. */
 function objectOf(f) {
   const m = matchStep(f);
@@ -134,26 +137,59 @@ function objectOf(f) {
   const paths = f.steps.map((s) => String(s.item ?? "").trim()).filter((t) => PATHISH.test(t) && objectName(t).toLowerCase() === obj.toLowerCase()).sort((a, b) => b.length - a.length);
   return { obj, path: paths[0] ?? "" };
 }
+/** The one object a card is about: the first path-like item or process (a service's binary counts), else the account. */
+export function objectKey(f) {
+  if (f.rule === "COR-POSTURE-01") return null;
+  if (!ACCOUNT_RULES.has(f.rule)) {
+    const m = matchStep(f);
+    for (const v of [m?.step.item, f.rule === "COR-CHAIN-01" ? programOf(f) : null, ...f.steps.flatMap((s) => [s.process, s.item])]) {
+      const t = String(v ?? "").trim(), o = t && PATHLIKE(t) ? objectName(t) : "";
+      if (o) return { key: o.toLowerCase(), name: o };
+    }
+  }
+  const o = objectOf(f).obj;
+  return o ? { key: o.toLowerCase(), name: o } : null;
+}
+
+const MEMBER_FIELDS = (f) => ({ id: f.id, rule: f.rule, steps: f.steps, accounts: f.accounts, group: f.group });
+const remoteAcct = (m) => accountsOf({ accounts: m.steps.map((s) => s.account).filter((a) => a && a !== "-").concat(m.accounts) })[0] ?? "";
 
 /**
- * { title, summary, path, sub, match }: title "<Meaning> — <object>", summary the one sentence that joins the steps, path the full path (or "").
- * getFact(f, s) returns the cited artefact for a step or null; ruleName(id) is the coverage rule's plain name, used only for an unmapped rule.
+ * { title, summary, path, match }: summary is the one short sentence that joins every merged finding; title is "<Meaning> — <object>" for places that need a name (not shown on the row).
+ * getFact(f, s) returns the cited artefact for a step or null; factOf(f, s) its fields (source words); ruleName(id) the coverage name, used only for an unmapped rule.
  */
 export function describe(f, ruleName, getFact = () => null, factOf = null) {
   if (f.rule === "COR-POSTURE-01") {
     const names = uniq(f.steps.map(postureShort)), head = names.slice(0, 4), list = `${head.join(", ")}${names.length > 4 ? `, +${names.length - 4}` : ""}`;
-    const detail = uniq(f.steps.map((s) => { const n = postureShort(s), d = postureDetail(s); return d.toLowerCase().startsWith(n.toLowerCase()) ? d : `${n}: ${d}`; })).join("; ");
-    return { title: `${RULE_INFO[f.rule].meaning}${DASH}${list}`, summary: `${plural(f.steps.length, "signal")} on this machine: ${detail}. These tools are used to hide activity or data.`, path: "", sub: "", posture: true, same: `posture|${names.join(",").toLowerCase()}` };
+    return { title: `${RULE_INFO[f.rule].meaning}${DASH}${list}`, summary: `Tools that hide activity or data were found: ${list}.`, path: "", posture: true, same: `posture|${names.join(",").toLowerCase()}` };
   }
-  const m = matchStep(f), { obj, path } = objectOf(f), info = RULE_INFO[f.rule];
-  const acts = groupActs(f.steps, stepName, factOf && ((s) => factOf(f, s))), t = acts.flatMap((a) => [a.first, a.last]).filter((x) => x != null);
-  const sum = (re) => acts.filter((a) => re.test(a.name)).reduce((n, a) => n + a.n, 0);
-  const F = m ? getFact(f, m.step)?.Fields : null;
-  const c = { obj: obj || "This item", acts, on: t.length ? ` ${whenPhrase(Math.min(...t), Math.max(...t))}` : "", m: F ? matchText(m.kind, F).replace(/^M/, "m") : "matched an indicator", n: sum, has: (re) => acts.some((a) => re.test(a.name)), mech: (re) => listMechs([...new Set(acts.filter((a) => re.test(a.name)).flatMap((a) => a.mechs))]) };
-  const meaning = info ? (typeof info.meaning === "function" ? info.meaning(c) : info.meaning) : ruleTitle(f.rule, ruleName(f.rule) ?? f.shortName);
-  const summary = info ? info.summary(c) : `${c.obj} appears in ${plural(acts.length, "distinct act")}${c.on}.`;
+  const members = f.members ?? [MEMBER_FIELDS(f)], key = objectKey(f), subj = key?.name ?? objectOf(f).obj ?? "";
+  let first = null, path = "", matched = false;
+  const frags = [];
+  members.forEach((m, i) => {
+    const mm = matchStep(m), own = objectOf(m), acts = groupActs(m.steps, stepName, factOf && ((s) => factOf(f, s)));
+    const sum = (re) => acts.filter((a) => re.test(a.name)).reduce((n, a) => n + a.n, 0);
+    const F = mm ? getFact(f, mm.step)?.Fields : null, info = RULE_INFO[m.rule];
+    const c = { i, matched, obj: own.obj || subj, subj, acts, acct: remoteAcct(m), m: F ? matchText(mm.kind, F).replace(/^Matched /, "") : "an indicator", n: sum, has: (re) => acts.some((a) => re.test(a.name)), mech: (re) => listMechs([...new Set(acts.filter((a) => re.test(a.name)).flatMap((a) => a.mechs))]) };
+    if (i === 0) { first = { m, info, c, mm }; path = own.path; }
+    if (!path && own.path.toLowerCase().endsWith(subj.toLowerCase())) path = own.path;
+    for (const x of info ? info.frags(c) : [{ k: `u${i}`, t: `appears in ${plural(acts.length, "distinct act")}` }]) { if (x.k === "match") matched = true; frags.push(x); }
+  });
+  // one clause per kind; "ran" keeps the highest count and absorbs a remote session
+  const by = new Map();
+  for (const x of frags) { const at = by.get(x.k); if (!at) by.set(x.k, { ...x }); else if (x.k === "ran") at.n = Math.max(at.n, x.n); }
+  const ran = by.get("ran"), rem = by.get("remote"), out = [];
+  for (const x of by.values()) {
+    if (x.k === "remote" && ran) continue;
+    if (x.k === "ran") out.push(`${x.n > 0 ? `ran ${times(x.n)}` : "ran"}${rem ? `, including during a remote session by ${rem.acct || "a remote user"}` : ""}`);
+    else if (x.k === "remote") out.push(`ran during a remote session by ${x.acct || "a remote user"}`);
+    else out.push(x.t);
+  }
+  const list = out.length > 4 ? [...out.slice(0, 3), `${out.length - 3} other findings are linked`] : out;
+  const subject = members.length === 1 && first.info?.subject ? first.info.subject(first.c) : subj || "This item";
+  const meaning = first.info ? (typeof first.info.meaning === "function" ? first.info.meaning(first.c) : first.info.meaning) : ruleTitle(f.rule, ruleName(f.rule) ?? f.shortName);
   const stages = [...new Set(f.steps.map((s) => STAGE[s.step]).filter(Boolean))];
-  return { title: `${meaning}${obj ? DASH + obj : ""}`, summary, path, sub: "", match: m, same: f.rule === "COR-CHAIN-01" ? `chain|${[...stages].sort().join(",")}|${obj.toLowerCase()}` : undefined };
+  return { title: `${meaning}${subj ? DASH + subj : ""}`, summary: `${subject} ${joinWords(list)}.`, path, match: first.mm, same: f.rule === "COR-CHAIN-01" ? `chain|${[...stages].sort().join(",")}|${subj.toLowerCase()}` : undefined };
 }
 
 /** The key two findings share when they name the same object and say the same thing. */
@@ -216,6 +252,20 @@ export function mergeSame(findings) {
   return { list: [...kept.values()], alias };
 }
 
+/** One card per file, program or account: findings on the same object merge across rules and groups into the most severe one (the list arrives severity first). */
+export function mergeObject(findings) {
+  const kept = new Map(), alias = new Map(), out = [];
+  for (const f of findings) {
+    f.members ??= [MEMBER_FIELDS(f)];
+    const k = objectKey(f)?.key, at = k ? kept.get(k) : null;
+    if (!k) { out.push(f); continue; }
+    if (!at) { kept.set(k, f); out.push(f); continue; }
+    at.members.push(...f.members); absorb(at, f); alias.set(f.id, at.id); (at.ids ??= [at.id]).push(f.id, ...(f.ids ?? []));
+    for (const [from, to] of alias) if (to === f.id) alias.set(from, at.id);
+  }
+  return { list: out, alias };
+}
+
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 /** Counts per severity for the stat cards and the group subtitle. */
 export const tierCounts = (list) => { const c = { critical: 0, high: 0, medium: 0, low: 0 }; for (const f of list) c[f.tier]++; return c; };
@@ -252,9 +302,10 @@ export function ruleSections(rules, found, notEval, moduleName) {
 /** Most severe first, then earliest; identical reports merged. The page, the sidebar count and the tests read this one list. */
 export function sortMerge(findings) {
   const sorted = findings.filter((f) => f.rule !== "COR-UNLINKED-01").sort((a, b) => RANK[b.tier] - RANK[a.tier] || String(a.first ?? "~").localeCompare(String(b.first ?? "~")) || a.id.localeCompare(b.id));
-  const a = mergeIdentical(sorted, findingKey), b = mergeSame(a.list);
+  const a = mergeIdentical(sorted, findingKey), b = mergeSame(a.list), c = mergeObject(b.list);
   b.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, b.alias.get(to) ?? to));
-  return { list: b.list, alias: a.alias };
+  c.alias.forEach((to, from) => a.alias.set(from, to)); a.alias.forEach((to, from) => a.alias.set(from, c.alias.get(to) ?? to));
+  return { list: c.list, alias: a.alias };
 }
 /** The findings the page lists, from the raw Correlated Finding facts. */
 export const listFindings = (facts) => sortMerge(facts.map(parseFinding)).list;
