@@ -184,11 +184,7 @@ export function mount(host, app, { args = [] } = {}) {
   const panel = el("aside", { class: "cn-panel cn-glass", "aria-label": "Details", hidden: "" });
   const side = el("aside", { class: "cn-side", "aria-label": "Overview information" });
 
-  // ---- right column at the overview: groups or the hovered module, then the legend
-  const nOrb = model.modules.reduce((n, m) => n + m.orbs.length, 0), nSat = model.modules.reduce((n, m) => n + m.sats.length, 0);
-  const lr = (sw, label, n) => el("div", { class: "lr" }, [sw, el("span", {}, label), n == null ? null : el("b", { class: "num" }, fmtN(n))]);
-  const legend = el("section", { class: "cn-glass cn-card2", "aria-label": "Legend" }, [el("h3", {}, "Legend"), lr(el("i", { class: "sw mod" }), "Module", model.modules.length), lr(el("i", { class: "sw orb" }), "Artefact type", nOrb), lr(el("i", { class: "sw sat" }), "Smaller artefact type", nSat), lr(el("i", { class: "sw ln grp" }), "Same investigator group"),
-    el("h3", { class: "sub" }, "Highest severity in a module"), ...["critical", "high", "medium", "low"].map((t) => lr(el("i", { class: "sw sev", style: `--s:var(${SEV[t]})` }), cap1(t), model.modules.filter((m) => m.worst === t).length))]);
+  // ---- right column at the overview: groups, or the hovered module
   function renderSide() {
     let first;
     if (peek) {
@@ -200,7 +196,7 @@ export function mount(host, app, { args = [] } = {}) {
     } else {
       first = el("section", { class: "cn-glass cn-card2", "aria-label": "Investigator Groups" }, [el("h3", {}, "Investigator Groups"), el("div", { class: "pl" }, model.hubs.map((h) => el("button", { type: "button", "aria-pressed": String(groupFocus === h), onClick: () => (groupFocus === h ? toOverview() : focusGroup(h)) }, [el("span", { class: "tile sm" }, icon(h.icon)), el("span", { class: "gn" }, h.name), el("b", { class: "num" }, fmtN(h.modules.length)), el("i", { class: `sevdot ${h.worst ?? "none"}` })])))]);
     }
-    side.replaceChildren(first, legend);
+    side.replaceChildren(first);
   }
   function focusGroup(h) { groupFocus = h; peek = null; renderSide(); refreshDim(); grpK = aim(boundsOf(h.modules, true), 1.6); crumbRender(); wake(); }
 
