@@ -686,16 +686,14 @@ export function mount(host, app, { args = [] } = {}) {
     if (quiet) { panel.style.opacity = 1; panel.style.transform = ""; return; }
     tween(first ? 500 : 0, first ? 520 : 240, (t) => { panel.style.opacity = t; panel.style.transform = `translateX(${(1 - t) * (first ? 36 : 8)}px)`; }, outCubic, true);
   }
-  const statTile = (ic, v, l) => el("div", { class: "st" }, [icon(ic), el("b", { class: "num" }, v), el("small", {}, l)]);
   const miniBars = (b, total) => { const n = Math.max(0, total - b.low - b.medium - b.high - b.critical), v = [["none", n, "Not scored"], ...["low", "medium", "high", "critical"].map((t) => [t, b[t], cap1(t)])], mx = Math.max(...v.map((x) => x[1]), 1); return el("div", { class: "mb", role: "img", "aria-label": v.map((x) => `${x[2]} ${x[1]}`).join(", ") }, v.map(([t, c]) => el("i", { style: `--s:${t === "none" ? "var(--label-3)" : `var(${SEV[t]})`};height:${6 + 34 * (Math.log10(1 + c) / Math.log10(1 + mx))}px;opacity:${c ? 1 : 0.25}` }))); };
   function modPanel(m) {
     const w = m.worst;
     return [el("div", { class: "ph" }, [el("span", { class: "chip" }, m.hub?.name ?? "Module"), m.incomplete ? el("span", { class: "chip", title: m.incomplete }, "Incomplete") : null]),
-      el("div", { class: "pb" }, [el("h2", {}, m.name), el("div", { class: "row" }, [w ? sevPill(w) : el("span", { class: "chip" }, "Not scored"), el("span", { class: "c-3 t-footnote" }, `${fmtN(m.subs.length)} artefact types`), el("a", { class: "cn-pill", href: `#/m/${encodeURIComponent(m.id)}` }, ["Open Module Page", icon("chevron")])]),
+      el("div", { class: "pb" }, [el("h2", {}, m.name), el("div", { class: "row" }, [el("span", { class: "c-3 t-footnote" }, `${fmtN(m.subs.length)} artifact types`), el("a", { class: "cn-pill", href: `#/m/${encodeURIComponent(m.id)}` }, ["Open Module Page", icon("chevron")])]),
         el("button", { type: "button", class: "cn-pill tl", disabled: !(T && [...T.series.keys()].some((k) => k.startsWith(`${m.id}\u0001`))), title: T ? "Weekly activity stacked by artefact type" : "Loading times…", onClick: () => openTimeline() }, ["Activity Timeline", icon("pulse")]),
-        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "None"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artefacts`)]), miniBars(m.bucket, m.total)]),
-        el("div", { class: "grid" }, [statTile("layers", fmtN(modCount(m)), "Artefacts"), statTile("alert", fmtN(m.bucket.high + m.bucket.critical), "High or Critical"), statTile("folder", fmtN(m.subs.length), "Artefact types")]),
-        el("p", { class: "hint" }, "Select an artefact type to list its highest-severity artefacts. Hover to preview; select to keep."), m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
+        el("div", { class: "hl" }, [el("div", {}, [el("small", {}, "Highest severity in this module"), el("b", { class: "big num" }, w ? cap1(w) : "Not scored"), el("small", {}, `${fmtN(m.bucket.high + m.bucket.critical)} High or Critical artifacts`)]), miniBars(m.bucket, m.total)]),
+        m.incomplete ? el("p", { class: "hint warn" }, cleanText(m.incomplete)) : null])];
   }
   const rowPanel = (d) => rowPanelFor({ cur, app, nav: { index: (f) => fan?.ranked.indexOf(f) ?? -1, count: () => fan?.N ?? 0, go: (i) => fan?.goTo(i) } }, d);
 
