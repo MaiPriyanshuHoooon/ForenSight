@@ -64,6 +64,11 @@ How to analyse and restructure any report screen or module so that an investigat
 26. **Fixed-size, balanced cards.** A card keeps its natural size even with little data; it never stretches to fill a row. Blocks move to the shorter column so no large empty area is left. Words of the same role (verdict tiers) render at one size.
 27. **Calm motion.** A highlight lasts 1 s. Landing scrolls to the top but never past the natural end of the content (no added blank space). A panel-to-panel hand-over and Back swap content in place, with no fade or slide. No clutter lines between unrelated items.
 28. **Readable artefact detail.** Raw XML, JSON or hex never shows as the value; decode it into labelled rows.
+29. **One focused graph.** A graph shows only the selected item, never everything in one graph. It keeps its physics (drag, settle), opens fitted and zoomed in, and has visible Zoom In, Zoom Out and Reset buttons.
+30. **Other explanations stay, up front.** The counter-explanations are evidence for the examiner. They get their own card above the flow, before the steps, in screen and print.
+31. **Rank by what happened, not by what the report holds.** "Most used" or "most run" is ranked by the real counts in the artefacts (run counts, executions). When no count exists, the basis is labelled ("seen 3 times").
+32. **Stay in the screen.** In a master-detail screen, every column scrolls on its own (hidden scrollbar). Scrolling the master list moves the selection, and the detail follows.
+33. **Group names are investigator areas.** Use names such as "Hash and Keyword Matches" and "Anti-Forensics and Concealment", never engine words such as "flagged".
 
 ## 3. Procedure when the operator names a module or screen
 
@@ -138,3 +143,4 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] One card per item; references deduped; one way to open a thing
 - [ ] Meaning-first plain summary; repeats collapsed with times; raw XML decoded
 - [ ] Easy professional English; fixed-size balanced cards; no redundant views
+- [ ] One focused graph with zoom buttons; other explanations above the flow; rankings by real counts; master lists scroll in place
