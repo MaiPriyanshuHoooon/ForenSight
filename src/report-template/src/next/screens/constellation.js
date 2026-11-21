@@ -205,7 +205,7 @@ export function mount(host, app, { args = [] } = {}) {
   const idxAll = [...app.index].filter(([id]) => id !== CORRELATION_MODULE);
   const hiPlus = idxAll.reduce((n, [, s]) => n + [...s.values()].reduce((m, b) => m + b.high + b.critical, 0), 0);
   const hits = [...(app.index.get("analyzers.keywordhash") ?? [])].reduce((n, [, b]) => n + b.count, 0);
-  const nFind = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding")?.count ?? 0;
+  let nFind = 0; const findChip = el("span", {}); const findCount = () => (nFind ? fmtN(nFind) : "");
   const kpiVerdict = el("b", { class: "num" }, "-"), kpiFacts = el("b", { class: "num" }, fmtN(S.totalFacts));
   const kpi = (ic, lab, val, unit) => el("div", { class: "cn-kpi" }, [el("span", { class: "l" }, [icon(ic), lab]), el("span", { class: "v" }, [val, el("small", {}, unit)])]);
   const input = el("input", { type: "search", class: "cn-q", placeholder: "Search downloads, USB, logins, a name or a path", "aria-label": "Search modules, artefact types and all artefacts", autocomplete: "off" });
@@ -214,7 +214,7 @@ export function mount(host, app, { args = [] } = {}) {
   const dock = el("div", { class: "cn-glass cn-dock" }, [
     el("div", { class: "kpis" }, [kpi("layers", "Artefacts", kpiFacts, "artefacts"), kpi("alert", "High or Critical", el("b", { class: "num" }, fmtN(hiPlus)), "artefacts"), kpi("target", "Matches", el("b", { class: "num" }, fmtN(hits)), "artefacts"), kpi("shield", "Triage Assessment", kpiVerdict, `${fmtN(nFind)} correlated findings`)]),
     el("div", { class: "ask" }, [icon("search"), input, el("button", { type: "button", class: "send", "aria-label": "Search", onClick: () => runSearch() }, icon("chevron"))]),
-    el("div", { class: "chips" }, [aBtn, el("a", { class: "cn-chip", href: "#/critical" }, [icon("alert"), "Critical Findings"]), el("a", { class: "cn-chip", href: "#/correlation" }, [icon("link"), `Correlated Findings ${nFind ? fmtN(nFind) : ""}`])]),
+    el("div", { class: "chips" }, [aBtn, el("a", { class: "cn-chip", href: "#/critical" }, [icon("alert"), "Critical Findings"]), el("a", { class: "cn-chip", href: "#/correlation" }, [icon("link"), "Correlated Findings ", findChip])]),
   ]);
   const analysis = el("div", { class: "cn-glass cn-analysis", hidden: "" });
   const dockw = el("div", { class: "cn-dockw" }, [results, analysis, dock]);
@@ -374,9 +374,11 @@ export function mount(host, app, { args = [] } = {}) {
   }
 
   // ---- verdict
+  const verdictSub = () => { if (V) kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`; };
+  app.cardCount().then((n) => { nFind = n; findChip.textContent = findCount(); verdictSub(); }).catch(() => {});
   app.verdict().then((f) => {
     if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No Triage Assessment"; return; }
-    V = parseVerdict(f); kpiVerdict.textContent = `${V.score}`; kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`;
+    V = parseVerdict(f); kpiVerdict.textContent = `${V.score}`; verdictSub();
     const v = coreLabel.querySelector(".v"); v.textContent = `${V.word} · ${V.score}`; v.style.setProperty("--c", `var(${verdictCol(V)})`);
   }).catch(() => { coreLabel.querySelector(".v").textContent = "Unable to load assessment"; });
   // correlated findings feed each artefact's story
@@ -556,7 +558,7 @@ export function mount(host, app, { args = [] } = {}) {
   function buildModule(m, quiet) {
     mod.replaceChildren(); cards = []; items = []; fanSvg = null; mod.style.opacity = 1; tlCard = null; tlG = null; if (!quiet) tlOpen = false;
     const a = modMetrics(), subs = m.subs.filter((s) => subCount(m, s) > 0), MAXC = 7, shown = subs.slice(0, MAXC), more = subs.length - shown.length;
-    const n = shown.length + (more > 0 ? 1 : 0), avail = H - 330, cardH = clamp(avail / Math.max(1, n) - 12, 50, 78), gap = 12, tot = n * cardH + (n - 1) * gap, top = 96 + (H - 96 - 220 - tot) / 2;
+    const n = shown.length + (more > 0 ? 1 : 0), avail = H - 330, cardH = clamp(avail / Math.max(1, n) - 12, 62, 78), gap = 12, tot = n * cardH + (n - 1) * gap, top = 96 + (H - 96 - 220 - tot) / 2;
     const arcs = svg("svg", { class: "cn-arcs", width: W, height: H });
     [300, 440, 600].forEach((r) => arcs.append(svg("circle", { cx: a.orbX, cy: a.orbY, r, class: "arc" })));
     linkSvg = svg("svg", { class: "cn-links", width: W, height: H });
@@ -623,7 +625,7 @@ export function mount(host, app, { args = [] } = {}) {
       it.addEventListener("pointerenter", () => hoverRow(+it.dataset.i)); it.addEventListener("pointerleave", () => unhover()); it.addEventListener("focus", () => hoverRow(+it.dataset.i));
       const ln = svg("path", { class: "lnk thin" }); fanSvg.append(ln); paths.push(ln);
     }
-    const posEl = el("div", { class: "cn-pos cn-glass" }, [el("b", { class: "num" }), el("small", {}, "highest severity first, then newest")]), track = el("div", { class: "cn-trk" }, el("i")), trkX = fanX + itemW + bulge + 16;
+    const posEl = el("div", { class: "cn-pos cn-glass" }, [el("b", { class: "num" })]), track = el("div", { class: "cn-trk" }, el("i")), trkX = fanX + itemW + bulge + 16;
     posEl.style.cssText = `left:${fanX}px;top:${y0 - 40}px`; track.style.cssText = `left:${trkX}px;top:${y0}px;height:${y1 - y0}px`; mod.append(posEl, track);
     fan = { ranked, N, pos: 0, tpos: 0, shown: -1, moved: false, dirty: true, snapT: 0, intro: reduced() ? 1 : 0 };
     const clampI = (v) => clamp(v, 0, N - 1);
