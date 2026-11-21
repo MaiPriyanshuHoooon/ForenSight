@@ -80,7 +80,7 @@ All work is pushed on `main`, about 53 commits since `65c5228`.
 
 ### Drivers (headless Brave over CDP)
 - Generic screenshot driver: `$W/r3/driver/shot.mjs <report> <outdir> <prefix> <hash>[,<hash>] [js]`.
-- The harness used this round lives in the old session scratchpad (`/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/bc1723e1-d620-4041-be32-d686bc8ca71c/scratchpad/`). **Copy it into `$W/driver-r4/` at the start of the next chat, because /private/tmp can be wiped.**
+- The harness used this round is copied to `$W/driver-r4/` (set `R=<report dir>` for `land.mjs` / `pg.mjs`):
   - `h.mjs`: open, click, clickSel, wheel, key, shot.
   - `r8.mjs`: opens Evidence Map cards.
   - `pg.mjs`: wheel paging.
