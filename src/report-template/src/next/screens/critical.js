@@ -7,6 +7,7 @@ import { icon } from "../shell/icons.js";
 import { inPlace } from "../shell/ui.js";
 import { thumbSrc } from "../views/ui.js";
 import { volumeLabel } from "../../modules/mac-volumes.js";
+import { landOn } from "../shell/kit.js";
 let hostOs; // set by mount, read by the headline builder
 
 let lightbox = null;
@@ -76,10 +77,16 @@ function headParts(f) {
 const headline = (f) => headParts(f).join("");
 const basis = (f) => { const F = f.Fields ?? {}; return pick(F, "severity_basis") || (f.SubArtifact === "Privacy Grant Risk" ? pick(F, "reach", "scope") : "") || pick(F, "listName", "listOrSet", "findingClass"); };
 
+/** Every High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index for #/critical/<index>. */
+export function criticalItems(facts, os) {
+  hostOs = os;
+  return facts.filter((f) => TIERS[severityTier(f)] >= 2).map((f, i) => ({ f, i, tier: severityTier(f), title: headline(f) })).sort((a, b) => TIERS[b.tier] - TIERS[a.tier] || a.i - b.i);
+}
+
 const printing = () => !!document.documentElement.dataset.printMode || printNow;
 let printNow = false;
 
-export function mount(host, app) {
+export function mount(host, app, { args = [] } = {}) {
   hostOs = app.meta?.HostOs;
   let alive = true, redraw = null, galView = null;
   // print shows every hit, not 5 per group
@@ -95,11 +102,11 @@ export function mount(host, app) {
     const headR = el("div", { class: "flex gap2", style: "align-items:center" }), galHost = el("div", { class: "no-print", hidden: true }), listWrap = el("div", {});
     host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, el("h1", {}, "Critical Findings")), headR]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }
-    const rows = hits.map((f) => ({ f, g: groupOf(f), t: severityTier(f) })), st = { sev: "all", grp: null }, open = new Set();
+    const rows = hits.map((f, i) => ({ f, i, g: groupOf(f), t: severityTier(f) })), st = { sev: "all", grp: null }, open = new Set();
     const nCrit = rows.filter((r) => r.t === "critical").length, gcount = (id) => rows.filter((r) => r.g === id).length, used = GROUPS.filter(([id]) => gcount(id));
     const list = el("div", { class: "stack gap4" });
-    const row = ({ f, t }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {}, tgt = pick(F, "path", "file_path", "remote_address", "address", "process_name");
-      return el("div", { class: "crow dz-irow" }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
+    const row = ({ f, t, i }, siblings, ph) => { const th = thumb(f), b = basis(f), F = f.Fields ?? {}, tgt = pick(F, "path", "file_path", "remote_address", "address", "process_name");
+      return el("div", { class: "crow dz-irow", "data-hi": String(i) }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
         el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings }) }, [
           el("span", { class: "sevfill", style: `background:var(--sev-${t})`, role: "img", "aria-label": t, title: f.Severity === "CriticalFde" ? "Critical · Encryption" : f.Severity === "CriticalIoc" ? "Critical · Live Indicator" : t }),
           el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
@@ -122,7 +129,10 @@ export function mount(host, app) {
     const sevs = [{ key: "all", label: "All", n: rows.length }, ...(nCrit ? [{ key: "critical", label: "Critical", n: nCrit, dot: "critical" }] : []), { key: "high", label: "High", n: rows.length - nCrit, dot: "high" }].filter((x) => x.n);
     const chips = el("div", { class: "flex gap2", style: "flex-wrap:wrap" }, used.length > 1 ? used.map(([id, t]) => { const c = chip(t, false, (on) => { st.grp = on ? id : null; chips.querySelectorAll(".chip").forEach((x) => { if (x !== c) x.setAttribute("aria-pressed", "false"); }); render(); }, gcount(id)); return c; }) : []);
     listWrap.append(el("div", { class: "filters crit-filters" }, [sevs.length > 2 ? seg(sevs, "all", (k) => { st.sev = k; render(); }, "Severity").node : null, chips]), list);
-    host.append(listWrap, galHost); render(); redraw = render;
+    host.append(listWrap, galHost);
+    const want = rows.find((r) => String(r.i) === args[0]); if (want) open.add(want.g);   // the group of a finding opened from the Evidence Map shows in full
+    render(); redraw = render;
+    if (want) setTimeout(() => landOn(host.querySelector(`[data-hi="${want.i}"]`)), 120);
     // Matches gallery: every Medium, High and Critical match as a tile, drawn on first use
     let gal = null, view = "list";
     headR.appendChild(seg([{ key: "list", label: "List" }, { key: "gallery", label: "Matches Gallery" }], "list", async (k) => {
