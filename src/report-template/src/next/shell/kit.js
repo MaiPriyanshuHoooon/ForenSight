@@ -236,8 +236,8 @@ export function activityCalendar(dayCounts, opts = {}) {
   const drawStrip = () => {
     if (!sel) return strip.replaceChildren();
     const qs = opts.quarter?.(sel), n = counts.get(sel) ?? 0, fl = flags(sel);
-    const bars = qs ? [el("div", { class: "acal-q" }, qs.map((v, i) => el("i", { "data-i": i, style: `height:${v ? Math.max(6, Math.round(v / Math.max(...qs, 1) * 100)) : 0}%`, title: `${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15).padStart(2, "0")} · ${v}` }))), el("div", { class: "acal-qa", "aria-hidden": "true" }, ["00", "06", "12", "18", "24"].map((h) => el("span", {}, h)))] : [];
-    strip.replaceChildren(el("div", { class: "acal-qh" }, [el("b", {}, longDay(sel)), el("span", { class: "c-3" }, `${fmtN(n)} acts`)]), fl.length ? el("div", { class: "acal-flags" }, fl.map((t) => el("span", { class: "chip sm" }, t))) : null, ...bars, opts.panel?.(sel, n) ?? null);
+    const bars = qs ? [el("div", { class: "acal-q" }, qs.map((v, i) => el("i", { "data-i": i, style: `height:${v ? Math.max(6, Math.round(v / Math.max(...qs, 1) * 100)) : 0}%`, title: `${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15).padStart(2, "0")}–${String(i >> 2).padStart(2, "0")}:${String((i & 3) * 15 + 14).padStart(2, "0")} · ${fmtN(v)} ${v === 1 ? "event" : "events"}` }))), el("div", { class: "acal-qa", "aria-hidden": "true" }, ["00", "06", "12", "18", "24"].map((h) => el("span", {}, h))), el("div", { class: "acal-axis t-footnote c-3", style: "text-align:center;margin-top:2px" }, "Hour of Day")] : [];
+    strip.replaceChildren(el("div", { class: "acal-qh" }, [el("b", {}, longDay(sel)), el("span", { class: "c-3" }, `${fmtN(n)} ${n === 1 ? "event" : "events"}`)]), fl.length ? el("div", { class: "acal-flags" }, fl.map((t) => el("span", { class: "chip sm" }, t))) : "", ...bars, opts.panel?.(sel, n) ?? "");
   };
   function draw() {
     const start = mondayOf(end) - 52 * 7 * DAYMS, from = start, to = end;
@@ -250,7 +250,7 @@ export function activityCalendar(dayCounts, opts = {}) {
       if (new Date(t).getUTCDate() <= 7 && i % 7 === 0 && !(lab.at(-1) && col - lab.at(-1)[0] < 3)) lab.push([col, MON[new Date(t).getUTCMonth()]]);
       if (!inWin) { cells.push(el("span", { class: "acal-c off" })); continue; }
       const ring = opts.ring?.(day), cls = `acal-c${ring ? ` ring-${ring}` : ""}${n || ring ? " has" : ""}${spike.has(day) ? " spike" : ""}${night.has(day) ? " night" : ""}${opts.dim?.(day) ? " dim" : ""}${day === sel ? " sel" : ""}`;
-      cells.push(el(n || ring ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `` : ""}`, ...(n || ring ? { type: "button", "aria-label": `${longDay(day)}, ${n} acts${ring ? `, ${ring} finding` : ""}` } : {}) }));
+      cells.push(el(n || ring ? "button" : "span", { class: cls, "data-day": day, style: `--a:${ALPHA[level(n)]}%${ring ? `` : ""}`, ...(n || ring ? { type: "button", "aria-label": `${longDay(day)}, ${n} events${ring ? `, ${ring} finding` : ""}` } : {}) }));
     }
     grid.replaceChildren(...cells);
     months.replaceChildren(...lab.map(([c, m]) => el("span", { style: `grid-column:${c + 1} / span 3` }, m)));
