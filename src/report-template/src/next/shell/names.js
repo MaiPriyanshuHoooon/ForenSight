@@ -1,5 +1,9 @@
 // Display aliases for artifact-type keys: the key stays in exports and tooltips, only the shown name changes.
 const ALIAS = {
+  "PII Hit": "Personal Data Match",
+  "Regex Hit": "Pattern Match",
+  "Keyword Hit": "Keyword Match",
+  "Crypto Address Watchlist Hit": "Watched Cryptocurrency Address",
   "Potential Encrypted Container (heuristic — not confirmable)": "Possible Encrypted Container",
   "Encrypted Container (corroborated by the container tool's own history)": "Encrypted Container (Corroborated)",
 };
