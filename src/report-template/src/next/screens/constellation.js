@@ -374,19 +374,12 @@ export function mount(host, app, { args = [] } = {}) {
     analysis.replaceChildren(el("div", { class: "ah" }, [el("b", {}, "Analysis"), el("button", { type: "button", class: "cn-b", "aria-label": "Close the analysis", onClick: () => toggleAnalysis(false) }, icon("x"))]), el("div", { class: "ag" }, cards));
   }
 
-  // ---- verdict and cross-module findings
+  // ---- verdict
   app.verdict().then((f) => {
     if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No Triage Assessment"; return; }
     V = parseVerdict(f); kpiVerdict.textContent = `${V.score}`; kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`;
     const v = coreLabel.querySelector(".v"); v.textContent = `${V.word} · ${V.score}`; v.style.setProperty("--c", `var(${verdictCol(V)})`);
   }).catch(() => { coreLabel.querySelector(".v").textContent = "Unable to load assessment"; });
-  let findings = [], cross = [];
-  app.subFacts(CORRELATION_MODULE, "Correlated Finding").then((fs) => {
-    findings = fs.map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01");
-    const ids = new Set(model.modules.map((m) => m.id)), by = new Map();
-    for (const f of findings) { const ms = [...new Set(f.steps.map((x) => x.module).filter((x) => ids.has(x)))]; for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) { const k = ms[i] < ms[j] ? `${ms[i]}\u0001${ms[j]}` : `${ms[j]}\u0001${ms[i]}`, o = by.get(k) ?? { a: ms[i], b: ms[j], n: 0, tier: null }; o.n++; o.tier = (RANK[f.tier] ?? 0) > (RANK[o.tier] ?? 0) ? f.tier : o.tier; by.set(k, o); } }
-    const mm = new Map(model.modules.map((m) => [m.id, m])); cross = [...by.values()].map((o) => ({ ...o, a: mm.get(o.a), b: mm.get(o.b) })); wake();
-  }).catch(() => {});
 
   root.append(tl, topw, tr, crumb, side, panel, ruler, dockw, menu, focusBtn, rtip);
 
