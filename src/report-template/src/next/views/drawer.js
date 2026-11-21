@@ -90,6 +90,11 @@ export function openRecord(app, fact, opts = {}) {
   function show(f) {
     const F = f.Fields ?? {}, seenRow = new Set(); // a label that repeats with the same value is listed once
     const fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !isHiddenField(k) && !isRedundantField(k, F) && !PREVIEW_KEY.test(k)).filter(([k, v]) => { const id = `${fieldLabelFor(k)}\u0000${v}`; return !seenRow.has(id) && seenRow.add(id); });
+    const txt = (k, v) => String(prettyEnum(fmtInstant(fieldValueFor(k, v))));
+    for (let i = fields.length - 1; i >= 0; i--) { // a value that another field already holds in full is listed once, under the longer text
+      const t = txt(...fields[i]); if (t.length < 30) continue;
+      if (fields.some(([k2, v2], j) => j !== i && (txt(k2, v2) === t ? j < i : txt(k2, v2).includes(t)))) fields.splice(i, 1);
+    }
     const ms0 = factTime(f); let timeShown = false; // the head already states the time once, so the field that carries it is not listed again
     for (let i = 0; i < fields.length && ms0 != null; i++) if (!timeShown && isInstant(fields[i][1]) && Date.parse(fields[i][1]) === ms0) { fields.splice(i, 1); timeShown = true; }
     const preview = previewEl(F, { sheet: true }); // inline image, else the thumbs/ file; removed if it will not load
