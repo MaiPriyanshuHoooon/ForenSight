@@ -1,4 +1,5 @@
 import { fmtInstant } from "./dom.js";
+import { scrubModuleIds } from "../next/shell/names.js";
 /**
  * Plain-language column headers and decoded cell values (CLAUDE.md §4A).
  *
@@ -185,6 +186,7 @@ export function fieldLabelFor(key, convertedInstant = false) {
  *  Returns the value unchanged when there is no decoding for it. */
 export function fieldValueFor(key, value) {
   if (value == null || value === "") return value;
+  if (typeof value === "string") value = scrubModuleIds(value);
   if (JSON_LISTS[key] && String(value).startsWith("[")) return jsonList(JSON_LISTS[key], value);
   const map = VALUE_LABELS[key];
   if (!map) return value;

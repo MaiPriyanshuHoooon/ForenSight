@@ -30,3 +30,11 @@ const EXTRA = { licensing: "Licence Check", report: "Report", "report.thumbnails
 export const setModuleNames = (mods) => { for (const m of mods ?? []) if (m?.Id) NAMES.set(m.Id, m.DisplayName ?? m.Id); };
 /** The display name for a module id, a fixed name for the non-module ids, else the id itself. */
 export const moduleLabel = (id) => NAMES.get(id) ?? EXTRA[id] ?? String(id ?? "");
+
+const ID_TOKEN = /\b(?:crossplatform|windows|macos|linux|analyzers|mobile)\.[a-z][a-z0-9.]*[a-z0-9]/g;
+const RETIRED = new Set(["analyzers.posture"]);
+/** Replaces every module id inside a string with its display name; a retired module is dropped with its list separator. */
+export function scrubModuleIds(text) {
+  if (typeof text !== "string" || !text.includes(".")) return text;
+  return text.replace(/(?:[,;]\s*)?\banalyzers\.posture\b(?:\s*[,;])?/g, (m) => (/^[,;]/.test(m) && /[,;]$/.test(m) ? ", " : "")).replace(ID_TOKEN, (id) => (RETIRED.has(id) ? "" : moduleLabel(id)));
+}
