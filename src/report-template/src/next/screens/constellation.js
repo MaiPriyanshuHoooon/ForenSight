@@ -205,16 +205,14 @@ export function mount(host, app, { args = [] } = {}) {
   const idxAll = [...app.index].filter(([id]) => id !== CORRELATION_MODULE);
   const hiPlus = idxAll.reduce((n, [, s]) => n + [...s.values()].reduce((m, b) => m + b.high + b.critical, 0), 0);
   const hits = [...(app.index.get("analyzers.keywordhash") ?? [])].reduce((n, [, b]) => n + b.count, 0);
-  let nFind = 0; const findChip = el("span", {}); const findCount = () => (nFind ? fmtN(nFind) : "");
+  let nFind = 0;
   const kpiVerdict = el("b", { class: "num" }, "-"), kpiFacts = el("b", { class: "num" }, fmtN(S.totalFacts));
   const kpi = (ic, lab, val, unit) => el("div", { class: "cn-kpi" }, [el("span", { class: "l" }, [icon(ic), lab]), el("span", { class: "v" }, [val, el("small", {}, unit)])]);
   const input = el("input", { type: "search", class: "cn-q", placeholder: "Search downloads, USB, logins, a name or a path", "aria-label": "Search modules, artefact types and all artefacts", autocomplete: "off" });
   const results = el("div", { class: "cn-glass cn-results", hidden: "", role: "listbox", "aria-label": "Search suggestions and results" });
-  const aBtn = el("button", { type: "button", class: "cn-chip", "aria-pressed": "false", onClick: () => toggleAnalysis() }, [icon("pulse"), "Analysis"]);
   const dock = el("div", { class: "cn-glass cn-dock" }, [
     el("div", { class: "kpis" }, [kpi("layers", "Artefacts", kpiFacts, "artefacts"), kpi("alert", "High or Critical", el("b", { class: "num" }, fmtN(hiPlus)), "artefacts"), kpi("target", "Matches", el("b", { class: "num" }, fmtN(hits)), "artefacts"), kpi("shield", "Triage Assessment", kpiVerdict, `${fmtN(nFind)} correlated findings`)]),
     el("div", { class: "ask" }, [icon("search"), input, el("button", { type: "button", class: "send", "aria-label": "Search", onClick: () => runSearch() }, icon("chevron"))]),
-    el("div", { class: "chips" }, [aBtn, el("a", { class: "cn-chip", href: "#/critical" }, [icon("alert"), "Critical Findings"]), el("a", { class: "cn-chip", href: "#/correlation" }, [icon("link"), "Correlated Findings ", findChip])]),
   ]);
   const analysis = el("div", { class: "cn-glass cn-analysis", hidden: "" });
   const dockw = el("div", { class: "cn-dockw" }, [results, analysis, dock]);
@@ -353,7 +351,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- analysis panel risen from the dock
   let aBuilt = false, aOpen = false;
   function toggleAnalysis(force) {
-    aOpen = force ?? !aOpen; aBtn.setAttribute("aria-pressed", String(aOpen));
+    aOpen = force ?? !aOpen;
     if (aOpen && !aBuilt) buildAnalysis();
     analysis.hidden = false;
     tween(0, 380, (t) => { const p = aOpen ? t : 1 - t; analysis.style.opacity = p; analysis.style.transform = `translateY(${(1 - p) * 22}px) scale(${0.97 + 0.03 * p})`; if (t === 1 && !aOpen) analysis.hidden = true; }, aOpen ? outBack : outCubic);
@@ -375,7 +373,7 @@ export function mount(host, app, { args = [] } = {}) {
 
   // ---- verdict
   const verdictSub = () => { if (V) kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`; };
-  app.cardCount().then((n) => { nFind = n; findChip.textContent = findCount(); verdictSub(); }).catch(() => {});
+  app.cardCount().then((n) => { nFind = n; verdictSub(); }).catch(() => {});
   app.verdict().then((f) => {
     if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No Triage Assessment"; return; }
     V = parseVerdict(f); kpiVerdict.textContent = `${V.score}`; verdictSub();

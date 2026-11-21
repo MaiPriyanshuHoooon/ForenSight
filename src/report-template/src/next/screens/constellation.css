@@ -121,7 +121,7 @@ html.cn-on body::before { display: none; }
 .cn-dockw { position: absolute; left: calc(var(--rail, 0px) + 12px); right: calc(var(--rightw, 296px) + 16px); bottom: 20px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; pointer-events: none; z-index: 35; max-height: calc(100% - 96px); }
 .cn-dockw > * { pointer-events: auto; width: min(860px, 100%); }
 .cn-dock { padding: 14px 16px; display: grid; gap: 12px; border-radius: 26px; }
-.cn-dock.compact { padding: 10px; } .cn-dock.compact .kpis, .cn-dock.compact .chips { display: none; }
+.cn-dock.compact { padding: 10px; } .cn-dock.compact .kpis { display: none; }
 .cn-dock .kpis { display: grid; grid-template-columns: repeat(4, 1fr); }
 .cn-kpi { display: flex; flex-direction: column; gap: 3px; padding: 0 14px; }
 .cn-kpi + .cn-kpi { box-shadow: 1px 0 0 var(--hairline) inset; }
@@ -138,11 +138,6 @@ html.cn-on body::before { display: none; }
 .cn-q::-webkit-search-cancel-button { display: none; }
 .cn-dock .send { position: absolute; right: 5px; width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--tint); color: var(--canvas); }
 .cn-dock .send svg { width: 16px; height: 16px; }
-.cn-dock .chips { display: flex; gap: 8px; }
-.cn-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--hairline); font-size: 12.5px; font-weight: 560; text-decoration: none; color: var(--label-2); transition: background .15s var(--ease); }
-.cn-chip:hover { background: var(--fill-1); color: var(--label-1); }
-.cn-chip[aria-pressed="true"] { background: var(--tint-fill); color: var(--label-1); }
-.cn-chip svg { width: 14px; height: 14px; }
 .cn-results { max-height: min(60vh, 540px); overflow: auto; padding: 8px; border-radius: 22px; background: color-mix(in srgb, var(--mat-pop) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-pop); scrollbar-width: thin; }
 .cn-results .rh { padding: 10px 10px 4px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--label-3); }
 .cn-results > button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 14px; background: none; text-align: left; transition: background .15s var(--ease); }
