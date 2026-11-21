@@ -103,6 +103,13 @@ The latest reports were rebuilt and opened from:
 - Raw module ids are replaced by display names in field values (`2edf45f`). The sweep was stopped part-way at the operator's request, and the operator will report any remaining `crossplatform.*` / `windows.*` text.
 - Event XML in the artefact drawer is decoded into labelled rows.
 
+### Evidence Map round 1 (2026-11-21, built, awaiting operator review)
+- Reports: `/Volumes/exFAT/ForenSight-runs/wording-check/r7/{windows,linux,mac}.html`. Card-opening driver: scratchpad `r7.mjs` (copy of the agent's `t12.mjs`).
+- Artifact panel: headline per artifact type (`screens/constellation-headline.js`, 128 types), jargon lines, no chips/risk/description/stat tiles, time once, All Fields open (event XML decoded), Prev/Next, correlated finding rows.
+- Map: returns to overview, empty click zooms out, wheel steps every module, every artifact type reachable (pager card), unscored grey, exact severity filters, merged counts (rule 37), Analysis card from `buildCards` and real reasons/critical items, Legend and search chips removed.
+- Whole report: side panels full height, outside click closes, Medium/High recoloured (UI.md), finding refs/rule ids hidden (`isHiddenField`), "artifact" spelling everywhere (code + C# + tests + manual).
+- Open: period counts for merged hit types still come from raw rows; "Linked to a Finding" flag in archetype views kept.
+
 ## 1. NEXT (operator, 2026-11-21): Evidence Map, then Correlated Findings again
 
 The operator wants to work on the **Evidence Map**, and possibly **Correlated Findings** ("I don't like something in the reports").
