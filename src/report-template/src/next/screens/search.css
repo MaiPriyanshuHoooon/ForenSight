@@ -1,2 +1,0 @@
-.sr-fields span:nth-child(even) { word-break: normal; overflow-wrap: anywhere; font-size: var(--fs-subhead); }
-.sr-fields span:nth-child(odd) { overflow: visible; text-overflow: clip; }

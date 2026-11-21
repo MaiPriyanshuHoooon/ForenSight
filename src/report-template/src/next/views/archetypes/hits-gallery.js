@@ -81,7 +81,7 @@ export function mountHitsGallery(host, app, facts) {
   const root = el("div", { class: "hg-host", style: "--tile:150px" }), status = el("span", { class: "av-meta", "aria-live": "polite" });
   const bar = [...(sevs.length > 1 ? sevs.map(([t, n]) => pickChip(SEV_LABEL[t], st.sev, t, () => { redo(); }, n)) : []),
     ...(kinds.length > 1 ? kinds.slice(0, 8).map(([k, n]) => pickChip(k, st.kind, k, () => { redo(); }, n)) : []),
-    el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile Size").node, searchBox((q) => { st.q = q; redo(); }, "Search matches")];
+    el("span", { class: "grow" }), status, seg(SIZES, "150px", (k) => root.style.setProperty("--tile", k), "Tile Size").node, searchBox((q) => { st.q = q; redo(); }, "Search")];
   host.append(el("div", { class: "av-bar" }, bar), root);
   const redo = () => { st.lim = PAGE; draw(); };
   const clampRO = lineClamp();
