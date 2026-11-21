@@ -1,0 +1,33 @@
+using ForenSight.Modules.Analyzers;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+public sealed class PiiEmailGlueTests
+{
+    private static string[] Emails(string text) =>
+        PiiEngine.FindMatches("text_content", text, "Document Content", out _, out _)
+            .Where(h => h.Kind == PiiKind.Email).Select(h => h.Value).ToArray();
+
+    [Fact]
+    public void Joined_prefix_collapses_to_the_standalone_address()
+    {
+        var got = Emails("Kaksha1mallikpriyanshu03@gmail.com page text mallikpriyanshu03@gmail.com etc.mallikpriyanshu03@gmail.com");
+        Assert.All(got, v => Assert.Equal("mallikpriyanshu03@gmail.com", v));
+    }
+
+    [Fact]
+    public void Uppercase_word_glued_after_a_lowercase_tld_is_cut()
+    {
+        Assert.Equal(new[] { "mallikpriyanshu03@gmail.com" }, Emails("IDmallikpriyanshu03@gmail.comMobile"));
+        Assert.Equal(new[] { "A@EXAMPLE.COM" }, Emails("A@EXAMPLE.COM"));
+    }
+
+    [Fact]
+    public void Ocr_misreads_and_real_longer_domains_are_left_alone()
+    {
+        var got = Emails("mallikpriyanshu0O3@gmail.com mallikpriyanshu03@gmail.com a@b.com a@b.com.au");
+        Assert.Contains("mallikpriyanshu0O3@gmail.com", got);
+        Assert.Contains("a@b.com.au", got);
+    }
+}
