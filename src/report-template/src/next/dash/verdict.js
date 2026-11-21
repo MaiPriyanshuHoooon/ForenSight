@@ -22,7 +22,7 @@ export const findingMap = (facts) => new Map((facts ?? []).filter((f) => f.SubAr
 const c2Once = () => { let done = false; return (t) => (done ? t : String(t).replace(/\bC2\b/, () => { done = true; return "Command-and-Control (C2)"; })); };
 
 /** Everything the panels look up: findings by id, matched artefacts by finding, artefacts by module and type. */
-function makeCtx(app, V, facts) {
+export function makeCtx(app, V, facts) {
   const byId = findingMap(facts), hits = new Map(), idx = new Map();
   for (const f of facts ?? []) {
     const k = `${f.ModuleId}|${f.SubArtifact}`; (idx.get(k) ?? idx.set(k, []).get(k)).push(f);
@@ -92,7 +92,7 @@ function criteriaRows(ctx, l, t = (x) => x) {
   const row = (a, b) => el("div", { class: "inset-row", style: "display:flex;justify-content:space-between;gap:16px" }, [el("span", { class: "c-2" }, a), b ? el("b", { class: "num w6" }, b) : null]);
   if (l.state === "unassessed") return el("div", { class: "inset t-subhead" }, row(t(`Not assessed${note ? `: ${note}` : ""}`)));
   const rows = l.indicators.length ? l.indicators.map((x) => { const d = detailOf(ctx, x.id, x.finding_ids, x.rows);
-    return el("button", { type: "button", class: "inset-row crit-row", onClick: () => sheet.push(indicatorView(ctx, x, { t })) }, [el("span", { style: "min-width:0" }, [el("span", { class: "c-2", style: "display:block" }, t(headingOf(ctx, x.id, x.label, x.finding_ids))), d ? el("span", { class: "c-3 t-footnote", style: "display:block;word-break:break-word" }, d) : null]), el("b", { class: "num w6" }, underName(x))]); }) : [row("No indicators found", "0")];
+    return el("button", { type: "button", class: "inset-row crit-row", "data-ind": x.id, onClick: () => sheet.push(indicatorView(ctx, x, { t })) }, [el("span", { style: "min-width:0" }, [el("span", { class: "c-2", style: "display:block" }, t(headingOf(ctx, x.id, x.label, x.finding_ids))), d ? el("span", { class: "c-3 t-footnote", style: "display:block;word-break:break-word" }, d) : null]), el("b", { class: "num w6" }, underName(x))]); }) : [row("No indicators found", "0")];
   if (l.raw > l.score) rows.push(row("Capped", `Raw ${l.raw}, capped at 20`));
   if (l.state === "partial") rows.push(row(t(`Partly assessed${note ? `: ${note}` : ""}`)));
   return el("div", { class: "inset t-subhead" }, rows);
@@ -113,7 +113,7 @@ export function reasonItems(ctx) {
   const ranked = V.reasons.map((r, i) => [r, i]).sort((a, b) => b[0].pts - a[0].pts || a[1] - b[1]);
   for (const [r] of ranked) {
     const p = indOf(V, r.reason_id), ind = p?.x ?? { id: r.reason_id, label: r.heading, finding_ids: r.finding_ids, rows: null, cited: [] };
-    out.push({ tier: r.class === "H" ? "critical" : r.class === "A" ? "high" : "medium", heading: headingOf(ctx, r.reason_id, r.heading, r.finding_ids), detail: detailOf(ctx, r.reason_id, r.finding_ids, ind.rows), pts: r.pts, view: (t) => indicatorView(ctx, { ...ind, finding_ids: ind.finding_ids?.length ? ind.finding_ids : r.finding_ids }, { t }), open: () => sheet.open(indicatorView(ctx, ind)) });
+    out.push({ id: r.reason_id, tier: r.class === "H" ? "critical" : r.class === "A" ? "high" : "medium", heading: headingOf(ctx, r.reason_id, r.heading, r.finding_ids), detail: detailOf(ctx, r.reason_id, r.finding_ids, ind.rows), pts: r.pts, view: (t) => indicatorView(ctx, { ...ind, finding_ids: ind.finding_ids?.length ? ind.finding_ids : r.finding_ids }, { t }), open: () => sheet.open(indicatorView(ctx, ind)) });
   }
   return out;
 }
@@ -126,6 +126,7 @@ function decidedSheet(ctx, notExamined, focus) {
     h4("Assessment Areas"), ...areas,
     notExamined.length ? h4("Not Examined") : null, notExamined.length ? gaps : null] });
   if (focus === "gaps" && notExamined.length) setTimeout(() => landOn(s.querySelector("[data-gaps]")), 380);
+  if (focus?.ind) setTimeout(() => landOn(s.querySelector(`[data-ind="${CSS.escape(focus.ind)}"]`)), 380);
 }
 
 function countUp(node, to, arc) {
@@ -161,14 +162,25 @@ function noVerdictHero(app, c) {
     lenses]));
 }
 
+/** Sub-artifacts whose rows were trimmed from the report: name -> { c: carried, n: total }. */
+function trimmedOf(truncations) {
+  const trimmed = new Map();
+  for (const t of truncations ?? []) if (t.Total > t.Carried) { const x = trimmed.get(t.SubArtifact) ?? trimmed.set(t.SubArtifact, { c: 0, n: 0 }).get(t.SubArtifact); x.c += t.Carried; x.n += t.Total; }
+  return trimmed;
+}
+const notExaminedOf = (V, trimmed) => [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s}: ${fmtN(x.c)} of ${fmtN(x.n)} rows shown in this report; the rest are in facts.json`)];
+/** Opens How the Assessment Was Reached from another screen and lands on one reason's row; a reason with no row in an area opens its own view. */
+export function openReason(app, fact, facts, id) {
+  const V = parseVerdict(fact), ctx = makeCtx(app, V, facts);
+  if (indOf(V, id)) decidedSheet(ctx, notExaminedOf(V, trimmedOf(app.truncations)), { ind: id }); else reasonItems(ctx).find((x) => x.id === id)?.open?.();
+}
+
 /** counts: { critical, findings, os, facts }. Returns { hero, V }, or hero only (with a plain note) when the verdict did not complete. */
 export function buildVerdict(app, fact, truncations, counts) {
   if (!fact && counts?.noVerdict) return { hero: noVerdictHero(app, counts.noVerdict) };
   if (!fact) return { hero: el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, "The Triage Assessment did not complete. Correlated findings are on the Correlated Findings page.")) };
   const V = parseVerdict(fact), col = tierVar(V), ctx = makeCtx(app, V, counts.facts);
-  const trimmed = new Map();
-  for (const t of truncations ?? []) if (t.Total > t.Carried) { const x = trimmed.get(t.SubArtifact) ?? trimmed.set(t.SubArtifact, { c: 0, n: 0 }).get(t.SubArtifact); x.c += t.Carried; x.n += t.Total; }
-  const notExamined = [...V.notExamined, ...[...trimmed].map(([s, x]) => `${s}: ${fmtN(x.c)} of ${fmtN(x.n)} rows shown in this report; the rest are in facts.json`)];
+  const trimmed = trimmedOf(truncations), notExamined = notExaminedOf(V, trimmed);
   const scoreNum = el("span", { class: "score-n num" }, String(V.score)), dial = gauge(V.score, col, scoreNum);
   const kf = reasonItems(ctx);
   const gapLine = [...new Set([...V.notExamined.map((x) => shortGap(x, moduleLabel)), trimmed.size ? `Rows trimmed in ${plural(trimmed.size, "artefact type")}` : null].filter(Boolean))].join(" \u00b7 ");
