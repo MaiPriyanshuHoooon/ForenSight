@@ -2,10 +2,13 @@
 import { buildCards } from "../screens/correlation-cards.js";
 import { el, icon, sevPill, isScored, tipHide, PREVIEW_KEY, previewEl } from "./ui.js";
 import { fmtInstant, isInstant } from "../../modules/dom.js";
-import { fieldLabelFor, fieldValueFor, isHiddenField } from "../../modules/field-labels.js";
+import { fieldLabelFor, fieldValueFor, isHiddenField, isRedundantField, prettyEnum } from "../../modules/field-labels.js";
+import { headlineOf, jargonLine } from "../screens/constellation-headline.js";
+import { factTime } from "../screens/constellation-model.js";
+import { cleanText } from "../shell/text.js";
+import { displayName, moduleLabel } from "../shell/names.js";
 import { severityTier } from "../../modules/theme.js";
 import { zoomImage, zoomButton } from "./lightbox.js";
-import { moduleLabel } from "../shell/names.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -20,16 +23,13 @@ export function closeRecord(instant) {
   sheet.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 280);
 }
 
-const ENUM_RE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
-const ENUM_NAMES = { IN_AADHAAR: "Aadhaar number", IN_PAN: "PAN number", IN_GSTIN: "GST number", IBAN_CODE: "Bank account (IBAN)", EMAIL_ADDRESS: "Email address", PHONE_NUMBER: "Phone number", CREDIT_CARD: "Card number", IP_ADDRESS: "IP address", API_KEY: "API key", SIM_ICCID: "SIM number", CRYPTO_SEED_PHRASE: "Seed phrase" };
-/** Display only: SHOUTING_SNAKE enum values read as plain labels; the raw value stays in the drawer's "collected" line and in exports. */
-export const prettyEnum = (v) => (typeof v === "string" && ENUM_RE.test(v) ? (ENUM_NAMES[v] ?? v.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) : v);
+export { prettyEnum };
 
 // Findings that cite this record (finding_refs), resolved against the Correlated Finding facts and linked, as main's correlation drawer does; unresolved ids are not listed.
 function citedBy(app, f) {
   const refs = String(f.Fields?.finding_refs ?? "").split(",").filter(Boolean);
   if (!refs.length || f.SubArtifact === "Correlated Finding") return null;
-  const list = el("div", { class: "cited-g" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Cited By"), list]);
+  const list = el("div", { class: "cited-g" }), box = el("div", { class: "vw-cited", hidden: true }, [el("h4", {}, "Correlated Findings"), list]);
   // the same one-line summary the Correlated Findings page shows for the merged card
   app.allFacts().then((facts) => {
     const { byId } = buildCards(facts), cards = [...new Map(refs.filter((r) => byId.has(r)).map((r) => [byId.get(r).id, byId.get(r)])).values()];
@@ -40,8 +40,6 @@ function citedBy(app, f) {
   return box;
 }
 
-// fields whose decoded value stands alone: a module id or a match word never repeats its raw form
-const PLAIN_RAW = new Set(["sourceModuleId", "matchKind", "fieldName"]);
 
 export const XML_RE = /^\s*(<\?xml[^>]*>\s*)?<Event[\s>]/;
 const spaced = (n) => String(n).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
@@ -60,10 +58,8 @@ export function xmlRows(text) {
 function fieldRow(key, value, allInstant) {
   const decoded = key === "sourceModuleId" ? moduleLabel(value) : prettyEnum(fmtInstant(fieldValueFor(key, value)));
   const text = typeof decoded === "string" ? decoded : String(decoded);
-  const rawStr = typeof value === "string" ? value : String(value);
-  const showRaw = isInstant(value) || (text !== rawStr && !PLAIN_RAW.has(key));
   const long = text.length > LONG || text.includes("\n");
-  const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, [text, showRaw ? el("span", { class: "raw" }, `Original value: ${rawStr.length > 400 ? rawStr.slice(0, 400) + "…" : rawStr}`) : null]);
+  const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, text);
   return el("div", { class: "vw-field" }, [el("dt", {}, fieldLabelFor(key, isInstant(value))), dd]);
 }
 
@@ -86,23 +82,30 @@ export function openRecord(app, fact, opts = {}) {
   const next = el("button", { type: "button", class: "vw-round", "aria-label": "Next artifact" }, [icon("chevR")]);
   const close = el("button", { type: "button", class: "vw-round", "aria-label": "Close", "data-close": "" }, [icon("close")]);
   close.addEventListener("click", () => closeRecord());
-  const pos = el("span", { class: "grow" }, "");
+  const pos = el("span", { class: "pos" }, "");
   const body = el("div", { class: "vw-sheet-body" });
   const head = el("div", { class: "vw-sheet-head" });
-  sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, next, pos, el("span", {}, "Press Esc to close")]));
+  sheet.append(head, body, el("div", { class: "vw-sheet-foot" }, [prev, pos, next]));
 
   function show(f) {
-    const F = f.Fields ?? {}, fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !isHiddenField(k) && !PREVIEW_KEY.test(k));
+    const F = f.Fields ?? {}, seenRow = new Set(); // a label that repeats with the same value is listed once
+    const fields = Object.entries(F).filter(([k, v]) => v != null && v !== "" && !isHiddenField(k) && !isRedundantField(k, F) && !PREVIEW_KEY.test(k)).filter(([k, v]) => { const id = `${fieldLabelFor(k)}\u0000${v}`; return !seenRow.has(id) && seenRow.add(id); });
+    const ms0 = factTime(f); let timeShown = false; // the head already states the time once, so the field that carries it is not listed again
+    for (let i = 0; i < fields.length && ms0 != null; i++) if (!timeShown && isInstant(fields[i][1]) && Date.parse(fields[i][1]) === ms0) { fields.splice(i, 1); timeShown = true; }
     const preview = previewEl(F, { sheet: true }); // inline image, else the thumbs/ file; removed if it will not load
-    const pvNote = () => ({ title: typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f)), note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
+    const own = (t) => (t && t !== f.SubArtifact ? t : null); // callers that pass the artifact type name as a title get the artifact's own headline instead
+    const title = cleanText(own(typeof opts.title === "function" ? opts.title(f) : opts.title) ?? headlineOf(f) ?? headline(f, fields));
+    const pvNote = () => ({ title, note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
     if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, pvNote())); }
-    const title = typeof opts.title === "function" ? opts.title(f) : (opts.title ?? headline(f, fields));
-    const sub = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? `${f.SubArtifact}`);
+    const modName = f.ModuleId ? moduleLabel(f.ModuleId) : "", subName = displayName(f.SubArtifact ?? "");
+    const kind = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? (modName ? `${subName} · ${modName}` : subName));
+    const jl = jargonLine(f.SubArtifact, modName, f.SubArtifact), ms = factTime(f);
     head.replaceChildren(
       el("div", { class: "ttl" }, [
         opts.onBack ? el("button", { type: "button", class: "btn vw-back", "data-back": "", "aria-label": "Back", onClick: () => { closeRecord(true); opts.onBack(); } }, [icon("chevL"), "Back"]) : null,
         isScored(f) ? el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, sevPill(f)) : null,
-        el("h2", {}, title), el("div", { class: "sub" }, sub),
+        el("div", { class: "kind" }, kind), jl ? el("div", { class: "jl" }, jl) : null,
+        el("h2", {}, title), ms != null ? el("div", { class: "when", title: `${new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, "")} UTC` }, fmtInstant(new Date(ms).toISOString())) : null,
       ]), close);
     const structured = (() => { try { return structuredContentView(f); } catch { return null; } })();
     const shown = structured ? fields.filter(([k]) => !CONTENT_VIEWER_FIELDS.has(k)) : fields;

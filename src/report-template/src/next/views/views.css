@@ -59,7 +59,8 @@
 @media (max-width: 900px) { .vw-brief-body { grid-template-columns: 1fr; } }
 
 /* table tools: one slim right-aligned line in the page head */
-.vw-head-r:has(.vw-tools) .vw-count { display: none; }
+.vw-viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s4); }
+.vw-viewbar .vw-tools { margin: 0 0 0 auto; }
 .vw-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2) var(--s3); }
 .vw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
 .vw-bar .grow { flex: 1; }
@@ -120,14 +121,16 @@
 .vw-sheet:focus { outline: none; }
 .vw-sheet-head { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s6) var(--s6) var(--s4); }
 .vw-sheet-head .ttl { flex: 1; min-width: 0; }
-.vw-sheet-head h2 { margin: var(--s2) 0 2px; font-size: var(--fs-title3); line-height: var(--lh-title3); letter-spacing: var(--tr-title3); font-weight: 650; overflow-wrap: anywhere; }
-.vw-sheet-head .sub { color: var(--label-3); font-size: var(--fs-subhead); }
+.vw-sheet-head h2 { margin: var(--s1) 0 2px; font-size: var(--fs-title3); line-height: var(--lh-title3); letter-spacing: var(--tr-title3); font-weight: 650; overflow-wrap: anywhere; }
+.vw-sheet-head .kind { color: var(--label-3); font-size: var(--fs-footnote); letter-spacing: .06em; text-transform: uppercase; margin-top: var(--s2); }
+.vw-sheet-head .jl { color: var(--label-2); font-size: var(--fs-subhead); line-height: 1.4; margin-top: 2px; }
+.vw-sheet-head .when { color: var(--label-3); font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; }
 .vw-round { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-1); color: var(--label-2); box-shadow: 0 0 0 1px var(--hairline) inset; transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
 .vw-round:hover { background: var(--fill-1); color: var(--label-1); } .vw-round:active { transform: scale(.92); } .vw-round[disabled] { opacity: .35; cursor: default; }
 .vw-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; min-width: 0; padding: 0 var(--s6) var(--s6); }
 .vw-sheet-body h4 { margin: var(--s4) 0 var(--s2); font-size: var(--fs-footnote); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--label-3); }
 .vw-sheet-foot { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s6); border-top: 1px solid var(--hairline); color: var(--label-3); font-size: var(--fs-footnote); }
-.vw-sheet-foot .grow { flex: 1; }
+.vw-sheet-foot { justify-content: center; } .vw-sheet-foot .pos { min-width: 96px; text-align: center; font-variant-numeric: tabular-nums; font-size: var(--fs-subhead); color: var(--label-2); }
 .vw-field { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--hairline); font-size: var(--fs-subhead); }
 .vw-field:last-child { border-bottom: 0; }
 .vw-field dt { color: var(--label-3); font-size: var(--fs-footnote); padding-top: 2px; }
@@ -217,9 +220,9 @@
 .vw-sheet [class*="rounded-full"] { padding: 1px 8px; border-radius: var(--r-pill); background: var(--fill-1); }
 .vw-sheet [class~="bg-high-rose/10"] { background: var(--sev-high-fill); border-radius: 4px; padding: 0 4px; }
 .vw-sheet img, .vw-preview { max-width: 100%; height: auto; }
-.vw-sheet-head h2, .vw-sheet-head .sub, .vw-field dt { overflow-wrap: anywhere; }
+.vw-sheet-head h2, .vw-sheet-head .kind, .vw-field dt { overflow-wrap: anywhere; }
 .ss-prose.mono { font-family: var(--font); font-variant-numeric: tabular-nums; font-size: 12.5px; }
-.vw-tools:not(.vw-head-r .vw-tools) { margin-bottom: var(--s4); }
+.vw-tools:not(.vw-viewbar .vw-tools) { margin-bottom: var(--s4); }
 .vw-search[hidden], .vw-status[hidden] { display: none; }
 
 /* hit previews: box keeps the source aspect, the match region is drawn as a fill with a neutral outline */

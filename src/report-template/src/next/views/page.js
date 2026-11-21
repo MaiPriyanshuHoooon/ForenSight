@@ -44,6 +44,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   ]);
   const tools = el("div", { class: "vw-tools-line" });
   tools.style.display = "contents";
+  const bar = el("div", { class: "vw-viewbar no-print" }, [tools]); // view switcher left, search and download right, just above the content
   page.append(head, el("p", { class: "vw-status" }, "Loading artifacts…"));
 
   (async () => {
@@ -57,7 +58,6 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (dead) return;
     page.replaceChildren(head);
     const right = head.querySelector(".vw-head-r");
-    right.append(tools);
     const count = right.querySelector(".vw-count");
     const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
     count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
@@ -67,13 +67,14 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artifact type."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
-    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} rows. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json. Findings are listed first, most severe first.`));
+    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} artifacts. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json.`));
 
     if (facts.length === 0) {
-      if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artifacts recorded for this artifact type.")])); // the Not run note above already covers it
+      if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artifacts recorded.")])); // the Not run note above already covers it
       return;
     }
 
+    page.appendChild(bar);
     const stage = el("div", {});
     const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
     const noiseN = facts.filter((f) => f.Fields?.noise_class).length;
@@ -101,7 +102,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (arche || gallery) {
       const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" || hasLandTarget(subArtifact) ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
       const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Matches Gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show As");
-      right.appendChild(s.node);
+      bar.prepend(s.node);
       await show(start);
     } else await show("table");
     const lay = withToc(stage); // right-hand "On this page" index appears when the view draws 3 or more sections
