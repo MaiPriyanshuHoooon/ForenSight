@@ -22,7 +22,6 @@ export function buildProgramsPart({ facts, app, byId }) {
   const latest = (p) => (p.times.length ? p.times.reduce((a, b) => (b > a ? b : a)) : null);
   const dirOf = (p) => [...p.folders][0] ?? p.path ?? "";
   const reasons = (p) => { const f = linked(p), r = []; if (f) r.push("in correlated finding"); if (isBad(p)) r.push(p.sig === "unsigned" ? "unsigned" : "invalid signature"); if (USER_DIR.test(dirOf(p))) r.push("user folder"); return r; };
-  const rankOf = (p) => { const f = linked(p); return f && RANK[f.tier] >= 2 ? 0 : f ? 1 : isBad(p) ? 2 : USER_DIR.test(dirOf(p)) ? 3 : 4; };
   const openProgram = (p) => { const f = linked(p), t = latest(p); sheet.open({ title: p.label ?? p.name, sub: "Program recorded as run or set to run", body: [
     kvRows([["Artefacts naming it", fmtN(p.seen)], ["Runs", basisText(p)], ["Signed", p.sig ?? "Not checked"], ["Latest time", t ? fmtInstant(new Date(t).toISOString()) : null], ["Accounts", [...p.accounts].join(", ")]]),
     h4("Path"), preBox([p.path ?? "Not recorded"]), h4("Seen in"), preBox([...p.sources]), ...(p.folders.size ? [h4("Ran from"), preBox([...p.folders])] : [])],
@@ -43,7 +42,7 @@ export function buildProgramsPart({ facts, app, byId }) {
   const countOf = (p) => basis(p).n;
   const basisText = (p) => { const b = basis(p); return b.kind === "seen" ? `Seen ${plural(b.n, "time")}` : b.kind === "dated" ? plural(b.n, "dated run") : `Ran ${plural(b.n, "time")}`; };
   function drawPrograms() {
-    const rows = P.rows.filter((p) => (PS.acct === "all" || p.accounts.has(PS.acct)) && (!PS.bad || isBad(p))).sort((a, b) => rankOf(a) - rankOf(b) || (PS.order === "most" ? countOf(b) - countOf(a) || b.seen - a.seen : countOf(a) - countOf(b) || a.seen - b.seen) || a.name.localeCompare(b.name)); // risk first, count breaks ties
+    const rows = P.rows.filter((p) => (PS.acct === "all" || p.accounts.has(PS.acct)) && (!PS.bad || isBad(p))).sort((a, b) => (PS.order === "most" ? countOf(b) - countOf(a) || b.seen - a.seen : countOf(a) - countOf(b) || a.seen - b.seen) || a.name.localeCompare(b.name)); // pure run count order, risk shows as a badge
     const shown = PS.all ? rows : rows.slice(0, 10);
     const filt = el("div", { class: "filters", style: "margin:0 0 var(--s3)" }, [
       accounts.length > 1 ? el("button", { type: "button", class: "chip", "aria-haspopup": "menu", "aria-pressed": String(PS.acct !== "all"), onClick: (e) => menu(e.currentTarget, [["Any account", () => { PS.acct = "all"; drawPrograms(); }, PS.acct === "all"], ...accounts.map((a) => [a, () => { PS.acct = a; drawPrograms(); }, PS.acct === a])]) }, [icon("user"), `Account: ${PS.acct === "all" ? "any" : PS.acct}`, icon("chevron")]) : null,
