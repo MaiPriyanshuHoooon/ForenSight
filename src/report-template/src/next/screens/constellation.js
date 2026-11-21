@@ -845,10 +845,11 @@ export function mount(host, app, { args = [] } = {}) {
     ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
     const text = (t, x, y, font, col, al, halo) => { ctx.font = font; ctx.textAlign = "left"; if (halo) { ctx.strokeStyle = cc("--canvas", 0.85 * al); ctx.lineWidth = 4; ctx.strokeText(t, x, y); } ctx.fillStyle = cc(col, al); ctx.fillText(t, x, y); };
     for (const g of regions) {
+      if (groupFocus && g.h !== groupFocus) continue;   // the other groups are dimmed and mostly off screen: their clamped labels would pile up at the edges
       const name = (g.h.short ?? g.h.name).toUpperCase(), font = `600 12.5px ${ff}`, w = tw(font, name) + name.length * 1.1, x = clamp(g.gx - w / 2, lx0, lx1 - w), y = clamp(g.gy - g.rad + 26, ly0 + 12, ly1 - 4);
       ctx.save(); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.1px"; text(name, x, y, font, groupFocus === g.h ? "--label-2" : "--label-1", g.ga * A, true); ctx.restore(); placed.push({ x: x - 2, y: y - 14, w: w + 4, h: 20 });
     }
-    for (const m of model.modules) cand.push({ key: `m:${m.id}`, text: m.name, sub: `${compact(m.cnt)} facts`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: hv === m ? 700 : 600, col: "--label-1", force: hv === m, must: true, mod: true });
+    for (const m of model.modules) if (!groupFocus || inFocus(m)) cand.push({ key: `m:${m.id}`, text: m.name, sub: `${compact(m.cnt)} ${m.cnt === 1 ? "artifact" : "artifacts"}`, x: P.get(m)[0], y: P.get(m)[1], r: rs(m) + 2, a: dimA(m), pri: 200 + Math.log10(1 + m.total) + (hv === m ? 100 : 0), fs: 13, w: hv === m ? 700 : 600, col: "--label-1", force: hv === m, must: true, mod: true });
     cand.sort((p, q) => q.pri - p.pri);
     const drawn = [0, 0];
     const overlap = (x, y, w, h) => { let a = 0; for (const q of placed) { const ox = Math.min(x + w, q.x + q.w) - Math.max(x, q.x), oy = Math.min(y + h, q.y + q.h) - Math.max(y, q.y); if (ox > 0 && oy > 0) a += ox * oy; } return a; };
