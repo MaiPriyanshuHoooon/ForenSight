@@ -183,7 +183,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- right column at the overview: groups or the hovered module, then the legend
   const nOrb = model.modules.reduce((n, m) => n + m.orbs.length, 0), nSat = model.modules.reduce((n, m) => n + m.sats.length, 0);
   const lr = (sw, label, n) => el("div", { class: "lr" }, [sw, el("span", {}, label), n == null ? null : el("b", { class: "num" }, fmtN(n))]);
-  const legend = el("section", { class: "cn-glass cn-card2", "aria-label": "Legend" }, [el("h3", {}, "Legend"), lr(el("i", { class: "sw mod" }), "Module", model.modules.length), lr(el("i", { class: "sw orb" }), "Artefact type", nOrb), lr(el("i", { class: "sw sat" }), "Smaller artefact type", nSat), lr(el("i", { class: "sw ln grp" }), "Same investigator group"), lr(el("i", { class: "sw ln crs" }), "Linked by a correlated finding"),
+  const legend = el("section", { class: "cn-glass cn-card2", "aria-label": "Legend" }, [el("h3", {}, "Legend"), lr(el("i", { class: "sw mod" }), "Module", model.modules.length), lr(el("i", { class: "sw orb" }), "Artefact type", nOrb), lr(el("i", { class: "sw sat" }), "Smaller artefact type", nSat), lr(el("i", { class: "sw ln grp" }), "Same investigator group"),
     el("h3", { class: "sub" }, "Highest severity in a module"), ...["critical", "high", "medium", "low"].map((t) => lr(el("i", { class: "sw sev", style: `--s:var(${SEV[t]})` }), cap1(t), model.modules.filter((m) => m.worst === t).length))]);
   function renderSide() {
     let first;
@@ -807,8 +807,6 @@ export function mount(host, app, { args = [] } = {}) {
     ctx.lineWidth = Math.max(0.7, 0.9 * kk);
     for (const [p, q] of model.groupLinks) { const [x0, y0] = P.get(p), [x1, y1] = P.get(q), a = Math.min(dimA(p), dimA(q)); ctx.strokeStyle = cc("--label-2", (light ? 0.22 : 0.2) * a); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
     if (!light) ctx.globalCompositeOperation = "lighter";
-    // cross-module links the case itself draws (findings spanning two modules), in the fixed severity colour
-    for (const c of cross) { if (!c.a || !c.b) continue; const [x0, y0] = P.get(c.a), [x1, y1] = P.get(c.b), a = Math.min(dimA(c.a), dimA(c.b)), mxp = (x0 + x1) / 2 + (cx - (x0 + x1) / 2) * 0.35, myp = (y0 + y1) / 2 + (cy - (y0 + y1) / 2) * 0.35, cl = c.tier ? SEV[c.tier] : "--tint"; for (const [w, al] of [[5, light ? 0.06 : 0.1], [1.4 + Math.log2(1 + c.n) * 0.7, light ? 0.55 : 0.7]]) { ctx.strokeStyle = cc(cl, al * a); ctx.lineWidth = w * Math.max(0.6, kk * 0.8); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mxp, myp, x1, y1); ctx.stroke(); } }
     for (const m of model.modules) {
       const [hx, hy] = P.get(m), a = dimA(m), w = (2.2 + 6 * Math.log10(1 + m.total) / mx) * kk * 0.6, em = hv ? (hv === m ? 1.25 : 0.6) : 1;
       beam(cx, cy, hx, hy, w * 1.2, w * 0.4, "--tint", (m.worst === "low" ? 0.6 : m.worst ? 0.9 : 0.5) * a * em * (light ? 0.7 : 1), 230 * kk);
