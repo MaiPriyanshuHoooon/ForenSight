@@ -50,21 +50,23 @@ export function mount(host, app, ctx) {
     else { const ng = { ...r, rows: [r], first: r.start, last: r.end, hit: isScored(r.f) ? r.f : null }; groups.push(ng); open1.set(k, ng); }
   }
   const cats = [...groups.reduce((m, g) => m.set(g.cat, (m.get(g.cat) ?? 0) + g.n), new Map())].sort((a, b) => b[1] - a[1]);
-  const users = [...groups.reduce((m, g) => (g.user ? m.set(g.user, (m.get(g.user) ?? 0) + g.n) : m), new Map())].sort((a, b) => b[1] - a[1]);
+  const spell = new Map(); // lower-case account -> spelling counts, so "Priyanshu" and "priyanshu" share one chip
+  const users = [...groups.reduce((m, g) => { if (!g.user) return m; const k = g.user.toLowerCase(), sp = spell.get(k) ?? spell.set(k, new Map()).get(k); sp.set(g.user, (sp.get(g.user) ?? 0) + g.n); return m.set(k, (m.get(k) ?? 0) + g.n); }, new Map())].sort((a, b) => b[1] - a[1]);
+  const spelled = (k) => [...spell.get(k)].sort((a, b) => b[1] - a[1])[0][0];
   const st = { cats: new Set(), fail: false, users: new Set(), q: "", lim: PAGE };
   const redo = () => { st.lim = PAGE; draw(); };
   const bar = [];
   if (cats.length > 1) for (const [c, n] of cats.slice(0, 8)) bar.push(pickChip(c, st.cats, c, () => { redo(); }, n));
   const nf = groups.filter((g) => g.outcome === "Failure").reduce((a, g) => a + g.n, 0);
   if (nf) bar.push(chip("Failures Only", false, (on) => { st.fail = on; redo(); }, nf));
-  if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(pickChip(u, st.users, u, () => { redo(); }, n));
+  if (users.length > 1) for (const [u, n] of users.slice(0, 5)) bar.push(pickChip(spelled(u), st.users, u, () => { redo(); }, n));
   host.appendChild(el("div", { class: "av-bar" }, [...bar, el("span", { class: "grow" }), searchBox((q) => { st.q = q; redo(); }, "Search")]));
   const stage = el("div", { class: "av-stage tl-stage" });
   host.appendChild(stage);
 
   function draw() {
     const terms = st.q ? [st.q] : [];
-    const list = groups.filter((g) => (!st.cats.size || st.cats.has(g.cat)) && (!st.fail || g.outcome === "Failure") && (!st.users.size || st.users.has(g.user)) && (!st.q || `${g.text} ${g.who ?? ""} ${g.user ?? ""}`.toLowerCase().includes(st.q))).sort((a, b) => (b.first ?? -1) - (a.first ?? -1));
+    const list = groups.filter((g) => (!st.cats.size || st.cats.has(g.cat)) && (!st.fail || g.outcome === "Failure") && (!st.users.size || st.users.has(g.user?.toLowerCase())) && (!st.q || `${g.text} ${g.who ?? ""} ${g.user ?? ""}`.toLowerCase().includes(st.q))).sort((a, b) => (b.first ?? -1) - (a.first ?? -1));
     const shown = list.slice(0, st.lim), nodes = []; let day = null, wrap = null;
     const dayCount = new Map(); for (const g of list) { const d = g.first != null ? dayKey(g.first) : "none"; dayCount.set(d, (dayCount.get(d) ?? 0) + g.n); }
     for (const g of shown) {
