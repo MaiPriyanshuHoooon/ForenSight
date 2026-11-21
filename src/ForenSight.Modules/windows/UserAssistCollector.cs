@@ -111,14 +111,12 @@ internal static class UserAssistCollector
             if (fileTime > 0)
             {
                 try { lastExecuted = new DateTimeOffset(DateTime.FromFileTimeUtc(fileTime), TimeSpan.Zero); }
-                catch (ArgumentOutOfRangeException) { formatNote = "last-executed FILETIME was out of range — corrupt/unreadable, not fatal."; }
+                catch (ArgumentOutOfRangeException) { formatNote = "Last-executed time out of range."; }
             }
         }
         else
         {
-            formatNote = $"payload length was {raw?.Length ?? 0} byte(s), not the recognised 72-byte Win7+ shape " +
-                          "(the 16-byte XP layout is a different field arrangement this collector does not attempt) " +
-                          "— failed closed: no counts decoded, name only.";
+            formatNote = $"Unrecognised payload length ({raw?.Length ?? 0} bytes); name only.";
         }
 
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>

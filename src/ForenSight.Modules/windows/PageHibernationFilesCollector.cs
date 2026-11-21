@@ -227,18 +227,13 @@ internal static class PageHibernationFilesCollector
     private const long NearZeroHiberfilBytes = 1024 * 1024;
 
     private const string PagefileNote =
-        "Contains paged-out virtual memory content from any process that ran on this host — chat text, " +
-        "decrypted document buffers, credentials, URLs. Raw and uncompressed on disk. Content is not " +
-        "read at this tier; see the Lab-Mode export (--recover-memory-swap-files) for the raw bytes.";
+        "Paged-out memory from processes on this host; raw on disk, content not read.";
 
     private const string SwapfileNote =
-        "Modern/UWP app suspend-to-disk paging (Windows 8+). Raw and uncompressed on disk. Content is " +
-        "not read at this tier; see the Lab-Mode export (--recover-memory-swap-files) for the raw bytes.";
+        "App suspend paging file; raw on disk, content not read.";
 
     private const string HiberfilNote =
-        "Contains a compressed full physical-memory image captured at the moment of hibernation. " +
-        "Content is not read or decompressed at this tier; see the Lab-Mode export " +
-        "(--recover-memory-swap-files) for the still-compressed raw bytes.";
+        "Compressed memory image from hibernation; content not read.";
 
     private const string MemoryEvidenceRelevance =
         "If live RAM acquisition is unavailable on this host, this file may be the only memory evidence obtainable.";

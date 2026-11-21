@@ -493,7 +493,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                     ["manufacturer"] = first.Fields.GetValueOrDefault("manufacturer"),
                     ["ip_count"] = ips.Count.ToString(),
                     ["ip_addresses"] = Truncate(string.Join(", ", ips)),
-                    ["note"] = $"The ARP (address resolution) table maps one hardware address to {ips.Count} IP addresses. ARP cache poisoning has this pattern, and so do a router doing proxy ARP, a gateway with a second address, a multi-homed host, a NAT device and a virtualisation bridge. Compare with the manufacturer and the expected network layout.",
+                    ["note"] = $"One hardware address maps to {ips.Count} IP addresses in the ARP (address resolution) table.",
                 },
                 Severity.Medium));
         }
@@ -756,7 +756,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["matchKind"] = "heuristic",
                 ["subject"] = subject,
                 ["signals"] = string.Join("; ", signals),
-                ["note"] = "Heuristic pattern match; not a confirmed match.",
+                ["note"] = "Pattern match; not confirmed.",
             },
             severity);
 

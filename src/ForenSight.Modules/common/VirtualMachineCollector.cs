@@ -237,9 +237,7 @@ internal static class VirtualMachineCollector
                 ["extents"] = string.Join(" | ", pieces.Select(f => Path.GetFileName(f.Fields["path"]!))),
                 ["record_count"] = (pieces.Count + read.Count).ToString(),
                 ["contents_examined"] = "False",
-                ["examination_note"] = "header only. This virtual disk contains a filesystem that was not scanned. " +
-                                       "No finding in this report — and no absence of a finding — applies to its " +
-                                       "contents. Attach and scan it separately.",
+                ["examination_note"] = "Header only; the filesystem inside was not scanned.",
             };
 
             context.Footprint.Record(FootprintKind.Other, moduleId,

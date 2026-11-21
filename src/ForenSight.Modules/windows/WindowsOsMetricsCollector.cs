@@ -273,8 +273,7 @@ internal static class WindowsOsMetricsCollector
                     // >= 22000 is Windows 11. Report the raw value AND the correction, never silently
                     // rewrite what the registry actually says.
                     ["os_version_note"] = int.TryParse(build, out var b) && b >= 22000 && productName?.Contains("Windows 10", StringComparison.OrdinalIgnoreCase) == true
-                        ? $"registry ProductName literally reads '{productName}', but build {build} is Windows 11 — " +
-                          "Microsoft never updated this value; the build number is authoritative"
+                        ? $"Registry ProductName reads '{productName}'; build {build} is Windows 11."
                         : null,
                     ["display_version"] = Clean(cv is null ? null : Val(cv, "DisplayVersion") ?? Val(cv, "ReleaseId")),
                     ["build"] = Clean(ubr is null ? build : $"{build}.{ubr}"),

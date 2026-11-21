@@ -715,16 +715,9 @@ internal static class LinuxDeletedCollector
                         "structurally impossible; not reported as a path", null);
                 var path = distinct[0].TrimEnd('/') + "/" + string.Join('/', suffix);
                 var existsNow = ExistsFlag(path);
-                var note = $"source: journal chain + live-filesystem cross-reference (directory inode {stuck} -> " +
-                    $"'{distinct[0]}') — matched by current inode occupant, not independently verified: ext4 " +
-                    "reuses inode numbers, so this directory link is either the genuine former parent or a " +
-                    "coincidental reuse, and this build cannot tell which. " + (existsNow == "true"
-                        ? "The full path currently exists on disk: either the deleted file was replaced by a " +
-                          "newer file at the same path (common for rewrite-in-place state files), or the inode " +
-                          "was reused and this name/path pairing is simply wrong — do not assume the file at " +
-                          "this path today is the one that was deleted."
-                        : "The full path does not currently exist, which matches (but does not prove) " +
-                          "a genuine deletion at this location.");
+                var note = $"Journal chain matched to the live directory inode {stuck} ('{distinct[0]}'); parent not independently verified. " + (existsNow == "true"
+                        ? "The full path exists on disk now."
+                        : "The full path does not exist on disk now.");
                 return (path, "complete_live_matched", note, existsNow);
             }
             return ("/" + string.Join('/', chain.Parts), "partial",
@@ -874,10 +867,7 @@ internal static class LinuxDeletedCollector
                 ["directories_deleted"] = directoriesDeleted.ToString(),
                 ["files_deleted"] = filesDeleted.ToString(),
                 ["symlinks_deleted"] = symlinksDeleted.ToString(),
-                ["note"] = "summarises every deleted ext4 inode this run recovered no filename and no path for " +
-                    "(path_confidence=none). Each dropped inode carried no field naming what it was, so no " +
-                    "individual row was reported for it — but the volume and time span of the deletion is itself " +
-                    "anti-forensic evidence and is preserved here rather than lost with the rows.",
+                ["note"] = "Summary of deleted ext4 inodes with no recovered name or path.",
                 ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
             });
 
@@ -1661,8 +1651,7 @@ internal static class LinuxDeletedCollector
                 ["files_deleted"] = files.ToString(),
                 ["symlinks_deleted"] = symlinks.ToString(),
                 ["names"] = string.Join("; ", burst.Select(f => f.Fields.GetValueOrDefault("file_name")).Where(n => !string.IsNullOrEmpty(n))),
-                ["note"] = $"a chain of {burst.Count:N0} name_only deletions with gaps <=5s between them -- one " +
-                    "bulk-deletion act (e.g. 'rm -rf'), not one row per name. Every recovered name is in 'names'.",
+                ["note"] = $"{burst.Count:N0} deletions with gaps of 5 seconds or less; names listed in 'names'.",
                 ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
             }));
             burstRowCount++;

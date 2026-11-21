@@ -152,7 +152,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["granted_utc"] = fact.Fields.GetValueOrDefault("last_modified_utc"),
                     ["source_db"] = fact.Fields.GetValueOrDefault("source_db"),
                     ["assessment"] = why,
-                    ["scoring_note"] = "A granted permission records what the application is allowed to do, not that it did it. Check execution and file-access artifacts for use.",
+                    ["scoring_note"] = "Permission granted; use is not shown.",
                 },
                 severity);
         }
@@ -209,7 +209,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                     ["downloaded_by"] = fact.Fields.GetValueOrDefault("responsible_app")
                                         ?? fact.Fields.GetValueOrDefault("responsible_app_name"),
                     ["quarantined_utc"] = fact.Fields.GetValueOrDefault("quarantined_utc"),
-                    ["scoring_note"] = "A quarantine event records that a file arrived on this device, not that it was opened, installed or run. Locate the file on disk and check App Usage and persistence artifacts for execution.",
+                    ["scoring_note"] = "File arrival recorded; opening or running is not shown.",
                 },
                 Severity.Medium);
         }
@@ -303,7 +303,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                                    $"({busiest} sessions). The {group.Key.Hour:00}:00 hour holds {perHour[group.Key.Hour]}, " +
                                    $"under {QuietHourShare:P0} of the peak, across {sessions.Count} sessions total.",
                     ["quiet_hours_for_this_machine"] = quietHourList,
-                    ["scoring_note"] = "Unusual means unusual for this device, measured against its own recorded hours in its own local time zone. This timing pattern has no supporting evidence, so it stays Medium and is a lead only. A shifted sleep schedule, travel, a scheduled job or a second user gives the same pattern. The time zone is the one the device is set to, which may differ from where it was when the activity happened.",
+                    ["scoring_note"] = "Unusual hours measured against this device's own recorded hours, in its set time zone.",
                 },
                 Severity.Medium);
         }

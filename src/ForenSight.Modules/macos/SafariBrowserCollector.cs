@@ -639,9 +639,7 @@ internal static class SafariBrowserCollector
                     ["site_category"] = BrowserSemantics.SiteCategory(
                         reader2.IsDBNull(3) ? null : SafeHostOf(reader2.GetString(3))),
                     ["last_accessed_utc"] = null,
-                    ["timestamp_note"] = "Safari does not record when an individual tab was last viewed, so no " +
-                                         "last-viewed time can be reported. The order tabs were arranged in is " +
-                                         "preserved; the time is not. Recorded rather than omitted from the report.",
+                    ["timestamp_note"] = "Safari records no last-viewed time for a tab.",
                 }));
         }
         return facts;

@@ -43,14 +43,7 @@ internal static class PageHibernationExportCollector
     // rewrites it on shutdown), and swapfile.sys was only stable because it was unused on that VM.
     // Composed once and appended to every file's note rather than duplicated per branch.
     private const string LiveAcquisitionNonReproducibilityNote =
-        "not reproducible: this is a live OS-managed file the operating system may rewrite at any time " +
-        "(hiberfil.sys by Fast Startup/hibernation, pagefile.sys by the running memory manager, " +
-        "swapfile.sys by suspended UWP apps) — a differing SHA-256 across two acquisitions of the same " +
-        "file is expected live-acquisition behaviour, not evidence of tampering. Measured across three " +
-        "consecutive exports on one VM with no reboot: pagefile.sys hashed differently every run; " +
-        "hiberfil.sys was byte-stable for two runs then changed on the third; swapfile.sys stayed " +
-        "stable only since it was unused (16 MB, all zeros) on that host — an active swapfile.sys " +
-        "should be expected to drift the same way.";
+        "Live file; the hash can differ between acquisitions.";
 
     // Real-host finding: a 32 MB slice of an exported pagefile.sys carried 322 AV-engine markers and
     // live-looking malicious URLs/threat names that are Windows Defender's OWN in-memory signature
@@ -58,17 +51,7 @@ internal static class PageHibernationExportCollector
     // the same risk (a full memory snapshot including the AV engine); swapfile.sys does not get this
     // note since it holds suspended-app data, not the AV engine's resident definitions.
     private const string AvSignatureDatabaseCaveat =
-        "caution for downstream analysis: a running antivirus engine's in-memory signature database " +
-        "(known-bad URLs, malware family names, threat taxonomy) is paged out into this file by the OS " +
-        "like any other process's memory, so a keyword/YARA/IOC sweep of this export will surface " +
-        "known-bad-looking strings that are the security product's own definitions, not " +
-        "activity. Measured: a 32 MB slice of one exported pagefile.sys carried 322 AV-engine markers " +
-        "(mpengine/MpAsDesc/mpasdesc.dll/mpevmsg.dll) alongside live-looking indicators — " +
-        "'http://45.93.20.61:5466/api/h', 'http://safa-hospital.com/wp-includes/file.exe', a " +
-        "*.deepinspectionsystem.online URL, 'http://spoofer.sytes.net' — plus Microsoft threat names " +
-        "(Backdoor:Win64/CobaltStrikeLoader.CT!dha, Behavior:Win32/Dexphot.F, Backdoor:Win64/Bedep.B) " +
-        "that are Windows Defender's own definition data. Corroborate any hit from this export against " +
-        "another source before treating it as evidence.";
+        "May contain antivirus signature strings from the security product itself.";
 
     /// <param name="resolutionOverride">Test-only seam: when supplied, skips
     /// <see cref="PageHibernationFilesCollector.ResolveCandidates"/> (which needs a real SYSTEM hive
@@ -244,11 +227,8 @@ internal static class PageHibernationExportCollector
                     var noteParts = new List<string>
                     {
                         isHiberfil
-                            ? "Exported still Xpress-Huffman compressed — ForenSight does not decompress it in-" +
-                              "process. Decode with hibr2bin (MoonSols Windows Memory Toolkit), Volatility3's " +
-                              "windows.hibernation plugin, or mount directly via MemProcFS before analysis."
-                            : "Exported raw and uncompressed — ready for direct string/keyword analysis or " +
-                              "memory-carving tools.",
+                            ? "Exported still compressed (Xpress-Huffman)."
+                            : "Exported raw and uncompressed.",
                         LiveAcquisitionNonReproducibilityNote,
                     };
                     if (isHiberfil || isPagefile)

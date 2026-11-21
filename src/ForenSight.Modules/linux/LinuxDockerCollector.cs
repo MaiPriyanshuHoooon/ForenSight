@@ -317,7 +317,7 @@ internal static class LinuxDockerCollector
             {
                 ["source_file"] = path,
                 ["registries"] = registries,
-                ["note"] = "Credential values (base64 auth blob, identity token) are never read — presence and registry hostnames only.",
+                ["note"] = "Registry hostnames only; credential values not read.",
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)

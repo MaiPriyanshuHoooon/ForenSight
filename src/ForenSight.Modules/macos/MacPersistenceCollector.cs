@@ -372,8 +372,7 @@ internal static class MacPersistenceCollector
                             ["actions"] = string.IsNullOrEmpty(actions) ? null : actions,
                             ["disabled"] = PlistBool(rule, "disabled"),
                             ["source_file"] = file,
-                            ["note"] = "emond is deprecated by Apple but the daemon/rule format is still " +
-                                       "documented as a persistence vector — enumerated as-found, no severity implied.",
+                            ["note"] = "Event Monitor (emond) rule.",
                         }));
                 }
             }

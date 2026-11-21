@@ -1005,13 +1005,8 @@ internal static class SqliteDeletedRecords
         fields["rows_matched_freeblock"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.Freeblock).ToString();
         fields["rows_matched_page_gap"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.PageGap).ToString();
         fields["rows_matched_but_still_live"] = suppressedAsStillLive.ToString();
-        fields["live_comparison_note"] = "A record is only reported as deleted when it is no longer present in the " +
-                                          "browser's current data. On a machine that is still running, data changed " +
-                                          "during the scan can appear as a deletion. Re-run against a powered-down or " +
-                                          "imaged machine when a single record's status is decisive.";
-        fields["rows_matched_note"] = "The counts above are candidate records matching this browser's history format; " +
-                                       $"{suppressedAsStillLive} were excluded since the record is still present in the browser's " +
-                                       "current data and is therefore not a deletion.";
+        fields["live_comparison_note"] = "Reported as deleted only when absent from the browser's current data.";
+        fields["rows_matched_note"] = $"Candidate records matching this browser's history format; {suppressedAsStillLive} excluded as still present in current data.";
         fields["journal_page_numbers_out_of_range"] = outcome.Journal.PageNumbersOutOfRange.ToString();
         fields["undecodable_cells"] = outcome.UndecodableCells.ToString();
         fields["skipped_overflow_cells"] = outcome.SkippedOverflowCells.ToString();

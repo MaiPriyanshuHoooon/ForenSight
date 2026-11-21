@@ -271,7 +271,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
                 {
                     ["entry"] = line,
                     ["source_file"] = path,
-                    ["note"] = "rc.local is a legacy (largely superseded by systemd) but still-documented persistence vector.",
+                    ["note"] = "Legacy rc.local startup script.",
                 }));
         }
         return facts;

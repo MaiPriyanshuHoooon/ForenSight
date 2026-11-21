@@ -162,8 +162,7 @@ internal static class LinuxSshCollector
                     ["comment"] = string.IsNullOrEmpty(comment) ? null : comment,
                     ["private_key_present"] = File.Exists(privateSibling).ToString(),
                     ["source_file"] = pubFile,
-                    ["note"] = "Private key contents are never read — presence and type (from the public " +
-                               "sibling file) only, per collector policy (SSH scope note).",
+                    ["note"] = "Key type from the public file; private key not read.",
                 }));
         }
 
@@ -179,7 +178,7 @@ internal static class LinuxSshCollector
                     ["key_type"] = null,
                     ["private_key_present"] = "True",
                     ["source_file"] = priv,
-                    ["note"] = "No public (.pub) sibling found — key type unknown; private key contents not read.",
+                    ["note"] = "No public file; key type unknown.",
                 }));
         }
         return facts;

@@ -215,7 +215,7 @@ internal static class CloudSyncCollector
                         ["account_cid"] = string.IsNullOrWhiteSpace(cid) ? null : cid,
                         ["account_bound"] = (!string.IsNullOrWhiteSpace(cid)).ToString(),
                         ["note"] = string.IsNullOrWhiteSpace(cid)
-                            ? "OneDrive is installed and configured but no account identifier (cid) is present — signed out, or never signed in."
+                            ? "No account identifier (cid) present."
                             : null,
                         ["config_source"] = ini,
                     });

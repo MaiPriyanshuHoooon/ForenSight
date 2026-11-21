@@ -1204,9 +1204,8 @@ internal static class ChromiumBrowserCollector
                 ["page_count"] = pair.Value.Urls.Count.ToString(),
                 ["last_seen_utc"] = pair.Value.LastSeen?.ToString("O"),
                 ["timestamp_note"] = pair.Value.LastSeen is null
-                    ? "No date is available for this site — the record it was recovered from does not carry one."
-                    : "This is when the browser last recorded activity for this site outside its history, which " +
-                      "dates the visit but is not the visit time itself.",
+                    ? "No date in the source record."
+                    : "Last browser activity for this site outside history; not the visit time.",
                 ["url"] = pair.Value.Urls.First(),
                 ["other_urls"] = pair.Value.Urls.Count > 1
                     ? string.Join("\n", pair.Value.Urls.Skip(1).Take(OtherUrlCap))

@@ -132,11 +132,7 @@ internal static class VssEnumerationCollector
                     ["originating_volume"] = originatingVolume,
                     ["age_at_scan_time"] = null,
                     ["content_recovery_note"] =
-                        $"No Volume Shadow Copies were found on {originatingVolume} as of this scan. This " +
-                        "can mean either that Volume Shadow Copy Service / System Restore was never " +
-                        "enabled on this volume, or that shadow copies existed and were deleted (e.g. " +
-                        "'vssadmin delete shadows'). This artifact does not distinguish between the two — " +
-                        "that judgment belongs to analysis, not collection.",
+                        $"No shadow copies found on {originatingVolume}.",
                 }));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -156,8 +152,7 @@ internal static class VssEnumerationCollector
                     ["originating_volume"] = originatingVolume,
                     ["age_at_scan_time"] = AgeDescription(e.CreatedUtc, nowUtc),
                     ["content_recovery_note"] =
-                        "Records that the shadow copy exists, from catalogue metadata. " +
-                        "File content inside the shadow copy is not recovered.",
+                        "Catalogue entry only; shadow copy content not recovered.",
                 }));
         }
 

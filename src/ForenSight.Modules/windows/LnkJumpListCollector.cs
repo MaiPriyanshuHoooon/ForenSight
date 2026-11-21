@@ -525,9 +525,7 @@ internal static class LnkJumpListCollector
             ["target_status_note"] = liveness switch
             {
                 TargetLiveness.Undeterminable =>
-                    "Existence could not be determined (permission error, unreachable network path, " +
-                    $"removed volume, or the {TargetProbeDeadline.TotalSeconds:0}s probe timed out) — " +
-                    "not reported as deleted; under-reporting is preferred to fabricating a deletion.",
+                    "Target existence could not be determined.",
                 null => notProbedReason,
                 _ => null,
             },
@@ -542,7 +540,7 @@ internal static class LnkJumpListCollector
             ["target_id_list_present"] = parsed.HasTargetIdList.ToString(),
             ["target_id_list_size_bytes"] = parsed.HasTargetIdList ? parsed.TargetIdListSize.ToString() : null,
             ["target_id_list_scope_note"] = parsed.HasTargetIdList
-                ? "Present but not decoded (shell-item zoo out of bounded scope, see LnkParser doc) — size only."
+                ? "Present; size only, not decoded."
                 : null,
         });
     }

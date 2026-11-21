@@ -72,15 +72,15 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
         {
             case "FDE Volume State" when fact.Fields.GetValueOrDefault("fde_active") == "true":
                 return Finding(fact, "Active Full-Disk Encryption", Severity.CriticalFde,
-                    "Active full-disk encryption (FDE) detected. If the volume is unlocked, capture RAM now: the encryption key is in memory only while the volume is unlocked. Keep the device powered on and seize the disk.");
+                    "Active full-disk encryption (FDE) detected.");
 
             case "Volume Header Signature" when fact.Fields.GetValueOrDefault("fde_signature") == "true":
                 return Finding(fact, "On-Disk FDE Signature", Severity.CriticalFde,
-                    "A full-disk-encryption signature was read from the raw partition header. This finds a dismounted encrypted volume that the operating-system query can miss.");
+                    "Full-disk-encryption signature read from the raw partition header.");
 
             case "Running Encryptor Process":
                 return Finding(fact, "Running Encryptor Process", Severity.CriticalFde,
-                    "An encryption program is running on the live system. Data may be encrypting or decrypting now; treat as a Critical on-scene condition.");
+                    "An encryption program is running.");
 
             case "EFS Encrypted File":
                 return Finding(fact, "EFS Encrypted File", Severity.High,
@@ -88,18 +88,18 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
 
             case "Archive Encryption" when fact.Fields.GetValueOrDefault("encrypted") == "true":
                 return Finding(fact, "Encrypted Archive", Severity.High,
-                    "The archive header marks its contents as encrypted. Only the header bytes were read; nothing was decompressed.");
+                    "The archive header marks its contents as encrypted.");
 
             // Corroborated first: same artifact, but no longer a heuristic about THIS file.
             case "Potential Encrypted Container"
                 when fact.Fields.GetValueOrDefault("path") is { } candidatePath && recordedContainers.Contains(Normalize(candidatePath)):
                 corroborated++;
                 return Finding(fact, "Encrypted Container (corroborated by the container tool's own history)", Severity.High,
-                    "High-entropy file with a size that is a multiple of the sector size and no file signature. This exact path is in the volume list recorded by VeraCrypt or TrueCrypt, so the container program recorded opening it. The entropy test alone is a heuristic; the recorded path confirms it, so this is High, not Medium. The contents stay unreadable without the key.");
+                    "High-entropy file with no file signature; path recorded in the VeraCrypt or TrueCrypt volume history.");
 
             case "Potential Encrypted Container":
                 return Finding(fact, "Potential Encrypted Container (heuristic — not confirmable)", Severity.Medium,
-                    "High-entropy file with a size that is a multiple of the sector size and no file signature. This is a possible encrypted container only: VeraCrypt and TrueCrypt containers look like random data by design. Compressed media, .iso images and wiped free space give the same result. It cannot be confirmed without the key, and hidden volumes are not detected.");
+                    "High-entropy file with no file signature; possible encrypted container.");
 
             default:
                 return null;

@@ -204,10 +204,7 @@ internal static class AntiForensicsCollector
                 // a confirmed execution time.
                 ["config_last_written_utc"] = FileTimestamps.LastWriteUtc(path),
                 ["config_source"] = path,
-                ["timestamp_meaning"] = "Last modification of ForenSight's configuration file. This is a PROXY for when " +
-                                        "ForenSight was last interacted with, not a record that a wipe ran — these tools " +
-                                        "keep no run log by default. A wipe may have run without changing this file, " +
-                                        "and this file may have changed without a wipe running.",
+                ["timestamp_meaning"] = "Last change to the tool's settings file; not a record of a wipe.",
             });
     }
 

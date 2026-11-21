@@ -91,13 +91,12 @@ internal static class BamCollector
             if (fileTime > 0)
             {
                 try { lastExecution = new DateTimeOffset(DateTime.FromFileTimeUtc(fileTime), TimeSpan.Zero); }
-                catch (ArgumentOutOfRangeException) { note = "FILETIME value out of range — corrupt/unreadable, not fatal."; }
+                catch (ArgumentOutOfRangeException) { note = "Time value out of range."; }
             }
         }
         else
         {
-            note = $"value data was only {raw?.Length ?? 0} byte(s) — shorter than the 8-byte FILETIME this format " +
-                   "requires; no timestamp decoded.";
+            note = $"Value data too short ({raw?.Length ?? 0} bytes); no time decoded.";
         }
 
         // Real-host correction: a value NAME here is not always an NT device path

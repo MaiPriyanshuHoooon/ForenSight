@@ -26,33 +26,33 @@ internal static class MessagingStoreCollector
     private static readonly App[] Apps =
     {
         new("Signal", "Library/Application Support/Signal", HostOs.MacOS, "sql/db.sqlite", true,
-            "SQLCipher-encrypted. The key is held in the OS keychain and in this app's own config.json; recovering message content is a Lab-Mode task requiring that key."),
+            "SQLCipher-encrypted store."),
         new("Signal", ".config/Signal", HostOs.Linux, "sql/db.sqlite", true,
-            "SQLCipher-encrypted. The key is held in the OS keyring and in this app's own config.json; recovering message content is a Lab-Mode task requiring that key."),
+            "SQLCipher-encrypted store."),
         new("Signal", "AppData/Roaming/Signal", HostOs.Windows, "sql/db.sqlite", true,
-            "SQLCipher-encrypted. The key is DPAPI-protected and also present in this app's own config.json; recovering message content is a Lab-Mode task requiring that key."),
+            "SQLCipher-encrypted store."),
 
         new("Telegram Desktop", "Library/Application Support/Telegram Desktop", HostOs.MacOS, "tdata", true,
-            "tdata is encrypted with a key derived from the local passcode (empty by default). Content recovery is a Lab-Mode task."),
+            "Encrypted tdata store."),
         new("Telegram Desktop", ".local/share/TelegramDesktop", HostOs.Linux, "tdata", true,
-            "tdata is encrypted with a key derived from the local passcode (empty by default). Content recovery is a Lab-Mode task."),
+            "Encrypted tdata store."),
         new("Telegram Desktop", "AppData/Roaming/Telegram Desktop", HostOs.Windows, "tdata", true,
-            "tdata is encrypted with a key derived from the local passcode (empty by default). Content recovery is a Lab-Mode task."),
+            "Encrypted tdata store."),
 
         new("WhatsApp", "Library/Group Containers/group.net.whatsapp.WhatsApp.shared", HostOs.MacOS, "ChatStorage.sqlite", false,
-            "ChatStorage.sqlite is ordinary SQLite on this platform — message content is readable in Lab Mode without a key."),
+            "Unencrypted SQLite store."),
         new("WhatsApp", "AppData/Roaming/WhatsApp", HostOs.Windows, "Databases", false,
-            "Local databases present; readability varies by client version."),
+            "Local databases present."),
 
         new("Discord", "Library/Application Support/discord", HostOs.MacOS, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
+            "No local message archive; LevelDB session store."),
         new("Discord", ".config/discord", HostOs.Linux, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
+            "No local message archive; LevelDB session store."),
         new("Discord", "AppData/Roaming/discord", HostOs.Windows, "Local Storage/leveldb", false,
-            "Discord keeps no local message archive — messages live server-side. The LevelDB store holds session state and an auth token, which this module does not read."),
+            "No local message archive; LevelDB session store."),
 
         new("Session", "Library/Application Support/Session", HostOs.MacOS, "sql/db.sqlite", true,
-            "SQLCipher-encrypted, same shape as Signal. Content recovery is a Lab-Mode task requiring the key."),
+            "SQLCipher-encrypted store."),
     };
 
     // Files whose CONTENT is key/token material. Named so they can be counted and skipped.
