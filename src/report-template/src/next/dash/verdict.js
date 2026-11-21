@@ -179,19 +179,22 @@ export function buildVerdict(app, fact, truncations, counts) {
   if (kf.length > KF_MAX) kfRows.push(el("button", { type: "button", class: "kf-row kf-more", onClick: () => decidedSheet(ctx, notExamined) }, el("span", { class: "kf-t" }, el("b", { class: "w6 link" }, `+${fmtN(kf.length - KF_MAX)} more`))));
   const kfList = el("div", { class: "kf", role: "list", "aria-label": "Key Findings" }, kfRows.length ? kfRows : el("p", { class: "t-subhead c-3", style: "margin:0" }, "No key findings recorded."));
   const note = notExamined.length ? el("p", { class: "t-subhead c-3 hero-note" }, ["Not examined: ", gapLine, " ", el("button", { type: "button", class: "link", onClick: () => decidedSheet(ctx, notExamined, "gaps") }, "Details")]) : null;
+  const actions = el("div", { class: "hero-actions" }, [
+    el("button", { class: "btn primary", onClick: () => app.go("#/critical") }, "Critical Findings"),
+    el("button", { class: "btn ghost", onClick: () => decidedSheet(ctx, notExamined) }, "How the Assessment Was Reached")]);
   const hero = el("section", { class: `card hero tiered${V.tier === "SEIZE" ? " seize" : ""}`, "aria-label": "Triage Assessment", style: `--hero-tier:${col}` }, el("div", { class: "hero-grid" }, [
     el("div", { class: "hero-left" }, [
       el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: `color:${col}`, "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage Assessment${counts.os ? ` for this ${counts.os} computer` : ""}`)]),
-      el("div", { class: "verdict-row" }, [el("h2", { style: V.tier === "UNKNOWN" ? "font-size:44px" : V.tier === "REVIEW" ? "font-size:clamp(34px,4vw,48px)" : "" }, V.tier === "REVIEW" ? "Review" : TIER[V.tier]), dial.node]),
+      el("div", { class: "verdict-row" }, [el("h2", { style: "font-size:clamp(34px,4vw,48px)" }, V.tier === "REVIEW" ? "Review" : TIER[V.tier]), dial.node]),
       el("div", { class: "kf-h t-subhead c-2 w5" }, "Key Findings"), kfList,
-      el("div", { class: "hero-actions" }, [
-        el("button", { class: "btn primary", onClick: () => app.go("#/critical") }, "Critical Findings"),
-        el("button", { class: "btn ghost", onClick: () => decidedSheet(ctx, notExamined) }, "How the Assessment Was Reached")]),
     ]),
-    lenses,
+    lenses, actions,
     note]));
-  // the Not Examined note goes under whichever column is shorter, re-measured on resize
-  if (note && typeof ResizeObserver === "function") { const left = hero.querySelector(".hero-left"); new ResizeObserver(() => { const onRight = left.offsetHeight > lenses.offsetHeight; if (note.classList.contains("on-right") !== onRight) note.classList.toggle("on-right", onRight); }).observe(hero); }
+  // the actions and the Not Examined note go under whichever column ends shorter, re-measured on resize
+  if (typeof ResizeObserver === "function") {
+    const grid = hero.querySelector(".hero-grid"), left = hero.querySelector(".hero-left"), H = (n) => (n ? n.offsetHeight : 0);
+    new ResizeObserver(() => { const extra = H(actions) + H(note) + 16, L = H(left), R = H(lenses); const right = Math.max(L, R + extra) < Math.max(L + extra, R); if (grid.classList.contains("act-right") !== right) grid.classList.toggle("act-right", right); }).observe(hero);
+  }
   countUp(scoreNum, V.score, dial.arc);
   return { hero, V };
 }

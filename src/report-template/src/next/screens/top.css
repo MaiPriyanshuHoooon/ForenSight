@@ -163,12 +163,14 @@ button.cited-row { color: var(--tint-strong); }
 button.cited-row { cursor: pointer; }
 button.cited-row::after { content: "\203A"; float: right; margin-left: var(--s2); color: var(--label-3); }
 /* the Not Examined note sits under the shorter of the two hero columns (class set by a measure step) */
-.hero-grid { column-gap: var(--s16); row-gap: var(--s4); }
-.hero-grid > .hero-left { grid-column: 1; align-self: start; }
-.hero-grid:has(> .hero-note) > .hero-left { grid-row: 1 / span 2; }
-.hero-grid > .lens-col, .hero-grid > .stack { grid-column: 2; grid-row: 1; align-self: start; }
-.hero-grid > .hero-note { grid-column: 2; grid-row: 2; margin-top: 0; align-self: start; }
-.hero-grid > .hero-note:not(.on-right) { grid-column: 1; }
-.hero-grid:has(> .hero-note:not(.on-right)) > .hero-left { grid-row: 1; }
-.hero-grid:has(> .hero-note:not(.on-right)) > .stack { grid-row: 1 / span 2; }
-@media (max-width: 1100px) { .hero-grid > .hero-left, .hero-grid > .stack, .hero-grid > .hero-note { grid-column: 1 !important; grid-row: auto !important; } }
+.hero-grid { column-gap: var(--s16); row-gap: var(--s4); grid-template-rows: auto auto 1fr; }
+.hero-grid > .hero-left { grid-column: 1; grid-row: 1; align-self: start; }
+.hero-grid > .lens-col, .hero-grid > .stack { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
+.hero-grid > .hero-actions, .hero-grid > .hero-note { grid-column: 1; margin-top: 0; align-self: start; }
+.hero-grid > .hero-actions { grid-row: 2; }
+.hero-grid > .hero-note { grid-row: 3; }
+/* the actions and the Not Examined note go under whichever column is shorter */
+.hero-grid.act-right > .hero-left { grid-row: 1 / span 3; }
+.hero-grid.act-right > .lens-col, .hero-grid.act-right > .stack { grid-row: 1; }
+.hero-grid.act-right > .hero-actions, .hero-grid.act-right > .hero-note { grid-column: 2; }
+@media (max-width: 1100px) { .hero-grid > .hero-left, .hero-grid > .stack, .hero-grid > .hero-actions, .hero-grid > .hero-note { grid-column: 1 !important; grid-row: auto !important; } }
