@@ -77,14 +77,14 @@ export async function mount(host, app, { args = [] } = {}) {
       zin: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = (b - a) / 4; uz = { a: c - hw, b: c + hw }; usb(); },
       zout: () => { if (!chart) return; const a = uz?.a ?? chart.lim.lo, b = uz?.b ?? chart.lim.hi, c = (a + b) / 2, hw = b - a; uz = { a: Math.max(chart.lim.lo, c - hw), b: Math.min(chart.lim.hi, c + hw) }; usb(); },
       reset: () => { uz = null; usb(); }, expand: () => { const c = tools.node.closest(".card-like"), on = c.classList.toggle("viz-expanded"); offX(); if (on) { xs = el("div", { class: "scrim in", style: "z-index:49", onClick: () => { c.classList.remove("viz-expanded"); offX(); } }); document.body.append(xs); } } });   // a click outside the expanded card closes it
-    const conn = list.some((u) => u.count), rem = list.some((u) => u.removed), dropped = [conn ? null : "Connections", rem ? null : "Last removed"].filter(Boolean);
+    const conn = list.some((u) => u.count), rem = list.some((u) => u.removed);
     usbHost.replaceChildren(el("div", { class: "card card-like" }, [chart ? el("div", { style: "margin-bottom:16px" }, [el("div", { class: "flex between", style: "margin-bottom:8px" }, [el("span", { class: "t-subhead c-2" }, "When Each Device Was Connected"), tools.node]), chart.svg]) : el("p", { class: "note", style: "margin-bottom:12px" }, "No connection time recorded for these devices."), miniTable([
       { label: "Device", get: (u) => u.dev.toLowerCase(), cell: (u) => el("b", { class: "w5" }, u.dev) },
       { label: "First connected", get: (u) => u.first, cell: (u) => (u.first ? when(u.first) : "No time recorded") },
       ...(rem ? [{ label: "Last removed", get: (u) => u.removed, cell: (u) => (u.removed ? when(u.removed) : "—") }] : []),
       ...(conn ? [{ label: "Connections", num: true, get: (u) => u.count, cell: (u) => fmtN(u.count) }] : []),
       { label: "Capacity", get: (u) => u.cap ?? "", cell: (u) => el("span", { style: "white-space:nowrap" }, u.cap ?? "—") },
-    ], list, { page: 10, empty: "No USB devices in this range.", onRow: usbSheet }), dropped.length ? el("p", { class: "note", style: "margin:12px 0 0" }, `${dropped.join(" and ")} not shown: no value recorded.`) : null]));
+    ], list, { page: 10, empty: "No USB devices in this range.", onRow: usbSheet })]));
   }
   const acctOf = (x) => (String(x.path ?? x.cloud_root ?? "").match(/[\\/]Users[\\/]([^\\/]+)|[\\/]home[\\/]([^\\/]+)/i) ?? []).slice(1).find(Boolean) ?? "";
   cloudHost.replaceChildren(P.cloud.length ? el("div", { class: "rows" }, P.cloud.map((x) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => sheet.open({ title: x.app ?? x.provider ?? "Cloud", sub: "Cloud sync", body: [kvRows(Object.entries(x).filter(([, v]) => v != null && v !== "" && v !== "None").slice(0, 16))] }) }, [el("span", { class: "grow" }, [el("span", { class: "title", style: "display:block" }, `${x.app ?? x.provider ?? "Cloud service"}${acctOf(x) ? ` — ${acctOf(x)}` : ""}`), el("span", { class: "meta", style: "display:block" }, x.path ?? x.cloud_root ?? x.record_type ?? "")])]))) : empty("No cloud-sync records recorded."));
@@ -94,12 +94,12 @@ export async function mount(host, app, { args = [] } = {}) {
   const cal = { model: buildActivity(facts.filter((f) => f.ModuleId === "analyzers.correlation" && f.SubArtifact === "Activity Day")) };
   const calData = () => {
     const days = new Map(), q = new Map();
-    for (const b of cal.model.buckets) {
-      if (S.acct !== "all" && b.acct.toLowerCase() !== S.acct.toLowerCase()) continue;
-      const d = new Date(Math.floor(b.lt / DAY) * DAY).toISOString().slice(0, 10), i = Math.floor((((b.lt % DAY) + DAY) % DAY) / 9e5);
-      days.set(d, (days.get(d) ?? 0) + b.n);
+    for (const e of P.events) {
+      if (!okA(e.acct) || e.t > P.ref) continue;
+      const d = dkey(e.t), [h, m] = hm(e.t).split(":").map(Number), i = h * 4 + Math.floor(m / 15);
+      days.set(d, (days.get(d) ?? 0) + 1);
       if (!q.has(d)) q.set(d, new Array(96).fill(0));
-      q.get(d)[i] += b.n;
+      q.get(d)[i]++;
     }
     return { days, q };
   };
@@ -107,6 +107,13 @@ export async function mount(host, app, { args = [] } = {}) {
   // calendar extras: the highest severity per day, the events of the day by kind, and a day panel that leads to the Timeline
   const RANKT = { low: 0, medium: 1, high: 2, critical: 3 }, fins = buildStory(facts).filter((f) => f.t0 != null), finBy = new Map();
   fins.forEach((f) => { const k = dkey(f.t0); (finBy.get(k) ?? finBy.set(k, []).get(k)).push(f); });
+  // the shared calendar strip says "acts" and has no axis title or hour tips; one observer fixes the wording here
+  const polish = () => {
+    calHost.querySelectorAll(".acal-qh .c-3").forEach((x) => { if (/ acts$/.test(x.textContent)) x.textContent = x.textContent.replace(/ acts$/, " events"); });
+    calHost.querySelectorAll(".acal-q i").forEach((b, i) => { const n = b.title.split(" · ")[1]; if (n != null && !b.title.includes("–")) { const h = String(i >> 2).padStart(2, "0"), m = (i & 3) * 15; b.title = `${h}:${String(m).padStart(2, "0")}–${h}:${String(m + 14).padStart(2, "0")} · ${plural(+n, "event")}`; } });
+    calHost.querySelectorAll(".acal-qa").forEach((a) => { if (!a.nextElementSibling?.classList.contains("acal-axis")) a.after(el("div", { class: "acal-axis t-footnote c-3", style: "text-align:center;margin-top:2px" }, "Hour of Day")); });
+  };
+  new MutationObserver(polish).observe(calHost, { childList: true, subtree: true });
   const calendar = () => {
     const { days, q } = calData(), evBy = new Map();
     P.events.filter((e) => okA(e.acct)).forEach((e) => { const k = dkey(e.t); (evBy.get(k) ?? evBy.set(k, []).get(k)).push(e); });
@@ -116,7 +123,7 @@ export async function mount(host, app, { args = [] } = {}) {
       const ev = (evBy.get(day) ?? []).slice().sort((a, b) => a.t - b.t), fl = finBy.get(day) ?? [];
       if (!ev.length && !fl.length) return null;
       let lim = 8, kind = "all"; const list = el("div", { class: "acal-acts rows" }), chips = el("div", {});
-      const paint = () => { const vis = ev.filter((e) => kind === "all" || e.kind === kind); list.replaceChildren(...vis.slice(0, lim).map((e) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title oneline", style: "font-weight:450" }, e.text)])), vis.length > lim ? el("button", { type: "button", class: "btn ghost", onClick: () => { lim += 40; paint(); } }, `Show ${fmtN(Math.min(40, vis.length - lim))} More of ${fmtN(vis.length - lim)}`) : null); };
+      const paint = () => { const vis = ev.filter((e) => kind === "all" || e.kind === kind); list.replaceChildren(...vis.slice(0, lim).map((e) => el("button", { type: "button", class: "row", style: "text-align:left;width:100%", onClick: () => eventSheet(e) }, [el("span", { class: "num t-footnote c-3", style: "width:44px;flex:none" }, hm(e.t)), kindTag(e.kind), el("span", { class: "grow title", style: "font-weight:450;white-space:normal;word-break:break-word" }, e.text)])), vis.length > lim ? el("button", { type: "button", class: "btn ghost", onClick: () => { lim += 40; paint(); } }, `Show ${fmtN(Math.min(40, vis.length - lim))} More`) : null); };
       const kc = kinds(day), drawChips = () => chips.replaceChildren(kc.length > 1 ? chipRow([["all", "All Kinds", ev.length], ...kc.map(([k, n]) => [k, k, n])], () => kind, (v) => { kind = v; lim = 8; drawChips(); paint(); }) : "");
       drawChips(); paint();
       return el("div", { class: "acal-day" }, [
