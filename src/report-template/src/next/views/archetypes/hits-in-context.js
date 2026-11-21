@@ -2,15 +2,15 @@
 import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener, card, basename, dirname } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
-import { prettyEnum, fieldValueFor } from "../../../modules/field-labels.js";
+import { prettyEnum, fieldValueFor, spotlightName } from "../../../modules/field-labels.js";
 import { nice } from "./shared.js";
 
 export const viable = (facts) => facts.length >= 5 && facts.some((f) => f.Fields?.contextSnippet != null);
 const ENT = (f) => f.Fields.entityType ?? f.Fields.listName ?? f.Fields.matchKind ?? "Match";
-const entName = (k) => { const p = prettyEnum(String(k)); return p === k && /^[A-Z0-9_]+$/.test(k) ? nice(k) : p; }; // raw enum to a plain label
+const entName = (k) => { const p = prettyEnum(String(k).replace(/^pii:/i, "")); return p === k && /^[A-Z0-9_]+$/.test(k) ? nice(k) : p; }; // raw enum to a plain label
 const TIER = { pattern: "Pattern Only", "pattern+context": "Pattern and Nearby Label", "pattern+checksum": "Valid Checksum", "pattern+checksum+context": "Valid Checksum and Nearby Label" };
 // Spotlight property dumps ("kMDItemX=1 · kMDItemY=2") read as the one matched property with a plain name
-const propText = (s, v) => { if (!/kMDItem\w+=/.test(s)) return s; const seg = s.split(/\s·\s/).find((p) => v && p.includes(v)) ?? s.split(/\s·\s/)[0], m = /^\W*(?:kMDItem)?(\w+?)=(.*)$/.exec(seg.replace(/^…?(?=MDItem)/, "k")); return m ? `${m[1].replace(/([a-z])([A-Z])/g, "$1 $2")}: ${m[2]}` : seg; };
+const propText = (s, v) => { if (!/kMDItem\w+=/.test(s)) return s; const seg = s.split(/\s·\s/).find((p) => v && p.includes(v)) ?? s.split(/\s·\s/)[0], m = /^\W*(?:kMDItem)?(\w+?)=(.*)$/.exec(seg.replace(/^…?(?=MDItem)/, "k")); return m ? `${spotlightName(m[1])}: ${m[2]}` : seg; };
 const srcName = (k) => (k.startsWith("(") ? k.slice(1, -1) : null); // artifact-type groups arrive as "(Name)"
 
 export function mount(host, app, ctx) {
