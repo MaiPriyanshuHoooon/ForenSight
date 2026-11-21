@@ -64,7 +64,7 @@ export function forceGraph(f, ctx) {
           chev(ex, ey, 6 / s);
           const t = reduced() || printing ? 0 : performance.now() / 1000;
           for (let k = 0; k < 2; k++) { const d = (((t * 26) / L + k / 2) % 1) * (L - 8); chev(sx + ux * d, sy + uy * d, 3.5 / s); }
-          g.font = `${12 / s}px ${SANS}`; g.textAlign = "center"; g.lineWidth = 4 / s; g.strokeStyle = C.bg; g.strokeText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6 / s); g.fillStyle = C.l1; g.fillText(l.verb, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6 / s);
+          g.font = `${12 / s}px ${SANS}`; g.textAlign = "center"; g.lineWidth = 4 / s; g.strokeStyle = C.bg; g.strokeText(l.verb, l.__lp?.x ?? (a.x + b.x) / 2, l.__lp?.y ?? (a.y + b.y) / 2 - 6 / s); g.fillStyle = C.l1; g.fillText(l.verb, l.__lp?.x ?? (a.x + b.x) / 2, l.__lp?.y ?? (a.y + b.y) / 2 - 6 / s);
         }
         g.globalAlpha = 1;
       })
@@ -73,7 +73,7 @@ export function forceGraph(f, ctx) {
         g.globalAlpha = !shown ? 0.08 : on ? 1 : 0.55;
         g.beginPath(); g.arc(n.x, n.y, r, 0, 2 * Math.PI); g.fillStyle = C.bg; g.fill(); g.lineWidth = 2 / s; g.strokeStyle = col; g.stroke();
         g.save(); g.translate(n.x - 6.5, n.y - 6.5); g.scale(13 / 24, 13 / 24); g.strokeStyle = col; g.lineWidth = 2.6; g.lineCap = g.lineJoin = "round"; g.stroke(ICON[n.kind] ?? ICON.file); g.restore();
-        if (on || n === hov) { g.fillStyle = on ? C.l1 : C.l2; const hub = n.id === rel.center.id, lb = hub ? { x: n.x + (r + 6) / s, y: n.y + (r + 4) / s, al: "left", bl: "top", t: n.label } : n.__lb ?? { x: n.x, y: n.y + r + 3, al: "center", bl: "top", t: n.label }; g.font = `${(hub ? 13 : 11) / s}px ${SANS}`; g.textAlign = lb.al; g.textBaseline = lb.bl; g.lineJoin = "round"; g.lineWidth = 4 / s; g.strokeStyle = C.bg; g.strokeText(lb.t, lb.x, lb.y); g.fillText(lb.t, lb.x, lb.y); }
+        if (on || n === hov) { g.fillStyle = on ? C.l1 : C.l2; const hub = n.id === rel.center.id, lb = n.__lb ?? { x: n.x, y: n.y + r + 3, al: "center", bl: "top", t: n.label }; g.font = `${(hub ? 13 : 11) / s}px ${SANS}`; g.textAlign = lb.al; g.textBaseline = lb.bl; g.lineJoin = "round"; g.lineWidth = 4 / s; g.strokeStyle = C.bg; g.strokeText(lb.t, lb.x, lb.y); g.fillText(lb.t, lb.x, lb.y); }
         g.globalAlpha = 1;
       });
     // label collision: below, above, right, left in turn, else ellipsise; recomputed only when a position, the selection or the zoom changed
@@ -86,8 +86,9 @@ export function forceGraph(f, ctx) {
       const pad = 3 / s, hit = (b) => box.some((o) => b.x0 - pad < o.x1 && b.x1 + pad > o.x0 && b.y0 - pad < o.y1 && b.y1 + pad > o.y0);
       const fitTxt = (t, w) => ellipsize(g, t, w);
       ns.forEach((n) => { if (vis(n)) box.push({ x0: n.x - r, x1: n.x + r, y0: n.y - r, y1: n.y + r }); }); // the visible circles are obstacles too
-      links.forEach((l) => { if (l.f === sel() && l.source.x != null) { const mx = (l.source.x + l.target.x) / 2, my = (l.source.y + l.target.y) / 2, hw = (g.measureText(l.verb).width * 1.1 + 6 / s) / 2; box.push({ x0: mx - hw, x1: mx + hw, y0: my - 14 / s, y1: my + 4 / s }); } }); // the selected edges' verb labels are obstacles too
-      ns.filter((n) => vis(n) && (n.fs.has(sel()) || n === hov)).sort((a, b) => a.y - b.y).forEach((n) => {
+      const hub = ns.find((n) => n.id === rel.center.id);
+      if (hub) { const w = g.measureText(hub.label).width, h = px * 1.15; hub.__lb = { x: hub.x, y: hub.y + r + gap, al: "center", bl: "top", t: hub.label }; box.push({ x0: hub.x - w / 2, x1: hub.x + w / 2, y0: hub.y + r + gap, y1: hub.y + r + gap + h }); } // the centre label sits directly under its node
+      ns.filter((n) => n !== hub && vis(n) && (n.fs.has(sel()) || n === hov)).sort((a, b) => a.y - b.y).forEach((n) => {
         const h = px * 1.15, cand = [[0, r + gap, "center", "top"], [0, -(r + gap), "center", "bottom"], [r + gap, 0, "left", "middle"], [-(r + gap), 0, "right", "middle"]];
         // whole label first, then ever shorter with an ellipsis; the full text stays in the hover tooltip
         for (const cap of [Infinity, 150 / s, 100 / s, 70 / s, 45 / s]) {
@@ -99,6 +100,15 @@ export function forceGraph(f, ctx) {
         }
         const t = fitTxt(n.label, 45 / s), w = g.measureText(t).width; // crowded beyond help: shortest label below
         n.__lb = { x: n.x, y: n.y + r + gap, al: "center", bl: "top", t }; box.push({ x0: n.x - w / 2, x1: n.x + w / 2, y0: n.y + r + gap, y1: n.y + r + gap + h });
+      });
+      // edge labels: the middle of the edge first, then nudged along it and to the other side until nothing overlaps a node, a node label or another edge label
+      g.font = `${12 / s}px ${SANS}`;
+      links.forEach((l) => {
+        l.__lp = null; if (l.source.x == null) return;
+        const w = g.measureText(l.verb).width + 8 / s, at = (t, off) => { const x = l.source.x + (l.target.x - l.source.x) * t, y = l.source.y + (l.target.y - l.source.y) * t + off; return { x, y, b: { x0: x - w / 2, x1: x + w / 2, y0: y - 12 / s, y1: y + 3 / s } }; };
+        let pick = at(0.5, -6 / s);
+        search: for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) for (const off of [-6 / s, 17 / s]) { const c = at(t, off); if (!hit(c.b)) { pick = c; break search; } }
+        l.__lp = { x: pick.x, y: pick.y }; box.push(pick.b);
       });
     }
     host.__fg = G; // test hook: the drag check reads node positions
