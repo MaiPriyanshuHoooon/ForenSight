@@ -5,6 +5,7 @@ import { setDisplayTimeZone } from "../modules/dom.js";
 import { readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
 import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
 import { CORRELATION_MODULE } from "../modules/correlation.js";
+import { buildCards } from "./screens/correlation-cards.js";
 import { isPhoneReport } from "../modules/phone.js";
 import { setModuleNames, moduleLabel } from "./shell/names.js";
 import { MERGED_HIT_SUBS, mergeHits, galleryTiles } from "./screens/gallery-model.js";
@@ -64,7 +65,7 @@ export async function createApp(shell, hooks = {}) {
     }));
     return loaded.get(moduleId);
   };
-  let all, pics;
+  let all, pics, cards;
   const app = {
     shell, meta, modules, shown, index, rawIndex, summary, truncations, footprint,
     isPhone: isPhoneReport(meta),
@@ -77,6 +78,8 @@ export async function createApp(shell, hooks = {}) {
     allFacts() {
       return (all ??= (async () => { const l = []; for (const m of modules) { l.push(await readModuleFacts(m.Id)); await yieldMain(); } return l.flat().filter((f) => f.SubArtifact !== "Triage Verdict"); })()); // one island per task, so paint and input run between decodes
     },
+    // the Correlated Findings page's own card count, shared by every screen that quotes it
+    cardCount() { return (cards ??= app.allFacts().then((fs) => buildCards(fs).findings.length)); },
     // every picture that carries a matched value, merged per picture and value; memoized, shared by the Gallery screen and the sidebar entry
     pictures() {
       return (pics ??= app.allFacts().then((fs) => galleryTiles(fs, moduleLabel)));

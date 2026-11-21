@@ -8,7 +8,7 @@ import { isSuperseded, reasonText, moduleState } from "../shell/names.js";
 import { footprintCard } from "../dash/charts.js";
 import { countCards } from "../dash/counts.js";
 import { buildVerdict } from "../dash/verdict.js";
-import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
+import { buildCards } from "./correlation-cards.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { heroCounts, lookFirst, trio, trio2 } from "../dash/phone.js";
 import { buildModel } from "./constellation-model.js";
@@ -70,7 +70,7 @@ export function mount(host, app) {
   Promise.all([app.verdict(), app.allFacts()]).then(([vf, facts]) => {
     if (dead) return;
     // the count the Correlation page shows: every linked finding (posture included), unlinked signals excluded
-    const linked = facts.filter((f) => f.ModuleId === CORRELATION_MODULE && f.SubArtifact === "Correlated Finding").map(parseFinding).filter((f) => f.rule !== "COR-UNLINKED-01").length;
+    const linked = buildCards(facts).findings.length;
     const { hero } = buildVerdict(app, vf, app.truncations, { critical: facts.filter((f) => severityTier(f) === "critical").length, findings: linked, os: OS[meta.HostOs], facts });
     const fp = app.footprint.length ? footprintCard(app) : null;
     body.replaceChildren(...[warnCard, hero, exploreCard(app), fp, foot].filter(Boolean));
