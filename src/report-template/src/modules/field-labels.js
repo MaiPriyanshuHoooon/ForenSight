@@ -23,6 +23,10 @@ import { scrubModuleIds } from "../next/shell/names.js";
 const FIELD_LABELS = {
   sourceModuleId: "Source Module",
   raw_xml: "Event Record",
+  checksumValid: "Checksum",
+  confidence: "Confidence",
+  confidenceTier: "Check Result",
+  severity_basis: "Severity Basis",
   sourceSubArtifact: "Found In",
   matchKind: "Match Type",
   listName: "List Name",
@@ -159,6 +163,8 @@ const VALUE_LABELS = {
   resident_data: { true: "Yes, stored in the record", false: "No, stored in clusters" },
   // the keyword hit's own words for where and how it matched
   fieldName: { text_content: "Document Text" },
+  confidenceTier: { pattern: "Pattern Only", "pattern+context": "Pattern and Nearby Label", "pattern+checksum": "Valid Checksum", "pattern+checksum+context": "Valid Checksum and Nearby Label" },
+  checksumValid: { true: "Passed", false: "Failed" },
   matchKind: { keyword: "Keyword", hash: "Hash", regex: "Pattern", yara: "YARA", "crypto-watchlist": "Crypto Address Watchlist" },
 };
 
@@ -196,6 +202,8 @@ export function fieldValueFor(key, value) {
   if (JSON_LISTS[key] && String(value).startsWith("[")) return jsonList(JSON_LISTS[key], value);
   if (SCANNER_TEXT.test(key) && typeof value === "string") value = calmCaps(value);
   if (typeof value === "string" && /^\s*[[{]/.test(value) && value.length > 2 && !/text|snippet|content|script|preview/i.test(key)) { const j = plainJson(value); if (j != null) return j; } // rule 28: raw JSON never shows as the value
+  if (key === "confidence" && typeof value === "string") { const m = /^(weak|plausible|validated|confirmed):\s*(.*)$/i.exec(value); if (m) return m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + (m[2] ? ` \u00b7 ${m[2].replace(/ \+ /g, ", ")}` : ""); }
+  if (/^(contextSnippet|context)$/.test(key) && typeof value === "string" && /^[A-Za-z0-9+/]{40,}={0,2}\u2026?$/.test(value)) { const d = decodeBase64(value.replace(/\u2026$/, "").replace(/=+$/, "").padEnd(Math.ceil(value.replace(/\u2026$/, "").replace(/=+$/, "").length / 4) * 4, "=")); if (d !== value) return d; }
   if (BASE64_KEY.test(key) && !/^Thumbnail/i.test(key) && typeof value === "string") return decodeBase64(value);
   const map = VALUE_LABELS[key];
   if (key === "fieldName" && typeof value === "string" && !map?.[value]) return FIELD_LABELS[value] ?? (/^[a-z][a-z0-9_]*$/.test(value) ? prettify(value) : value); // the name of the field a match came from reads as that field's label
@@ -225,7 +233,7 @@ function plainJson(text) {
 }
 const ENUM_RE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
 /** True for a field that only repeats another on the same artifact (the match type says again what the entity type says). */
-export const isRedundantField = (key, F) => key === "matchKind" && /^pii:/i.test(String(F?.matchKind ?? "")) && F?.entityType != null && F.entityType !== "";
+export const isRedundantField = (key, F) => (key === "confidenceTier" && F?.confidence != null && F.confidence !== "") || key === "matchKind" && /^pii:/i.test(String(F?.matchKind ?? "")) && F?.entityType != null && F.entityType !== "";
 const ENUM_NAMES = {
   CRYPTO: "Cryptocurrency Address", IN_AADHAAR: "Aadhaar Number", IN_PAN: "PAN Number", IN_GSTIN: "GST Number", IN_IFSC: "IFSC Code", IN_UPI_ID: "UPI ID", IN_TIN: "Tax Identification Number",
   IBAN_CODE: "Bank Account (IBAN)", BANK_ACCOUNT_NUMBER: "Bank Account Number", SWIFT_CODE: "SWIFT Code", EMAIL_ADDRESS: "Email Address", PHONE_NUMBER: "Phone Number",
@@ -242,11 +250,13 @@ export const prettyEnum = (v) => (typeof v === "string" && (ENUM_RE.test(v) || O
 const BASE64_KEY = /base64$/i;
 function decodeBase64(b) {
   if (b.length < 4 || !/^[A-Za-z0-9+/=\s]+$/.test(b)) return b;
+  let bytes;
+  try { bytes = Uint8Array.from(atob(b.replace(/\s+/g, "")), (c) => c.charCodeAt(0)); } catch { return b; }
+  const bin = `Binary content, ${bytes.length.toLocaleString("en-US")} bytes`;
   try {
-    const bin = atob(b.replace(/\s+/g, "")), bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return /[\u0000-\u0008\u000e-\u001f]/.test(text) ? `Binary content, ${bytes.length.toLocaleString("en-US")} bytes` : text;
-  } catch { return b; }
+    return /[\u0000-\u0008\u000e-\u001f]/.test(text) ? bin : text;
+  } catch { return bin; }
 }
 
 // The correlation engine stores its finding steps and coverage rules as JSON arrays; shown as numbered lines.
