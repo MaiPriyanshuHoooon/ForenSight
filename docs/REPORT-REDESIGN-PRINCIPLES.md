@@ -62,7 +62,7 @@ How to analyse and restructure any report screen or module so that an investigat
 24. **Simple professional English, insight at first glance.** Short sentences and common words, the way a professional tool writes; never casual, never formal-complex ("ran", not "was executed"). Every screen gives the investigator a useful insight at first glance: to the point, with no duplication.
 25. **No redundant views.** A second view that repeats another screen's content (Timeline's Investigation view repeated Correlated Findings) is removed, along with buttons that only lead to it.
 26. **Fixed-size, balanced cards.** A card keeps its natural size even with little data; it never stretches to fill a row. Blocks move to the shorter column so no large empty area is left. Words of the same role (verdict tiers) render at one size.
-27. **Calm motion.** A highlight lasts 1 s. Landing scrolls to the top but never past the natural end of the content (no added blank space). A panel-to-panel hand-over and Back swap content in place, with no fade or slide. No clutter lines between unrelated items.
+27. **Calm motion.** A highlight lasts 1 s. Landing scrolls to the top but never past the natural end of the content (no added blank space). A panel-to-panel hand-over and Back swap content in place, with no fade or slide. No clutter lines between unrelated items. Items in one list (correlated findings in a group) are separated by a neutral hairline. Arrows in a flow strip carry travelling chevrons, like the graph edges.
 28. **Readable artefact detail.** Raw XML, JSON or hex never shows as the value; decode it into labelled rows.
 29. **One focused graph.** A graph shows only the selected item, never everything in one graph. It keeps its physics (drag, settle), opens fitted and zoomed in, and has Zoom In, Zoom Out and Reset as icon buttons inside the graph card (top-right, with tooltips), never text links in the header.
 30. **Other explanations stay, up front.** The counter-explanations are evidence for the examiner. They get their own card above the flow, before the steps, in screen and print.
@@ -77,7 +77,7 @@ How to analyse and restructure any report screen or module so that an investigat
 39. **Graphs give each member room.** In a graph with several members, each member has its own neighbourhood; shared nodes sit between them; no label hides another.
 40. **One spacing rhythm.** One value each for: page head → first section, section heading → card, between sections, card padding and grid gap. These come from the UI.md tokens and are applied in shared CSS. A per-screen margin that breaks the rhythm is a defect. Check by measuring the gaps, not by eye.
 41. **Balanced columns keep a clear gap.** When blocks move to balance two columns, there is a visible gap and a neutral hairline between the moved block and what is above it; the moved blocks stay together.
-42. **Side panels fit their content.** A panel has a tight head, 8 px from a section header to its content and 16 px between sections, and is only as tall as its content. A subtitle that repeats the rows below is removed.
+42. **Side panels span the full height.** A panel runs the full viewport height (top to bottom inset) on every screen, whatever its content. It has a tight head, 8 px from a section header to its content and 16 px between sections. A subtitle that repeats the rows below is removed.
 43. **Verify interactions, not just compilation.** Every interactive change is tested in a headless browser with real clicks and wheel events (open, Back, Esc, scroll) on all three reports before hand-over.
 
 ## 3. Procedure when the operator names a module or screen
@@ -155,4 +155,4 @@ Paste it into every report-frontend brief, alongside the WRITING-STANDARD rules:
 - [ ] Easy professional English; fixed-size balanced cards; no redundant views
 - [ ] One focused graph with zoom buttons; other explanations above the flow; rankings by real counts; master lists scroll in place
 - [ ] Verdict word full size; no retired modules or module ids; one count source; topic member lines terse
-- [ ] One measured spacing rhythm; panels fit content; interactions tested with real clicks and wheel
+- [ ] One measured spacing rhythm; side panels full height; hairlines between list items; flow arrows move; interactions tested with real clicks and wheel
