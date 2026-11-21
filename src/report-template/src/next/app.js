@@ -8,7 +8,7 @@ import { CORRELATION_MODULE } from "../modules/correlation.js";
 import { buildCards } from "./screens/correlation-cards.js";
 import { isPhoneReport } from "../modules/phone.js";
 import { setModuleNames, moduleLabel } from "./shell/names.js";
-import { MERGED_HIT_SUBS, mergeHits, galleryTiles } from "./screens/gallery-model.js";
+import { MERGED_HIT_SUBS, mergeHits, galleryTiles, setEmailCanon } from "./screens/gallery-model.js";
 
 // B owns views/drawer.js; load it on demand so a missing file cannot break the build.
 const drawerMods = import.meta.glob("./views/drawer.js");
@@ -60,6 +60,7 @@ export async function createApp(shell, hooks = {}) {
     }).then((g) => {
       // display-level merge: the same value from several sources is one row in the PII, Keyword and Regex tables (facts.json stays per source)
       if (moduleId !== "analyzers.keywordhash") return g;
+      setEmailCanon([...MERGED_HIT_SUBS].flatMap((sub) => g.get(sub) ?? []));
       for (const sub of MERGED_HIT_SUBS) if (g.has(sub)) g.set(sub, mergeHits(g.get(sub)));
       return g;
     }));

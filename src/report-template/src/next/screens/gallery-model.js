@@ -13,12 +13,28 @@ const hasRegion = (x) => !!x.matchRegion && Number(x.ThumbnailSourceWidth) > 0 &
 
 const num = (v) => Number(v) || 0;
 /** The one normaliser for a matched value: kind (entity or list) plus lowercased value. */
-export const hitKey = (f) => { const it = hitItem(f); return `${it.kind}|${it.value.toLowerCase()}`; };
+export const hitKey = (f) => { const it = hitItem(f); return `${it.kind}|${canonValue(it.value)}`; };
+// PDF text extracted with glued words yields emails like "Kaksha1x@gmail.com" or "x@gmail.comMobile"; the display merge folds them into the real address (the evidence text is never changed)
+const EMAIL = /^[^@\s]+@[^@\s]+$/, TAIL = /^([^@\s]+@[a-z0-9.-]*?\.[a-z]{2,24})(?=[A-Z])/;
+const cutTail = (v) => (v.includes("@") ? TAIL.exec(v)?.[1] ?? v : v);
+let canon = new Map(); const cnt = new Map(), learnt = new WeakSet();
+/** Learns the report's email values (any module's hit facts, each fact once) so a glued variant resolves to the shorter real address present in the same report. */
+export function setEmailCanon(facts) {
+  for (const f of facts) { if (!f.Fields?.matchedValue || learnt.has(f)) continue; learnt.add(f); const v = String(f.Fields.matchedValue); if (EMAIL.test(v)) { const k = cutTail(v).toLowerCase(); cnt.set(k, (cnt.get(k) ?? 0) + 1); } }
+  canon = new Map();
+  for (const k of cnt.keys()) {
+    let best = null;
+    for (const s of cnt.keys()) if (s !== k && s.length < k.length && k.endsWith(s) && s.indexOf("@") >= 8 && (!best || cnt.get(s) > cnt.get(best) || (cnt.get(s) === cnt.get(best) && s.length < best.length))) best = s;
+    if (best) canon.set(k, best);
+  }
+}
+export function canonValue(value) { if (!EMAIL.test(value)) return value.toLowerCase(); const k = cutTail(value).toLowerCase(); return canon.get(k) ?? k; }
 const stripOf = (x) => { try { const l = JSON.parse(x.ThumbnailStrip); return Array.isArray(l) ? l.filter((e) => e && /^thumbs\//.test(e.file ?? "")) : []; } catch { return []; } };
 const entry = (F, file, path = "") => ({ F, file: file || "", path });
 
 /** `modName(id)` turns a module id into its display name. One tile per matched value; its strip holds every picture it was seen in. Returns { tiles, facts } (facts = picture-carrying facts before merging). */
 export function galleryTiles(facts, modName = (id) => id) {
+  setEmailCanon(facts);
   const by = new Map(); let n = 0;
   for (const f of facts) {
     const x = f.Fields; if (!x) continue;
@@ -31,6 +47,7 @@ export function galleryTiles(facts, modName = (id) => id) {
     const t = by.get(key);
     if (!t) by.set(key, { ...it, facts: [f], srcs: [src], kinds: new Set([it.kind]), region: own && hasRegion(x), pics, paths: new Set(pathsOf(x)), loose: pathsOf(x).length ? 0 : num(x.recordCount) || 1 });
     else {
+      if (it.value.toLowerCase() === canonValue(it.value) && t.value.toLowerCase() !== canonValue(it.value)) t.value = it.value;
       t.facts.push(f); if (!t.srcs.some((s) => s.sub === src.sub && s.mod === src.mod)) t.srcs.push(src); t.kinds.add(it.kind); t.hay += ` ${it.hay}`; t.pics.push(...pics); pathsOf(x).forEach((p) => t.paths.add(p)); if (!pathsOf(x).length) t.loose += num(x.recordCount) || 1;
       if (RANK[it.tier] > RANK[t.tier] || (RANK[it.tier] === RANK[t.tier] && !t.region && own && hasRegion(x))) Object.assign(t, { f, x, tier: it.tier, kind: it.kind, file: it.file, src: it.src, region: (own && hasRegion(x)) || t.region });
       else t.region = t.region || (own && hasRegion(x));
@@ -59,7 +76,7 @@ export function mergeHits(facts) {
   const by = new Map();
   for (const f of facts) { if (!f.Fields) continue; const k = hitKey(f); (by.get(k) ?? by.set(k, []).get(k)).push(f); }
   return [...by.values()].map((g) => {
-    const head = g.reduce((a, b) => (stronger(b, a) > 0 ? b : a));
+    const key = hitKey(g[0]).split("|").slice(1).join("|"), exact = g.filter((f) => hitItem(f).value.toLowerCase() === key), head = (exact.length ? exact : g).reduce((a, b) => (stronger(b, a) > 0 ? b : a));   // the headline shows the real address text when a member has it
     const subs = [...new Set(g.map((f) => f.Fields.sourceSubArtifact).filter(Boolean))];
     const paths = new Set(g.flatMap((f) => pathsOf(f.Fields)));
     const loose = g.reduce((n, f) => n + (pathsOf(f.Fields).length ? 0 : num(f.Fields.recordCount) || 1), 0);   // pathless members count via their record count
