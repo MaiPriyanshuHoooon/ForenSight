@@ -39,14 +39,14 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
 
   const mk = (ico, label, fn) => el("button", { type: "button", "aria-label": label, title: label, onClick: fn }, [icon(ico)]);
   const closeBtn = mk("close", "Close Picture", () => close());
-  const capTitle = el("b"), capNote = el("span"), capDim = el("span", { class: "dim" }), pos = el("span", { class: "vw-lb-pos" }), actSlot = el("span", { class: "vw-lb-actslot" });
+  const capTitle = el("b"), capNote = el("span"), pos = el("span", { class: "vw-lb-pos" }), actSlot = el("span", { class: "vw-lb-actslot" });
   const tools = el("div", { class: "vw-viztools" }, [actSlot, mk("plus", "Zoom In", () => zoomAt(1.5)), mk("minus", "Zoom Out", () => zoomAt(1 / 1.5)), mk("reset", "Reset Zoom", reset), closeBtn]);
-  const cap = el("div", { class: "vw-lb-cap" }, [capTitle, capNote, capDim, pos, level]);
+  const cap = el("div", { class: "vw-lb-cap" }, [capTitle, capNote, pos, level]);
   const arrow = (dir) => el("button", { type: "button", class: `vw-lb-nav ${dir < 0 ? "prev" : "next"}`, "aria-label": dir < 0 ? "Previous photo" : "Next photo", onClick: () => go(stepCard(flat, cur, dir)) }, [el("span", { class: "vw-lb-chev" }, dir < 0 ? "\u2039" : "\u203a")]);
   const prevB = nav ? arrow(-1) : null, nextB = nav ? arrow(1) : null;
   const panel = el("aside", { class: "vw-lb-panel", "aria-label": "Photos of this value", hidden: true });
   const body = el("div", { class: "vw-lb-body" }, [el("div", { class: "vw-lb-main" }, [stage, prevB, nextB].filter(Boolean)), panel]);
-  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": "Zoomable picture" }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), body, el("div", { class: "vw-lb-hint" }, nav ? "Use the arrow keys to change photo. Scroll to zoom. Click to close." : "Scroll to zoom. When zoomed in, drag to move. Click to close.")]);
+  const root = el("div", { class: "vw-lb", role: "dialog", "aria-modal": "true", "aria-label": "Zoomable picture" }, [el("div", { class: "vw-lb-bar" }, [cap, tools]), body]);
   // click anywhere closes except on controls; a drag that panned the picture is not a click
   root.addEventListener("click", (e) => { if (e.target.closest("button, .vw-lb-panel, .vw-lb-bar .vw-viztools")) return; if (moved) { moved = false; return; } close(); });
 
@@ -68,19 +68,20 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
   function drawMatches(card) {
     panel.hidden = false; root.classList.add("with-panel"); panel.setAttribute("aria-label", "Matches on this picture"); items = []; shownCard = card;
     const regs = () => [...layer.querySelectorAll(".vw-region")], pick = (k) => { const on = items[k]?.classList.contains("on"); items.forEach((b, j) => b.classList.toggle("on", !on && j === k)); layer.classList.toggle("has-hot", !on); const rs = regs(); rs.forEach((r, j) => r.classList.toggle("hot", !on && card.matches[k].ri.includes(j))); };
-    const head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, `${card.matches.length} ${card.matches.length === 1 ? "match" : "matches"}`)]);
+    const locs = card.locations ?? [], head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, `${card.matches.length} ${card.matches.length === 1 ? "match" : "matches"}`)]);
+    const where = locs.length > 1 ? el("div", { class: "vw-lbp-loc" }, [el("div", { class: "av-meta" }, `Also at ${locs.length - 1} other ${locs.length === 2 ? "location" : "locations"}`), ...locs.slice(1).map((p) => el("div", { class: "vw-lbp-p" }, p))]) : null;
     const col = el("div", { class: "vw-lbp-list" }, card.matches.map((m, k) => {
       const b = el("button", { type: "button", class: "vw-lbp-m", "aria-label": `${m.kind} ${m.value}${m.ri.length ? ". Highlight on the picture" : ""}` }, [el("span", { class: "mk" }, [m.kind, sevPill(m.f)]), m.value ? el("span", { class: "mv" }, m.value) : null,
         m.also > 0 ? el("span", { class: "av-meta" }, `Also on ${m.also} ${m.also === 1 ? "other picture" : "other pictures"}`) : null, m.ri.length ? null : el("span", { class: "av-meta" }, "Position not recorded")].filter(Boolean));
       b.addEventListener("click", () => pick(k)); items.push(b); return b;
     }));
-    panel.replaceChildren(head, col);
+    panel.replaceChildren(head, col, ...(where ? [where] : []));
   }
   function go(i) {
     cur = i; const { card, pi, pic } = flat[cur], inf = nav ? nav.info(card) : { note, action };
     pv = previewEl(pic.F); if (!pv) return;
     layer.replaceChildren(pv); layer.classList.remove("has-hot"); reset();
-    capTitle.textContent = pic.file || title; capNote.textContent = inf.note || ""; capDim.textContent = pv.querySelector(".vw-region") ? "Matched value outlined on the picture." : "Match position not recorded.";
+    capTitle.textContent = pic.file || title; capNote.textContent = inf.note || "";
     actSlot.replaceChildren(...(inf.action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); inf.action.onClick(); } }, inf.action.label)] : []));
     if (nav) { const n = nav.cards.length, ci = nav.cards.indexOf(flat[cur].card); pos.textContent = `${ci + 1} / ${n}`; prevB.disabled = ci === 0; nextB.disabled = ci === n - 1; } // counts facts, not photos
     drawPanel(card); if (!card?.matches) items.forEach((b, k) => { b.classList.toggle("on", k === pi); k === pi ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); });
