@@ -33,7 +33,7 @@ internal static class CorrelationVerdict
 {
     public const string RuleId = "TRIAGE-VERDICT-01", RuleName = "Triage Assessment", FindingId = RuleId + "#1", Sub = "Triage Verdict";
     public const string Label = "Handling recommendation for this device · not a conclusion about any person";
-    public const string Caveat = "A low score does not show that nothing is present. It reflects only what was examined.";
+    public const string Caveat = "";   // display caveat removed; the key stays for readers
     public const int LensCap = 20, SeizeScore = 50, SeizeStrong = 3, ReviewScore = 20, BreadthIndicators = 4, StrongActPoints = 5, SampleCap = 3;
     public const string YaraLensMeta = "meta.forensight_lens";   // a YARA rule may declare: forensight_lens = "content" (compromise|concealment|data|money|content; default compromise)
 

@@ -965,8 +965,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     private static string? RecoveredProvenance(Fact source) =>
         source.Fields.TryGetValue("recovered_from", out var from) && from is not null
-            ? $"{from} — this finding derives from a RECOVERED deleted record, not a live row; " +
-              "its column boundaries and identity are reconstructed, so weigh it accordingly"
+            ? $"{from} — from a recovered deleted record; its columns and identity are reconstructed."
             : null;
 
     private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity, bool seize, string basis, string confidence) =>

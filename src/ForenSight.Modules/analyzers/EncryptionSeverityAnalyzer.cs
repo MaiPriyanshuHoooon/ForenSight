@@ -60,7 +60,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
                 "Critical (FDE) is active FDE or a running encryptor; High is the Windows EFS or archive-encryption flag; Medium is the entropy container test. " +
                 $"{corroborated} entropy {(corroborated == 1 ? "candidate matches" : "candidates match")} a volume recorded by a container program and rose from Medium to High. " +
                 (recordedContainers.Count == 0
-                    ? "No VeraCrypt or TrueCrypt volume history was available, so no entropy candidate could be checked. An unconfirmed candidate means there was no history to check against, not that it was checked and found unrelated."
+                    ? "No VeraCrypt or TrueCrypt volume history was available to check entropy candidates against."
                     : $"{recordedContainers.Count} recorded container {(recordedContainers.Count == 1 ? "path was" : "paths were")} available to check against."));
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);

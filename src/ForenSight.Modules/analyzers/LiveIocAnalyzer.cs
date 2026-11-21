@@ -434,7 +434,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             {
                 signals.Add($"{rule.Category}: {rule.Description} (field '{field}')");
                 strong |= rule.StrongOnItsOwn;
-                subject ??= Truncate(value!);
+                subject ??= Truncate(MatchedLine(value!, rule));
                 target ??= JoinKeys.CommandTarget(value);   // from the whole command, so a destination past the excerpt still joins
             }
         }
@@ -761,7 +761,20 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             severity);
 
     private static string RamCue(string headline) =>
-        $"{headline}. Critical on-scene alert. If feasible, capture RAM now: this volatile evidence exists only while the device stays on. Keep the device powered on and seize it accordingly.";
+        $"{headline}.";
+
+    /// <summary>The line of a multi-line value the rule fired on, so the headline carries the command and not the file's comment header.</summary>
+    private static string MatchedLine(string value, BehaviourRule rule)
+    {
+        try
+        {
+            foreach (var line in value.Split('\n'))
+                if (rule.Pattern.IsMatch(line))
+                    return line.Trim();
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+        return value;
+    }
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
 }
