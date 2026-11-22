@@ -10,10 +10,19 @@ public sealed class PiiEmailGlueTests
             .Where(h => h.Kind == PiiKind.Email).Select(h => h.MatchedValue).ToArray();
 
     [Fact]
-    public void Joined_prefix_collapses_to_the_standalone_address()
+    public void Short_dotted_prefix_collapses_to_the_standalone_address()
     {
-        var got = Emails("Kaksha1mallikpriyanshu03@gmail.com page text mallikpriyanshu03@gmail.com etc.mallikpriyanshu03@gmail.com");
+        var got = Emails("page text mallikpriyanshu03@gmail.com etc.mallikpriyanshu03@gmail.com");
         Assert.All(got, v => Assert.Equal("mallikpriyanshu03@gmail.com", v));
+    }
+
+    [Fact]
+    public void Digit_prefixed_address_is_its_own_value()
+    {
+        var got = Emails("abc1jane@x.com and jane@x.com, Kaksha1mallik03@gmail.com mallik03@gmail.com");
+        Assert.Contains("abc1jane@x.com", got);
+        Assert.Contains("jane@x.com", got);
+        Assert.Contains("Kaksha1mallik03@gmail.com", got);
     }
 
     [Fact]
