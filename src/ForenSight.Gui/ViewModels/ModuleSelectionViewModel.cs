@@ -681,8 +681,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// <summary>Row counts are shown with comma grouping in every culture.</summary>
     public static string GroupRows(int rows) => rows.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
-    public static string DefaultReportFactCapText { get; } = GroupRows(ForenSight.Core.ReportBudget.DefaultPerSubArtifactCap);
-
     /// <summary>Re-shows a valid typed cap with digit grouping; invalid text is left for the error line.</summary>
     public void GroupReportFactCap()
     {
