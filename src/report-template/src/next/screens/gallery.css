@@ -31,3 +31,8 @@
 .vw-lbp-pics { display: grid; gap: 2px; padding: var(--s3); border-top: 1px solid var(--hairline); flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: start; scrollbar-width: thin; }
 .vw-lb-panel .vw-lbp-list:has(.vw-lbp-m) { flex: none; max-height: 45%; }
 .vw-lbp-nm .vw-lbp-p { display: block; color: var(--label-3); }
+.vw-lbp-grp { display: grid; gap: var(--s2); padding: 6px; }
+.vw-lbp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
+.vw-lbp-pt { display: grid; justify-items: center; gap: 2px; padding: 3px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--label-3); cursor: pointer; font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.vw-lbp-pt:hover { background: var(--fill-2); } .vw-lbp-pt.on { background: var(--fill-1); color: var(--label-1); } .vw-lbp-pt:focus-visible { outline: 2px solid var(--tint); }
+.vw-lbp-pt .vw-lbp-th { width: 40px; height: 52px; }

@@ -75,9 +75,13 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
         m.ri.length ? null : el("span", { class: "av-meta" }, "Position not recorded")].filter(Boolean));
       b.addEventListener("click", () => pick(k)); items.push(b); return b;
     }));
-    const pcol = pics.length > 1 ? el("div", { class: "vw-lbp-pics" }, [el("div", { class: "av-meta" }, `The same values are on ${pics.length} pictures`), ...pics.map((e, k) => { const same = pics.filter((z) => z.path === e.path && z.file === e.file), tag = same.length > 1 ? `Picture ${same.indexOf(e) + 1} of ${same.length} in this file` : "";
-      const b = el("button", { type: "button", class: "vw-lbp-it", title: e.path || e.file || "Picture", "aria-label": `Show ${e.file || "picture"}` }, [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), el("span", { class: "vw-lbp-nm" }, [e.file || "Picture", e.path ? el("span", { class: "vw-lbp-p" }, e.path) : null, tag ? el("span", { class: "vw-lbp-p" }, tag) : null, e.copies?.length ? el("span", { class: "vw-lbp-p" }, `${e.copies.length} more ${e.copies.length === 1 ? "copy" : "copies"} of this picture`) : null])]);
-      b.addEventListener("click", () => go(cur - flat[cur].pi + k)); picItems.push(b); return b; })]) : null;
+    const groups = new Map(); pics.forEach((e, k) => { const g = `${e.path}\n${e.file}`; (groups.get(g) ?? groups.set(g, []).get(g)).push([e, k]); });
+    const thumb = (e, k, n, label) => { const b = el("button", { type: "button", class: label ? "vw-lbp-pt" : "vw-lbp-it", title: [e.path || e.file || "Picture", e.copies?.length ? `${e.copies.length} more ${e.copies.length === 1 ? "copy" : "copies"} of this picture` : ""].filter(Boolean).join("\n"), "aria-label": `Show ${e.file || "picture"}${label ? `, picture ${label}` : ""}` },
+      [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), label ? el("span", { class: "vw-lbp-n" }, label) : el("span", { class: "vw-lbp-nm" }, [e.file || "Picture", e.path ? el("span", { class: "vw-lbp-p" }, e.path) : null])]);
+      b.addEventListener("click", () => go(cur - flat[cur].pi + k)); picItems[k] = b; return b; };
+    const pcol = pics.length > 1 ? el("div", { class: "vw-lbp-pics" }, [el("div", { class: "av-meta" }, `The same values are on ${pics.length} pictures`), ...[...groups.values()].map((g) => g.length === 1 ? thumb(g[0][0], g[0][1], 1, "") : el("div", { class: "vw-lbp-grp" }, [
+      el("div", { class: "vw-lbp-nm" }, [g[0][0].file || "Picture", g[0][0].path ? el("span", { class: "vw-lbp-p" }, g[0][0].path) : null, el("span", { class: "vw-lbp-p" }, `${g.length} pictures`)]),
+      el("div", { class: "vw-lbp-grid" }, g.map(([e, k], j) => thumb(e, k, g.length, String(j + 1))))]))]) : null;
     panel.replaceChildren(head, col, ...(pcol ? [pcol] : []), ...(where ? [where] : []));
   }
   function go(i) {
