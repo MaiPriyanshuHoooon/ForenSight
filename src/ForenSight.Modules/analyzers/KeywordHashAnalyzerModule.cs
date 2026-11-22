@@ -301,6 +301,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
         var phase = System.Diagnostics.Stopwatch.StartNew();
         var timings = new List<string>();
+        PiiPatterns.ShapeRun? shapeRun = null;
         try
         {
             var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
@@ -310,7 +311,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var hashMatcher = HashMatcher.Load(context, Id, out var ownsHashMatcher);
             using var hashMatcherLifetime = ownsHashMatcher ? hashMatcher : null; // shared ones are ScanRunner's to dispose
             var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
-            PiiPatterns.ResetShapeRejected();
+            shapeRun = PiiPatterns.BeginRun();
             var knownPublic = KnownPublicValues.Load(context, Id);
             var docNoise = NoiseClassifier.DocumentPathIsNoise(context.SidecarBaseDirectory);
             SidecarPaths.DiscloseUnsupportedSeize(context.Footprint, Id, context.SidecarBaseDirectory);
@@ -735,9 +736,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 context.Footprint.Record(FootprintKind.Other, Id,
                     $"Keyword/Hash: {tokenRegistrySkipped:N0} wallet-address-shaped values in browser-wallet token registries or token icon file names were not reported.");
 
-            if (PiiPatterns.ShapeRejected > 0)
+            if (shapeRun is { Count: > 0 })
                 context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Keyword/Hash: {PiiPatterns.ShapeRejected:N0} values were not reported because their shape matched a counter, version, hash suffix or encoded blob: card-length digit runs failing Luhn, unlabelled passport-shaped tokens, version-numbered names and wallet-shaped runs inside base64.");
+                    $"Keyword/Hash: {shapeRun.Count:N0} values were not reported because their shape matched a counter, version, hash suffix or encoded blob: card-length digit runs failing Luhn, unlabelled passport-shaped tokens, version-numbered names and wallet-shaped runs inside base64.");
 
             if (vendorAddressesSkipped > 0)
             {
@@ -916,6 +917,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         }
         finally
         {
+            shapeRun?.Dispose();
             // Written even when a later phase throws, so the phases that ran are still timed.
             context.Footprint.Record(FootprintKind.Other, Id, "Keyword and hash matching took this long by phase. Keyword/Hash timing: " + string.Join("; ", timings) + ".");
         }

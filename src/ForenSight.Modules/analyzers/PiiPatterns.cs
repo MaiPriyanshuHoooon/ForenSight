@@ -53,12 +53,19 @@ internal static class PiiPatterns
 
     // ---- shared reject helpers -----------------------------------------------------------------
 
-    private static long shapeRejected;
+    private static readonly AsyncLocal<ShapeRun?> currentRun = new();
 
-    /// <summary>Values the shape rules below refused, read once per scan for the footprint.</summary>
-    internal static long ShapeRejected => Interlocked.Read(ref shapeRejected);
-    internal static void ResetShapeRejected() => Interlocked.Exchange(ref shapeRejected, 0);
-    internal static void CountShapeRejected() => Interlocked.Increment(ref shapeRejected);
+    /// <summary>Per-run count of values the shape rules refused; flows to the run's parallel workers.</summary>
+    internal sealed class ShapeRun : IDisposable
+    {
+        private long count;
+        internal long Count => Interlocked.Read(ref count);
+        internal void Add() => Interlocked.Increment(ref count);
+        public void Dispose() => currentRun.Value = null;
+    }
+
+    internal static ShapeRun BeginRun() => currentRun.Value = new ShapeRun();
+    internal static void CountShapeRejected() => currentRun.Value?.Add();
 
     /// <summary>True when a word from <paramref name="words"/> sits within 40 characters of the match.</summary>
     internal static bool HasNearby(string text, int index, int length, Regex words)
@@ -238,7 +245,7 @@ internal static class PiiPatterns
     /// ("2025-09-17 19.24.33.112"), and a quad inside a longer opaque token ("-1.0.1.1-fXqMEQ") does
     /// too. Both are rare and neither is a version label; ruling on them needs its own evidence.
     /// </summary>
-    private static bool IsVersionPathComponent(string value, string context)
+    internal static bool IsVersionPathComponent(string value, string context)
     {
         try
         {
