@@ -129,7 +129,7 @@ export function shortGap(text, label = (x) => x) {
   if ((m = /^([\d,]+) content (?:hit\(s\)|hits?|match(?:es)?) outside user document folders/i.exec(t))) return `${m[1]} ${m[1] === "1" ? "match" : "matches"} outside user folders`;
   if ((m = /^([\d,]+) (?:row\(s\)|rows?|artifacts?) from (?:ForenSight's|the scan's) own run/i.exec(t))) return `${m[1]} ${m[1] === "1" ? "artifact" : "artifacts"} from the scan's own run`;
   if (/Correlation rules were switched off/i.test(t)) return "Correlation rules off";
-  const mod = [[/file-category scan (failed|did not run)/i, "crossplatform.filecategory"], [/encryption scan (failed|did not run)/i, "crossplatform.encryption"], [/live indicator check (failed|did not run)/i, "analyzers.liveioc"], [/keyword, personal-data and hash analyser (failed|did not run)/i, "analyzers.keywordhash"]];
+  const mod = [[/file-category scan (failed|did not run)/i, "crossplatform.filecategory"], [/encryption scan (failed|did not run)/i, "crossplatform.encryption"], [/live indicator check (failed|did not run)/i, "analyzers.liveioc"], [/keyword,?(?: (?:PII|personal-data))? and hash analy[sz]er (failed|did not run)/i, "analyzers.keywordhash"]];
   for (const [re, id] of mod) if ((m = re.exec(t))) return `${label(id)} ${m[1] === "failed" ? "failed" : "not run"}`;
   if (/Document text was not read/i.test(t)) return `${label("crossplatform.contentextraction")} not run`;
   if (/known-bad hash (?:list|set)/i.test(t)) return "Hash list not loaded";
