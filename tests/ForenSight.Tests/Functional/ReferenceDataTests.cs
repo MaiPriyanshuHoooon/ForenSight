@@ -55,12 +55,34 @@ public sealed class ReferenceDataTests
     }
 
     [Fact]
-    public void The_scanned_volume_check_matches_roots_and_their_children_only()
+    public void The_scanned_volume_check_uses_the_mount_boundary_rule()
     {
-        var root = Path.Combine(Path.GetTempPath(), "scanned");
-        Assert.True(ReferenceData.IsUnderAny(Path.Combine(root, "sidecar"), new[] { root }));
-        Assert.True(ReferenceData.IsUnderAny(root, new[] { root }));
-        Assert.False(ReferenceData.IsUnderAny(root + "-other", new[] { root }));
-        Assert.False(ReferenceData.IsUnderAny(root, Array.Empty<string>()));
+        using var dir = new TempDirectory();
+        Assert.True(ReferenceData.IsOnScannedVolume(Path.Combine(dir.Path, "sidecar"), new[] { dir.Path }));
+        Assert.False(ReferenceData.IsOnScannedVolume(dir.Path, Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Removing_a_keyword_that_is_not_listed_reports_it_and_leaves_the_file()
+    {
+        using var dir = new TempDirectory();
+        Assert.True(ReferenceData.AddKeyword(dir.Path, "terms", "alpha").Ok);
+        Assert.False(ReferenceData.RemoveKeyword(dir.Path, "terms.txt", "beta").Ok);
+        Assert.Equal(new[] { "alpha" }, ReferenceData.ReadKeywords(dir.Path, "terms.txt"));
+    }
+
+    [Fact]
+    public void Lists_count_hashsets_with_the_loader_and_skip_metadata_twins()
+    {
+        using var dir = new TempDirectory();
+        var kb = Path.Combine(dir.Path, "hashsets", "known-bad");
+        Directory.CreateDirectory(kb);
+        File.WriteAllText(Path.Combine(kb, "bad.txt"), new string('a', 32) + "\n" + new string('b', 32) + "\n");
+        File.WriteAllBytes(Path.Combine(kb, "big.hashidx"), new byte[64]);   // not a valid index: listed, not loading
+        File.WriteAllText(Path.Combine(kb, "._bad.txt"), "junk");
+        var rows = ReferenceData.List(dir.Path);
+        Assert.Equal(new[] { "bad.txt", "big.hashidx" }, rows.Select(r => r.FileName));
+        Assert.True(rows[0].WillLoad);
+        Assert.False(rows[1].WillLoad);
     }
 }
