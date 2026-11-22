@@ -2,7 +2,7 @@
 
 One short line per item, no jargon. This is now the **only** status file; the separate technical
 `BACKLOG.md` ledger was folded in here and deleted on 2026-08-15, so the IDs below are the ones cited
-from `WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-17, after the Linux VM pass.
+from `WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-17, after the Linux VM pass; the report redesign round (2026-11-22) is added below, and the August counts have not been re-checked since.
 
 **Tick a box in the same commit that ships the item.** A row is only ticked once it has been run on
 a real machine of that OS — see the rule at the bottom of this file.
@@ -74,6 +74,26 @@ Two more aren't coding at all — they're the signing keys and the databases, wh
 outside this repo.
 
 ---
+
+## Latest: report wording and redesign round (2026-11-19 to 2026-11-22)
+
+Done and reviewed by the operator: every report screen on all five report kinds (Windows, macOS, Linux, iPhone, Android) was rewritten to `docs/WRITING-STANDARD.md` and restructured to `docs/REPORT-REDESIGN-PRINCIPLES.md` (61 rules). Closed with one code review, one security audit (no vulnerabilities), the Mac suites green (C# 6,824 passed, report 213 passed) and `template.html` rebuilt into `Resources/`.
+
+Still open from this round:
+
+- [ ] CI test filter on the Windows VM and the Linux VM for the round's final commit.
+- [ ] Real-host check of the Chromium extension-name change (leftover entries show the id; unpacked extensions keep their name): needs a new Windows scan.
+- [ ] Desktop GUI: apply the redesign principles and the writing standard to the Avalonia screens.
+- [ ] Operator decisions: restore the Steps view on Correlated Finding artifact pages; reword the licence refusal "CLOCK ROLLBACK SUSPECTED"; the email-collapse trade-off (a real `abc1jane@x.com` beside `jane@x.com` still folds).
+- [ ] Glued-email folding in tables learns addresses only from Keyword Hits; the Media Gallery learns from every module.
+- [ ] Dashboard: Scan Activity, Integrity and Malware cards stretch with 30 to 66 px empty at the bottom.
+- [ ] Device Summary timeline zooms on Ctrl+wheel only and has no double-click reset (shared chart helper in `evkit.js`).
+- [ ] Calendar and Screen Time phone views are not reachable on either phone sample; checked on Mac data only.
+- [ ] iPhone Contact Interactions show raw bundle ids (`com.airbnb.app`).
+- [ ] Body and preview text in `doc-reader`, `content`, `evidence-chain`, `conversation`, `event-timeline` still cut with "…"; move them to the `summaryLine` helper.
+- [ ] Malware Detection coverage readers are inline in `mount()`; pull them out as pure helpers so the old/new wording test covers them.
+- [ ] Phone hero headline tier choice has no test.
+- [ ] Report has no Content-Security-Policy meta tag (hardening, not a finding).
 
 ## 🔥 Must fix (8 open in this section)
 
