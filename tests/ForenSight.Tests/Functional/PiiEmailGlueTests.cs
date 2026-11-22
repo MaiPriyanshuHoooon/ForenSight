@@ -10,10 +10,11 @@ public sealed class PiiEmailGlueTests
             .Where(h => h.Kind == PiiKind.Email).Select(h => h.MatchedValue).ToArray();
 
     [Fact]
-    public void Short_dotted_prefix_collapses_to_the_standalone_address()
+    public void Dotted_prefix_is_a_separate_mailbox()
     {
-        var got = Emails("page text mallikpriyanshu03@gmail.com etc.mallikpriyanshu03@gmail.com");
-        Assert.All(got, v => Assert.Equal("mallikpriyanshu03@gmail.com", v));
+        var got = Emails("jo.smith@corp.com and smith@corp.com");
+        Assert.Contains("jo.smith@corp.com", got);
+        Assert.Contains("smith@corp.com", got);
     }
 
     [Fact]
@@ -67,5 +68,23 @@ public sealed class PiiEmailGlueTests
         Assert.Contains("e@f.photography", got);
         Assert.Contains("g@h.co", got);
         Assert.Contains("x@y.zzzq", got);
+    }
+
+    [Theory]
+    [InlineData("test")] [InlineData("example")] [InlineData("invalid")] [InlineData("localhost")] [InlineData("local")]
+    [InlineData("localdomain")] [InlineData("internal")] [InlineData("intranet")] [InlineData("private")] [InlineData("corp")]
+    [InlineData("lan")] [InlineData("home")] [InlineData("lab")] [InlineData("domain")]
+    public void Private_ending_is_never_rewritten(string ending)
+    {
+        Assert.Equal(ending, PiiEngine.RealTld(ending));
+        Assert.Contains("admin@dc01." + ending, Emails("contact admin@dc01." + ending + " now"));
+    }
+
+    [Fact]
+    public void Glue_cut_still_works()
+    {
+        Assert.Equal("com", PiiEngine.RealTld("comd"));
+        Assert.Equal("net", PiiEngine.RealTld("netor"));
+        Assert.Contains("a@b.com", Emails("a@b.comSchedule"));
     }
 }
