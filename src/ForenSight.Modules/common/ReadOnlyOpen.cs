@@ -53,6 +53,50 @@ internal static class ReadOnlyOpen
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
+    /// <summary>Lazy line reader over <see cref="Open"/>; opens eagerly so open errors throw at the call like File.ReadLines. Single-pass.</summary>
+    public static IEnumerable<string> ReadLines(string path) => Lines(new StreamReader(Open(path)));
+
+    private static IEnumerable<string> Lines(StreamReader reader)
+    {
+        using (reader)
+            while (reader.ReadLine() is { } line)
+                yield return line;
+    }
+
+    public static string[] ReadAllLines(string path) => ReadLines(path).ToArray();
+
+    public static string ReadAllText(string path)
+    {
+        using var reader = new StreamReader(Open(path));
+        return reader.ReadToEnd();
+    }
+
+    public static byte[] ReadAllBytes(string path)
+    {
+        using var stream = Open(path);
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>Records one footprint line when reads since <paramref name="before"/> fell back to an atime-updating open (Linux only).</summary>
+    public static void RecordFallbackDisclosure(ForenSight.Core.FootprintLog footprint, string moduleId, long before)
+    {
+        var n = NoAtimeFallbackCount - before;
+        if (OperatingSystem.IsLinux() && n > 0)
+            footprint.Record(ForenSight.Core.FootprintKind.Other, moduleId,
+                $"{n:N0} file(s) this run fell back to a normal open because the process lacked ownership or CAP_FOWNER (O_NOATIME refused). Their access time may have been updated under relatime.");
+    }
+
+    /// <summary>Runs <paramref name="run"/> and discloses any atime-fallback reads it caused.</summary>
+    public static async Task<T> WithFallbackDisclosure<T>(ForenSight.Core.FootprintLog footprint, string moduleId, Func<Task<T>> run)
+    {
+        var before = NoAtimeFallbackCount;
+        var result = await run();
+        RecordFallbackDisclosure(footprint, moduleId, before);
+        return result;
+    }
+
     [DllImport("libc", SetLastError = true, CharSet = CharSet.Ansi)]
     private static extern int open(string pathname, int flags, int mode);
 }
