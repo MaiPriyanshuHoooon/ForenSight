@@ -10,7 +10,7 @@ import { tallyConcepts } from "./search-concepts.js";
 const PAGE = 100;   // matches are drawn a page at a time as you scroll; nothing is dropped and the summary always holds the true total
 
 // raw stored strings only, exactly as main's Filter Search matches
-const blobOf = (f) => [f.ModuleId ?? "", f.SubArtifact ?? "", ...Object.values(f.Fields ?? {}).filter((v) => v != null).map(String)].join(" ").toLowerCase();
+const blobOf = (f) => [f.ModuleId ?? "", f.SubArtifact ?? "", ...Object.entries(f.Fields ?? {}).filter(([k, v]) => v != null && !(k === "source" && /backup/i.test(v))).map(([, v]) => String(v))].join(" ").toLowerCase();
 export const matchBlob = (blob, sets) => sets.every((s) => s.substring.some((t) => blob.includes(t)) || s.boundary.some((t) => boundaryIncludes(blob, t)));
 
 /** Text with literal hits and expanded-term hits marked; literal wins on overlap, boundary terms mark whole words only. */
