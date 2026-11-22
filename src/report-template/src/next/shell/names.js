@@ -18,16 +18,17 @@ export const displayName = (sub) => ALIAS[sub] ?? String(sub);
 /** Screen names by route key (WRITING-STANDARD section 4); the router, print sections and not-built notices read it. */
 export const SCREEN_NAMES = { constellation: "Evidence Map", dashboard: "Dashboard", correlation: "Correlated Findings", gallery: "Media Gallery", story: "Timeline", machine: "System Summary", activity: "User Activity", network: "Network Activity", critical: "Critical Findings", malware: "Malware Detection", integrity: "Scan Integrity", search: "Search", device: "Device Summary", calls: "Call Logs", "call-network": "Call Network", money: "Financial Activity", modules: "Modules" };
 
-const COVERED = /covered by '([^']+)' which was also selected/i;
+const COVERED = /covered by '([^']+)' which was also selected/i, INCLUDED = /^\s*(?:Not run:\s*)?included in (.+?)\.?\s*$/i; // old and new wording
+const coveredBy = (r) => (COVERED.exec(r) ?? INCLUDED.exec(r))?.[1];
 /** A module that did not run only because another selected module already covers it: informational, not a fault. */
-export const isSuperseded = (m) => !!m?.NotRun && COVERED.test(m.IncompleteReason ?? "");
+export const isSuperseded = (m) => !!m?.NotRun && !!coveredBy(m.IncompleteReason ?? "");
 /** The module's end state in the standard's four words (WRITING-STANDARD section 3). */
 export const moduleState = (m) => (m.NotRun ? "Not run" : m.IncompleteReason ? (/cancel|operator/i.test(m.IncompleteReason) ? "Stopped by operator" : "Completed with errors") : "Completed");
 /** The reason text without the machine-read "Not run: " prefix; a supersede reads "Included in <module>". */
 export function reasonText(m) {
   const r = String(m?.IncompleteReason ?? "").replace(/^\s*Not run:\s*/i, "");
-  const c = COVERED.exec(r);
-  return c ? `Included in ${c[1]}` : r.replace(/^./, (x) => x.toUpperCase());
+  const c = coveredBy(r);
+  return c ? `Included in ${c}` : r.replace(/^./, (x) => x.toUpperCase());
 }
 /** "Not run: reason", "Not run: included in X" or "Completed with errors: reason" in one line. */
 export const stateLine = (m) => (isSuperseded(m) ? `Not run: ${reasonText(m).replace(/^./, (x) => x.toLowerCase())}` : `${moduleState(m)}: ${reasonText(m)}`);
