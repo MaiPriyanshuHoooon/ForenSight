@@ -330,18 +330,12 @@ public sealed class WizardNavigationTests
         Assert.False(vm.ReverseDns);
         Assert.False(vm.ExternalIp);
 
-        // And --hash-all stays off: it changes the ORDER OF MAGNITUDE of the scan (a measured run sat
-        // in File Types for over an hour), which is not something one button should arm for you.
-        Assert.False(vm.HashAll);
-
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.All(vm.Modules.SelectMany(m => m.Options), o => Assert.False(o.IsOn, o.Flag));
         Assert.False(vm.MalwareDetection);
     }
 
-    /// <summary>"Select All" arms --hash-all, which turns a minutes-long fingerprint pass into an
-    /// hours-long one. That was only ever said in a paragraph inside a collapsed drawer, so an
-    /// operator who pressed one button had no way to know. The card states it.</summary>
+    /// <summary>The card states what the current choice covers.</summary>
     [Fact]
     public void The_malware_card_states_how_long_the_current_choice_will_take()
     {
@@ -355,15 +349,8 @@ public sealed class WizardNavigationTests
         Assert.True(vm.HasMalwareDetectionCost);
         Assert.Contains("Downloads", vm.MalwareDetectionCost);
 
-        vm.HashAll = true;
-        Assert.Contains("hours", vm.MalwareDetectionCost);
-        Assert.Contains("Every readable file", vm.MalwareDetectionCost);
-
-        // Select all turns the card on and deliberately leaves --hash-all off, so what it leaves
-        // behind is the fast pass.
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.True(vm.MalwareDetection);
-        Assert.False(vm.HashAll);
         Assert.Contains("Downloads", vm.MalwareDetectionCost);
     }
 

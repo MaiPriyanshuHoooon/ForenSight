@@ -18,11 +18,11 @@ namespace ForenSight.Tests.Functional;
 public sealed class GuiOptInCoverageTests
 {
     [Fact]
-    public void The_session_carries_the_two_local_opt_ins()
+    public void The_session_carries_the_local_opt_ins()
     {
-        var session = new ScanSession { HashAll = true, WifiPasswords = true };
+        var session = new ScanSession { HashCollectedFiles = true, WifiPasswords = true };
 
-        Assert.True(session.HashAll);
+        Assert.True(session.HashCollectedFiles);
         Assert.True(session.WifiPasswords);
     }
 
@@ -30,30 +30,23 @@ public sealed class GuiOptInCoverageTests
     [Fact]
     public void Reset_clears_them_so_they_cannot_ride_into_the_next_scan()
     {
-        var session = new ScanSession { HashAll = true, WifiPasswords = true };
+        var session = new ScanSession { HashCollectedFiles = true, WifiPasswords = true };
 
         session.Reset();
 
-        Assert.False(session.HashAll);
+        Assert.False(session.HashCollectedFiles);
         Assert.False(session.WifiPasswords);
     }
 
-    /// <summary>
-    /// hashAll is Lab-only, matching its CLI contract. Flipping back to Live hides its checkbox, so
-    /// its VALUE has to be cleared too — otherwise a box ticked in Lab rides along into a Live run
-    /// that no longer shows it. This is the same guard the other Lab-only flags already had.
-    /// </summary>
     [Fact]
-    public void Leaving_lab_mode_clears_the_lab_only_hash_all_flag()
+    public void Leaving_lab_mode_keeps_the_wifi_flag()
     {
         var vm = new ModuleSelectionViewModel(new ModuleRegistry().RegisterDefaults());
         vm.SetLabMode(true);
-        vm.HashAll = true;
         vm.WifiPasswords = true;
 
         vm.SetLabMode(false);
 
-        Assert.False(vm.HashAll);
         // wifiPasswords is NOT Lab-only - it is a disclosure decision, like Capture RAM - so leaving
         // Lab Mode must not silently untick it.
         Assert.True(vm.WifiPasswords);
@@ -64,12 +57,10 @@ public sealed class GuiOptInCoverageTests
     {
         var vm = new ModuleSelectionViewModel(new ModuleRegistry().RegisterDefaults());
         vm.SetLabMode(true);
-        vm.HashAll = true;
         vm.WifiPasswords = true;
 
         vm.ResetForNewScan();
 
-        Assert.False(vm.HashAll);
         Assert.False(vm.WifiPasswords);
     }
 }

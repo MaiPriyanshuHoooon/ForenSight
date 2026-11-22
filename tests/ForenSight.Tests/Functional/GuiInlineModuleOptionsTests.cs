@@ -57,20 +57,6 @@ public sealed class GuiInlineModuleOptionsTests
     }
 
     [Fact]
-    public void Turning_malware_detection_off_cannot_leave_a_whole_volume_read_armed()
-    {
-        var vm = NewVm();
-        vm.SetLabMode(true);
-        vm.MalwareDetection = true;
-        vm.HashAll = true;
-
-        vm.MalwareDetection = false;
-
-        // Leaving this set would run a whole-volume read the operator believes they switched off.
-        Assert.False(vm.HashAll);
-    }
-
-    [Fact]
     public void The_off_note_says_it_cannot_answer_the_question_either_way()
     {
         // "No malware found" and "nothing was ever fingerprinted" must never read the same.
@@ -98,36 +84,6 @@ public sealed class GuiInlineModuleOptionsTests
                 Assert.True(o.Cost.Length > 0, $"'{o.Flag}' has no cost line.");
             });
         }
-    }
-
-    [Fact]
-    public void An_option_row_writes_through_to_the_flag_the_scan_actually_reads()
-    {
-        var vm = NewVm();
-        vm.SetLabMode(true);
-
-        var hashAll = vm.MalwareOptions.Single(o => o.Flag == "--hash-all");
-
-        Assert.False(vm.HashAll);
-        hashAll.IsOn = true;
-
-        // The row is a view onto the VM property, never a second copy — MainWindowViewModel still
-        // reads ModuleStep.HashAll, so a row that kept its own bool would silently do nothing.
-        Assert.True(vm.HashAll);
-    }
-
-    [Fact]
-    public void Leaving_lab_mode_is_reflected_back_on_the_option_row()
-    {
-        var vm = NewVm();
-        vm.SetLabMode(true);
-        var hashAll = vm.MalwareOptions.Single(o => o.Flag == "--hash-all");
-        hashAll.IsOn = true;
-
-        vm.SetLabMode(false);
-
-        Assert.False(vm.HashAll);
-        Assert.False(hashAll.IsOn); // the row re-read the value, rather than showing a stale tick
     }
 
     [Fact]
