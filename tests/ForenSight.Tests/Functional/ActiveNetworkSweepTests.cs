@@ -199,7 +199,7 @@ public sealed class ActiveNetworkSweepTests
         var entry = Assert.Single(ctx.Footprint.Snapshot());
         Assert.Equal(FootprintKind.Network, entry.Kind);
         Assert.Contains("192.0.2.0/24 on en0", entry.Detail);
-        Assert.Contains("3 addresses were probed", entry.Detail);
+        Assert.Contains("3 addresses were checked", entry.Detail);
         Assert.Contains("3 UDP datagrams were accepted", entry.Detail);
         Assert.Contains("ran", entry.Detail);
     }
@@ -224,7 +224,7 @@ public sealed class ActiveNetworkSweepTests
         var entry = Assert.Single(ctx.Footprint.Snapshot());
         Assert.Equal(FootprintKind.Network, entry.Kind);
         Assert.Contains("192.0.2.0/24", entry.Detail);
-        Assert.Contains("1 address was probed", entry.Detail);
+        Assert.Contains("1 address was checked", entry.Detail);
         Assert.Contains("1 UDP datagram were accepted", entry.Detail);
     }
 
@@ -309,10 +309,10 @@ public sealed class ActiveNetworkSweepTests
 
         Assert.True(outcome.Ran);
         var entry = Assert.Single(ctx.Footprint.Snapshot());
-        Assert.Contains("13 addresses were probed", entry.Detail);
+        Assert.Contains("13 addresses were checked", entry.Detail);
         Assert.Contains("1 UDP datagram were accepted", entry.Detail);
         Assert.Contains("12 were refused", entry.Detail);
-        Assert.Contains("for each of the 13 probed addresses", entry.Detail);
+        Assert.Contains("for each of the 13 checked addresses", entry.Detail);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed class ActiveNetworkSweepTests
         Assert.Equal(1, outcome.DatagramsSent);
         var entry = Assert.Single(ctx.Footprint.Snapshot());
         Assert.Contains("ran", entry.Detail);
-        Assert.Contains("2 addresses were probed", entry.Detail);
+        Assert.Contains("2 addresses were checked", entry.Detail);
         Assert.Contains("1 UDP datagram were accepted", entry.Detail);
     }
 }

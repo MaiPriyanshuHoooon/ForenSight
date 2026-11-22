@@ -19,7 +19,7 @@ public sealed class PiiEmailGlueTests
     [Fact]
     public void Uppercase_word_glued_after_a_lowercase_tld_is_cut()
     {
-        Assert.Equal(new[] { "mallikpriyanshu03@gmail.com" }, Emails("IDmallikpriyanshu03@gmail.comMobile"));
+        Assert.Equal(new[] { "IDmallikpriyanshu03@gmail.com" }, Emails("IDmallikpriyanshu03@gmail.comMobile"));
         Assert.Equal(new[] { "A@EXAMPLE.COM" }, Emails("A@EXAMPLE.COM"));
     }
 

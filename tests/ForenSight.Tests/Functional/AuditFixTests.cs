@@ -38,7 +38,7 @@ public sealed class AuditFixTests
         Assert.Null(result);
         var entry = Assert.Single(footprint.Snapshot());
         Assert.Contains("network path", entry.Detail);
-        Assert.Contains("not probed", entry.Detail);
+        Assert.Contains("not checked", entry.Detail);
         Assert.Contains("needs separate legal process", entry.Detail);
     }
 

@@ -519,7 +519,7 @@ public sealed class WindowsArtifactsPhase1bTests
             "LNK Files", @"C:\Users\x\AppData\Roaming\Microsoft\Windows\Recent\unc.lnk", null, null, parsed);
 
         Assert.Equal("undeterminable", fact.Fields["target_status"]);
-        Assert.Contains("not probed", fact.Fields["target_status_note"]);
+        Assert.Contains("not checked", fact.Fields["target_status_note"]);
     }
 
     [Fact]

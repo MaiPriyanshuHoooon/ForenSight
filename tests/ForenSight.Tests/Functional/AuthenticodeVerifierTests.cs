@@ -71,7 +71,7 @@ public sealed class AuthenticodeVerifierTests
             @"C:\Users\Public\svchost-update.exe", AuthenticodeVerifier.SignatureStatus.Trusted);
 
         Assert.NotNull(indicator);
-        Assert.Contains("masquerading", indicator);
+        Assert.Contains("carries the name of a Windows system binary", indicator);
         Assert.Contains("user-writable", indicator);
     }
 

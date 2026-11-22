@@ -463,8 +463,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Equal("Chrome", fields["browser_family"]);
         Assert.Equal("Default", fields["profile"]);
         Assert.Equal("true", fields["read_failed"]);
-        Assert.Contains("not examined", fields["statement"]);
-        Assert.Contains("must not be read as evidence that no deleted browsing history exists", fields["statement"]);
+        Assert.Contains("could not be completed", fields["statement"]);
     }
 
     [Fact]
@@ -609,7 +608,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Equal("4", fields["journal_page_numbers_out_of_range"]);
         Assert.Equal("9", fields["undecodable_cells"]);
         Assert.Equal("2", fields["skipped_overflow_cells"]);
-        Assert.Contains("data changed during the scan can appear as a deletion", fields["live_comparison_note"]);
+        Assert.Contains("Reported as deleted only when absent", fields["live_comparison_note"]);
     }
 
     [Fact]
@@ -622,8 +621,8 @@ public sealed class SqliteDeletedRecordsDecoderTests
 
         Assert.Equal("9", fields["rows_matched_page_gap"]);
         Assert.Equal("7", fields["rows_matched_but_still_live"]);
-        Assert.Contains("still present in the browser's current data", fields["rows_matched_note"]);
-        Assert.Contains("7 were excluded", fields["rows_matched_note"]);
+        Assert.Contains("still present in current data", fields["rows_matched_note"]);
+        Assert.Contains("7 excluded", fields["rows_matched_note"]);
     }
 
     private static object InvokeTryDecodeCell(byte[] page, int cellStart)

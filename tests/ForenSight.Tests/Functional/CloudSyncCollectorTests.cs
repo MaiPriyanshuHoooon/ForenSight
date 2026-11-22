@@ -118,7 +118,7 @@ public sealed class CloudSyncCollectorTests
         var fact = Assert.Single(facts, f => f.Fields["provider"] == "OneDrive");
         Assert.Null(fact.Fields["account_cid"]);
         Assert.Equal("False", fact.Fields["account_bound"]);
-        Assert.Contains("signed out", fact.Fields["note"]!);
+        Assert.Contains("No account identifier", fact.Fields["note"]!);
     }
 
     [Fact]

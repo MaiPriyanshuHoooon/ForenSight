@@ -202,7 +202,7 @@ public sealed class ContentIdentityTests
     [InlineData(null, "p", "p", "unreadable at copy time")]
     [InlineData("p", "p", null, "first copy did not extract without error")]
     [InlineData("q", "p", "q", "copy changed since the identity pass")]
-    [InlineData("p", "p", "q", "first copy's emitted digest differs")]
+    [InlineData("p", "p", "q", "first copy's recorded digest differs")]
     [InlineData("p", "p", "p", null)]
     public void A_copy_borrows_its_leaders_result_only_when_every_digest_agrees(string? current, string planned, string? leaderSha, string? expected)
     {

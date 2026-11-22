@@ -511,7 +511,7 @@ public sealed class CorrelationP2B3Tests
         var f = One(new[] { Cmd4104(Iwr), Flag(Iwr, Severity.Medium), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal("3 of 4 steps (2 optional)", f.Fields["completeness"]);
-        Assert.Contains("Command flagged", StepNames(f));
+        Assert.Contains("Command matched an indicator", StepNames(f));
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public sealed class CorrelationP2B3Tests
         var f = One(new[] { Cmd4104(Iwr), Flag(Iwr, Severity.High), Bam(Sid, T(3), Dest), RunKey(Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.High, f.Severity);
         Assert.Equal("4 of 4 steps (2 optional)", f.Fields["completeness"]);
-        Assert.Equal(new[] { "Download command ran", "Command flagged", "Downloaded file ran", "Set to start automatically" }, StepNames(f));
+        Assert.Equal(new[] { "Download command ran", "Command matched an indicator", "Downloaded file ran", "Set to start automatically" }, StepNames(f));
     }
 
     [Fact]
@@ -529,7 +529,7 @@ public sealed class CorrelationP2B3Tests
         var other = "Invoke-WebRequest http://example.test/b -OutFile C:\\Users\\raj\\AppData\\Local\\Temp\\b.ps1";
         var f = One(new[] { Cmd4104(Iwr), Flag(other, Severity.High), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
         Assert.Equal(Severity.Medium, f.Severity);
-        Assert.DoesNotContain("Command flagged", StepNames(f));
+        Assert.DoesNotContain("Command matched an indicator", StepNames(f));
     }
 
     [Fact]
@@ -615,7 +615,7 @@ public sealed class CorrelationP2B3Tests
     public void Dlrun_title_names_the_file_not_the_whole_command()
     {
         var f = One(new[] { Cmd4104(Iwr), Bam(Sid, T(3), Dest) }, "COR-DLRUN-01");
-        Assert.StartsWith("Script Downloaded and Run: a.ps1", f.Fields["title"]);
+        Assert.StartsWith("Download Command Then Program Ran \u2014 a.ps1", f.Fields["title"]);
         Assert.DoesNotContain("Invoke-WebRequest", f.Fields["title"]);
     }
 

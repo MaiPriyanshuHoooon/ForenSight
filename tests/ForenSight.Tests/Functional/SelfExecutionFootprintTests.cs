@@ -39,11 +39,11 @@ public sealed class SelfExecutionFootprintTests
 
         var detail = Detail();
         // A census that lists only what it found reads as a clean bill of health. It is not one.
-        Assert.Contains("NOT VERIFIED", detail);
+        Assert.Contains("Not verified", detail);
         Assert.Contains("analyticsd", detail);
         Assert.Contains("SystemPolicyConfiguration", detail);
         Assert.Contains(".fseventsd", detail);
-        Assert.Contains("NOT a claim that they are clean", detail);
+        Assert.Contains("none is stated to be clean", detail);
     }
 
     [Fact]

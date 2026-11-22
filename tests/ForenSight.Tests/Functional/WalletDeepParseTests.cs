@@ -339,7 +339,7 @@ public sealed class WalletDeepParseTests
         // "ckey" must NOT also be counted as a "key" hit — the length-byte prefix disambiguates.
         Assert.Equal("1", summary.Fields["ckey_record_count_heuristic"]);
 
-        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("byte-pattern heuristic"));
+        Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("byte-pattern estimate"));
     }
 
     [Fact]

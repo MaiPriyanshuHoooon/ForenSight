@@ -421,7 +421,7 @@ public sealed class KeywordHashAnalyzerTests
 
         var recoveredFinding = Assert.Single(findings, f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Deleted History (Recovered)");
         Assert.Contains("pagegap-resync", recoveredFinding.Fields["sourceRecoveredFrom"]!);
-        Assert.Contains("RECOVERED deleted record", recoveredFinding.Fields["sourceRecoveredFrom"]!);
+        Assert.Contains("from a recovered deleted record", recoveredFinding.Fields["sourceRecoveredFrom"]!);
 
         var liveFinding = Assert.Single(findings, f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Notes");
         Assert.Null(liveFinding.Fields["sourceRecoveredFrom"]);

@@ -210,7 +210,7 @@ public sealed class VirtualMachineCollectorTests
         Assert.Equal("2026-03-01T00:00:00Z", main["modified_utc"]);
         Assert.Equal("False", main["signatureVerified"]);
         Assert.Equal("virtual disk", main["record_type"]);
-        Assert.Contains("header only", main["examination_note"]!);
+        Assert.Contains("Header only", main["examination_note"]!);
         Assert.Equal(walk.Take(4).Sum(f => long.Parse(f.Fields["size_bytes"]!)).ToString(), main["size_bytes"]);
         Assert.Equal("3", disks["Virtual Disk-000002.vmdk"].Fields["extent_count"]);
         Assert.Equal("1", disks["lone.qcow2"].Fields["extent_count"]);

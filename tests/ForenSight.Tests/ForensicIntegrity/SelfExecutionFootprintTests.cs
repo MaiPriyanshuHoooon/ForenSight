@@ -66,7 +66,7 @@ public sealed class SelfExecutionFootprintTests
         else
         {
             // The dangerous failure here is an empty list READING as "nothing happens on this OS".
-            Assert.Contains("NOT a claim", self.Detail, StringComparison.Ordinal);
+            Assert.True(self.Detail.Contains("none is stated to be clean", StringComparison.Ordinal) || self.Detail.Contains("is not a claim", StringComparison.Ordinal));
         }
     }
 

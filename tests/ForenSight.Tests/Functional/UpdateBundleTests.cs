@@ -83,7 +83,7 @@ public sealed class UpdateBundleTests
 
         Assert.Equal(0, Run("update", "rollback", "--force-rollback", "--medium", medium));
         Assert.Equal("1.0.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
-        Assert.Contains(ToolMedium.Disclosures(medium), line => line.Contains("FORCED ROLLBACK", StringComparison.Ordinal));
+        Assert.Contains(ToolMedium.Disclosures(medium), line => line.Contains("Forced rollback", StringComparison.Ordinal));
 
         // The version rolled away from is never deleted — that is the whole rollback mechanism.
         Assert.True(Directory.Exists(Path.Combine(medium, "versions", "1.1.0")));

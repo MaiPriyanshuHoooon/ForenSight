@@ -365,7 +365,7 @@ public sealed class CorrelationP2B4Tests
     {
         var med = One(new[] { Dl(Dest, 0), Kw(Dest, Severity.Medium), Bin(Dest, 20) }, "COR-DLDEL-01");
         Assert.Equal(Severity.Medium, med.Severity);
-        Assert.Contains("Flagged", StepNames(med));
+        Assert.Contains("Matched an indicator", StepNames(med));
         var high = One(new[] { Dl(Dest, 0), Kw(Dest, Severity.High), Bin(Dest, 20) }, "COR-DLDEL-01");
         Assert.Equal(Severity.High, high.Severity);
     }

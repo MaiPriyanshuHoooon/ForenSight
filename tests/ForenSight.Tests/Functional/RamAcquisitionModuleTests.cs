@@ -449,7 +449,7 @@ public sealed class RamAcquisitionModuleTests
 
         Assert.Contains("is present", detail);
         Assert.Contains("signed-manifest verification FAILED", detail);
-        Assert.Contains("SWAPPED RESOURCE", detail);
+        Assert.Contains("the resource was swapped", detail);
     }
 
     [Fact]
@@ -462,7 +462,7 @@ public sealed class RamAcquisitionModuleTests
 
         Assert.Contains("is absent", detail);
         Assert.DoesNotContain("verification PASSED", detail);
-        Assert.Contains("disclosed skip", detail);
+        Assert.Contains("nothing was extracted, executed or loaded", detail);
     }
 
     [Fact]
@@ -476,7 +476,7 @@ public sealed class RamAcquisitionModuleTests
         await new RamAcquisitionModule().CollectAsync(
             Context(target, output, sidecar, footprint, HostOs.MacOS, captureRam: false), CancellationToken.None);
 
-        var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer probe"));
+        var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer check"));
         Assert.Contains("n/a by design", probe.Detail);
         Assert.Contains("no macOS RAM acquirer is provided", probe.Detail);
     }

@@ -258,8 +258,8 @@ public sealed class MacAppUsageTests
             Assert.Equal(("Developer", "app-declared"), BundleIdNames.Category("com.acme.dev", declared["com.acme.dev"]));
         }
         finally { Directory.Delete(root, true); }
-        Assert.Equal(("Browsers", "ForenSight table"), BundleIdNames.Category(Brave, null));
-        Assert.Equal(("Developer", "ForenSight table"), BundleIdNames.Category("com.apple.Terminal", "public.app-category.utilities"));
+        Assert.Equal(("Browsers", "Built-in category list"), BundleIdNames.Category(Brave, null));
+        Assert.Equal(("Developer", "Built-in category list"), BundleIdNames.Category("com.apple.Terminal", "public.app-category.utilities"));
         Assert.Equal(("Other", "none"), BundleIdNames.Category("com.x.y", null));
     }
 

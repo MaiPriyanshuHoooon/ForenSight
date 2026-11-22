@@ -41,7 +41,7 @@ public sealed class LiveIocAnalyzerTests
         var criticalFinding = Assert.Single(findings2, f => f.SubArtifact == "Known-Bad Process Image");
         Assert.Equal(Severity.CriticalIoc, criticalFinding.Severity);
         Assert.Equal("true", criticalFinding.Fields["currently_running"]);
-        Assert.Contains("capture RAM now", criticalFinding.Fields["note"]);
+        Assert.Contains("is running on this system now", criticalFinding.Fields["note"]);
         Assert.Equal("Critical-IoC", criticalFinding.Fields["findingClass"]);
     }
 
@@ -108,7 +108,7 @@ public sealed class LiveIocAnalyzerTests
         var e = Assert.Single(findingsEstablished, f => f.SubArtifact == "C2 Endpoint Match");
         Assert.Equal(Severity.CriticalIoc, e.Severity);
         Assert.Equal("true", e.Fields["established"]);
-        Assert.Contains("capture RAM now", e.Fields["note"]);
+        Assert.Contains("established connection to a known-bad", e.Fields["note"]);
     }
 
     [Fact]

@@ -180,7 +180,7 @@ public sealed class CorrelationP5W2Tests
         var f = One(new[] { CronD("*/30 * * * * root /tmp/.p5-sync/updater 1"), Sudo(5) }, "COR-ROOTCRON-01");
         Assert.Equal(Severity.Medium, f.Severity);
         Assert.Equal(new[] { "value" }, Links(f));
-        Assert.Contains("*/30", f.Fields["title"]);
+        Assert.Contains("updater", f.Fields["title"]);
         Assert.Equal("User", Steps(f)[1].GetProperty("join_key").GetString());
         One(new[] { Lx("Persistence (cron)", ("source_kind", "user_crontab"), ("owner", "root"), ("has_embedded_user_field", "False"), ("entry", "@reboot /dev/shm/x"), ("source_file", "/var/spool/cron/crontabs/root")), Sudo(5) }, "COR-ROOTCRON-01");
         One(new[] { Lx("Persistence (systemd units)", ("scope", "system"), ("unit_name", "u.service"), ("exec_start", "/tmp/x"), ("source_file", "/etc/systemd/system/u.service")), Sudo(5) }, "COR-ROOTCRON-01");

@@ -59,7 +59,7 @@ public sealed class CorrelationP2SweepFixTests
     {
         var f = Assert.Single(Findings(Run(TorAct()), "COR-ANON-01"));
         Assert.DoesNotContain("HarddiskVolume", f.Fields["title"]);
-        Assert.Contains("Priyanshu", f.Fields["title"]);
+        Assert.Contains("tor.exe", f.Fields["title"]);
     }
 
     private static Fact Dl(string u) => Mod("crossplatform.browser", "Downloads", ("target_path", $@"C:\Users\{u}\Downloads\torbrowser-install-win64-13.exe"), ("start_utc", T(50)), ("source_url", "https://example.test/f"));

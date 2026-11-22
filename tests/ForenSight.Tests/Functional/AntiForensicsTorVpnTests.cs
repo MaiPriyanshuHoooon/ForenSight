@@ -108,8 +108,8 @@ public sealed class AntiForensicsTorVpnTests
         Assert.Equal("True", fact.Fields["free_space_overwrite_enabled"]);
         Assert.Equal("True", fact.Fields["secure_shred_enabled"]);
         // A config mtime is not a run record, and the fact must not let anyone read it as one.
-        Assert.Contains("PROXY", fact.Fields["timestamp_meaning"]!);
-        Assert.Contains("not a record that a wipe ran", fact.Fields["timestamp_meaning"]!);
+        Assert.Contains("settings file", fact.Fields["timestamp_meaning"]!);
+        Assert.Contains("not a record of a wipe", fact.Fields["timestamp_meaning"]!);
     }
 
     // ---- Tor ----

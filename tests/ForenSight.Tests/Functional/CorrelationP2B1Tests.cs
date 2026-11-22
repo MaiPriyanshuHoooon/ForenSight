@@ -223,7 +223,7 @@ public sealed class CorrelationP2B1Tests
         var xattr = Mod("macos.artifacts.lab", "macOS FSEvents", ("path", "Users/raj/Downloads/" + Exe), ("event_flags_decoded", "ExtendedAttrRemoved"), ("record_count", "1"));
         var all = Run(DropChain(Exe).Concat(new[] { removed, xattr }));
         var steps = Steps(Assert.Single(Findings(all, "COR-CHAIN-01"))).Where(s => s.GetProperty("sub_artifact").GetString() == "macOS FSEvents").ToList();
-        Assert.Equal(new[] { "File present", "File removed" }, steps.Select(s => s.GetProperty("step").GetString()!).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(new[] { "File removed", "Seen on disk" }, steps.Select(s => s.GetProperty("step").GetString()!).OrderBy(x => x, StringComparer.Ordinal));
     }
 
     // ---- determinism ----

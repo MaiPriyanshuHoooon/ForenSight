@@ -144,7 +144,7 @@ public sealed class MemoryAcquirerRunnerTests
 
         Assert.Contains("run failed", outcome.DegradedReason);
         if (!Environment.IsPrivilegedProcess)
-            Assert.Contains("probably missing elevation", outcome.DegradedReason);
+            Assert.Contains("this process is not elevated", outcome.DegradedReason);
 
         // Whether the gate refused pre-flight or the acquirer ran and failed, the try/finally
         // purge must leave --output with NOTHING orphaned — no extracted binary, no scratch dir,
