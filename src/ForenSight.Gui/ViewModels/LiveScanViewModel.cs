@@ -627,7 +627,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 if (indexKey is null)
                 {
                     Dispatcher.UIThread.Post(() =>
-                        LogLines.Add($"Search index skipped. No licence-bound key is available ({keyDecision.Status}). The scan continues."));
+                        AppendLog($"Search index skipped. No licence-bound key is available ({keyDecision.Status}). The scan continues."));
                 }
                 else
                 {
@@ -696,7 +696,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 token);
             _session.Result = result;
             if (result.HashManifestError is { } manifestError)
-                Dispatcher.UIThread.Post(() => LogLines.Add($"Warning: {manifestError}. The report and facts.json are complete."));
+                Dispatcher.UIThread.Post(() => AppendLog($"Warning: {manifestError}. The report and facts.json are complete."));
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the
             // ~400ms PumpUi tick, so it can still be one tick stale here even though every
             // ReportHits() call is already done (RunAsync has returned). The broadcaster's own
@@ -719,9 +719,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                LogLines.Add("Scan stopped by operator. No report was generated for this run.");
+                AppendLog("Scan stopped by operator. No report was generated for this run.");
                 if (footprintWritten)
-                    LogLines.Add($"Partial Scan Activity Log written to {partialFootprint}. It records the scan's side effects " +
+                    AppendLog($"Partial Scan Activity Log written to {partialFootprint}. It records the scan's side effects " +
                         "before the stop and marks the run as incomplete. Keep it with the case.");
             });
         }
@@ -731,8 +731,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                ErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
-                LogLines.Add($"Error: {ErrorMessage}");
+                ErrorMessage = Named($"{ex.GetType().Name}: {ex.Message}");
+                AppendLog($"Error: {ErrorMessage}");
             });
         }
         finally
@@ -890,7 +890,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         }
 
         while (_pendingPhases.TryDequeue(out var phase))
-            AppendLog($"[{DateTime.Now:HH:mm:ss}] {Named(phase)}");
+            AppendLog($"[{DateTime.Now:HH:mm:ss}] {phase}");
 
         // Rationed to one line per ActivityLogInterval, and the queue is DRAINED either way, so a
         // content sweep changing activity once per file cannot flood the log or let a backlog build.
@@ -901,7 +901,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         if (latestActivity is not null && DateTime.UtcNow - _lastActivityLoggedAt >= ActivityLogInterval)
         {
             _lastActivityLoggedAt = DateTime.UtcNow;
-            AppendLog($"[{DateTime.Now:HH:mm:ss}]   {Named(latestActivity)}");
+            AppendLog($"[{DateTime.Now:HH:mm:ss}]   {latestActivity}");
         }
 
         RefreshActivity();
@@ -957,7 +957,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// binding to it needs this manual raise — a few dozen times per scan, nowhere near the hot path.</summary>
     private void AppendLog(string line)
     {
-        LogLines.Add(line);
+        LogLines.Add(Named(line)); // every log line passes the one module-name formatter
         while (LogLines.Count > MaxLogLines)
             LogLines.RemoveAt(0);
         OnPropertyChanged(nameof(LogText));
