@@ -5,6 +5,7 @@ import { severityTier } from "../../modules/theme.js";
 import { icon } from "../shell/icons.js";
 import "./dossier.css";
 import { expand, boundaryIncludes, conceptLabel } from "../../modules/smart-match.js";
+import { uniqueFindings } from "./critical.js";
 import { tallyConcepts } from "./search-concepts.js";
 
 const PAGE = 100;   // matches are drawn a page at a time as you scroll; nothing is dropped and the summary always holds the true total
@@ -47,14 +48,18 @@ export function warmSearch(app) {
 export function warmIndex(app) { return Promise.resolve(W.facts ?? app.allFacts()).then((facts) => { W.facts ??= facts; return indexAll(facts); }); }
 
 export function mount(host, app, opts = {}) {
-  let pendingTerm = opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
+  const sevArg = /^sev:(critical|high|medium|low)$/.exec(opts.args?.[0] ?? "")?.[1] ?? null;   // #/search/sev:medium lists that severity's unique findings
+  let pendingTerm = sevArg ? null : opts.args?.[0] || null; // #/search/<term> is a literal hand-off (e.g. a finding id)
+  let sevBase = sevArg;
   let alive = true, scope = null, sevScope = null, smart = true; const onUnmount = [];
   clear(host);
   if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Loading search…"));
   Promise.resolve(W.facts ?? app.allFacts()).then((all) => { W.facts ??= all; if (alive) build(all); });
   function build(all) {
     clear(host);
-    const facts = all;
+    let facts = all;
+    const sevPool = () => (sevBase ? uniqueFindings(all, app.meta?.HostOs).filter((f) => severityTier(f) === sevBase) : all);
+    facts = sevPool();
     const blob = blobFor;
     const names = { get: moduleLabel };
     const counts = new Map(); for (const f of facts) counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
@@ -64,6 +69,8 @@ export function mount(host, app, opts = {}) {
     const say = (t) => { summary.textContent = t; summary.hidden = !t; };
     const sugg = el("div", {}), caseSugg = el("div", {}), results = el("div", { class: "dz-pane dz-scroll sr-scroll", style: "max-height:none" });   // the result cards scroll inside this one card, not the page
     const scopeRow = el("div", { class: "filters no-print", style: "margin:var(--s3) 0" });
+    const sevRow = el("div", { class: "filters no-print", style: "margin:0" });
+    const drawSev = () => { sevRow.replaceChildren(); sevRow.hidden = !sevBase; if (!sevBase) return; sevRow.append(el("button", { type: "button", class: "chip", "aria-pressed": "true", "aria-label": `Severity filter: ${TIER_LABEL[sevBase]}. Clear.`, onClick: () => { sevBase = null; facts = all; if (location.hash.startsWith("#/search/sev:")) history.replaceState(null, "", "#/search"); drawSev(); caseTop = null; run(); } }, [el("i", { class: `sevdot ${sevBase}`, "aria-hidden": "true" }), `Severity: ${TIER_LABEL[sevBase]}`, icon("x")])); };
     // the module chips are the one module scope: whole-case counts before a search, match counts after it
     const sumCounts = (m) => [...m.values()].reduce((a, b) => a + b, 0);
     function renderChips(cnt) {
@@ -76,7 +83,7 @@ export function mount(host, app, opts = {}) {
     const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear search", title: "Clear search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
     const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart Match"])])]);
     host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search")])]),
-      el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
+      el("div", { class: "stack gap3" }, [qbar, sevRow, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     let sgTok = 0;
     async function suggestions() {
       const tok = ++sgTok, key = scope ?? "";
@@ -135,7 +142,7 @@ export function mount(host, app, opts = {}) {
     const shownList = () => { const base = scope ? view.groups.get(scope) ?? [] : view.flat; return sevScope ? base.filter((f) => f.Severity && severityTier(f) === sevScope) : base; };
     function refresh() {
       renderChips(view.cnt); const list = shownList();
-      say(`${fmt(list.length)} of ${fmt(view.flat.length)} matching artifacts${scope ? ` in ${names.get(scope) ?? scope}` : ""}.`);
+      say(sevBase && !input.value.trim() && !scope ? `${fmt(list.length)} ${TIER_LABEL[sevBase]} ${list.length === 1 ? "finding" : "findings"}.` : `${fmt(list.length)} of ${fmt(view.flat.length)} ${sevBase ? `${TIER_LABEL[sevBase]} findings` : "matching artifacts"}${scope ? ` in ${names.get(scope) ?? scope}` : ""}.`);
       insights(list, sevScope || scope ? "Selection" : "Results"); renderCards();
     }
     // every match is listed: a page of cards now, the next page when the sentinel at the bottom scrolls near the screen
@@ -160,7 +167,7 @@ export function mount(host, app, opts = {}) {
       smart = smartBox.checked; clearBtn.hidden = !input.value;
       const tok = ++runTok, tokens = input.value.trim().split(/\s+/).filter(Boolean), scopeName = scope ? names.get(scope) ?? scope : null;
       stopIO(); view = null; sevScope = null; clear(results); clear(disclosure); disclosure.hidden = true; say(""); caseSuggestions();
-      if (!tokens.length) { sugg.hidden = false; renderChips(counts); results.append(caseSugg, sugg); suggestions(); insights(scope ? facts.filter((f) => f.ModuleId === scope) : facts, scopeName ?? "This Case"); fit(); return; }
+      if (!tokens.length && !sevBase) { sugg.hidden = false; renderChips(counts); results.append(caseSugg, sugg); suggestions(); insights(scope ? facts.filter((f) => f.ModuleId === scope) : facts, scopeName ?? "This Case"); fit(); return; }
       sugg.hidden = true; sgTok++;
       const sets = tokens.map((t) => (smart ? expand(t) : { substring: [t.toLowerCase()], boundary: [] })), lit = tokens.map((t) => t.toLowerCase());
       if (smart) { const lines = []; tokens.forEach((t, i) => { const x = [...sets[i].substring, ...sets[i].boundary].filter((s2) => s2 !== t.toLowerCase()); if (x.length) lines.push(`${t} \u2192 ${x.join(", ")}`); }); if (lines.length) { disclosure.textContent = `Smart Match also matches: ${lines.join("  \u00b7  ")}`; disclosure.hidden = false; } }
@@ -181,7 +188,8 @@ export function mount(host, app, opts = {}) {
     }
     input.addEventListener("input", run);
     if (pendingTerm != null) { input.value = pendingTerm; smartBox.checked = false; pendingTerm = null; }
-    renderChips(counts); run(); input.focus();
+    drawSev(); renderChips(counts); run(); input.focus();
+    if (sevBase) setTimeout(() => { window.scrollTo(0, 0); results.classList.remove("landed"); void results.offsetWidth; results.classList.add("landed"); setTimeout(() => results.classList.remove("landed"), 1000); }, 150);   // lands on the results, 1 s highlight
   }
   return { unmount() { alive = false; onUnmount.forEach((f) => f()); } };
 }

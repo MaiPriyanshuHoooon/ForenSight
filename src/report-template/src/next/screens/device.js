@@ -142,7 +142,7 @@ function overview(host, app, facts, ds) {
     const col = V ? (V.tier === "SEIZE" ? SEV.high : V.tier === "REVIEW" ? SEV.medium : SEV.low) : null;
     const head = V ? [el("div", { class: "flex gap3", style: "align-items:baseline;flex-wrap:wrap" }, [el("span", { class: "t-title1", style: "font-weight:680" }, V.word), el("span", { class: "dz-pill num" }, `Score ${fmt(V.score)}`)]), el("div", { class: "dz-bar", style: "margin:var(--s3) 0" }, el("i", { style: `width:${Math.max(4, Math.min(100, V.score))}%;background:${col}` })), V.text ? el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s3)" }, V.text) : null] : [];
     const tl = ["critical", "high", "medium", "low"].filter((k) => tiers[k]);
-    const tt = (k) => el(k === "critical" || k === "high" ? "button" : "div", { type: "button", class: `dz-tile${k === "critical" || k === "high" ? " go" : ""}`, onClick: () => app.go("#/critical") }, [el("div", { class: "v", style: `color:${SEV[k]}` }, fmt(tiers[k])), el("div", { class: "k" }, `${TIER_LABEL[k]} findings`)]);
+    const tt = (k) => el("button", { type: "button", class: "dz-tile go", onClick: () => app.go(k === "critical" || k === "high" ? "#/critical" : `#/search/sev:${k}`) }, [el("div", { class: "v", style: `color:${SEV[k]}` }, fmt(tiers[k])), el("div", { class: "k" }, `${TIER_LABEL[k]} findings`)]);
     riskBody.replaceChildren(...head, tl.length ? el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, tl.map((k, i) => { const n = tt(k); if (tl.length % 2 && i === tl.length - 1) n.style.gridColumn = "1 / -1"; return n; })) : el("p", { class: "dz-empty" }, "No findings recorded"));
   };
   paint(null);
