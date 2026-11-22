@@ -9,8 +9,6 @@
     <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Settings" Classes="pageHeading" />
-        <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"
-                   Text="Performance is Auto unless a preset is saved. Presets and the colour theme are stored on the tool medium, not on the examined computer." />
       </StackPanel>
 
       <!-- Colour Theme: five choices, applied at once and kept beside the presets. -->
@@ -18,7 +16,6 @@
         <StackPanel Spacing="14">
           <StackPanel Spacing="3">
             <SelectableTextBlock Text="Colour Theme" Classes="sectionHeading" />
-            <SelectableTextBlock Text="Applies to the application. The report has its own theme switch." Classes="caption" />
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Themes}">
             <ItemsControl.ItemsPanel>
@@ -62,7 +59,6 @@
               <SelectableTextBlock Text="{Binding OsText}" Classes="cardHeading" TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
-          <SelectableTextBlock Text="{Binding DiskNote}" Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
 
@@ -97,7 +93,6 @@
           </StackPanel>
 
           <SelectableTextBlock Text="{Binding AutoReason}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding IsAuto}" />
-          <SelectableTextBlock Text="{Binding HelpText}" Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" />
 
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Classes="cyanAction" Content="Save as Preset…" Command="{Binding BeginSavePresetCommand}" />

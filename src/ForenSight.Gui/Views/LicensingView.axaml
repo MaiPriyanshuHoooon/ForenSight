@@ -13,7 +13,6 @@
     <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Licence" Classes="pageHeading" />
-        <SelectableTextBlock Text="The licence is checked offline at start-up and again before a report is written." Classes="lead" TextWrapping="Wrap" />
       </StackPanel>
 
       <!-- Top: the licence itself on the left; what was checked and what it cannot protect on the right. Natural heights, balanced by content. -->
@@ -52,7 +51,7 @@
                   <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BoundFingerprint}" />
                 </Border>
                 <TextBlock Grid.Row="2" Text="Signed With" Classes="body" />
-                <TextBlock Grid.Row="2" Grid.Column="1" Text="Ed25519, verified against the key built into this copy" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="Ed25519" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
               </Grid>
 
             </StackPanel>
@@ -123,7 +122,7 @@
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono caption" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Classes="ghost" Content="Import Licence…" Click="OnImportLicenseClicked"
-                        ToolTip.Tip="Select a vendor-issued licence file. It is copied into the ForenSight folder and checked again." />
+                        />
               </Grid>
               <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
                          IsVisible="{Binding ImportStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
@@ -131,8 +130,6 @@
           </Border>
           <StackPanel Spacing="6">
             <SelectableTextBlock Text="Generate a Licence Request" Classes="cardHeading" />
-            <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
-                       Text="Run this from the USB drive or external drive that holds ForenSight, not from an internal disk. The request binds to the drive ForenSight is running from when Generate Request is selected." />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="14">
@@ -148,26 +145,14 @@
               <SelectableTextBlock Text="Storage Medium" Classes="microLabel" />
               <SelectableTextBlock Classes="cardHeading" TextWrapping="Wrap"
                          Text="{Binding RequestMedium}" />
-              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="{Binding RequestMediumSource, StringFormat='identified via {0}'}" />
-              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="{Binding RequestMediumNote, StringFormat='serial-read note: {0}'}"
-                         IsVisible="{Binding RequestMediumNote, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Grid>
 
-          <!-- The loud warning — reuses the same rose "toast" tone the app already uses for a hard
-               refusal (UI.md §1 rose token), never watered down into a tooltip or a grey hint line. -->
-          <Border Classes="toast">
-            <StackPanel Spacing="6">
-              <SelectableTextBlock Text="Check Before Sending the Request" FontWeight="SemiBold" FontSize="{DynamicResource Fs13}"
-                         Foreground="{DynamicResource DangerBrush}" />
-              <SelectableTextBlock Classes="body" TextWrapping="Wrap"
-                         Text="The licence is bound to the storage medium named above. It is not bound to the computer in use, the case folder or a user account." />
-              <SelectableTextBlock Classes="body" TextWrapping="Wrap"
-                         Text="If this is not the drive that will carry ForenSight, copy ForenSight to that drive, run it from there and generate the request again. A request made from an internal disk produces a licence that works only on that computer." />
-              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="The file holds a one-way fingerprint and the device model. The drive serial number is not included and cannot be recovered from it." />
+          <Border Classes="wash" Padding="16,12">
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Text="Check Before Sending" FontWeight="SemiBold" />
+              <SelectableTextBlock Classes="body" TextWrapping="Wrap" Text="Running from the USB drive that will carry ForenSight." />
+              <SelectableTextBlock Classes="body" TextWrapping="Wrap" Text="Device fingerprint matches that drive." />
             </StackPanel>
           </Border>
 

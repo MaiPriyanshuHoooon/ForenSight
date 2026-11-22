@@ -110,12 +110,12 @@ public sealed partial class UpdatesViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // An unreadable or removed medium must not take the UI thread down; say so in the status instead.
-            Current = $"(unable to read the tool medium {_medium}: {ex.Message})";
+            Current = $"Unable to read the tool medium. {ex.Message}";
             return;
         }
         RunningBuild = s.RunningBuild;
-        Current = s.Current ?? "None. No 'current' pointer on this medium.";
-        FloorText = s.Floor is null ? "—" : $"{s.Floor}  ({s.FloorSource})";
+        Current = s.Current ?? "";
+        FloorText = s.Floor is null ? "" : $"{s.Floor}  ({s.FloorSource})";
         _floor = s.Floor;
         Installed.Clear();
         foreach (var v in s.Installed)

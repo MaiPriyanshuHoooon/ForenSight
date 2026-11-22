@@ -8,8 +8,6 @@
     <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
         <SelectableTextBlock Text="Updates" Classes="pageHeading" />
-        <SelectableTextBlock Classes="lead" MaxWidth="760" HorizontalAlignment="Left"
-                   Text="Offline updates only. A signed update is three files: .zip, .manifest and .manifest.sig. This page does not use the network." />
       </StackPanel>
 
       <!-- Why the page is dead during a scan; sits outside the disabled block so it stays readable. -->
@@ -35,18 +33,18 @@
               <SelectableTextBlock Text="{Binding MediumPath}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
-              <StackPanel Grid.Column="0" Spacing="4">
+              <StackPanel Grid.Column="0" Spacing="4" IsVisible="{Binding RunningBuild, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                 <SelectableTextBlock Text="Running Build" Classes="microLabel" />
                 <SelectableTextBlock Text="{Binding RunningBuild}" Classes="mono body" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Spacing="4">
+              <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding Current, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                 <SelectableTextBlock Text="Current Version" Classes="microLabel" />
                 <SelectableTextBlock Text="{Binding Current}" Classes="mono body" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
             <StackPanel Spacing="4">
               <SelectableTextBlock Text="Installed Versions" Classes="microLabel" />
-              <SelectableTextBlock Text="None installed on this medium" Classes="body" IsVisible="{Binding HasNoInstalled}" />
+              <SelectableTextBlock Text="No updates installed." Classes="body" IsVisible="{Binding HasNoInstalled}" />
               <ItemsControl ItemsSource="{Binding Installed}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:InstalledVersionRow">
@@ -55,7 +53,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="4" IsVisible="{Binding FloorText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
               <SelectableTextBlock Text="Minimum Allowed Version" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding FloorText}" Classes="body" TextWrapping="Wrap" />
             </StackPanel>
@@ -98,9 +96,7 @@
         <Border Classes="glassCard" Padding="26,22">
           <StackPanel Spacing="14">
             <SelectableTextBlock Text="Roll Back" Classes="cardHeading" />
-            <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
-                       Text="Switches to another installed version. Nothing is deleted or downloaded. Reference data and the licence are unchanged." />
-            <SelectableTextBlock Text="No other version is installed on this medium." Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoRollbackChoices}" />
+            <SelectableTextBlock Text="No other version is installed." Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoRollbackChoices}" />
             <ComboBox ItemsSource="{Binding RollbackChoices}" IsVisible="{Binding !HasNoRollbackChoices}" SelectedItem="{Binding RollbackTarget}" MinWidth="220" HorizontalAlignment="Left"
                       AutomationProperties.Name="Version to roll back to" />
             <StackPanel Spacing="6" IsVisible="{Binding RollbackBelowFloor}">

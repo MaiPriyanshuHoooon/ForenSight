@@ -32,13 +32,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public int Cores { get; } = Environment.ProcessorCount;
     public string RamText { get; } = $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0:0.#} GB";
     public string OsText { get; } = $"{OsNames.Display(HostOsDetector.Current)} · {RuntimeInformation.OSArchitecture}";
-    public string DiskNote => "The disk type is checked when the scan starts. A hard disk drive reduces the scan to 1 module and 2 worker threads.";
+    public string DiskNote => "";
 
     // ---- Performance ---------------------------------------------------------------------------
     public int AutoModules { get; } = ScanRunner.DefaultParallelModules;
     public int AutoWorkers { get; } = ScanRunner.ResolveWorkers(null, false, "").Cap;
-    public string AutoReason => $"Recommended for this computer: {AutoWorkers} worker threads and {AutoModules} modules at once on {Cores} logical cores.";
-    public string HelpText => "More than 4 modules rarely helps, because the longest module sets the pace. Worker threads speed up hashing, YARA and document extraction.";
+    public string AutoReason => $"Recommended: {AutoWorkers} worker threads, {AutoModules} modules at once.";
+    public string HelpText => "";
 
     /// <summary>Auto first, then saved presets, then Custom while the operator's own numbers are in play.</summary>
     public ObservableCollection<string> PresetNames { get; } = new();
@@ -64,7 +64,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Caption on the Modules screen.</summary>
     public string PerformanceSummary => IsAuto
         ? $"Performance: Auto ({AutoModules} modules · {AutoWorkers} workers). Change in Settings."
-        : $"Performance: {SelectedPreset} ({EffectiveParallelModules} modules · {EffectiveWorkers} workers). Change in Settings.";
+        : $"Performance: {SelectedPreset} ({EffectiveParallelModules} modules · {EffectiveWorkers} workers).";
 
     // ---- Reference data (sidecar) --------------------------------------------------------------
     /// <summary>The operator's explicit folder; null = the default resolution.</summary>
