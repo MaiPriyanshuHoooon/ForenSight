@@ -124,6 +124,17 @@ export const RULE_INFO = {
   "COR-ARCHIVESTAGE-01": { meaning: "Archive Placed in Cloud Sync", frags: () => [{ k: "arch", t: "was placed in a cloud-sync folder" }] },
   "COR-SIGNALS-01": { meaning: "Several Matches on One Item", frags: () => [{ k: "sig", t: "has matches from more than one source" }] },
   "COR-PH11-01": { meaning: "Media on a Hash List Sent On", subject: () => "Media on a hash list", frags: () => [{ k: "ph", t: "was sent on" }] },
+  "COR-PH1-01": { meaning: "One-Time Code Passed On", frags: () => [{ k: "ph", t: "sent a one-time code that was passed on" }] },
+  "COR-PH5-01": { meaning: "Message Link Opened", frags: (c) => { const u = c.acts.flatMap((a) => a.steps).find((x) => /opened/i.test(x.step))?.item; let h = ""; try { h = new URL(u).hostname.replace(/^www\./, ""); } catch { /* not a URL */ } return [{ k: "ph", t: `sent a link${h ? ` to ${h}` : ""} that was opened in the browser` }]; } },
+  "COR-PH6-01": { meaning: "Payment to Caller", frags: () => [{ k: "ph", t: "called or messaged, and was then paid by bank or UPI message" }] },
+  "COR-PH2-01": { meaning: "Sideloaded App With Broad Access", frags: () => [{ k: "ph", t: "is a sideloaded app with broad access" }] },
+  "COR-PH3-01": { meaning: "Remote-Control App Installed, Then Used", frags: () => [{ k: "ph", t: "is a remote-control app that was installed and then used" }] },
+  "COR-PH7-01": { meaning: "Anonymity App Installed, Then Used", frags: () => [{ k: "ph", t: "is an anonymity app that was installed and then used" }] },
+  "COR-PH8-01": { meaning: "Crypto Wallet App Installed, Then Used", frags: () => [{ k: "ph", t: "is a crypto wallet app that was installed and then used" }] },
+  "COR-PH9-01": { meaning: "Hidden-Vault App Installed, Then Used", frags: () => [{ k: "ph", t: "is a hidden-vault app that was installed and then used" }] },
+  "COR-PH17-01": { meaning: "App Used, No Install Record", frags: () => [{ k: "ph", t: "was used with no install record" }] },
+  "COR-PH23-01": { meaning: "Wipe Tool Installed, Then Used", frags: () => [{ k: "ph", t: "is a wipe tool that was installed and then used" }] },
+  "COR-PH31-01": { meaning: "Account Set Up With Another Person's Code", frags: () => [{ k: "ph", t: "was set up with a code from another person" }] },
   "COR-POSTURE-01": { meaning: "Hidden or Anonymous Tools", frags: () => [] },
 };
 
