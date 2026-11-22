@@ -121,7 +121,7 @@ export function mount(host, app, { args = [] } = {}) {
       return el("div", { class: "crow dz-irow", "data-hi": String(i) }, [th ?? (ph ? el("span", { class: "thumb-ph" }) : null),
         el("button", { type: "button", class: "dz-ins", "aria-label": `${headline(f)}, ${t}. ${f.SubArtifact === "Correlated Finding" ? "Open in Correlated Findings" : "Open Details"}.`, onClick: () => (f.SubArtifact === "Correlated Finding" && F.finding_id ? app.go(`#/correlation/${encodeURIComponent(F.finding_id)}`) : app.openRecord(f, { title: f.SubArtifact, siblings })) }, [
           el("span", { style: "min-width:0" }, [el("div", { class: "t", title: ct(headline(f)) }, headParts(f).map((x, i) => (i === 1 && x ? el("code", { class: "mv" }, ct(x)) : ct(x)))),
-            el("div", { class: "why" }, ct(b || names.get(f.ModuleId) || f.ModuleId || ""))]),
+            el("div", { class: "why" }, ct(b || (f.SubArtifact === "Correlated Finding" ? "Correlated Finding" : "") || F.sourceSubArtifact || names.get(f.ModuleId) || f.ModuleId || ""))]),
           sevPill(f)])]); };
     function render() {
       clear(list);
