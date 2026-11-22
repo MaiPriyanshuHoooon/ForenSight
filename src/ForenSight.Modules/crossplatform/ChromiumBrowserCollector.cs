@@ -723,10 +723,9 @@ internal static class ChromiumBrowserCollector
         2 => "Uninstalled (external)",
         3 => "Enabled (component)",
         null when installedOnDisk =>
-            "Not recorded — the extension is installed on disk, but this profile stores no enable/disable flag for it",
+            "Enabled state not recorded",
         null =>
-            "Not installed — this profile holds only a leftover settings fragment for this id (a permission or " +
-            "allow-list record), with no extension files on disk",
+            "Leftover settings only, no files on disk",
         _ => $"Unrecognised state code {state}",
     };
 
