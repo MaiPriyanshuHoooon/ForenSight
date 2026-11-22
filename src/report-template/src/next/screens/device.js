@@ -1,8 +1,7 @@
-// Device: the phone card, spyware indicator check, device record and accounts, plus Calls, Call network and Money views.
+// Device: the phone card, spyware indicator check, device record and accounts, plus the Money view and the contact drawer.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import { moduleLabel } from "../shell/names.js";
-import ForceGraph from "force-graph";
-import { ct, lbl, el, clear, S, ico, seg, pickChip, btn, svgCard, vizCard, tipShow, tipHide, cssv, rgbVar, SERIES, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
+import { ct, lbl, el, clear, S, ico, seg, pickChip, svgCard, vizCard, tipShow, tipHide, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { parseVerdict, cleanTitle } from "../../modules/verdict-hero.js";
 import { prettyEnum } from "../../modules/field-labels.js";
@@ -11,9 +10,6 @@ import "./dossier.css";
 import { phoneDataset, relocalize, senderLabel } from "../../modules/phone-data.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
-import { fmtInstant } from "../../modules/dom.js";
-import { calm } from "./graph-calm.js";
-import { FONT_STACK } from "../../modules/font.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WDN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], pad = (n) => String(n).padStart(2, "0");
 const DAYS = 86400, sum = (a) => a.reduce((s, x) => s + x, 0), clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
@@ -59,216 +55,10 @@ function filters(ds, spec, onChange) {
 // ---------------------------------------------------------------- person drawer and tooltip
 function personFields(ds, id) {
   const p = ds.PP[id], s = ds.ST[id], chs = Object.entries(s.ch).sort((a, b) => b[1] - a[1]);
-  return { Contact: p.saved ? "Saved contact" : p.k === "b" ? "Not in contacts (sender ID)" : "Not in contacts", Number: p.raw, Calls: `${s.ci} received · ${s.co} made · ${s.cm} missed`, "Connected calls": s.conn, "Talk time": s.talk ? dur(s.talk) : "None", "Longest call": s.long ? dur(s.long) : "None", "Night calls (00:00 to 05:59)": s.night, Messages: `${s.mi} received · ${s.mo} sent`, "First contact": fD(s.first), "Last contact": fD(s.last), Channels: chs.map(([k, v]) => `${k} ${v}`).join(" · ") };
+  return { Contact: p.saved ? "Saved contact" : p.k === "b" ? "Not in contacts (sender ID)" : "Not in contacts", Number: p.raw, Calls: `${s.ci} received · ${s.co} made · ${s.cm} missed`, "Connected calls": s.conn, "Talk time": s.talk ? dur(s.talk) : "None", "Longest call": s.long ? dur(s.long) : "None", "Night Calls (Midnight–6 am)": s.night, Messages: `${s.mi} received · ${s.mo} sent`, "First contact": fD(s.first), "Last contact": fD(s.last), Channels: chs.map(([k, v]) => `${k} ${v}`).join(" · ") };
 }
-const personRows = (ds, id) => Object.entries(personFields(ds, id)).filter(([k]) => ["Contact", "Number", "Calls", "Talk time", "Messages", "First contact", "Last contact"].includes(k));
-export const openPerson = (app, ds, id) => app.openRecord({ ModuleId: "mobile.people", SubArtifact: "Person", Fields: personFields(ds, id) }, { title: ds.PP[id].l, siblings: [] });
+export const openPerson = (app, ds, id) => app.openRecord({ ModuleId: app.meta?.EvidenceSource?.Kind === "iPhone" ? "mobile.ios" : "mobile.android", SubArtifact: "Contacts", Fields: personFields(ds, id) }, { title: ds.PP[id].l, siblings: [] });
 
-// ---------------------------------------------------------------- CALLS
-function agg(ds, F, pred) {
-  const a = new Map();
-  for (const e of ds.CALLS) {
-    if (!F.okE(e) || (pred && !pred(e))) continue;
-    let o = a.get(e.p); if (!o) a.set(e.p, (o = { p: e.p, n: 0, night: 0, talk: 0, long: 0, c: 0, i: 0, o: 0, m: 0, last: 0 }));
-    o.n++; if (e.hr < 6) o.night++; if (e.u > 0) { o.c++; o.talk += e.u; o.long = Math.max(o.long, e.u); }
-    if (e.d === 0) o.i++; else if (e.d === 1) o.o++; else o.m++; o.last = Math.max(o.last, e.t);
-  }
-  return [...a.values()];
-}
-const BK = [["under 30s", 1, 30], ["30s to 1m", 30, 60], ["1 to 2m", 60, 120], ["2 to 5m", 120, 300], ["5 to 10m", 300, 600], ["10 to 30m", 600, 1800], ["30m and over", 1800, 1e9]];
-
-function callsTab(host, app, ds) {
-  const cards = [];
-  let metric = "n";
-  const f = filters(ds, { calls: true }, () => cards.forEach((c) => c.draw()));
-  const F = f.F;
-  const M = { night: ["Night calls", (o) => o.night, (o) => `${o.night} night call${o.night === 1 ? "" : "s"}`], n: ["Number of calls", (o) => o.n, (o) => `${o.n} calls`], talk: ["Talk time", (o) => o.talk, (o) => `${dur(o.talk)} · longest ${dur(o.long)}`] };
-  const metricSeg = seg(Object.entries(M).map(([k, v]) => ({ key: k, label: v[0] })), metric, (k) => { metric = k; who.draw(); }, "Rank by");
-  const who = svgCard({ title: "Calls by Person", sub: "Ranked by the chosen measure. Numbers not in the address book are amber. Click a person for details.", ctrl: [metricSeg.node], empty: "No calls match these filters.",
-    draw(W, c) {
-      const [, val, txt] = M[metric], a = agg(ds, F), rows = a.filter((o) => val(o) > 0).sort((x, y) => val(y) - val(x) || y.n - x.n).slice(0, 12);
-      if (!rows.length) return null;
-      const rh = 32, L = Math.min(240, W * 0.32), Rr = Math.min(230, W * 0.3), mx = Math.max(...rows.map(val)), x = lin(0, mx * 1.05, L, W - Rr), H = rows.length * rh + 8, svg = sv(W, H);
-      rows.forEach((o, k) => {
-        const y = 4 + k * rh + rh / 2, p = ds.PP[o.p], g = S("g", { "data-hit": "", tabindex: "0", role: "button", "aria-label": `${p.l}: ${txt(o)}`, style: "cursor:pointer" });
-        g.append(S("rect", { x: 0, y: y - rh / 2, width: W, height: rh, fill: "transparent" }), S("text", { x: 0, y: y + 4, class: "lab", fill: p.saved ? "var(--label-1)" : "var(--sev-medium)" }, clip(p.l, Math.floor(L / 7.4))),
-          S("rect", { x: L, y: y - 7, width: W - Rr - L, height: 14, rx: 5, fill: "var(--fill-2)" }), S("rect", { x: L, y: y - 7, width: Math.max(3, x(val(o)) - L), height: 14, rx: 5, fill: p.saved ? "var(--tint)" : "var(--sev-medium)" }), S("text", { x: W, y: y + 4, "text-anchor": "end", class: "val" }, txt(o)));
-        g.addEventListener("pointermove", (e) => tipShow(e, p.l, personRows(ds, o.p))); g.addEventListener("pointerleave", tipHide); g.addEventListener("click", () => openPerson(app, ds, o.p)); g.addEventListener("keydown", (e) => e.key === "Enter" && openPerson(app, ds, o.p));
-        svg.appendChild(g);
-      });
-      c.head?.replaceChildren(); return svg;
-    } });
-  const heat = svgCard({ title: "Calls by Day and Hour", sub: "Report time zone. The strip marks night hours, 00:00 to 05:59.", empty: "No calls match these filters.",
-    draw(W) {
-      const g = Array.from({ length: 7 }, () => new Array(24).fill(0)); let n = 0;
-      for (const e of ds.CALLS) { if (!F.okE(e)) continue; g[e.wd][e.hr]++; n++; }
-      if (!n) return null;
-      const mx = Math.max(1, ...g.flat()), L = 44, T = 22, cw = (W - L - 4) / 24, ch = Math.min(34, Math.max(22, cw * 0.9)), H = T + 7 * ch + 24, svg = sv(W, H);
-      svg.append(S("rect", { x: L, y: 2, width: cw * 6, height: 6, rx: 3, fill: "var(--sev-medium)", opacity: 0.8 }), S("text", { x: L + cw * 3, y: 19, "text-anchor": "middle", fill: "var(--sev-medium)" }, "night"));
-      for (let j = 0; j < 24; j += 3) svg.appendChild(S("text", { x: L + j * cw + cw / 2, y: H - 6, "text-anchor": "middle" }, pad(j)));
-      g.forEach((r, i) => { svg.appendChild(S("text", { x: 0, y: T + i * ch + ch / 2 + 4, class: "lab" }, WDN[i])); r.forEach((v, j) => { const c = S("rect", { x: L + j * cw + 1, y: T + i * ch + 1, width: cw - 2, height: ch - 2, rx: 3, fill: v ? "var(--tint)" : "var(--fill-2)", opacity: v ? 0.18 + 0.82 * Math.sqrt(v / mx) : 1, "data-hit": "" }); c.addEventListener("pointermove", (e) => tipShow(e, `${WDN[i]} ${pad(j)}:00 to ${pad(j)}:59`, [["Calls", v]])); c.addEventListener("pointerleave", tipHide); svg.appendChild(c); }); });
-      return svg;
-    } });
-  const night = svgCard({ title: "Night Calls by Month", sub: "Calls from 00:00 to 05:59. The six people with the most night calls are coloured; all others are grey.", empty: "No night calls match these filters.",
-    draw(W) {
-      const ev = ds.CALLS.filter((e) => F.okE(e) && e.hr < 6);
-      if (!ev.length) return null;
-      const tot = new Map(); ev.forEach((e) => tot.set(e.p, (tot.get(e.p) || 0) + 1));
-      const top = [...tot].sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]), ti = new Map(top.map((p, i) => [p, i])), mis = ev.map((e) => e.mi), m0 = Math.min(...mis), nm = Math.max(...mis) - m0 + 1;
-      const B = Array.from({ length: nm }, () => new Array(7).fill(0)); ev.forEach((e) => { B[e.mi - m0][ti.has(e.p) ? ti.get(e.p) : 6]++; });
-      const hh = 310, L = 34, Bm = 78, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
-      for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); svg.append(S("line", { class: "grd", x1: L, x2: W, y1: y(v), y2: y(v), stroke: "var(--hairline)" }), S("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v)); }
-      B.forEach((r, k) => { let acc = 0; const rows = r.map((v, i) => (v ? [i < 6 ? ds.PP[top[i]].l : "Everyone else", v] : null)).filter(Boolean); const g = S("g", { "data-hit": "" }); g.append(S("rect", { x: x(k), y: T, width: bw, height: hh - Bm - T, fill: "transparent" }));
-        r.forEach((v, i) => { if (!v) return; const y0 = y(acc), y1 = y(acc + v); acc += v; g.appendChild(S("rect", { x: x(k), y: y1, width: bw, height: Math.max(1, y0 - y1 - 1), rx: 1.5, fill: col(i) })); });
-        g.addEventListener("pointermove", (e) => tipShow(e, mLab(m0 + k), [...rows, ["Night calls", sum(r)]])); g.addEventListener("pointerleave", tipHide); svg.appendChild(g); });
-      for (let k = 0; k < nm; k += Math.ceil(nm / (W / 58))) svg.appendChild(S("text", { x: x(k) + bw / 2, y: hh - Bm + 16, "text-anchor": "middle" }, mLab(m0 + k)));
-      [...top, null].forEach((p, i) => { const cw = (W - L) / 4, lx = L + (i % 4) * cw, ly = hh - 34 + Math.floor(i / 4) * 18; svg.append(S("rect", { x: lx, y: ly, width: 10, height: 10, rx: 3, fill: col(i) }), S("text", { x: lx + 15, y: ly + 9 }, clip(p == null ? "Everyone else" : ds.PP[p].l, Math.max(8, Math.floor(cw / 7.5) - 3)))); });
-      return svg;
-    } });
-  const dist = svgCard({ title: "Call Duration", sub: "Connected calls by length. Blue: saved contacts. Amber: numbers not in the address book.", empty: "No connected calls match these filters.",
-    draw(W) {
-      const ev = ds.CALLS.filter((e) => F.okE(e) && e.u > 0), b = BK.map(() => ({ s: 0, u: 0, talk: 0 }));
-      ev.forEach((e) => { const i = BK.findIndex((k) => e.u >= k[1] && e.u < k[2]); b[i][ds.PP[e.p].saved ? "s" : "u"]++; b[i].talk += e.u; });
-      if (!ev.length) return null;
-      const hh = 280, L = 34, Bm = 46, T = 14, mx = Math.max(...b.map((k) => k.s + k.u)), x = lin(0, BK.length, L, W - 4), y = lin(0, mx * 1.1, hh - Bm, T), bw = (W - L - 4) / BK.length - 10, svg = sv(W, hh);
-      b.forEach((k, i) => { const X = x(i) + 5, g = S("g", { "data-hit": "" }); g.append(S("rect", { x: X, y: T, width: bw, height: hh - Bm - T, fill: "transparent" }));
-        if (k.s) g.appendChild(S("rect", { x: X, y: y(k.s), width: bw, height: y(0) - y(k.s), rx: 3, fill: "var(--tint)" })); if (k.u) g.appendChild(S("rect", { x: X, y: y(k.s + k.u), width: bw, height: y(k.s) - y(k.s + k.u), rx: 3, fill: "var(--sev-medium)" }));
-        g.append(S("text", { x: X + bw / 2, y: y(k.s + k.u) - 4, "text-anchor": "middle", class: "val" }, k.s + k.u || ""), S("text", { x: X + bw / 2, y: hh - 26, "text-anchor": "middle", class: "lab" }, BK[i][0]), S("text", { x: X + bw / 2, y: hh - 10, "text-anchor": "middle" }, k.talk ? dur(k.talk) : ""));
-        g.addEventListener("pointermove", (e) => tipShow(e, BK[i][0], [["Saved", k.s], ["Not saved", k.u], ["Talk time", k.talk ? dur(k.talk) : ""]])); g.addEventListener("pointerleave", tipHide); svg.appendChild(g); });
-      return svg;
-    } });
-  const unsaved = vizCard({ title: "Numbers Not in Contacts", sub: "Unsaved numbers with the most calls. Click a row for details." });
-  unsaved.draw = () => {
-    const a = agg(ds, F, (e) => ds.PP[e.p].k === "u").sort((x, y) => y.n - x.n || y.talk - x.talk), rows = a.slice(0, 10);
-    clear(unsaved.body);
-    if (!rows.length) { unsaved.body.appendChild(el("p", { class: "t-subhead c-3", style: "padding:var(--s4)" }, "No calls from unsaved numbers match these filters.")); return; }
-    const mx = rows[0].n;
-    unsaved.body.append(stats([[fmt(a.length), "numbers not in contacts"], [fmt(sum(a.map((o) => o.n))), "calls with them"]]), el("table", { class: "ev-tb" }, [el("thead", {}, el("tr", {}, ["Number", "Calls", "", "Received / Made / Missed", "Talk Time", "Night", "Last Call"].map((t) => el("th", {}, t)))),
-      el("tbody", {}, rows.map((o) => el("tr", { class: "click", tabindex: "0", onClick: () => openPerson(app, ds, o.p), onKeydown: (e) => e.key === "Enter" && openPerson(app, ds, o.p) }, [el("td", { class: "mono" }, ds.PP[o.p].l), el("td", {}, el("b", {}, String(o.n))), el("td", { style: "width:20%" }, el("i", { class: "ev-mbar", style: `width:${Math.max(4, (o.n / mx) * 100)}%` })), el("td", {}, `${o.i} / ${o.o} / ${o.m}`), el("td", {}, o.talk ? dur(o.talk) : "none"), el("td", {}, o.night ? String(o.night) : ""), el("td", { class: "mono" }, fD(o.last))])))]));
-  };
-  cards.push(who, heat, night, dist, unsaved);
-  host.append(f.node, el("div", { class: "stack gap5" }, [who.node, heat.node, el("div", { class: "dev-grid" }, [night.node, dist.node]), unsaved.node]));
-  requestAnimationFrame(() => cards.forEach((c) => c.draw()));
-  return { redraw: () => cards.forEach((c) => c.draw()) };
-}
-
-// ---------------------------------------------------------------- NETWORK (owner in the centre, channels ring, people by main channel)
-function networkTab(host, app, ds) {
-  const st = { min: 1, q: "", hov: null, sel: null, pins: new Map() };
-  let cols = [], hdrsSig = null;
-  let G = null, cal = null, nodes = [], links = [], fitted = false, last = { clientX: 0, clientY: 0 }, lastClick = { n: null, t: 0 }, C = {};
-  const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net" });
-  const mv = el("b", {}, "1");
-  const f = filters(ds, { calls: true }, () => build());
-  const card = vizCard({ title: "Call Network", sub: "Calls only: phone owner, channels, then people grouped by call count. Drag a node to move it. Use Unpin to release. Scroll to zoom. Click a person for details.",
-    onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
-    extraTools: [el("button", { type: "button", class: "txt", title: "Unpin all nodes", "aria-label": "Unpin all nodes", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub && !n.ghost) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
-    ctrl: [el("label", { class: "ev-date" }, ["Minimum ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),
-      el("input", { type: "search", class: "ev-select", placeholder: "Find a Person", "aria-label": "Find a person", style: "margin-left:auto", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); } })] });
-  const chName = (i) => (i === ds.SMS ? "SMS" : ds.CH[i]), chCol = (i) => rgbVar(SERIES[i % SERIES.length]);
-  const stat = el("div", {});
-  card.body.append(stat, gh);
-  card.body.style.overflow = "hidden";
-  const legend = el("div", { class: "ev-leg" }, [...[...ds.CH, "SMS"].map((k, i) => el("span", {}, [el("i", { style: `background:var(${SERIES[i % SERIES.length]})` }), k])), el("span", {}, [el("i", { style: "background:var(--label-1)" }), "Saved contact"]), el("span", {}, [el("i", { style: "border:2px solid var(--label-2)" }), "Not saved"])]);
-  card.node.appendChild(legend);
-  const TIERS = [["Inner Circle", "20+ calls", (t) => t >= 20], ["Regular", "10 to 19", (t) => t >= 10 && t < 20], ["Occasional", "3 to 9", (t) => t >= 3 && t < 10], ["One-Offs", "1 or 2", (t) => t < 3]];
-  // one tier column: people in rows of up to six, the busiest nearest the channels
-  const place = (list, col, ci) => {
-    const R = 22, SX = 44, SY = 28, ns = Math.min(6, Math.ceil(list.length / R) || 1), mr = Math.max(5, ...list.map((n) => n.r)), sx = Math.max(SX, mr * 2 + 14), rows = [];
-    for (let i = 0; i < list.length; i += ns) { const g = list.slice(i, i + ns); rows.push({ g, h: Math.max(SY, Math.max(...g.map((n) => n.r)) * 2 + 8) }); }
-    let y = -rows.reduce((a, r) => a + r.h, 0) / 2;
-    rows.forEach((r, ri) => { r.g.forEach((n, k) => { const sc = ns - 1 - k; n.col = ci; n.tx = col.x + (sc - (ns - 1) / 2) * sx; n.ty = y + r.h / 2; n.lab = sc === ns - 1 && ri < 12; n.lr = ri; n.rh = r.h; }); y += r.h; });
-    col.half = ((ns - 1) * sx) / 2;
-  };
-  const layoutFlow = (ch, pe) => {
-    cols = [{ label: "Phone Owner", x: 0, half: 0 }, { label: "Channels", noun: "channels", x: 210, half: 0, n: ch.length }];
-    const gy = Math.max(78, 2 * Math.max(...ch.map((c) => c.r), 0) + 26), rank = new Map(ch.map((c, i) => [c.ch, i]));
-    ch.forEach((c, i) => { c.tx = 210; c.ty = (i - (ch.length - 1) / 2) * gy; });
-    let x = 210;
-    TIERS.forEach(([label, sub, f], ti) => {
-      const l = pe.filter((n) => f(n.o.t)).sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t);
-      if (!l.length) return;
-      const col = { label, sub, x: 0, half: 0, n: l.length };
-      place(l, col, ti + 2);
-      col.x = x + (cols.length > 2 ? cols[cols.length - 1].half : 0) + 170 + col.half; x = col.x; cols.push(col);
-      l.forEach((n) => { n.tx += col.x; });
-    });
-  };
-  const bez = (l) => { const a = l.source, b = l.target, sx = a.x + (a.r || 15) + 2, ex = b.x - (b.r || 5) - 2, dx = (ex - sx) * 0.5; return [sx, a.y, sx + dx, a.y, ex - dx, b.y, ex, b.y]; };
-  // column headings follow the graph's pan and zoom
-  const hdrsUpdate = () => {
-    if (!G) return;
-    const w = gh.clientWidth, items = cols.map((c) => ({ c, x: Math.round(G.graph2ScreenCoords(c.x, 0).x) })).filter(({ x }) => x >= -60 && x <= w + 60), sig = items.map(({ c, x }) => `${c.label}|${x}`).join(";");
-    if (sig === hdrsSig) return;
-    hdrsSig = sig;
-    hdrs.replaceChildren(...items.map(({ c, x }) => el("div", { style: `left:${x}px` }, [el("b", {}, c.label), c.n != null ? el("span", {}, [`${c.n} ${c.noun || "people"}`, c.sub ? [el("br"), c.sub] : null].flat()) : null])));
-  };
-  const primary = (o) => +Object.entries(o.ch).sort((a, b) => b[1] - a[1])[0][0];
-  function build() {
-    const F = f.F, per = new Map();
-    for (const e of ds.CALLS) { if (!F.okE(e)) continue; let o = per.get(e.p); if (!o) per.set(e.p, (o = { p: e.p, t: 0, ch: {}, i: 0, o: 0, m: 0, talk: 0 })); o.t++; o.ch[e.ch] = (o.ch[e.ch] || 0) + 1; if (e.d === 0) o.i++; else if (e.d === 1) o.o++; else o.m++; o.talk += e.u; }
-    const people = [...per.values()].filter((o) => o.t >= st.min), cs = new Map(); people.forEach((o) => { for (const c in o.ch) cs.set(+c, (cs.get(+c) || 0) + o.ch[c]); });
-    const chs = [...cs].map(([c, n]) => ({ id: `c${c}`, ch: c, tot: n, r: 15 + Math.sqrt(n) * 0.75 })).sort((a, b) => b.tot - a.tot), pe = people.map((o) => ({ id: `p${o.p}`, p: o.p, o, r: 3.5 + Math.sqrt(o.t) * 1.05 }));
-    layoutFlow(chs, pe);
-    const me = { id: "me", hub: 1, fx: 0, fy: 0, x: 0, y: 0, tx: 0, ty: 0, r: 18 };
-    nodes = [me, ...chs, ...pe]; links = [];
-    { const lx = Math.max(...cols.map((c) => c.x + c.half)); nodes.push({ id: "ghost", ghost: 1, x: lx + 190, y: 0, fx: lx + 190, fy: 0, r: 1 }); }
-    chs.forEach((c) => links.push({ source: "me", target: c.id, n: c.tot, kind: "mc", ch: c.ch }));
-    pe.forEach((n) => Object.entries(n.o.ch).forEach(([c, v]) => links.push({ source: `c${c}`, target: n.id, n: v, kind: "cp", ch: +c })));
-    nodes.forEach((n) => { if (n.hub) return; if (n.ghost) return; const pn = st.pins.get(n.id); if (pn) { n.x = n.fx = pn.x; n.y = n.fy = pn.y; } else { n.x = n.tx + (Math.random() - 0.5) * 30; n.y = n.ty + (Math.random() - 0.5) * 30; } n.vx = n.vy = 0; });
-    stat.replaceChildren(stats([[fmt(people.length), "people"], [fmt(chs.length), "channels"], [fmt(sum(people.map((o) => o.t))), "calls shown"]]));
-    hdrsSig = null;
-    if (G) { fitted = false; G.graphData({ nodes, links }); }
-  }
-  const active = () => st.sel ?? st.hov;
-  function ensure() {
-    if (G) return;
-    const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    G = new ForceGraph(gh).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.4).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false)
-      .onRenderFramePre(() => { C = { tint: rgbVar("--tint"), l1: rgbVar("--label-1"), l2: rgbVar("--label-2"), bg: rgbVar("--canvas"), data: rgbVar("--data") }; })
-      .linkCanvasObjectMode(() => "replace")
-      .linkCanvasObject((l, g, s) => { const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh; g.beginPath(); { const c = bez(l); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); } g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "mc" ? 0.55 : 0.3; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1; })
-      .nodeCanvasObject((n, g, s) => {
-        if (n.ghost) return;
-        const z = Math.min(s, 2.5);
-        if (n.hub) { g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = C.tint; g.fill(); g.fillStyle = C.bg; g.font = `600 11px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); return; }
-        if (n.ch != null) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCol(n.ch); g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillStyle = chCol(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); return; }
-        const p = ds.PP[n.p], r = n.r, act = n.id === active(), m = st.q && (p.l + p.raw).toLowerCase().includes(st.q);
-        g.globalAlpha = st.q && !m ? 0.15 : 1; g.lineWidth = 1.6 / z;
-        if (act || m) { g.beginPath(); g.arc(n.x, n.y, r + 4, 0, 7); g.strokeStyle = C.tint; g.lineWidth = 2 / z; g.stroke(); g.lineWidth = 1.6 / z; }
-        g.beginPath(); g.arc(n.x, n.y, r, 0, 7); if (p.saved) { g.fillStyle = C.l1; g.fill(); } else { g.fillStyle = C.bg; g.fill(); g.strokeStyle = C.l2; g.stroke(); }
-        const Kk = n.lr == null ? 1 : Math.max(1, Math.ceil(16 / (n.rh * s)));
-        if ((n.lab && n.lr % Kk === 0) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = clip(p.l, 24), tx = n.x + r + 8 / z, ty = n.y; g.textAlign = "left"; g.textBaseline = "middle"; g.strokeText(t, tx, ty); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, tx, ty); }
-        g.globalAlpha = 1;
-      })
-      .nodePointerAreaPaint((n, c, g) => { if (n.ghost) return; g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })
-      .onNodeHover((n) => { if (n?.ghost) n = null; st.hov = n && !n.hub ? n.id : null; gh.style.cursor = n && !n.hub ? "grab" : ""; if (n?.p != null) tipShow(last, ds.PP[n.p].l, personRows(ds, n.p)); else if (n?.ch != null) tipShow(last, chName(n.ch), [["Calls shown", n.tot]]); else tipHide(); })
-      .onNodeDragEnd((n) => { if (n.hub || n.ghost) return; n.fx = n.x; n.fy = n.y; st.pins.set(n.id, { x: n.x, y: n.y }); })
-      .onNodeClick((n) => { if (n.hub || n.ghost) return; if (n.p != null) { st.sel = n.id; openPerson(app, ds, n.p); } else st.sel = st.sel === n.id ? null : n.id; })
-      .onBackgroundClick(() => { st.sel = null; })
-      .onRenderFramePost(() => hdrsUpdate());
-    gh.append(hdrs);
-    gh.addEventListener("pointermove", (e) => { last = e; });
-    gh.addEventListener("pointerleave", tipHide);
-    gh.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); G.zoom(Math.max(0.2, Math.min(8, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
-    G.d3Force("center", null); G.d3Force("charge").strength(0); G.d3Force("link").strength(0);
-    let ns = []; const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.hub || n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); }; pull.initialize = (a) => { ns = a; }; G.d3Force("pull", pull);
-    // ponytail: O(n^2) pairwise spacing, fine to a few thousand dots
-    const col = (a) => { for (let i = 0; i < ns.length; i++) { const p = ns[i]; if (p.hub) continue; for (let j = i + 1; j < ns.length; j++) { const q = ns[j]; if (q.hub) continue; const dx = p.x - q.x; if (Math.abs(dx) > 70) continue; const dy = p.y - q.y, d = Math.hypot(dx, dy) || 0.5, m = (p.r || 8) + (q.r || 8) + 3; if (d < m) { const k = ((m - d) / d) * 0.12 * Math.max(a, 0.15); if (p.fx == null) { p.vx += dx * k; p.vy += dy * k; } if (q.fx == null) { q.vx -= dx * k; q.vy -= dy * k; } } } } }; col.initialize = (a) => { ns = a; }; G.d3Force("collide", col);
-    new ResizeObserver(() => { if (gh.clientWidth) G.width(gh.clientWidth).height(gh.clientHeight); }).observe(gh);
-    G.width(gh.clientWidth).height(gh.clientHeight);
-    // repaint on hover and selection only; the layout is computed once, then frozen (graph-calm)
-    for (const k of ["onNodeHover", "onNodeClick", "onBackgroundClick"]) { const h = G[k](); G[k]((...a) => { h?.(...a); cal.redraw(); }); }
-    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; G.zoomToFit(450, 50); } } });
-    G.graphData({ nodes, links });
-  }
-  host.append(f.node, card.node);
-  build();
-  requestAnimationFrame(() => { ensure(); G.width(gh.clientWidth).height(gh.clientHeight); });
-  return { unmount() { G?.pauseAnimation(); tipHide(); } };
-}
-
-// ---------------------------------------------------------------- MONEY (bank and UPI texts; belongs to the sender of the message, not to a person)
 function moneyTab(host, app, ds, facts = []) {
   const TX = ds.TX;
   if (!TX.length) { host.appendChild(emptyState("No bank or UPI messages recorded.")); return {}; }
@@ -412,9 +202,9 @@ function overview(host, app, facts, ds) {
 
 // the dataset every phone screen shares: people by saved name, local-time facets
 const load = (app) => app.allFacts().then((facts) => { const ds = phoneDataset(facts); if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = ct(p.l); }); } return { facts, ds }; });
-const LEADS = { calls: ["Call Logs", "Calls made, received and missed, with duration."], network: ["Call Network", "Contacts called, by channel."], money: ["Financial Activity", "Money in and out, read from bank and UPI messages."] };
+const LEADS = { money: ["Financial Activity", "Money in and out, read from bank and UPI messages."] };
 
-/** One of Call Logs, Call Network or Financial Activity as its own screen. */
+/** Financial Activity as its own screen. */
 export function mountTab(host, app, tab) {
   let alive = true, child = null;
   clear(host);
@@ -425,7 +215,7 @@ export function mountTab(host, app, tab) {
     const body = el("div", {});
     host.append(el("div", { class: "page-head" }, el("div", {}, [el("h1", {}, LEADS[tab][0]), el("p", {}, LEADS[tab][1])])), body);
     if (ds.empty) { body.appendChild(emptyState("No calls or messages recorded.")); return; }
-    child = tab === "calls" ? callsTab(body, app, ds) : tab === "network" ? networkTab(body, app, ds) : moneyTab(body, app, ds, facts);
+    child = moneyTab(body, app, ds, facts);
   }).catch((e) => { clear(host); host.appendChild(emptyState("Unable to load this page.", String(e?.message ?? e))); });
   return { unmount() { alive = false; child?.unmount?.(); tipHide(); }, redraw() { child?.redraw?.(); } };
 }
