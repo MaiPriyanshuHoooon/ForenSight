@@ -16,11 +16,15 @@ public sealed record ModuleCard(string Title, string Subtitle, IReadOnlyList<Mod
 }
 
 /// <summary>A titled block of cards split into two columns balanced by content, so column bottoms end level without stretching any card.</summary>
-public sealed record ModuleSection(string? Heading, IReadOnlyList<ModuleCard> Left, IReadOnlyList<ModuleCard> Right)
+public sealed record ModuleRow(ModuleCard Left, ModuleCard? Right)
+{
+    public bool HasRight => Right is not null;
+    public int LeftSpan => HasRight ? 1 : 2;
+}
+
+public sealed record ModuleSection(string? Heading, IReadOnlyList<ModuleRow> Rows)
 {
     public bool HasHeading => Heading is not null;
-    public bool IsWide => Right.Count == 0 && Left.Count == 1;
-    public bool IsSplit => !IsWide;
 }
 
 public sealed partial class ModuleToggleItem : ObservableObject
@@ -29,7 +33,7 @@ public sealed partial class ModuleToggleItem : ObservableObject
     public string IconName => Info.Icon;
     public string Description => Info.Description;
     public bool HasDescription => Info.Description.Length > 0;
-    public string RowTooltip => Id;
+    public string RowTooltip => DisplayName;
 
     public required ICollectorModule Module { get; init; }
     public string Id => Module.Id;
@@ -240,24 +244,23 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// the second of two sections in Lab Mode.</summary>
     public string LiveSectionHeading => ShowLabSection ? "Live Triage Modules" : "Modules to Run";
 
-    /// <summary>The card grid: each section's cards go to whichever column is shorter so far (by rough row weight).</summary>
+    /// <summary>The card grid: modules in pairs, so both cards of a row share one height and an odd last card fills the row.</summary>
     public IReadOnlyList<ModuleSection> CardSections
     {
         get
         {
-            static double Weight(ModuleCard c) => (c.HasTitle ? 1.3 : 0.4) + c.Items.Sum(m => 1.0 + (m.Description.Length > 90 ? 0.35 : 0) + (m.HasOptions ? 0.35 : 0));
-            static ModuleSection Balance(string? heading, IEnumerable<ModuleCard> cards)
+            static ModuleSection Rows(string? heading, IEnumerable<ModuleToggleItem> items)
             {
-                var list = cards.ToList();
-                if (list.Count == 1) return new(heading, list, Array.Empty<ModuleCard>());
-                var (l, r) = (new List<ModuleCard>(), new List<ModuleCard>()); double wl = 0, wr = 0;
-                foreach (var c in list) if (wl <= wr) { l.Add(c); wl += Weight(c) + 0.3; } else { r.Add(c); wr += Weight(c) + 0.3; }
-                return new(heading, l, r);
+                var cards = items.Select(m => new ModuleCard("", "", new[] { m })).ToList();
+                var rows = new List<ModuleRow>();
+                for (var i = 0; i < cards.Count; i += 2)
+                    rows.Add(new ModuleRow(cards[i], i + 1 < cards.Count ? cards[i + 1] : null));
+                return new(heading, rows);
             }
             var sections = new List<ModuleSection>();
             var lab = LabModules.ToList();
-            sections.Add(Balance(lab.Count > 0 ? "Live Triage" : null, LiveModules.Select(m => new ModuleCard("", "", new[] { m }))));
-            if (lab.Count > 0) sections.Add(Balance("Lab — Deeper Analysis for the Lab", lab.Select(m => new ModuleCard("", "", new[] { m }))));
+            sections.Add(Rows(lab.Count > 0 ? "Live Triage" : null, LiveModules));
+            if (lab.Count > 0) sections.Add(Rows("Lab", lab));
             return sections;
         }
     }
@@ -374,8 +377,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// to confuse and both look like "no malware found": the sidecar carrying no known-bad set at
     /// all, and a scan that simply matched nothing.</summary>
     public string MalwareDetectionNote => !MalwareDetection
-        ? "Off. No files are hashed, so the scan records nothing about malware."
-        : "File Types is switched on automatically to read and hash the files. Without a known-bad hash set in the reference data, no files are hashed and the report states this.";
+        ? ""
+        : "Turns on File Types.";
 
     /// <summary>How long this scan will take because of what is ticked, stated on the card itself
     /// rather than inside the option drawer.
@@ -388,10 +391,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public string MalwareDetectionCost => !MalwareDetection
         ? ""
         : HashAll
-            ? "Every readable file in the selected folders is hashed. This can take several hours on a full disk. " +
-              "Turn off Hash All Files for the faster pass."
-            : "Faster pass: Downloads, Desktop, removable media and recognised file types. " +
-              "Turn on Hash All Files to hash every readable file.";
+            ? "Every readable file in the selected folders is hashed. Can take several hours."
+            : "Downloads, Desktop, removable media and recognised file types.";
 
     public bool HasMalwareDetectionCost => MalwareDetectionCost.Length > 0;
 
@@ -739,7 +740,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "Hash All Files", "--hash-all",
-                "Hashes every readable file in the selected folders, including system folders. Can take several hours on a full disk; recommended at the lab, not on scene. Files over 500 MB are skipped and listed in the report.",
+                "Hashes every readable file in the selected folders. Files over 500 MB are listed, not hashed.",
                 () => HashAll, v => HashAll = v, OptionTone.Slow, neverInSelectAll: true),
         };
 
@@ -834,76 +835,76 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "Find Encrypted Files", "--encryption-file-triage",
-                "Lists locked drives, encrypted containers and password-protected files that need a key.",
+                "Locked drives, containers and protected files.",
                 () => EncryptionFileTriage, v => EncryptionFileTriage = v),
         },
         "crossplatform.deletedfiles" => new[]
         {
             new ModuleOptionItem(
                 "Include Windows Servicing Files", "--keep-servicing-artifacts",
-                "Includes deleted Windows update files. Off by default because they can fill the results limit before any user document is listed.",
+                "Deleted Windows update files.",
                 () => KeepServicingArtifacts, v => KeepServicingArtifacts = v, onlyOn: HostOs.Windows),
             new ModuleOptionItem(
                 "Include System Deletions", "--include-system-deletions",
-                "Lists files removed by the operating system as well as files deleted by a user.",
+                "Files removed by the operating system.",
                 () => IncludeSystemDeletions, v => IncludeSystemDeletions = v),
             new ModuleOptionItem(
                 "Scan All File System Records", "--all-filesystem-records",
-                "Reads every record on the volume instead of user profiles, program installs and the volume root. Much slower; most extra records are operating system activity.",
+                "Every file record on the volume.",
                 () => AllFilesystemRecords, v => AllFilesystemRecords = v, OptionTone.Slow,
-                warning: "Reads every file record on the volume. Scan and analysis time can grow several-fold, and operating system records such as WinSxS are collected and then excluded."),
+                warning: "Scan time can grow several-fold."),
             new ModuleOptionItem(
                 "Recover FileVault Snapshots", "--recover-filevault-snapshots",
-                "Mounts a local Time Machine snapshot read-only to find files deleted since it was taken, only if the faster method finds nothing. Adds one temporary mount entry, removed automatically. Nothing is written to the disk.",
+                "Mounts a Time Machine snapshot read-only. Adds one temporary mount entry.",
                 () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v, onlyOn: HostOs.MacOS),
             new ModuleOptionItem(
                 "Hide Deleted Files With Unknown Location", "--hide-unknown-deleted",
-                "Off by default. Recovery still reads the whole volume. Hidden rows remain in the evidence.",
+                "Hidden rows stay in the evidence.",
                 () => HideUnknownLocationDeleted, v => HideUnknownLocationDeleted = v),
         },
         "windows.eventlogs" or "windows.eventlogs.lab" => new[]
         {
             new ModuleOptionItem(
                 "All Event IDs", "--all-event-ids",
-                "Includes the large volume of routine system events with no user account attached.",
+                "Routine system events with no user account.",
                 () => AllEventIds, v => AllEventIds = v),
         },
         "linux.artifacts" or "linux.artifacts.lab" => new[]
         {
             new ModuleOptionItem(
                 "All Log Records", "--all-log-records",
-                "Includes routine kernel and service entries from the system logs.",
+                "Routine kernel and service entries.",
                 () => AllLogRecords, v => AllLogRecords = v),
         },
         "linux.containers" or "linux.containers.lab" => new[]
         {
             new ModuleOptionItem(
                 "All Container Logs", "--all-container-logs",
-                "Includes the full log output of every container, not only entries that record a user or process action.",
+                "Full log output of every container.",
                 () => AllContainerLogs, v => AllContainerLogs = v),
         },
         "crossplatform.carving" => new[]
         {
             new ModuleOptionItem(
                 "Carve Free Space", "--carve-unallocated",
-                "Searches unallocated disk space for deleted files that are not yet overwritten. Slow; recommended at the lab, not on scene.",
+                "Unallocated space, searched for deleted files.",
                 () => CarveUnallocated, v => CarveUnallocated = v, OptionTone.Slow),
             new ModuleOptionItem(
                 "Carve Whole Disk", "--carve-whole-disk",
-                "Also searches allocated space, file slack and volume slack. Runs the carve on its own. The slowest option; it also recovers files that still exist.",
+                "Allocated space, file slack and volume slack.",
                 () => CarveWholeDisk, v => CarveWholeDisk = v, OptionTone.Slow,
-                warning: "Reads every cluster of the disk, including allocated space. A 250 GB disk can take several hours, and files that still exist are recovered again."),
+                warning: "Reads every cluster. Can take several hours."),
         },
         "crossplatform.contentextraction" => new[]
         {
             new ModuleOptionItem(
                 "Document Content Extraction", "--content-extraction",
-                "Extracts text from documents, PDFs and images so the content is searchable. Considerably slower; recommended at the lab, not on scene.",
+                "Text from documents, PDFs and images.",
                 () => ContentExtraction, v => ContentExtraction = v, OptionTone.Slow),
             new ModuleOptionItem(
                 // Off = the CLI's --no-ocr.
                 "OCR of Images and Scanned PDFs", "--no-ocr",
-                "The slowest part of a Lab scan. When off, documents are still read but text in images and scanned PDFs is not.",
+                "Text in images and scanned PDFs.",
                 () => Ocr, v => Ocr = v, OptionTone.Slow,
                 isAvailable: () => IsLabMode && ContentExtraction),
         },
@@ -911,40 +912,40 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "RAM Capture", "--capture-ram",
-                "Saves a copy of the computer's memory, including running programs and open files that are lost at power-off. The file is very large and is written to the report folder only. A full memory image is not possible on Mac; live system activity is recorded instead.",
+                "Memory image, written to the report folder only. Very large file.",
                 () => CaptureRam, v => CaptureRam = v, OptionTone.Slow),
         },
         "crossplatform.encryption" => new[]
         {
             new ModuleOptionItem(
                 "BitLocker Recovery Key Search", "--bitlocker-recovery-key",
-                "Searches for saved BitLocker recovery keys that unlock a Windows drive. Windows only; skipped on Mac and Linux.",
+                "Saved keys for Windows drives.",
                 () => BitlockerRecoveryKey, v => BitlockerRecoveryKey = v, onlyOn: HostOs.Windows),
         },
         "crossplatform.liveioc" => new[]
         {
             new ModuleOptionItem(
                 "Desktop Screenshot", "--screenshot",
-                "Captures the screen at the time of the scan and saves it to the report folder.",
+                "Saved to the report folder.",
                 () => Screenshot, v => Screenshot = v),
             new ModuleOptionItem(
                 "Local Network Sweep", "--active-network-sweep",
-                "Contacts other devices on the local network. The traffic leaves this computer and can be recorded by network monitoring.",
+                "Contacts other devices on the local network.",
                 () => ActiveNetworkSweep, v => ActiveNetworkSweep = v, OptionTone.OffHost),
             new ModuleOptionItem(
                 "Reverse DNS Lookup", "--reverse-dns",
-                "Sends each IP address found on this computer to a DNS server to look up its name. The request leaves this computer and the DNS server receives the addresses.",
+                "Sends found IP addresses to a DNS server.",
                 () => ReverseDns, v => ReverseDns = v, OptionTone.OffHost),
             new ModuleOptionItem(
                 "External IP Lookup", "--external-ip",
-                "Contacts an internet service to find this computer's public IP address. The request leaves this computer.",
+                "Contacts an internet service.",
                 () => ExternalIp, v => ExternalIp = v, OptionTone.OffHost),
         },
         "crossplatform.osmetrics" => new[]
         {
             new ModuleOptionItem(
                 "Saved Wi-Fi Passwords", "--wifi-passwords",
-                "Reads the stored Wi-Fi passwords and includes them in the report. Network names, security type and last-joined time are always collected. Requires administrator rights.",
+                "Includes stored passwords in the report.",
                 () => WifiPasswords, v => WifiPasswords = v),
         },
         _ => Array.Empty<ModuleOptionItem>(),

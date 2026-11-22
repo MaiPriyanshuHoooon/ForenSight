@@ -145,54 +145,39 @@
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Spacing="10">
           <SelectableTextBlock Text="Modules" Classes="pageHeading" />
-          <SelectableTextBlock Text="{Binding ModulesSubtitle}" Classes="lead" />
         </StackPanel>
         <!-- One control for both directions; its label tracks the current state. -->
         <Button Grid.Column="1" Classes="ghost" Content="{Binding SelectAllLabel}"
                 Command="{Binding ToggleSelectAllCommand}" VerticalAlignment="Top" />
       </Grid>
 
-      <!-- Compact one-line callouts; the full wording sits behind Details. Reference data (a stick missing its keyword lists scans happily and says so only in footprint.json), elevation (shown in BOTH directions: an absent warning is not a confirmation) and Full Disk Access, which is a separate grant from admin. -->
-      <StackPanel Spacing="8">
-        <Border Classes="callout info">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <local:LineIcon Icon="info" Width="18" Height="18" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="Reference Data and Performance" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <ToggleButton x:Name="D1" Grid.Column="2" Classes="calloutLink" Content="Open Details" />
-            </Grid>
-            <StackPanel Spacing="4" IsVisible="{Binding #D1.IsChecked}">
-              <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
-              <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
+      <!-- One status row: elevation, disk access and reference data as states; the full wording sits behind Details. -->
+      <Border Classes="callout" Classes.warn="{Binding ShowUnprivilegedWarning}" Classes.ok="{Binding IsElevated}">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <WrapPanel ItemSpacing="22" LineSpacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <local:LineIcon Icon="shield" Width="18" Height="18" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" IsVisible="{Binding IsElevated}" />
+                <local:LineIcon Icon="alert" Width="18" Height="18" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" IsVisible="{Binding ShowUnprivilegedWarning}" />
+                <TextBlock Text="Elevated" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" IsVisible="{Binding IsElevated}" />
+                <TextBlock Text="Not Elevated" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" IsVisible="{Binding ShowUnprivilegedWarning}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" DataContext="{x:Static vm:FullDiskAccessViewModel.Instance}" x:DataType="vm:FullDiskAccessViewModel" IsVisible="{Binding IsKnown}">
+                <TextBlock Text="Full Disk Access granted" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" IsVisible="{Binding IsGranted}" />
+                <TextBlock Text="Full Disk Access Not Granted" Classes="body" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" IsVisible="{Binding IsDenied}" />
+              </StackPanel>
+              <TextBlock Text="Reference Data and Performance" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <ToggleButton x:Name="D1" Grid.Column="1" Classes="calloutLink" Content="Open Details" VerticalAlignment="Center" />
+          </Grid>
+          <StackPanel Spacing="6" IsVisible="{Binding #D1.IsChecked}">
+            <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding PerformanceSummary}" Classes="caption" TextWrapping="Wrap" />
+            <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
           </StackPanel>
-        </Border>
-        <Border Classes="callout warn" IsVisible="{Binding ShowUnprivilegedWarning}">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <local:LineIcon Icon="alert" Width="18" Height="18" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="Not running as administrator. Some artifacts will be incomplete." Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <ToggleButton x:Name="D2" Grid.Column="2" Classes="calloutLink" Content="Open Details" />
-            </Grid>
-            <StackPanel Spacing="4" IsVisible="{Binding #D2.IsChecked}">
-              <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <Border Classes="callout ok" IsVisible="{Binding IsElevated}">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <local:LineIcon Icon="shield" Width="18" Height="18" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="Running as Administrator" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <ToggleButton x:Name="D3" Grid.Column="2" Classes="calloutLink" Content="Open Details" />
-            </Grid>
-            <StackPanel Spacing="4" IsVisible="{Binding #D3.IsChecked}">
-              <SelectableTextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
-      </StackPanel>
+        </StackPanel>
+      </Border>
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
            it used to be reachable only as a checkbox called "fingerprint every file" inside a module
@@ -206,8 +191,7 @@
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="3">
               <TextBlock Text="Malware Detection" Classes="cardHeading" />
-              <TextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="Hashes files, excludes known operating system files, then checks the rest against known-bad hash lists and YARA rules. Also flags files whose content type does not match the file name." />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Hash lists, YARA rules, mismatched file types" />
             </StackPanel>
             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MalwareDetection}" OnContent="" OffContent="" VerticalAlignment="Top"
                           HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
@@ -255,22 +239,24 @@
         </StackPanel>
       </Border>
 
-      <!-- Cards keep their natural height; each section is split into two columns balanced by content so the bottoms end level. -->
+      <!-- Modules in rows of two: both cards of a row stretch to one height; an odd last card spans the row. -->
       <ItemsControl ItemsSource="{Binding CardSections}" Margin="0,0,4,0">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:ModuleSection">
             <StackPanel Spacing="12">
               <TextBlock Text="{Binding Heading}" Classes="sectionHeading" IsVisible="{Binding HasHeading}" Margin="2,6,0,0" />
-              <ItemsControl ItemsSource="{Binding Left}" ItemTemplate="{StaticResource ModuleCardTemplate}" IsVisible="{Binding IsWide}" />
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsVisible="{Binding IsSplit}">
-                <ItemsControl Grid.Column="0" ItemsSource="{Binding Left}" ItemTemplate="{StaticResource ModuleCardTemplate}" VerticalAlignment="Top">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                </ItemsControl>
-                <ItemsControl Grid.Column="1" ItemsSource="{Binding Right}" ItemTemplate="{StaticResource ModuleCardTemplate}" VerticalAlignment="Top">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                </ItemsControl>
-              </Grid>
+              <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ModuleRow">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                      <ContentControl Grid.Column="0" Grid.ColumnSpan="{Binding LeftSpan}" Content="{Binding Left}" ContentTemplate="{StaticResource ModuleCardTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                      <ContentControl Grid.Column="1" Content="{Binding Right}" ContentTemplate="{StaticResource ModuleCardTemplate}" IsVisible="{Binding HasRight}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
@@ -280,32 +266,6 @@
            it belongs to (ModuleSelectionViewModel.OptionsFor). They were a global list an operator
            had to map back to a module themselves, and it listed every flag whether or not the
            module that reads it was even enabled.  -->
-
-      <!-- The only two settings that belong to no single module, so the only two outside a module
-           row. Blank means "leave it alone" — a limit nobody set should never look like one that was
-           applied and honoured. -->
-      <Border Classes="glassCard" Padding="20,16">
-        <StackPanel Spacing="10">
-          <SelectableTextBlock Text="Scan Limits" Classes="sectionHeading" />
-          <WrapPanel Orientation="Horizontal">
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,28,6" VerticalAlignment="Center">
-              <SelectableTextBlock Text="Only activity from the last" Classes="body" VerticalAlignment="Center" />
-              <TextBox Text="{Binding StaleAfterDays}" Watermark="all" Width="72" Classes="mono" />
-              <SelectableTextBlock Text="days" Classes="body" VerticalAlignment="Center" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6" VerticalAlignment="Center">
-              <SelectableTextBlock Text="Cap each table at" Classes="body" VerticalAlignment="Center" />
-              <TextBox Text="{Binding ReportFactCap}" Watermark="default" Width="90" Classes="mono" />
-              <SelectableTextBlock Text="rows" Classes="body" VerticalAlignment="Center" />
-            </StackPanel>
-          </WrapPanel>
-          <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Older activity is excluded from the report and kept in facts.json." />
-          <SelectableTextBlock Text="{Binding LimitsError}" Classes="caption"
-                     Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
-                     IsVisible="{Binding HasLimitsError}" />
-        </StackPanel>
-      </Border>
 
     </StackPanel>
   </ScrollViewer>

@@ -5,34 +5,16 @@
              x:Class="ForenSight.Gui.Views.FullDiskAccessBanner"
              x:DataType="vm:FullDiskAccessViewModel"
              IsVisible="{Binding IsKnown}">
+  <!-- Details only: the state chip sits in the Modules status row. -->
   <StackPanel Spacing="8">
-    <!-- Granted: a confirmation, so the operator sees the check passed rather than a box that vanished. -->
-    <Border Classes="callout ok" IsVisible="{Binding IsGranted}">
-      <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-          <local:LineIcon Icon="check" Width="18" Height="18" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="1" Text="Full Disk Access granted" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-          <ToggleButton x:Name="G" Grid.Column="2" Classes="calloutLink" Content="Open Details" />
-        </Grid>
-        <SelectableTextBlock IsVisible="{Binding #G.IsChecked}" Text="Safari, Mail, Messages and other protected data can be read. After the access is turned off, restart ForenSight." Classes="caption" TextWrapping="Wrap" />
+    <SelectableTextBlock IsVisible="{Binding IsGranted}" Text="Safari, Mail, Messages and other protected data can be read. After the access is turned off, restart ForenSight." Classes="caption" TextWrapping="Wrap" />
+    <StackPanel Spacing="8" IsVisible="{Binding IsDenied}">
+      <SelectableTextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
+      <SelectableTextBlock Text="{Binding OpenError}" IsVisible="{Binding HasOpenError}" Classes="caption" TextWrapping="Wrap" Foreground="{DynamicResource WarningAmberBrush}" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Classes="ghost" Content="Open Full Disk Access Settings" Command="{Binding OpenSettingsCommand}" />
+        <Button Classes="ghost" Content="Check Again" Command="{Binding RecheckCommand}" />
       </StackPanel>
-    </Border>
-    <Border Classes="callout warn" IsVisible="{Binding IsDenied}">
-      <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-          <local:LineIcon Icon="alert" Width="18" Height="18" Foreground="{DynamicResource WarningAmberBrush}" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="1" Text="Full Disk Access is not granted" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-          <ToggleButton x:Name="N" Grid.Column="2" Classes="calloutLink" Content="Open Details" />
-        </Grid>
-        <StackPanel Spacing="8" IsVisible="{Binding #N.IsChecked}">
-          <SelectableTextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
-          <SelectableTextBlock Text="{Binding OpenError}" IsVisible="{Binding HasOpenError}" Classes="caption" TextWrapping="Wrap" Foreground="{DynamicResource WarningAmberBrush}" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="ghost" Content="Open Full Disk Access Settings" Command="{Binding OpenSettingsCommand}" />
-            <Button Classes="ghost" Content="Check Again" Command="{Binding RecheckCommand}" />
-          </StackPanel>
-        </StackPanel>
-      </StackPanel>
-    </Border>
+    </StackPanel>
   </StackPanel>
 </UserControl>

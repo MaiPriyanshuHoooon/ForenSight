@@ -30,8 +30,6 @@
       </StackPanel>
     </Grid>
 
-    <StackPanel IsVisible="{Binding !IsPhoneTarget}"><local:FullDiskAccessBanner /></StackPanel>
-
     <Border CornerRadius="14" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource DangerBrush}"
             BorderThickness="1" Padding="18" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
