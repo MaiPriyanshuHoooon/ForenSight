@@ -127,6 +127,7 @@
             <SelectableTextBlock Text="Folder in Use" Classes="microLabel" />
             <SelectableTextBlock Text="{Binding ResolvedSidecar}" Classes="mono body" TextWrapping="Wrap" />
           </StackPanel>
+          <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReferenceLists}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button Classes="cyanAction" Content="Open Folder" Command="{Binding OpenSidecarFolderCommand}" />
             <Button Classes="ghost" Content="Choose Folder…" Click="OnChooseSidecarClicked" />

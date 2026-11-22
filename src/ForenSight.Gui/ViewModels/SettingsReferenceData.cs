@@ -48,7 +48,7 @@ public sealed partial class SettingsViewModel
         foreach (var l in lists.Where(l => l.Kind == "Keywords"))
             KeywordListChoices.Add(l.FileName);
         KeywordListChoices.Add(NewListLabel);
-        SelectedKeywordList = keep is not null && KeywordListChoices.Contains(keep) ? keep : KeywordListChoices[0];
+        SelectedKeywordList = keep is not null && keep != NewListLabel && KeywordListChoices.Contains(keep) ? keep : KeywordListChoices[0];
 
         OnPropertyChanged(nameof(HasReferenceLists));
         OnPropertyChanged(nameof(HasNoReferenceData));
@@ -68,7 +68,7 @@ public sealed partial class SettingsViewModel
     // Edits go to the tool medium only; a folder inside a scanned volume is refused.
     private bool Refuse(string path)
     {
-        if (!ReferenceData.IsUnderAny(path, ScannedRoots())) return false;
+        if (!ReferenceData.IsOnScannedVolume(path, ScannedRoots())) return false;
         ReferenceMessage = "Unable to edit reference data. The folder is on a volume selected for scanning.";
         return true;
     }
@@ -108,11 +108,10 @@ public sealed partial class SettingsViewModel
     [RelayCommand]
     private void CreateSidecarFolder()
     {
-        var keywords = Path.Combine(ToolBundle.Root, "sidecar", "keywords");
+        var keywords = Path.Combine(SidecarPath ?? Path.Combine(ToolBundle.Root, "sidecar"), "keywords");
         if (Refuse(keywords)) return;
         try { Directory.CreateDirectory(keywords); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ReferenceMessage = $"Unable to create the folder. {ex.Message}"; return; }
-        SidecarPath = null;
         OnPropertyChanged(nameof(ResolvedSidecar));
         RefreshReference();
     }
