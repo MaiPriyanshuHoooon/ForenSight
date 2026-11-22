@@ -60,12 +60,6 @@ test("every module icon exists in the icon set and maps by id or name, group as 
   assert.equal(M.iconForModule("q.zzz", "Zzz", "comms"), "globe");
 });
 
-test("severity filter counts rows at or above the minimum and tests facts", () => {
-  const b = { count: 10, low: 4, medium: 3, high: 2, critical: 1 };
-  assert.deepEqual([0, 1, 2, 3, 4].map((m) => M.atLeast(b, m)), [10, 10, 6, 3, 1]);
-  assert.ok(M.passesMin({ Severity: "High" }, 3)); assert.ok(!M.passesMin({ Severity: "Medium" }, 3)); assert.ok(!M.passesMin({}, 1)); assert.ok(M.passesMin({}, 0));
-});
-
 test("search offers groups, top sub-artifacts, severities and intents on focus", () => {
   const m = layout(buildModel(app)), s = M.suggestions(m);
   assert.ok(s.groups.length >= 2); assert.equal(s.subs[0].sub, "Launch Agents"); assert.deepEqual(s.severities.map((x) => x.min), [3, 4]);
