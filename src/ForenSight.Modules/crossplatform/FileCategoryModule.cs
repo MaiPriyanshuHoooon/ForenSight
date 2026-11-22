@@ -35,6 +35,7 @@ public sealed class FileCategoryModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
+        using var atimeFallbacks = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
 
         // Encryption/FDE §9.2 file-triage (docs/gateways/encryption-fde.md §4 Option C): only when
         // the operator opted in do we ask the walk to also collect its unclassified residue — the

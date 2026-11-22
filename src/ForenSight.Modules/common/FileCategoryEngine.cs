@@ -575,7 +575,6 @@ internal static class FileCategoryEngine
     // EnumerateDirectories. Upgrade path if per-directory denial provenance becomes a real need.
     private static void RecordDisclosure(string moduleId, CollectionContext context)
     {
-        var fallbacks = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "File Categories: first-stage matching reads file names only. Stage-1 name/path matching lists directory entries only " +
             "(filename, size, timestamps read from directory metadata) and never opens a file " +
@@ -589,9 +588,9 @@ internal static class FileCategoryEngine
             "file-open, with the following per-OS effect on access time: on Windows it may update " +
             "atime unless NtfsDisableLastAccessUpdate is set on the host; on Linux it opens with " +
             "O_NOATIME so atime is not updated by this read, " +
-            $"except {fallbacks:N0} file{(fallbacks == 1 ? "" : "s")} this run that fell back to a normal open since the " +
+            "except any file that fell back to a normal open since the " +
             "process lacked ownership/CAP_FOWNER on that file and may have had atime updated under " +
-            "relatime; on macOS (APFS/HFS+) there is no O_NOATIME equivalent, and a read updates the " +
+            "relatime (this module's count is recorded in a separate entry when it finishes); on macOS (APFS/HFS+) there is no O_NOATIME equivalent, and a read updates the " +
             "access time whenever it is older than the modification time — this module records each " +
             "file's access time before reading it, so the reported value is the pre-scan one, but the " +
             "target's on-disk atime may change as a result of this scan. Disclosed here rather than " +
