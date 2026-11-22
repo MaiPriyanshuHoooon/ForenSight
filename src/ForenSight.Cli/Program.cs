@@ -275,6 +275,10 @@ var timezoneOption = new Option<string?>("--timezone")
 {
     Description = "IANA time zone the report opens in, for example 'Asia/Kolkata', 'Europe/London' or 'UTC'. Default: the system time zone of this computer. Display only: the report has a switch to UTC, and facts.json, case.sqlite and every export keep the collected UTC values. An unknown ID is refused.",
 };
+var hashCollectedOption = new Option<bool>("--hash-collected")
+{
+    Description = "Optional. Hash Collected Files. After collection and the exclusion of system activity, read every regular file the final results name, plus each artifact store a module parsed, once, and record its MD5 and SHA-256 (File MD5, File SHA-256 and related fields in facts.json, and hashes/<module>.csv). Works in Live Triage and Lab Mode. Folders, links, pipes, sockets, devices, cloud-only files, network shares, files on other volumes and this scan's own output are never read; files over 500MB are not read. Digests are matched against any known-bad set already loaded. Off by default: the pass adds read time and, on macOS and Windows, can move access times. Every skip is counted in the Scan Activity Log.",
+};
 var noDbOption = new Option<bool>("--no-db")
 {
     Description = "Do not export the case database. By default the final list of artifacts is also written as 'case.sqlite' beside report.html (the same artifacts as facts.json), inside --output only.",
@@ -344,6 +348,7 @@ scanCommand.Options.Add(workersOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(timezoneOption);
 scanCommand.Options.Add(noDbOption);
+scanCommand.Options.Add(hashCollectedOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
 scanCommand.Options.Add(indexPassphraseOption);
@@ -406,6 +411,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             return 1;
         }
         var saveCaseDatabase = !parseResult.GetValue(noDbOption);
+        var hashCollected = parseResult.GetValue(hashCollectedOption);
 
         var parallelModules = parseResult.GetValue(parallelModulesOption);
         if (parallelModules is < 1)
@@ -753,7 +759,9 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             evidenceSource: evidenceSource,
             iosBackupPassword: iosBackupPassword,
             ocr: !noOcr,
-            phoneCategories: phoneCategories);
+            phoneCategories: phoneCategories,
+            hashCollectedFiles: hashCollected,
+            namedFileHasher: ForenSight.Modules.Common.NamedFileHasher.Run);
 
         Console.WriteLine($"Done: {result.Facts.Count:N0} artifacts, {progress.Snapshot.Hits:N0} matches.");
         Console.WriteLine($"  {result.FactsPath}");
