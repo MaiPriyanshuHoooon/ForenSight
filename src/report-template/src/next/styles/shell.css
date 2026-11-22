@@ -65,3 +65,9 @@ button.card:hover { background: var(--fill-1); }
 .menu .ck:empty { display: none; }
 
 .nav-item[hidden] { display: none; }
+.tb-ctx { flex: none; }
+.search-wrap { flex: 0 1 280px; min-width: 130px; }
+.toolbar .search { width: 100%; }
+@media (max-width: 1500px) { .search-wrap { flex-basis: 200px; } }
+@media (max-width: 1400px) { .toolbar .search .kbd { display: none; } }
+@media (max-width: 1100px) { .toolbar { height: auto; min-height: var(--toolbar-h); flex-wrap: wrap; padding-block: 8px; } .tb-ctx { display: none; } .tb-spacer { display: none; } .search-wrap { flex: 1 1 160px; } .toolbar .search { width: 100%; } }
