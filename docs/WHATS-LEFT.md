@@ -84,7 +84,7 @@ Still open from this round:
 - [ ] CI test filter on the Windows VM and the Linux VM for the round's final commit.
 - [ ] Real-host check of the Chromium extension-name change (leftover entries show the id; unpacked extensions keep their name): needs a new Windows scan.
 - [ ] Desktop GUI: apply the redesign principles and the writing standard to the Avalonia screens.
-- [ ] Operator decisions: restore the Steps view on Correlated Finding artifact pages; reword the licence refusal "CLOCK ROLLBACK SUSPECTED"; the email-collapse trade-off (a real `abc1jane@x.com` beside `jane@x.com` still folds).
+- [ ] Operator decisions: restore the Steps view on Correlated Finding artifact pages; reword the licence refusal "CLOCK ROLLBACK SUSPECTED". (Email collapse decided 2026-11-23: digit and letter prefixes never fold, `3dab5935`.)
 - [ ] Glued-email folding in tables learns addresses only from Keyword Hits; the Media Gallery learns from every module.
 - [ ] Dashboard: Scan Activity, Integrity and Malware cards stretch with 30 to 66 px empty at the bottom.
 - [ ] Device Summary timeline zooms on Ctrl+wheel only and has no double-click reset (shared chart helper in `evkit.js`).
