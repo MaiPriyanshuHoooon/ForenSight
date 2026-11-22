@@ -1,6 +1,6 @@
 # Plan — hash every file the final results name (MD5 + SHA-256)
 
-Approved by the operator 2026-10-25. Default ON in Live Triage and Lab Mode; `--no-file-hashing` / GUI checkbox turns it off.
+Approved by the operator 2026-10-25. **Amended 2026-11-23 (operator): OPT-IN, default OFF** in Live Triage and Lab Mode — a checkbox on the starting (Case) screen, CLI `--hash-collected`; `--no-file-hashing` is dropped. Existing per-module hashing (dedup/content identity, carve/RAM digests, `hashes/<module>.csv`) is unchanged and keeps running. Status at amendment: NOT BUILT; anchors below are stale (against `3969d38`) and must be re-checked.
 Planner: Opus (Fable credits out). Anchors are against `3969d38`.
 
 ## Operator decisions (2026-10-25)
