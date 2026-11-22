@@ -251,7 +251,7 @@ internal static class CorrelationTable
         "COR-CLOUDHIT-01" => "Matched File in Cloud Sync",
         "COR-P2PSHARE-01" => "Matched File in File-Sharing Folder",
         "COR-WALLET-01" => "Crypto Wallet in Use",
-        "COR-USBOUT-01" => "Files Copied to a USB Drive",
+        "COR-USBOUT-01" => "Same File on a USB Drive and in a User Folder",
         "COR-USBRUN-01" => "Program Ran From a USB Drive",
         "COR-ARCHIVESTAGE-01" => "Archive Placed in Cloud Sync",
         "COR-PH11-01" => "Media on a Hash List Sent On",

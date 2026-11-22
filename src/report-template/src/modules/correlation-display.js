@@ -119,7 +119,7 @@ export const RULE_INFO = {
   "COR-CLOUDHIT-01": { meaning: "Matched File in Cloud Sync", frags: matchF("is in a cloud-sync folder", "cloud") },
   "COR-P2PSHARE-01": { meaning: "Matched File in File-Sharing Folder", frags: matchF("is in a folder shared by a file-sharing program", "p2p") },
   "COR-WALLET-01": { meaning: "Crypto Wallet in Use", frags: (c) => [{ k: "wallet", t: c.has(/seed phrase|extended public key/i) ? "is a crypto wallet that holds a seed phrase or extended public key" : "is a crypto wallet" }] },
-  "COR-USBOUT-01": { meaning: "Files Copied to a USB Drive", subject: () => "Files", frags: () => [{ k: "usb", t: "were copied to a removable drive" }] },
+  "COR-USBOUT-01": { meaning: "Same File on a USB Drive and in a User Folder", subject: () => "The same file", frags: () => [{ k: "usb", t: "is on a removable drive and in a user folder" }] },
   "COR-USBRUN-01": { meaning: "Program Ran From a USB Drive", frags: () => [{ k: "usb", t: "ran from a removable drive" }] },
   "COR-ARCHIVESTAGE-01": { meaning: "Archive Placed in Cloud Sync", frags: () => [{ k: "arch", t: "was placed in a cloud-sync folder" }] },
   "COR-SIGNALS-01": { meaning: "Several Matches on One Item", frags: () => [{ k: "sig", t: "has matches from more than one source" }] },

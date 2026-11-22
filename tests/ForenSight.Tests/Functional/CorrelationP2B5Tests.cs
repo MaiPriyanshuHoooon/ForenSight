@@ -534,7 +534,7 @@ public sealed class CorrelationP2B5Tests
     public void Usbout_wording_never_claims_a_direction_and_removable_appears_only_with_the_trait()
     {
         var f = One(new[] { Lnk(@"E:\plans.docx"), Fat("plans.docx", @"Users\raj\Documents\plans.docx"), Usb() }, "COR-USBOUT-01");
-        Assert.StartsWith("Same File on Removable Media and in User Folder", f.Fields["title"]);
+        Assert.StartsWith("Same File on a USB Drive and in a User Folder", f.Fields["title"]);
         var text = string.Join(" | ", new[] { f.Fields["title"], f.Fields["evidence"], f.Fields["completeness"], f.Fields["other_explanations"] }) + string.Join("|", Steps(f).Select(s => s.GetProperty("step").GetString()));
         foreach (var w in new[] { "exfil", "copied to", "copied from", "taken from", "leaked", "stole", "transferred to" }) Assert.DoesNotContain(w, text, StringComparison.OrdinalIgnoreCase);
         var pb = CorrelationTable.Playbooks.Single(p => p.Id == "COR-USBOUT-01");
