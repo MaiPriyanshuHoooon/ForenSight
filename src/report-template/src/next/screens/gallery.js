@@ -45,8 +45,9 @@ export async function mount(host, app) {
   const clampRO = lineClamp();
 
   const info = (i) => ({ note: i.matches.length > 1 ? `${fmtN(i.matches.length)} matches on this picture` : i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
-  // the caption is the matched values only, every one; the row takes the tallest tile
-  const caption = (i) => i.matches.map((m) => el("div", { class: "gl-m", title: `${m.kind}: ${m.value}` }, m.value || m.kind));
+  // the caption is the 3 strongest matched values, then "+N more"; the whole tile opens the zoom view with every value
+  const CAP = 3, caption = (i) => [...i.matches.slice(0, i.matches.length > CAP + 1 ? CAP : CAP + 1).map((m) => el("div", { class: "gl-m", title: `${m.kind}: ${m.value}` }, m.value || m.kind)),
+    ...(i.matches.length > CAP + 1 ? [el("div", { class: "gl-m gl-more", style: "color: var(--label-3)" }, `+${fmtN(i.matches.length - CAP)} more`)] : [])];
   const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); const cell = hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, 0, e.currentTarget) }); cell.querySelector(".ct-cap")?.replaceChildren(...caption(i)); return cell; };
   function draw(sync) {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));
