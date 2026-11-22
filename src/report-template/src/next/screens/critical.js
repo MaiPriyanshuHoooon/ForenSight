@@ -87,10 +87,9 @@ function headParts(f) {
 const headline = (f) => headParts(f).join("");
 const basis = (f) => (f.SubArtifact === "Privacy Grant Risk" ? pick(f.Fields ?? {}, "reach", "scope") : "");
 
-/** Every High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index for #/critical/<index>. */
+/** Every unique High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index (position among the unique findings) for #/critical/<index>. */
 export function criticalItems(facts, os) {
-  hostOs = os;
-  return facts.filter((f) => TIERS[severityTier(f)] >= 2).map((f, i) => ({ f, i, tier: severityTier(f), title: headline(f) })).sort((a, b) => TIERS[b.tier] - TIERS[a.tier] || a.i - b.i);
+  return uniqueFindings(facts, os).filter((f) => TIERS[severityTier(f)] >= 2).map((f, i) => ({ f, i, tier: severityTier(f), title: headline(f) })).sort((a, b) => TIERS[b.tier] - TIERS[a.tier] || a.i - b.i);
 }
 
 /** Unique findings: High and Critical always, Medium and Low when scored; identical heading, kind and tier merge. The one count every severity figure uses. */
