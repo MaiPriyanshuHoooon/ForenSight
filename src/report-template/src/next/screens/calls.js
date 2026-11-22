@@ -33,12 +33,12 @@ export function load(app) {
   });
 }
 
-const callTitle = (f) => { const F = f.Fields ?? {}, d = String(F.direction ?? "").toLowerCase(); return `${d ? d[0].toUpperCase() + d.slice(1) : "Logged"} ${F.app && F.app !== "Phone" ? `${F.app} call` : "call"} with ${F.counterpart_name || F.counterpart || "unknown"}`; };
+const callTitle = (f, name) => { const F = f.Fields ?? {}, d = String(F.direction ?? "").toLowerCase(); return `${d ? d[0].toUpperCase() + d.slice(1) : "Logged"} ${F.app && F.app !== "Phone" ? `${F.app} call` : "call"} with ${name || F.counterpart_name || F.counterpart || "unknown"}`; };
 
 /** Opens a list of calls in the artifact drawer, newest first, with Previous and Next. */
 export function openCalls(app, evs) {
   const list = evs.filter((e) => e.f).sort((a, b) => b.t - a.t).map((e) => e.f);
-  if (list.length) app.openRecord(list[0], { siblings: list, title: callTitle });
+  if (list.length) app.openRecord(list[0], { siblings: list, title: (f) => callTitle(f) });
 }
 
 // ---------------------------------------------------------------- filters
@@ -71,7 +71,7 @@ export function openPerson(app, ds, id) {
   const p = ds.PP[id], evs = ds.PEV[id].filter((e) => !e.m && e.f);
   if (!evs.length) return openSummary(app, ds, id);
   const list = evs.sort((a, b) => b.t - a.t).map((e) => e.f), s = ds.ST[id];
-  app.openRecord(list[0], { siblings: list, title: callTitle, subtitle: `Calls with ${p.l} · ${nCalls(list.length)}${s.talk ? ` · ${dur(s.talk)} talk time` : ""}` });
+  app.openRecord(list[0], { siblings: list, title: (f) => callTitle(f, p.l), subtitle: `Calls with ${p.l} · ${nCalls(list.length)}${s.talk ? ` · ${dur(s.talk)} talk time` : ""}` });
 }
 
 function agg(ds, F, pred) {
