@@ -82,10 +82,11 @@ public sealed class WizardNavigationTests
     public void Output_folder_defaults_under_the_users_own_desktop()
     {
         var vm = new TemplateSelectorViewModel();
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+        // A tool bundle found above the test binaries (a licence or sidecar folder in an ancestor) decides the default instead of the desktop.
+        var expected = ForenSight.Gui.Models.ToolBundle.Found ? ForenSight.Gui.Models.ToolBundle.DefaultOutputDirectory() : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
 
-        Assert.StartsWith(desktop, vm.OutputDirectory);
-        Assert.NotEqual(desktop, vm.OutputDirectory);
+        Assert.StartsWith(expected, vm.OutputDirectory);
+        if (!ForenSight.Gui.Models.ToolBundle.Found) Assert.NotEqual(expected, vm.OutputDirectory);
     }
 
     // ---- Volume list ---------------------------------------------------------------------------

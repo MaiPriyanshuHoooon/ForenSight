@@ -55,11 +55,14 @@ public sealed class ContentScanVolumeBoundaryTests
     [Fact]
     public void A_volume_named_as_the_target_is_walked()
     {
+        // The target must exist on the host running the test, so a real folder stands in for /Volumes/exFAT.
+        using var dir = new TempDirectory();
         var footprint = new FootprintLog();
-        var results = ContentExtractionModule.EnumerateCandidates("/Volumes/exFAT", footprint, "test", HostOs.MacOS,
-            d => d == "/Volumes/exFAT" ? new[] { "/Volumes/exFAT/evidence.txt" } : Array.Empty<string>(), _ => Array.Empty<string>(), mounts: MacMounts);
+        var evidence = Path.Combine(dir.Path, "evidence.txt");
+        var results = ContentExtractionModule.EnumerateCandidates(dir.Path, footprint, "test", HostOs.MacOS,
+            d => d == dir.Path ? new[] { evidence } : Array.Empty<string>(), _ => Array.Empty<string>(), mounts: new[] { ("/", "apfs"), (dir.Path, "exfat") });
 
-        Assert.Equal(new[] { "/Volumes/exFAT/evidence.txt" }, results);
+        Assert.Equal(new[] { evidence }, results);
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("Volume boundary"));
     }
 

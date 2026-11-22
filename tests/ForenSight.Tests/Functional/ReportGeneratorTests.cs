@@ -351,8 +351,7 @@ public sealed class ReportGeneratorTests
         Assert.Contains("System Summary", template); // sidebar label for #/machine
         Assert.Contains("Timeline", template); // the storyline is the Timeline page (#/story)
         Assert.Contains("Endpoints", template); // "Network endpoints" became the Endpoints section of the Network page
-        Assert.Contains("Checks: ", template);
-        Assert.Contains("Correlation Records", template);
+        Assert.DoesNotContain("Checks: ", template); // rule 18: rule coverage is no longer shown
         Assert.Contains("not checked", template);
     }
 

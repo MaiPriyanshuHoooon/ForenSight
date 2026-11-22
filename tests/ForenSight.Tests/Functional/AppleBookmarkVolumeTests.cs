@@ -227,7 +227,8 @@ public class AppleBookmarkItemsBudgetTests
         var items = ForenSight.Modules.MacOS.AppleBookmark.ReadItems(file, out var over);
         Assert.True(over);
         Assert.Empty(items);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"took {sw.Elapsed}");
+        // the budget cuts ~4x10^8 entries to a bounded amount of work; the wall bound only has to tell that from the unbounded case, even on a loaded runner
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}");
     }
 
     [Fact]

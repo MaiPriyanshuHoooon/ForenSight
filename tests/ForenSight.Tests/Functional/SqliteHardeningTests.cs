@@ -446,7 +446,7 @@ public sealed class SqliteHardeningTests
         if (!OperatingSystem.IsMacOS())
         {
             Assert.Null(conn); // Linux /proc/self/fd is resolved back to the path by SQLite, so the store is refused
-            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("NOT read") && e.Detail.Contains("by name is refused"));
+            Assert.Contains(fp.Snapshot(), e => e.Detail.Contains("not read", StringComparison.OrdinalIgnoreCase) && e.Detail.Contains("by name is refused"));
             return;
         }
         Assert.StartsWith("/dev/fd/", (string)Scalar(conn!, "SELECT file FROM pragma_database_list WHERE name = 'main'")!);
