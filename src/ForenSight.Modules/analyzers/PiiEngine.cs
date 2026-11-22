@@ -309,7 +309,7 @@ internal static class PiiEngine
         return cut.Where(c => !IsGlued(c.Value, distinct)).ToList();
     }
 
-    // ponytail: IANA list snapshot (2026-11-22); a TLD delegated later that starts with an older one ("comx") would be cut, refresh Resources/iana-tlds.txt
+    // ponytail: IANA snapshot (2026-11-22) + PrivateEndings; a later-delegated TLD starting with an older one ("comx"), or an unknown private ending outside PrivateEndings that starts with a real TLD, would still be cut
     private static readonly Lazy<HashSet<string>> Tlds = new(() =>
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -321,27 +321,24 @@ internal static class PiiEngine
         return set;
     });
 
+    // RFC 2606/6761/6762/8375 reserved names plus common AD/LAN endings, never rewritten.
+    private static readonly HashSet<string> PrivateEndings = new(StringComparer.OrdinalIgnoreCase)
+    { "test", "example", "invalid", "localhost", "local", "localdomain", "internal", "intranet", "private", "corp", "lan", "home", "lab", "domain" };
+
     /// <summary>A lowercase word glued after the domain ending ("comd", "netor") is cut back to the longest real ending it starts with; a real or unknown ending stays.</summary>
     internal static string RealTld(string tld)
     {
         var set = Tlds.Value;
-        if (set.Count == 0 || set.Contains(tld)) return tld;
+        if (set.Count == 0 || set.Contains(tld) || PrivateEndings.Contains(tld)) return tld;
         for (var n = tld.Length - 1; n >= 2; n--)
             if (set.Contains(tld[..n])) return tld[..n];
         return tld;
     }
 
-    // A candidate is glue only behind a short "xx." prefix or a domain suffix; letter and digit prefixes stay (sysadmin vs admin, abc1jane vs jane: operator 2026-11-23).
+    // A candidate is glue only as another candidate plus a domain suffix; any prefix, dotted or not, is a separate mailbox (jo.smith vs smith: operator 2026-11-23).
     private static bool IsGlued(string v, HashSet<string> distinct)
     {
         var at = v.IndexOf('@');
-        for (var i = 1; i < at; i++)
-        {
-            var prev = v[i - 1];
-            var evident = prev == '.' && i - 1 <= 3 && v[..(i - 1)].All(char.IsLetter);
-            if (evident && distinct.Contains(v[i..]))
-                return true;
-        }
         for (var j = at + 2; j < v.Length; j++)
             if (v[j] is not ('.' or '-') && distinct.Contains(v[..j]))
                 return true;

@@ -16,21 +16,12 @@ const hasRegion = (x) => !!x.matchRegion && Number(x.ThumbnailSourceWidth) > 0 &
 const num = (v) => Number(v) || 0;
 /** The one normaliser for a matched value: kind (entity or list) plus lowercased value. */
 export const hitKey = (f) => { const it = hitItem(f); return `${it.kind}|${canonValue(it.value)}`; };
-// PDF text glue like "etc.x@gmail.com" or "x@gmail.comMobile" folds into the real address for display; letter/digit prefixes ("abc1jane") stay their own value (evidence text never changed)
+// PDF text glue like "x@gmail.comMobile" folds into the real address for display; any prefix ("etc.x", "abc1jane") stays its own value (evidence text never changed)
 const EMAIL = /^[^@\s]+@[^@\s]+$/, TAIL = /^([^@\s]+@[a-z0-9.-]*?\.[a-z]{2,24})(?=[A-Z])/;
 const cutTail = (v) => (v.includes("@") ? TAIL.exec(v)?.[1] ?? v : v);
-let canon = new Map(); const cnt = new Map(), learnt = new WeakSet();
-/** Learns the report's email values (any module's hit facts, each fact once) so a glued variant resolves to the shorter real address present in the same report. */
-export function setEmailCanon(facts) {
-  for (const f of facts) { if (!f.Fields?.matchedValue || learnt.has(f)) continue; learnt.add(f); const v = String(f.Fields.matchedValue); if (EMAIL.test(v)) { const k = cutTail(v).toLowerCase(); cnt.set(k, (cnt.get(k) ?? 0) + 1); } }
-  canon = new Map();
-  for (const k of cnt.keys()) {
-    let best = null;
-    for (const s of cnt.keys()) if (s !== k && s.length < k.length && k.endsWith(s) && /^[a-z]{1,3}\.$/.test(k.slice(0, k.length - s.length)) && (!best || cnt.get(s) > cnt.get(best) || (cnt.get(s) === cnt.get(best) && s.length < best.length))) best = s;
-    if (best) canon.set(k, best);
-  }
-}
-export function canonValue(value) { if (!EMAIL.test(value)) return value.toLowerCase(); const k = cutTail(value).toLowerCase(); return canon.get(k) ?? k; }
+/** Display folding needs no cross-fact learning now (a dotted prefix is its own mailbox); kept so callers stay unchanged. */
+export function setEmailCanon() {}
+export function canonValue(value) { if (!EMAIL.test(value)) return value.toLowerCase(); const k = cutTail(value).toLowerCase(); return k; }
 /** The address as it should read: the real address inside a glued variant, with the evidence text's own case. */
 export function shownValue(v) { if (!EMAIL.test(v)) return v; const c = canonValue(v), i = v.toLowerCase().indexOf(c); return i >= 0 ? v.slice(i, i + c.length) : c; }
 const stripOf = (x) => { try { const l = JSON.parse(x.ThumbnailStrip); return Array.isArray(l) ? l.filter((e) => e && /^thumbs\//.test(e.file ?? "")) : []; } catch { return []; } };
