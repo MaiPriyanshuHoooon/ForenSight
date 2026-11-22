@@ -377,7 +377,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// to confuse and both look like "no malware found": the sidecar carrying no known-bad set at
     /// all, and a scan that simply matched nothing.</summary>
     public string MalwareDetectionNote => !MalwareDetection
-        ? ""
+        ? "Off. The scan records nothing about malware."
         : "Turns on File Types.";
 
     /// <summary>How long this scan will take because of what is ticked, stated on the card itself
@@ -930,15 +930,15 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 () => Screenshot, v => Screenshot = v),
             new ModuleOptionItem(
                 "Local Network Sweep", "--active-network-sweep",
-                "Contacts other devices on the local network.",
+                "Contacts local devices. Traffic leaves this computer.",
                 () => ActiveNetworkSweep, v => ActiveNetworkSweep = v, OptionTone.OffHost),
             new ModuleOptionItem(
                 "Reverse DNS Lookup", "--reverse-dns",
-                "Sends found IP addresses to a DNS server.",
+                "Sends found IP addresses to a DNS server. The request leaves this computer.",
                 () => ReverseDns, v => ReverseDns = v, OptionTone.OffHost),
             new ModuleOptionItem(
                 "External IP Lookup", "--external-ip",
-                "Contacts an internet service.",
+                "Contacts an internet service. The request leaves this computer.",
                 () => ExternalIp, v => ExternalIp = v, OptionTone.OffHost),
         },
         "crossplatform.osmetrics" => new[]

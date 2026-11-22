@@ -353,7 +353,7 @@ public sealed class WizardNavigationTests
 
         vm.MalwareDetection = true;
         Assert.True(vm.HasMalwareDetectionCost);
-        Assert.Contains("Faster pass", vm.MalwareDetectionCost);
+        Assert.Contains("Downloads", vm.MalwareDetectionCost);
 
         vm.HashAll = true;
         Assert.Contains("hours", vm.MalwareDetectionCost);
@@ -364,7 +364,7 @@ public sealed class WizardNavigationTests
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.True(vm.MalwareDetection);
         Assert.False(vm.HashAll);
-        Assert.Contains("Faster pass", vm.MalwareDetectionCost);
+        Assert.Contains("Downloads", vm.MalwareDetectionCost);
     }
 
     // ---- Module display names fit the sidebar ---------------------------------------------------
