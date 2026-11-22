@@ -4,7 +4,7 @@ import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { specGroups, showValue, flagEl, CODE_LIKE } from "./spec-sheet.js";
 import { fieldLabelFor } from "../../../modules/field-labels.js";
-import { fx, msOf, monogram, searchBox, shortDay, dayKey, dayLabel, nice, trunc, modulesWith } from "./shared.js";
+import { fx, msOf, monogram, searchBox, shortDay, dayKey, dayLabel, nice, modulesWith } from "./shared.js";
 
 const PAGE = 80;
 const SECTIONS = ["Stalkerware", "Dark Web", "Encryption and Anti-Forensics", "VPN", "Crypto Wallets", "P2P", "Messaging", "Virtual Machines", "Cloud Sync", "Gaming", "Other Applications"];
@@ -25,7 +25,7 @@ function facets(x) {
   else if (t === "vm inventory") out.push(x.vm_name, x.state, String(x.is_clone).toLowerCase() === "true" ? "Clone" : null);
   else if (t === "gaming account") out.push(x.platform, x.persona_name ? `Persona ${x.persona_name}` : null, x.steam_id64);
   else for (const [k, v] of Object.entries(x)) { if (out.length >= 3) break; if (!SKIP.has(k) && v != null && v !== "" && typeof v !== "object" && String(v).length < 50) out.push(`${nice(k)}: ${v}`); }
-  return out.filter(Boolean).map((s) => trunc(s, 48));
+  return out.filter(Boolean).map((s) => s);
 }
 const PROV = { identified_developer: "Identified developer", app_store: "App Store", mac_app_store: "App Store", notarized: "Notarized developer", unidentified: "Unidentified developer" };
 const provOf = (x) => x.obtained_from ? (PROV[x.obtained_from] ?? nice(x.obtained_from)) : x.install_type ? nice(x.install_type) : (x.installer ? String(x.installer) : null);
@@ -34,9 +34,9 @@ function baseTile(f, sub) {
   const x = f.Fields;
   if (isCat(sub)) {
     const nm = x.app ?? x.tool ?? x.client ?? x.profile_name ?? x.platform ?? x.vm_name ?? x.hypervisor ?? x.provider ?? x.matched_name ?? (x.tor_version ? "Tor Browser" : null) ?? nice(x.record_type ?? sub), item = x.record_type === "installed item";
-    return { f, cat: true, facts: [f], name: String(nm), ver: null, pub: null, prov: item ? "Found on disk" : null, section: nice(x.record_type ?? CAT[sub]).replace(/^Vm\b/, "VM"), flags: x.finding_refs ? ["Linked to a Finding"] : [], facets: [...(item ? [] : facets(x)), x.path ? trunc(x.path, 48) : null].filter(Boolean), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null };
+    return { f, cat: true, facts: [f], name: String(nm), ver: null, pub: null, prov: item ? "Found on disk" : null, section: nice(x.record_type ?? CAT[sub]).replace(/^Vm\b/, "VM"), flags: x.finding_refs ? ["Linked to a Finding"] : [], facets: [...(item ? [] : facets(x)), x.path ? x.path : null].filter(Boolean), t: msOf(x.modified_utc ?? x.config_last_written_utc), sev: isScored(f) ? f : null };
   }
-  if (sub === "Extensions") return { f, facts: [f], name: fx(f, "name") ?? x.extension_id, ver: fx(f, "version"), pub: [x.profile, x.home_folder].filter(Boolean).join(" · "), prov: x.from_webstore === "False" ? "Not from the web store" : x.from_webstore === "True" ? "Web Store" : null, section: x.browser ?? "Extensions", flags: [x.state, x.installed_on_disk === "False" ? "Not on disk" : null].filter(Boolean), facets: x.description ? [trunc(x.description, 90)] : [], t: msOf(x.added_utc), sev: isScored(f) ? f : null };
+  if (sub === "Extensions") return { f, facts: [f], name: fx(f, "name") ?? x.extension_id, ver: fx(f, "version"), pub: [x.profile, x.home_folder].filter(Boolean).join(" · "), prov: x.from_webstore === "False" ? "Not from the web store" : x.from_webstore === "True" ? "Web Store" : null, section: x.browser ?? "Extensions", flags: [x.state].filter(Boolean), facets: x.description ? [x.description] : [], t: msOf(x.added_utc), sev: isScored(f) ? f : null };
   const perms = x.granted_permissions ? String(x.granted_permissions).split(/[;,|]/).filter(Boolean).length : 0;
   return { f, facts: [f], name: fx(f, "name", "application") ?? fx(f, "package") ?? "No name recorded", ver: fx(f, "version"), pub: fx(f, "publisher"), prov: provOf(x), section: "Other Applications", flags: [x.risk_indicator ? nice(x.risk_indicator) : null, perms ? `${perms} permissions` : null, x.finding_refs ? "Linked to a Finding" : null].filter(Boolean), facets: [], t: dateOf(f), sev: isScored(f) ? f : null, id: fx(f, "package", "name") };
 }
@@ -95,7 +95,7 @@ function shelf(host, app, ctx) {
   }
   function tileEl(t, list, terms) {
     const b = el(t.cat ? "div" : "button", { ...(t.cat ? { role: "button", tabindex: "0" } : { type: "button" }), class: `sf-tile${t.cat ? " all" : ""}` }, [
-      el("div", { class: "sf-top" }, [monogram(t.name), el("div", { class: "sf-id" }, [el("b", { class: "sf-name" }, highlight(trunc(t.name, 48), terms, [], [])), el("div", { class: "av-meta sf-line" }, [t.ver, t.pub].filter(Boolean).join(" · ") || " ")]), t.sev ? sevPill(t.sev) : null]),
+      el("div", { class: "sf-top" }, [monogram(t.name), el("div", { class: "sf-id" }, [el("b", { class: "sf-name" }, highlight(t.name, terms, [], [])), el("div", { class: "av-meta sf-line" }, [t.ver, t.pub].filter(Boolean).join(" · ") || " ")]), t.sev ? sevPill(t.sev) : null]),
       bullets(t),
       t.cat ? fieldsEl(t.f) : null,
       t.t && !t.cat ? el("div", { class: "av-meta" }, `${installed ? "Installed or changed" : "Added"} ${shortDay(t.t)}`) : null,

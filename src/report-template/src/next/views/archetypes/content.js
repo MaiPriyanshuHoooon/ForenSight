@@ -58,7 +58,7 @@ function grid(host, app, ctx) {
         el("div", { class: "ct-b tr" }, [i.fav ? el("span", { title: "Favourite" }, "★") : null, i.gps ? el("span", { title: "Has Location" }, icon("target", 11)) : null].filter(Boolean)),
         i.del || i.hidden ? el("div", { class: "ct-b bl" }, [el("span", { class: i.del ? "bad" : "" }, i.del ? "Deleted" : "Hidden")]) : null,
       ]),
-      el("div", { class: "ct-cap" }, [el("div", { class: "ct-name" }, trunc(i.name, 38)), el("div", { class: "av-meta" }, [i.app, i.x.size_bytes ? fmtBytes(Number(i.x.size_bytes)) : null, i.x.dimensions].filter(Boolean).join(" · "))]),
+      el("div", { class: "ct-cap" }, [el("div", { class: "ct-name" }, i.name), el("div", { class: "av-meta" }, [i.app, i.x.size_bytes ? fmtBytes(Number(i.x.size_bytes)) : null, i.x.dimensions].filter(Boolean).join(" · "))]),
     ]);
     b.addEventListener("click", () => open(i.f, list.map((z) => z.f), { title: i.name, subtitle: [i.kind, i.t ? shortDay(i.t) : "No date recorded"].join(" · ") }));
     return b;
@@ -101,7 +101,7 @@ function reader(host, app, ctx) {
     if (!list.includes(st.sel)) { st.sel = list[0] ?? null; st.full = false; }
     l.replaceChildren(...[el("div", { class: "av-meta", style: "padding:4px 8px 8px" }, `${fmtN(list.length)} ${notes ? "note" : "document"}${list.length === 1 ? "" : "s"}`), ...list.slice(0, st.lim).map((i) => {
       const row = el("button", { type: "button", class: `av-row ${i === st.sel ? "sel" : ""}`, style: "flex-direction:column;align-items:stretch;gap:2px;padding:8px 12px" }, [
-        el("div", { style: "display:flex;gap:6px;align-items:center" }, [i.locked ? icon("lock", 13) : null, el("b", { class: "grow" }, trunc(i.title, 60)), i.hits ? el("span", { class: "vw-flag" }, "Hits") : null]),
+        el("div", { style: "display:flex;gap:6px;align-items:center" }, [i.locked ? icon("lock", 13) : null, el("b", { class: "grow" }, i.title), i.hits ? el("span", { class: "vw-flag" }, "Hits") : null]),
         el("div", { class: "av-meta ct-snip" }, i.locked ? "Locked. Content not readable." : trunc((i.body ?? "").replace(/\s+/g, " "), 70) || "No text extracted"),
         el("div", { class: "av-meta" }, [i.folder, i.t ? shortDay(i.t) : null].filter(Boolean).join(" · ")),
       ]);

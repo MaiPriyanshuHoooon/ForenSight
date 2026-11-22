@@ -42,9 +42,9 @@ export function mount(host, app, ctx) {
       if (!list.includes(st.sel)) { st.sel = list[0] ?? null; st.full = false; }
       l.replaceChildren(...[el("div", { class: "av-meta", style: "padding:4px 8px 8px" }, `${fmtN(list.length)} ${list.length === 1 ? "file" : "files"} with no findings`), ...list.slice(0, st.lim).map((i) => {
         const row = el("button", { type: "button", class: `av-row ${i === st.sel ? "sel" : ""}`, style: "flex-direction:column;align-items:stretch;gap:2px;padding:8px 12px" }, [
-          el("div", { style: "display:flex;gap:6px;align-items:center" }, [el("b", { class: "grow" }, trunc(i.title, 60)), el("span", { class: "vw-flag" }, i.format)]),
+          el("div", { style: "display:flex;gap:6px;align-items:center" }, [el("b", { class: "grow" }, i.title), el("span", { class: "vw-flag" }, i.format)]),
           el("div", { class: "av-meta ct-snip" }, i.body ? trunc(i.body.replace(/\s+/g, " "), 70) : i.err ? "Unable to read" : "No text extracted"),
-          el("div", { class: "av-meta ct-snip" }, trunc(i.dir.split("/").slice(-3).join("/"), 60))]);
+          el("div", { class: "av-meta ct-snip" }, i.dir.split("/").slice(-3).join("/"))]);
         row.addEventListener("click", () => { st.sel = i; st.full = false; draw(); });
         return row;
       }), list.length > st.lim ? el("button", { type: "button", class: "vw-btn av-more", onClick: () => { st.lim += 120; draw(); } }, `Show more (${fmtN(list.length - st.lim)})`) : null].filter(Boolean));

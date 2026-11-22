@@ -3,7 +3,7 @@ import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { peerKey } from "../../../modules/alt-views/chat-model.js";
-import { fx, msOf, monogram, searchBox, splitList, shortDay, sparkTicks, nice, trunc, modulesWith } from "./shared.js";
+import { fx, msOf, monogram, searchBox, splitList, shortDay, sparkTicks, nice, modulesWith } from "./shared.js";
 
 const PAGE = 90;
 const LINKS = [["Messages", "message", "texts"], ["WhatsApp Messages", "message", "WhatsApp messages"], ["Call Log", "call", "calls"], ["WhatsApp Calls", "call", "WhatsApp calls"]];
@@ -48,7 +48,7 @@ function modelFor(sub, f) {
   if (m) return m(f);
   const x = f.Fields ?? {}, entries = Object.entries(x).filter(([, v]) => v != null && v !== "" && typeof v !== "object");
   const name = fx(f, "username", "user", "name", "registry", "server", "account") ?? entries[0]?.[1] ?? "(unknown)";
-  return { name: String(name), sub: sub, rows: entries.filter(([k]) => !["username", "user", "name"].includes(k)).slice(0, 5).map(([k, v]) => [nice(k), trunc(v, 70)]), tags: [] };
+  return { name: String(name), sub: sub, rows: entries.filter(([k]) => !["username", "user", "name"].includes(k)).slice(0, 5).map(([k, v]) => [nice(k), v]), tags: [] };
 }
 
 /** Recently Logged-On Users: one card per account, with its session count and last sign-in. */

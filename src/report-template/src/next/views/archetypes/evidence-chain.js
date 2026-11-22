@@ -57,8 +57,8 @@ export function mount(host, app, ctx) {
     if (mode === "finding") {
       const t = fx(r.f, "title") ?? "Correlated finding";
       return el("div", { class: "ec-card" }, [
-        el("div", { class: "ec-head" }, [el("b", {}, highlight(trunc(t, 120), terms, [], [])), isScored(r.f) ? sevPill(r.f) : null, el("span", { class: "vw-flag" }, x.triage_group ?? "Finding")]),
-        el("div", { class: "ec-chain" }, r.steps.flatMap((s, i) => [i ? link(false) : null, node(s.step ?? "Step", trunc(s.item ?? s.sub_artifact ?? "", 60), `${s.sub_artifact ?? ""}${s.act_utc ? ` · ${shortDay(msOf(s.act_utc) ?? 0)}` : " · No time recorded"}`, s.act_utc ? "" : "undated")].filter(Boolean))),
+        el("div", { class: "ec-head" }, [el("b", {}, highlight(t, terms, [], [])), isScored(r.f) ? sevPill(r.f) : null, el("span", { class: "vw-flag" }, x.triage_group ?? "Finding")]),
+        el("div", { class: "ec-chain" }, r.steps.flatMap((s, i) => [i ? link(false) : null, node(s.step ?? "Step", s.item ?? s.sub_artifact ?? "", `${s.sub_artifact ?? ""}${s.act_utc ? ` · ${shortDay(msOf(s.act_utc) ?? 0)}` : " · No time recorded"}`, s.act_utc ? "" : "undated")].filter(Boolean))),
         el("div", { class: "ec-foot" }, [x.completeness, x.other_explanations ? `Other explanations: ${x.other_explanations.replace(/\s*\n\s*/g, " ")}` : null, x.label].filter(Boolean).join("  ·  ")),
       ]);
     }
