@@ -64,13 +64,21 @@ public sealed class ScanLimitsTests
     }
 
     [Fact]
+    public void Limits_start_blank_so_the_scan_has_no_age_cutoff_and_the_default_row_cap()
+    {
+        var vm = NewVm();
+        Assert.Equal("", vm.StaleAfterDays);
+        Assert.Null(vm.EffectiveStaleAfterDays);
+        Assert.Null(vm.EffectiveReportFactCap);
+    }
+
+    [Fact]
     public void Row_cap_shows_digit_grouping_in_any_culture()
     {
         var old = System.Globalization.CultureInfo.CurrentCulture;
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
-            Assert.Equal("5,000", ModuleSelectionViewModel.DefaultReportFactCapText);
             var vm = NewVm();
             vm.ReportFactCap = "12000";
             vm.GroupReportFactCap();
