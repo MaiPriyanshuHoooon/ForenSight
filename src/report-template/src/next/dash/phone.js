@@ -2,6 +2,7 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { severityTier } from "../../modules/theme.js";
+import { uniqueFindings, tierCounts } from "../screens/critical.js";
 import { icon } from "../shell/icons.js";
 import { card } from "../shell/ui.js";
 import { mrow, group } from "./flow.js";
@@ -22,25 +23,25 @@ const tcard = (title, sub, body, right) => {
 };
 
 /** Findings of the scan: the analyzers' keyword and pattern hits plus correlated findings, by severity. */
-export function findingsOf(facts) {
-  const hits = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && f.Severity), corr = facts.filter((f) => f.SubArtifact === "Correlated Finding" && f.Severity);
+export function findingsOf(facts, os) {
+  const uniq = new Set(uniqueFindings(facts, os)), hits = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && f.Severity && uniq.has(f)), corr = facts.filter((f) => f.SubArtifact === "Correlated Finding" && f.Severity);
   const by = { critical: 0, high: 0, medium: 0, low: 0 }; hits.forEach((f) => by[severityTier(f)]++);
   return { hits, corr, by };
 }
 
 /** counts for buildVerdict's no-verdict hero, from real findings only. */
 export function heroCounts(app, facts, nCorr) {
-  const { hits, corr, by } = findingsOf(facts), chk = indicatorCheck(app.footprint, facts);
-  const crit = facts.filter((f) => severityTier(f) === "critical").length; // includes encryption and live-indicator items
+  const os = app.meta?.HostOs, { corr } = findingsOf(facts, os), by = tierCounts(facts, os), all = by.critical + by.high + by.medium + by.low, chk = indicatorCheck(app.footprint, facts);
+  const crit = by.critical; // unique findings, encryption and live-indicator items included
   const device = app.meta.EvidenceSource?.Kind === "iPhone" ? "iPhone" : "Android phone";
   const findings = nCorr ?? corr.length;
   return { critical: crit, findings, noVerdict: { device, critical: crit, findings, line: "", check: chk ? { clean: `Spyware indicator check: no match${chk.factsChecked ? ` in ${fmtN(chk.factsChecked)} artifacts` : ""}.`, hit: `Spyware indicator check: ${fmtN(chk.hits.length)} indicator ${chk.hits.length === 1 ? "match" : "matches"}.`, "not-run": "Spyware indicator check: not run." }[chk.state] : null,
-    meters: ["critical", "high", "medium", "low"].map((t) => ({ name: `${t[0].toUpperCase()}${t.slice(1)} matches`, n: by[t], of: hits.length, tier: t, go: "#/critical" })) } };
+    meters: ["critical", "high", "medium", "low"].map((t) => ({ name: `${t[0].toUpperCase()}${t.slice(1)} findings`, n: by[t], of: all, tier: t, go: "#/critical" })) } };
 }
 
 /** The numbered tiles of "What needs a look first": High and Medium findings grouped by what they found, worst and largest first. */
 export function lookFirst(app, facts, nCorr) {
-  const { hits, corr } = findingsOf(facts), g = new Map();
+  const { hits, corr } = findingsOf(facts, app.meta?.HostOs), g = new Map();
   for (const f of hits) {
     const t = severityTier(f); if (RANK[t] < 1) continue;
     const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f };
@@ -51,7 +52,7 @@ export function lookFirst(app, facts, nCorr) {
   if (m.length) { const kinds = new Set(m.map((f) => String(f.Fields?.title ?? "").replace(/:.*/, ""))); tiles.push({ title: [...kinds][0] || "Correlated Findings", why: `${fmtN(m.length)} correlated finding${m.length === 1 ? "" : "s"} to review`, go: () => app.go("#/correlation"), t: "medium" }); }
   tiles.sort((a, b) => RANK[b.t] - RANK[a.t]);
   const rows = tiles.slice(0, 8);
-  return { counts: { high: hits.filter((f) => severityTier(f) === "high").length, medium: hits.filter((f) => severityTier(f) === "medium").length }, list: rows.length ? el("ol", { class: "order", style: "margin:0;padding:0" }, rows.map((a, i) => el("li", {}, el("button", { type: "button", class: "otile", onClick: a.go }, [el("span", { class: "n" }, String(i + 1)), el("b", {}, a.title), el("span", { class: "d" }, a.why)])))) : null };
+  return { counts: tierCounts(facts, app.meta?.HostOs), list: rows.length ? el("ol", { class: "order", style: "margin:0;padding:0" }, rows.map((a, i) => el("li", {}, el("button", { type: "button", class: "otile", onClick: a.go }, [el("span", { class: "n" }, String(i + 1)), el("b", {}, a.title), el("span", { class: "d" }, a.why)])))) : null };
 }
 
 const noNum = (row) => { row.querySelector("b.num")?.remove(); return row; };

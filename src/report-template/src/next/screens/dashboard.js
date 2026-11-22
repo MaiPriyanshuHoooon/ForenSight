@@ -2,7 +2,7 @@
 import { el, fmtN, fmtDuration } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
-import { severityTier } from "../../modules/theme.js";
+import { tierCounts } from "./critical.js";
 import { modulesRan } from "../../modules/data.js";
 import { isSuperseded, reasonText, moduleState } from "../shell/names.js";
 import { footprintCard } from "../dash/charts.js";
@@ -71,7 +71,7 @@ export function mount(host, app) {
     if (dead) return;
     // the count the Correlation page shows: every linked finding (posture included), unlinked signals excluded
     const linked = buildCards(facts).findings.length;
-    const { hero } = buildVerdict(app, vf, app.truncations, { critical: facts.filter((f) => severityTier(f) === "critical").length, findings: linked, os: OS[meta.HostOs], facts });
+    const { hero } = buildVerdict(app, vf, app.truncations, { critical: tierCounts(facts, meta.HostOs).critical, findings: linked, os: OS[meta.HostOs], facts });
     const fp = app.footprint.length ? footprintCard(app) : null;
     body.replaceChildren(...[warnCard, hero, exploreCard(app), fp, foot].filter(Boolean));
   }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "Unable to load the Triage Assessment"), el("p", { class: "t-subhead c-2" }, "The report data is damaged. The full record is in facts.json."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));

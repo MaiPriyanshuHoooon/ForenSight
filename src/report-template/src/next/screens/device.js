@@ -10,6 +10,7 @@ import "./dossier.css";
 import { phoneDataset, relocalize, senderLabel } from "../../modules/phone-data.js";
 import { collectedTotal } from "../dash/counts.js";
 import { indicatorCheck } from "../../modules/phone.js";
+import { tierCounts } from "./critical.js";
 import { toLocal } from "../../modules/correlation-ui.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WDN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], pad = (n) => String(n).padStart(2, "0");
@@ -124,7 +125,7 @@ function overview(host, app, facts, ds) {
   const lab = (k, v) => el("div", {}, [el("small", {}, k), el("span", {}, v || "—")]);
   const dt = (f) => { for (const [k, v] of Object.entries(f.Fields ?? {})) if (/_utc$/.test(k) && v) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return null; };
   // scored findings: the phone's own records plus the analyzers' hits and correlated findings
-  const sevd = facts.filter((f) => f.Severity && (f.ModuleId?.startsWith("mobile.") || f.ModuleId === "analyzers.keywordhash" || f.SubArtifact === "Correlated Finding")), tiers = { critical: 0, high: 0, medium: 0, low: 0 }; sevd.forEach((f) => tiers[severityTier(f)]++);
+  const sevd = facts.filter((f) => f.Severity && (f.ModuleId?.startsWith("mobile.") || f.ModuleId === "analyzers.keywordhash" || f.SubArtifact === "Correlated Finding")), tiers = tierCounts(facts, meta.HostOs);
   const nHigh = tiers.critical + tiers.high, fmtDay = (t) => new Date(t).toISOString().slice(0, 10);
   // header: name, type and OS, extraction chips, identity facts
   const dev = phone.find((f) => f.SubArtifact === "Device"), DF = dev?.Fields ?? {}, heroKeys = new Set(["model", "manufacturer", "os_version", "identifier", "serial", "extraction_type", "connected_via", "phone_number", "imei", "source"]);

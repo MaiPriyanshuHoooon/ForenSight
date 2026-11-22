@@ -93,6 +93,17 @@ export function criticalItems(facts, os) {
   return facts.filter((f) => TIERS[severityTier(f)] >= 2).map((f, i) => ({ f, i, tier: severityTier(f), title: headline(f) })).sort((a, b) => TIERS[b.tier] - TIERS[a.tier] || a.i - b.i);
 }
 
+/** Unique findings: High and Critical always, Medium and Low when scored; identical heading, kind and tier merge. The one count every severity figure uses. */
+export function uniqueFindings(facts, os) {
+  hostOs = os ?? hostOs; const seen = new Set(), out = [];
+  for (const f of facts) { const t = severityTier(f); if (!f.Severity && TIERS[t] < 2) continue; const k = `${f.SubArtifact}|${t}|${headline(f)}`; if (!seen.has(k)) { seen.add(k); out.push(f); } }
+  return out;
+}
+/** Unique-finding count per tier. */
+export function tierCounts(facts, os) {
+  const by = { critical: 0, high: 0, medium: 0, low: 0 }; uniqueFindings(facts, os).forEach((f) => by[severityTier(f)]++); return by;
+}
+
 const printing = () => !!document.documentElement.dataset.printMode || printNow;
 let printNow = false;
 
@@ -107,8 +118,7 @@ export function mount(host, app, { args = [] } = {}) {
   app.allFacts().then((facts) => { if (alive) build(facts); });
   function build(facts) {
     clear(host);
-    const seen = new Set();   // identical headline, kind and tier is one finding
-    const hits = facts.filter((f) => { if (TIERS[severityTier(f)] < 2) return false; const k = `${f.SubArtifact}|${severityTier(f)}|${headline(f)}`; return seen.has(k) ? false : (seen.add(k), true); }), names = { get: moduleLabel };
+    const hits = uniqueFindings(facts).filter((f) => TIERS[severityTier(f)] >= 2), names = { get: moduleLabel };
     const listWrap = el("div", {});
     host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, [el("h1", {}, "Critical Findings"), el("p", { id: "cf-sub" })])]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }
