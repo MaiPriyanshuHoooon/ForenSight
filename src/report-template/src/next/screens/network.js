@@ -31,6 +31,7 @@ export async function mount(host, app, { args = [] } = {}) {
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.textContent = `Unable to load network activity. ${e?.message ?? e}`; return {}; }
   host.lastChild.remove();
+  let map = null;
   const cards = buildCards(facts), heading = (fd) => cleanText(cards.byId.get(fd.id)?.d?.title ?? fd.title);
   const byId = new Map(facts.filter((f) => f.ModuleId === CORRELATION_MODULE && f.SubArtifact === "Correlated Finding").map(parseFinding).map((f) => [f.id, f]));
   const E = buildEndpoints(facts);
@@ -55,7 +56,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const names = [...new Set(flagged.map((f) => progOf(f.Fields)))];
     if (flagged.length) host.firstChild.replaceWith(pageHead("Network Activity", `${plural(flagged.length, "flagged connection")}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`));
     sections.push(sect("endpoints", "Connections", el("div", {}, [el("div", { class: "count-row", style: `--n:${stats.length}` }, stats.map(([n, l]) => el("div", { class: "card stat count-card" }, [el("div", { class: "v" }, fmtN(n)), el("div", { class: "l" }, l)]))),
-      el("div", { style: "margin-top:var(--s4)" }, networkMap(E, flagOf, openConn)), tbl, el("div", { style: "margin-top:var(--s4)" }, openAll(E.conns[0], `Open All ${fmtN(E.conns.length)} Connections`))])));
+      el("div", { style: "margin-top:var(--s4)" }, (map = networkMap(E, flagOf, openConn))), tbl, el("div", { style: "margin-top:var(--s4)" }, openAll(E.conns[0], `Open All ${fmtN(E.conns.length)} Connections`))])));
   }
 
   // ---- Wi-Fi ----
@@ -87,5 +88,5 @@ export async function mount(host, app, { args = [] } = {}) {
   if (!sections.length) { host.append(el("div", { class: "card" }, empty("No network activity recorded."))); return {}; }
   host.append(sections.length >= 4 ? sectionNav(sections) : el("div", {}, sections.map((s) => { s.el.id = s.id; return s.el; })));
   if (args[0]) setTimeout(() => landOn(document.getElementById(args[0])), 60);
-  return {};
+  return { unmount() { map?._dispose?.(); } };
 }

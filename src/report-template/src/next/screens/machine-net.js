@@ -35,6 +35,7 @@ export function networkMap(E, flagOf, open) {
   card.node.appendChild(el("div", { class: "ev-leg" }, [el("span", {}, [el("i", { style: "background:var(--tint)" }), "Not flagged"]), ...["medium", "high", "critical"].map((t) => el("span", {}, [el("i", { style: `background:var(--sev-${t})` }), `Flagged ${t[0].toUpperCase()}${t.slice(1)}`])), el("span", {}, [el("i", { style: "background:none;border:1px dashed var(--label-2)" }), "Listening"])]));
   card.node.classList.add("net-map");
 
+  const ac = new AbortController(), sig = { signal: ac.signal }; let io = null, ro = null, dead = false;   // one abort and two disconnects release everything the map listens to
   let G = null, cal = null, nodes = [], links = [], hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, lastW = 0, cols = 0, C = {}, animating = false;
   const size = () => G?.width(host.clientWidth).height(host.clientHeight);
   // fit the whole drawing, pill extents included, with padding on every side
@@ -48,7 +49,7 @@ export function networkMap(E, flagOf, open) {
   // edges flow continuously; paused when off screen, in print, or under reduced motion
   let onScreen = true, printing = false;
   const animate = () => { const want = onScreen && !printing && !reduced(); if (want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal.redraw(); };
-  addEventListener("beforeprint", () => { printing = true; animate(); }); addEventListener("afterprint", () => { printing = false; animate(); });
+  addEventListener("beforeprint", () => { printing = true; animate(); }, sig); addEventListener("afterprint", () => { printing = false; animate(); }, sig);
   const ok = (f) => (st.state === "all" || (st.state === "listen") === isListen(f.Fields)) && (!st.flagged || flagOf(f))
     && (!st.q || `${progOf(f)} ${f.Fields.remote_address ?? ""} ${f.Fields.local_address ?? ""}`.toLowerCase().includes(st.q));
   const progOf = (f) => f.Fields.owner_command ?? (f.Fields.pid != null ? `pid ${f.Fields.pid}` : "owner not resolved");
@@ -127,7 +128,7 @@ export function networkMap(E, flagOf, open) {
   const relayout = () => cal?.relayout(() => nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * 60; n.y = n.ty + (Math.random() - 0.5) * 60; }));
 
   function ensure() {
-    if (G) return;
+    if (G || dead) return;
     G = new ForceGraph(host).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.35).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false)
       .onRenderFramePre(() => { C = { fill: rgbVar("--fill-2"), line: rgbVar("--hairline-strong"), tint: rgbVar("--tint"), l1: rgbVar("--label-1"), l2: rgbVar("--label-2"), l3: rgbVar("--label-3") }; if (!host.isConnected) G.pauseAnimation(); })
       .linkCanvasObjectMode(() => "replace")
@@ -155,16 +156,17 @@ export function networkMap(E, flagOf, open) {
     pull.initialize = (a) => { ns = a; };
     G.d3Force("pull", pull);
     cal = calm(G, { settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
-    new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }).observe(host);
-    host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); });
-    host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } });
-    addEventListener("scroll", () => { if (hov) { hov = null; animate(); } tipHide(); }, { capture: true, passive: true });
-    host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false });
+    io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }); io.observe(host);
+    host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); }, sig);
+    host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } }, sig);
+    addEventListener("scroll", () => { if (hov) { hov = null; animate(); } tipHide(); }, { capture: true, passive: true, signal: ac.signal });
+    host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false, signal: ac.signal });
     let t;
-    new ResizeObserver(() => { if (!host.clientWidth) return; size(); clearTimeout(t); t = setTimeout(() => { if (Math.abs(host.clientWidth - lastW) > 8) build(); }, 200); }).observe(host);
+    ro = new ResizeObserver(() => { if (!host.clientWidth) return; size(); clearTimeout(t); t = setTimeout(() => { if (Math.abs(host.clientWidth - lastW) > 8) build(); }, 200); }); ro.observe(host);
     size();
     build();
   }
   requestAnimationFrame(ensure);
+  card.node._dispose = () => { dead = true; ac.abort(); io?.disconnect(); ro?.disconnect(); tipHide(); G?._destructor?.(); };   // network.js calls this on leaving the page
   return card.node;
 }
