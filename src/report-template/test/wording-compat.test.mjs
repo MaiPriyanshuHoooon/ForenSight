@@ -49,10 +49,10 @@ test("Several-signals findings drop both the old and the new title prefix", () =
   for (const l of lines) assert.equal(l, "Several flagged artifacts on invoice.pdf");
 });
 
-test("#/critical/<i> indices are positions among the unique findings, and the count is high plus critical", () => {
+test("#/critical/<i> indices are positions among the unique High and Critical findings, and the count is high plus critical", () => {
   const f = (sub, Severity, v) => ({ ModuleId: "m.x", SubArtifact: sub, Severity, Fields: { matchedValue: v, listName: "financial-crime-terms", path: "/a" } });
   const facts = [f("Keyword Hit", "Medium", "m1"), f("Keyword Hit", "High", "h1"), f("Keyword Hit", "High", "h1"), f("Keyword Hit", "CriticalIoc", "c1"), f("Keyword Hit", "Low", "l1"), f("Keyword Hit", "High", "h2")];
-  const unique = uniqueFindings(facts), items = criticalItems(facts), by = tierCounts(facts);
+  const unique = uniqueFindings(facts).filter((x) => ["High", "CriticalIoc", "CriticalFde", "Critical"].includes(x.Severity)), items = criticalItems(facts), by = tierCounts(facts);
   assert.equal(items.length, by.high + by.critical);
   for (const it of items) assert.equal(unique[it.i], it.f);
   assert.equal(items[0].tier, "critical");
