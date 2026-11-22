@@ -120,9 +120,10 @@ export function mount(host, app) {
         const g = Array.from({ length: 7 }, () => new Array(24).fill(0)); let n = 0;
         for (const e of ds.CALLS) { if (!F.okE(e)) continue; g[e.wd][e.hr]++; n++; }
         if (!n) return null;
-        const mx = Math.max(1, ...g.flat()), L = 44, T = 22, cw = (W - L - 4) / 24, ch = Math.min(34, Math.max(22, cw * 0.9)), H = T + 7 * ch + 24, svg = sv(W, H);
+        const mx = Math.max(1, ...g.flat()), L = 44, T = 22, cw = (W - L - 4) / 24, ch = Math.min(34, Math.max(22, cw * 0.9)), H = T + 7 * ch + 44, svg = sv(W, H);
         svg.append(S("rect", { x: L, y: 2, width: cw * 6, height: 6, rx: 3, fill: "var(--sev-medium)", opacity: 0.8 }), S("text", { x: L + cw * 3, y: 19, "text-anchor": "middle", fill: "var(--sev-medium)" }, "night"));
-        for (let j = 0; j < 24; j += 3) svg.appendChild(S("text", { x: L + j * cw + cw / 2, y: H - 6, "text-anchor": "middle" }, pad(j)));
+        for (let j = 0; j < 24; j += 3) svg.appendChild(S("text", { x: L + j * cw + cw / 2, y: H - 26, "text-anchor": "middle" }, pad(j)));
+        svg.appendChild(S("text", { x: L + (W - L) / 2, y: H - 6, "text-anchor": "middle", class: "lab" }, "Hour of Day"));
         g.forEach((r, i) => { svg.appendChild(S("text", { x: 0, y: T + i * ch + ch / 2 + 4, class: "lab" }, WDN[i])); r.forEach((v, j) => { const c = S("rect", { x: L + j * cw + 1, y: T + i * ch + 1, width: cw - 2, height: ch - 2, rx: 3, fill: v ? "var(--tint)" : "var(--fill-2)", opacity: v ? 0.18 + 0.82 * Math.sqrt(v / mx) : 1, "data-hit": "", style: v ? "cursor:pointer" : "" }); c.addEventListener("pointermove", (e) => tipShow(e, `${WDN[i]} ${pad(j)}:00 to ${pad(j)}:59`, [["Calls", v]])); c.addEventListener("pointerleave", tipHide); if (v) c.addEventListener("click", () => openCalls(app, ds.CALLS.filter((e) => F.okE(e) && e.wd === i && e.hr === j))); svg.appendChild(c); }); });
         return svg;
       } });
@@ -133,12 +134,13 @@ export function mount(host, app) {
         const tot = new Map(); ev.forEach((e) => tot.set(e.p, (tot.get(e.p) || 0) + 1));
         const top = [...tot].sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]), ti = new Map(top.map((p, i) => [p, i])), mis = ev.map((e) => e.mi), m0 = Math.min(...mis), nm = Math.max(...mis) - m0 + 1;
         const B = Array.from({ length: nm }, () => new Array(7).fill(0)); ev.forEach((e) => { B[e.mi - m0][ti.has(e.p) ? ti.get(e.p) : 6]++; });
-        const hh = 310, L = 34, Bm = 78, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
+        const hh = 340, L = 48, Bm = 108, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
         for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); svg.append(S("line", { class: "grd", x1: L, x2: W, y1: y(v), y2: y(v), stroke: "var(--hairline)" }), S("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v)); }
         B.forEach((r, k) => { let acc = 0; const rows = r.map((v, i) => (v ? [i < 6 ? ds.PP[top[i]].l : "Everyone else", v] : null)).filter(Boolean); const g = S("g", { "data-hit": "", style: "cursor:pointer" }); g.append(S("rect", { x: x(k), y: T, width: bw, height: hh - Bm - T, fill: "transparent" }));
           r.forEach((v, i) => { if (!v) return; const y0 = y(acc), y1 = y(acc + v); acc += v; g.appendChild(S("rect", { x: x(k), y: y1, width: bw, height: Math.max(1, y0 - y1 - 1), rx: 1.5, fill: col(i) })); });
           g.addEventListener("pointermove", (e) => tipShow(e, mLab(m0 + k), [...rows, ["Night calls", sum(r)]])); g.addEventListener("pointerleave", tipHide); g.addEventListener("click", () => openCalls(app, ev.filter((e) => e.mi === m0 + k))); svg.appendChild(g); });
         for (let k = 0; k < nm; k += Math.ceil(nm / (W / 58))) svg.appendChild(S("text", { x: x(k) + bw / 2, y: hh - Bm + 16, "text-anchor": "middle" }, mLab(m0 + k)));
+        svg.append(S("text", { x: L + (W - L) / 2, y: hh - Bm + 36, "text-anchor": "middle", class: "lab" }, "Month"), S("text", { transform: `translate(12 ${(T + hh - Bm) / 2}) rotate(-90)`, "text-anchor": "middle", class: "lab" }, "Night Calls"));
         [...top, null].forEach((p, i) => { const cw = (W - L) / 4, lx = L + (i % 4) * cw, ly = hh - 34 + Math.floor(i / 4) * 18; svg.append(S("rect", { x: lx, y: ly, width: 10, height: 10, rx: 3, fill: col(i) }), S("text", { x: lx + 15, y: ly + 9 }, p == null ? "Everyone else" : ds.PP[p].l)); });
         return svg;
       } });
@@ -147,11 +149,12 @@ export function mount(host, app) {
         const ev = ds.CALLS.filter((e) => F.okE(e) && e.u > 0), b = BK.map(() => ({ s: 0, u: 0, talk: 0 }));
         ev.forEach((e) => { const i = BK.findIndex((k) => e.u >= k[1] && e.u < k[2]); b[i][ds.PP[e.p].saved ? "s" : "u"]++; b[i].talk += e.u; });
         if (!ev.length) return null;
-        const hh = 280, L = 34, Bm = 46, T = 14, mx = Math.max(...b.map((k) => k.s + k.u)), x = lin(0, BK.length, L, W - 4), y = lin(0, mx * 1.1, hh - Bm, T), bw = (W - L - 4) / BK.length - 10, svg = sv(W, hh);
+        const hh = 280, L = 48, Bm = 46, T = 14, mx = Math.max(...b.map((k) => k.s + k.u)), x = lin(0, BK.length, L, W - 4), y = lin(0, mx * 1.1, hh - Bm, T), bw = (W - L - 4) / BK.length - 10, svg = sv(W, hh);
         b.forEach((k, i) => { const X = x(i) + 5, g = S("g", { "data-hit": "", style: k.s + k.u ? "cursor:pointer" : "" }); g.append(S("rect", { x: X, y: T, width: bw, height: hh - Bm - T, fill: "transparent" }));
           if (k.s) g.appendChild(S("rect", { x: X, y: y(k.s), width: bw, height: y(0) - y(k.s), rx: 3, fill: "var(--tint)" })); if (k.u) g.appendChild(S("rect", { x: X, y: y(k.s + k.u), width: bw, height: y(k.s) - y(k.s + k.u), rx: 3, fill: "var(--sev-medium)" }));
           g.append(S("text", { x: X + bw / 2, y: y(k.s + k.u) - 4, "text-anchor": "middle", class: "val" }, k.s + k.u || ""), S("text", { x: X + bw / 2, y: hh - 26, "text-anchor": "middle", class: "lab" }, BK[i][0]), S("text", { x: X + bw / 2, y: hh - 10, "text-anchor": "middle" }, k.talk ? dur(k.talk) : ""));
           g.addEventListener("pointermove", (e) => tipShow(e, BK[i][0], [["Saved", k.s], ["Not in contacts", k.u], ["Talk time", k.talk ? dur(k.talk) : ""]])); g.addEventListener("pointerleave", tipHide); if (k.s + k.u) g.addEventListener("click", () => openCalls(app, ev.filter((e) => e.u >= BK[i][1] && e.u < BK[i][2]))); svg.appendChild(g); });
+        svg.appendChild(S("text", { transform: `translate(12 ${(T + hh - Bm) / 2}) rotate(-90)`, "text-anchor": "middle", class: "lab" }, "Calls"));
         return svg;
       } });
     const unsaved = vizCard({ title: "Numbers Not in Contacts" });
@@ -159,9 +162,9 @@ export function mount(host, app) {
       const a = agg(ds, F, (e) => ds.PP[e.p].k === "u").sort((x, y) => y.n - x.n || y.talk - x.talk);
       clear(unsaved.body);
       if (!a.length) { unsaved.body.appendChild(el("p", { class: "t-subhead c-3", style: "padding:var(--s4)" }, "No calls from numbers outside the contacts match these filters.")); return; }
-      const mx = a[0].n, open = (o) => openPerson(app, ds, o.p), th = (t) => el("th", {}, t);
-      unsaved.body.appendChild(el("table", { class: "ev-tb" }, [el("thead", {}, el("tr", {}, ["Number", "Calls", "", "Received", "Made", "Missed", "Talk Time", "Night Calls", "Last Call"].map(th))),
-        el("tbody", {}, a.slice(0, all2 ? a.length : 10).map((o) => el("tr", { class: "click", tabindex: "0", onClick: () => open(o), onKeydown: (e) => e.key === "Enter" && open(o) }, [el("td", { class: "num" }, ds.PP[o.p].l), el("td", {}, el("b", { class: "num" }, String(o.n))), el("td", { style: "width:16%" }, el("i", { class: "ev-mbar", style: `width:${Math.max(4, (o.n / mx) * 100)}%` })), el("td", { class: "num" }, String(o.i)), el("td", { class: "num" }, String(o.o)), el("td", { class: "num" }, String(o.m)), el("td", { class: "num" }, o.talk ? dur(o.talk) : "None"), el("td", { class: "num" }, String(o.night || "")), el("td", { class: "num" }, fD(o.last))])))]));
+      const night = a.some((o) => o.night), mx = a[0].n, open = (o) => openPerson(app, ds, o.p), th = (t) => el("th", {}, t);
+      unsaved.body.appendChild(el("table", { class: "ev-tb" }, [el("thead", {}, el("tr", {}, ["Number", "Calls", "", "Received", "Made", "Missed", "Talk Time", ...(night ? ["Night Calls"] : []), "Last Call"].map(th))),
+        el("tbody", {}, a.slice(0, all2 ? a.length : 10).map((o) => el("tr", { class: "click", tabindex: "0", onClick: () => open(o), onKeydown: (e) => e.key === "Enter" && open(o) }, [el("td", { class: "num" }, ds.PP[o.p].l), el("td", {}, el("b", { class: "num" }, String(o.n))), el("td", { style: "width:16%" }, el("i", { class: "ev-mbar", style: `width:${Math.max(4, (o.n / mx) * 100)}%` })), el("td", { class: "num" }, String(o.i)), el("td", { class: "num" }, String(o.o)), el("td", { class: "num" }, String(o.m)), el("td", { class: "num" }, o.talk ? dur(o.talk) : "—"), ...(night ? [el("td", { class: "num" }, String(o.night || "—"))] : []), el("td", { class: "num" }, fD(o.last))])))]));
       if (a.length > 10) unsaved.body.appendChild(el("button", { type: "button", class: "btn", style: "margin-top:var(--s3)", onClick: () => { all2 = !all2; unsaved.draw(); } }, all2 ? "Show Top 10" : `Show All ${fmt(a.length)} Numbers`));
     };
     let all2 = false;
