@@ -94,7 +94,7 @@ export function mount(host, app, ctx) {
     const terms = st.q ? [st.q] : [], cut = st.win ? hi - st.win * DAY : 0;
     const keep = rows.filter((g) => (!st.q || `${g.name} ${g.path ?? ""}`.toLowerCase().includes(st.q)) && (!st.flagged || g.zone === "out") && (!st.src.size || [...st.src].every((s) => g.srcs.has(s))) && (!st.user.size || [...g.users].some((u) => st.user.has(u))) && (!cut || g.last >= cut));
     const nodes = [];
-    if (keep.length) nodes.push(el("div", { class: "ex-head" }, [["Program"], hasT && ["Last 30 Days"], [rows[0].unit === "seen" ? "Times Seen" : nice(rows[0].unit), "r"], dots.length && ["Recorded In"], hasT && [rows[0].when || "Last Seen", "r"]].filter(Boolean).map(([t, c]) => el("span", { class: c ?? "" }, t))));
+    if (keep.length) nodes.push(el("div", { class: "ex-head" }, [["Program"], hasT && ["Last 30 Days", "x"], [rows[0].unit === "seen" ? "Times Seen" : nice(rows[0].unit), "r"], dots.length && ["Recorded In", "x"], hasT && [rows[0].when || "Last Seen", "r x"]].filter(Boolean).map(([t, c]) => el("span", { class: c ?? "" }, t))));
     for (const [z, title, note] of ZONES) {
       const zr = keep.filter((g) => g.zone === z).sort((a, b) => (b.flags.size - a.flags.size) || (b.last - a.last) || (b.runs - a.runs));
       if (!zr.length) continue;

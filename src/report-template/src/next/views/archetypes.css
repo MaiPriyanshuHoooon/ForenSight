@@ -124,7 +124,7 @@
 .ex-runs { display: flex; flex-direction: column; align-items: flex-end; } .ex-runs b { font-size: var(--fs-title3); font-weight: 650; letter-spacing: var(--tr-title3); line-height: 24px; font-variant-numeric: tabular-nums; }
 .ex-src { display: flex; flex-direction: column; gap: 4px; } .ex-dots { display: flex; gap: 5px; } .ex-dots i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--label-4) inset; } .ex-dots i.on { background: var(--tint); box-shadow: none; }
 .ex-last { text-align: right; font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; }
-@media (max-width: 900px) { .ex-row { grid-template-columns: 1fr auto; } .ex-strip, .ex-src, .ex-last { display: none; } }
+@media (max-width: 900px) { .ex-row { grid-template-columns: 1fr auto; } .ex-strip, .ex-src, .ex-last { display: none; } .ex-head { grid-template-columns: 1fr auto; } .ex-head .x { display: none; } }
 
 /* gallery and reader */
 .ct-day { margin: var(--s5) 0 var(--s3); font-size: var(--fs-headline); font-weight: 620; letter-spacing: var(--tr-headline); }
