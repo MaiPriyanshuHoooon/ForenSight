@@ -615,7 +615,7 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
 
     /// <summary>One parsed row of `last` output. Times are local-host times, as `last` prints them.</summary>
     internal sealed record LoginSession(
-        string User, string Line, string? Host, DateTime LoginLocal,
+        string User, string Line, string? Host, DateTime? LoginLocal,
         DateTime? LogoutLocal, TimeSpan? Duration, string EndState, string Raw);
 
     private static async Task<IReadOnlyList<Fact>> CollectLoggedOnUsersAsync(string moduleId, CollectionContext context, CancellationToken ct)
@@ -624,7 +624,8 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
             "Recently Logged-On Users: the login records were read with the `last` command (read-only). It opens the utmpx/wtmp login records.");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/bin/last", Array.Empty<string>(),
-            moduleId, "Recently Logged-On Users", context.Footprint, ct, DefaultTimeout);
+            moduleId, "Recently Logged-On Users", context.Footprint, ct, DefaultTimeout,
+            environment: new Dictionary<string, string> { ["LC_ALL"] = "C", ["LANG"] = "C" }); // fixed C locale keeps the date layout stable
         if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
             return Array.Empty<Fact>();
 
@@ -635,17 +636,17 @@ $"Live hardware: {usb.Count} USB device(s) read from " +
         var groups = sessions
             .Select((s, i) => (Session: s, Index: i))
             .Where(x => x.Session.Duration is { } d && d < SubMinuteSession)
-            .GroupBy(x => (x.Session.User, x.Session.Line, x.Session.LoginLocal.Date))
+            .GroupBy(x => (x.Session.User, x.Session.Line, x.Session.LoginLocal?.Date))
             .Where(g => g.Count() >= MinSessionsToGroup)
             .ToDictionary(g => g.Key, g => g.ToList());
         var groupedIndexes = groups.Values.SelectMany(g => g.Select(x => x.Index)).ToHashSet();
-        var groupEmitted = new HashSet<(string, string, DateTime)>();
+        var groupEmitted = new HashSet<(string, string, DateTime?)>();
 
         var facts = new List<Fact>();
         for (var i = 0; i < sessions.Count; i++)
         {
             var s = sessions[i];
-            var key = (s.User, s.Line, s.LoginLocal.Date);
+            var key = (s.User, s.Line, s.LoginLocal?.Date);
 
             // The summary row goes in immediately before the first member it summarises, so the two
             // read together when the noise toggle is switched on.
@@ -681,7 +682,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
         ["source_meaning"] = SourceMeaning(s),
         ["tty_or_source"] = s.Line,
         ["remote_host"] = s.Host,
-        ["login_time_utc"] = ToUtc(s.LoginLocal),
+        ["login_time_utc"] = s.LoginLocal is { } l ? ToUtc(l) : null,
         ["logout_time_utc"] = s.LogoutLocal is { } o ? ToUtc(o) : null,
         ["session_duration"] = s.Duration is { } d ? HumanDuration(d) : null,
         ["session_end"] = s.EndState,
@@ -700,8 +701,8 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
                 ["source_meaning"] = SourceMeaning(sample),
                 ["tty_or_source"] = sample.Line,
                 ["remote_host"] = sample.Host,
-                ["login_time_utc"] = ToUtc(first.LoginLocal),
-                ["logout_time_utc"] = ToUtc(lastOne.LogoutLocal ?? lastOne.LoginLocal),
+                ["login_time_utc"] = first.LoginLocal is { } fl ? ToUtc(fl) : null,
+                ["logout_time_utc"] = (lastOne.LogoutLocal ?? lastOne.LoginLocal) is { } lo ? ToUtc(lo) : null,
                 ["session_duration"] = $"{members.Count} sessions, each under 1 min",
                 ["session_end"] = "grouped summary",
                 ["raw_entry"] =
@@ -765,7 +766,7 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
             {
                 unparsed++;
                 sessions.Add(new LoginSession(tokens.Length > 0 ? tokens[0] : "", tokens.Length > 1 ? tokens[1] : "",
-                    null, DateTime.MinValue, null, null, "unrecognised record format", trimmed));
+                    null, null, null, null, "unrecognised record format", trimmed));
                 continue;
             }
 
@@ -801,8 +802,9 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
     private static int IndexOfDate(string[] tokens)
     {
         for (var i = 2; i + 3 < tokens.Length; i++)
-            if (Array.IndexOf(DayNames, tokens[i]) >= 0 && Array.IndexOf(MonthNames, tokens[i + 1]) >= 0)
-                return i;
+            if (Array.IndexOf(DayNames, tokens[i]) >= 0
+                && (Array.IndexOf(MonthNames, tokens[i + 1]) >= 0 || Array.IndexOf(MonthNames, tokens[i + 2]) >= 0))
+                return i; // accepts "Mon Nov 23" and "Mon 23 Nov"
         return -1;
     }
 
@@ -810,8 +812,9 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
     {
         month = day = hour = minute = 0;
         if (d + 3 >= tokens.Length) return false;
-        month = Array.IndexOf(MonthNames, tokens[d + 1]) + 1;
-        if (month == 0 || !int.TryParse(tokens[d + 2], out day) || day is < 1 or > 31) return false;
+        var dayFirst = Array.IndexOf(MonthNames, tokens[d + 2]) >= 0;
+        month = Array.IndexOf(MonthNames, tokens[dayFirst ? d + 2 : d + 1]) + 1;
+        if (month == 0 || !int.TryParse(tokens[dayFirst ? d + 1 : d + 2], out day) || day is < 1 or > 31) return false;
         var hm = tokens[d + 3].Split(':');
         return hm.Length == 2 && int.TryParse(hm[0], out hour) && int.TryParse(hm[1], out minute)
                && hour is >= 0 and < 24 && minute is >= 0 and < 60;
