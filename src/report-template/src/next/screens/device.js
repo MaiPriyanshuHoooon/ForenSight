@@ -8,6 +8,7 @@ import { prettyEnum } from "../../modules/field-labels.js";
 import { landOn } from "../shell/kit.js";
 import "./dossier.css";
 import { phoneDataset, relocalize, senderLabel } from "../../modules/phone-data.js";
+import { collectedTotal } from "../dash/counts.js";
 import { indicatorCheck } from "../../modules/phone.js";
 import { toLocal } from "../../modules/correlation-ui.js";
 
@@ -135,7 +136,7 @@ function overview(host, app, facts, ds) {
   const accts = phone.filter((f) => f.SubArtifact === "Accounts"), toList = () => landOn(document.getElementById("dev-collected"));
   const tile = (v, k, go) => el("button", { type: "button", class: "dz-tile go", onClick: go }, [el("div", { class: "v" }, fmt(v)), el("div", { class: "k" }, k)]);
   host.appendChild(el("div", { class: "dz-two", style: "margin-top:var(--s4)" }, [el("section", { class: "dz-pane dz-card", "aria-label": "Risk summary" }, [el("p", { class: "dz-sec" }, "Risk Summary"), riskBody]),
-    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Collected"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(phone.length, "artifacts collected", toList), tile(counts0.size, "artifact types", toList), people ? tile(people, "people called or messaged", () => app.go("#/calls")) : null, accts.length ? tile(accts.length, "accounts on the device", () => landOn(document.getElementById("dev-accounts"))) : null].filter(Boolean))])]));
+    el("section", { class: "dz-pane dz-card", "aria-label": "Device summary" }, [el("p", { class: "dz-sec" }, "Collected"), el("div", { class: "dz-tiles", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, [tile(collectedTotal(app), "artifacts collected", toList), tile(counts0.size, "artifact types", toList), people ? tile(people, "people called or messaged", () => app.go("#/calls")) : null, accts.length ? tile(accts.length, "accounts on the device", () => landOn(document.getElementById("dev-accounts"))) : null].filter(Boolean))])]));
   const paint = (V) => {
     const col = V ? (V.tier === "SEIZE" ? SEV.high : V.tier === "REVIEW" ? SEV.medium : SEV.low) : null;
     const head = V ? [el("div", { class: "flex gap3", style: "align-items:baseline;flex-wrap:wrap" }, [el("span", { class: "t-title1", style: "font-weight:680" }, V.word), el("span", { class: "dz-pill num" }, `Score ${fmt(V.score)}`)]), el("div", { class: "dz-bar", style: "margin:var(--s3) 0" }, el("i", { style: `width:${Math.max(4, Math.min(100, V.score))}%;background:${col}` })), V.text ? el("p", { class: "t-subhead c-2", style: "margin:0 0 var(--s3)" }, V.text) : null] : [];
@@ -197,7 +198,7 @@ function overview(host, app, facts, ds) {
   if (accts.length) { const s2 = sect(`Accounts on the Device · ${accts.length}`, null, el("div", {}, accts.map((a) => el("button", { type: "button", class: "dz-link", onClick: () => app.openRecord(a, { title: a.Fields?.account_name ?? "Account", siblings: accts }) }, [a.Fields?.account_name ?? "—", el("small", {}, a.Fields?.application ?? "")])))); s2.id = "dev-accounts"; host.appendChild(s2); }
   const counts = new Map(); for (const f of phone) { const k = `${f.ModuleId}|${f.SubArtifact}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
   const grid = el("div", { class: "stage-grid" }, [...counts].filter(([k]) => !(dev && k.endsWith("|Device"))).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [mid, sub] = k.split("|"); return el("button", { type: "button", class: "card", style: "text-align:left", onClick: () => app.go(`#/m/${encodeURIComponent(mid)}/${encodeURIComponent(sub)}`) }, [el("div", { class: "v" }, fmt(n)), el("div", { class: "l" }, sub), el("div", { class: "t-footnote c-3" }, moduleLabel(mid))]); }));
-  const s3 = sect("Artifacts Collected", null, grid); s3.id = "dev-collected"; host.appendChild(s3);
+  const s3 = sect("Artifact Types", null, grid); s3.id = "dev-collected"; host.appendChild(s3);
 }
 
 // the dataset every phone screen shares: people by saved name, local-time facets
