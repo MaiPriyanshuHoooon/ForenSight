@@ -44,6 +44,8 @@
     <EmbeddedResource Include="Resources\noise-rules.json" />
     <!-- PII severity ladder: public token contracts, genesis addresses and test cards; operators add more under <sidecar>/pii-known-public/*.txt. -->
     <EmbeddedResource Include="Resources\pii-known-public.txt" />
+    <!-- IANA root-zone domain endings: an email whose ending is not real but starts with one was glued to the next word ("x.comd" -> "x.com"). -->
+    <EmbeddedResource Include="Resources\iana-tlds.txt" />
   </ItemGroup>
 
   <!-- A3 wallet-secret shape guard (JsonHelpers.LooksLikeSecret round-3 audit fix): the canonical

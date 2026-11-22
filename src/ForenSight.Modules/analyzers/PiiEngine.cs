@@ -301,11 +301,34 @@ internal static class PiiEngine
             var v = m.Value;
             var dot = v.LastIndexOf('.');
             var g = GluedTld.Match(v[(dot + 1)..]);
-            cut.Add((m, g.Success ? v[..(dot + 1)] + g.Groups[1].Value : v));
+            var tld = g.Success ? g.Groups[1].Value : v[(dot + 1)..];
+            cut.Add((m, v[..(dot + 1)] + RealTld(tld)));
         }
 
         var distinct = new HashSet<string>(cut.Select(c => c.Value), StringComparer.OrdinalIgnoreCase);
         return cut.Where(c => !IsGlued(c.Value, distinct)).ToList();
+    }
+
+    // ponytail: IANA list snapshot (2026-11-22); a TLD delegated later that starts with an older one ("comx") would be cut, refresh Resources/iana-tlds.txt
+    private static readonly Lazy<HashSet<string>> Tlds = new(() =>
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var s = typeof(PiiEngine).Assembly.GetManifestResourceStream("ForenSight.Modules.Resources.iana-tlds.txt");
+        if (s is null) return set;
+        using var r = new StreamReader(s);
+        for (var line = r.ReadLine(); line is not null; line = r.ReadLine())
+            if (line.Length > 0 && line[0] != '#') set.Add(line.Trim());
+        return set;
+    });
+
+    /// <summary>A lowercase word glued after the domain ending ("comd", "netor") is cut back to the longest real ending it starts with; a real or unknown ending stays.</summary>
+    internal static string RealTld(string tld)
+    {
+        var set = Tlds.Value;
+        if (set.Count == 0 || set.Contains(tld)) return tld;
+        for (var n = tld.Length - 1; n >= 2; n--)
+            if (set.Contains(tld[..n])) return tld[..n];
+        return tld;
     }
 
     // A candidate is glue only behind a short "xx." prefix or a domain suffix; letter and digit prefixes stay (sysadmin vs admin, abc1jane vs jane: operator 2026-11-23).
