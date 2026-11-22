@@ -25,3 +25,12 @@ test("long text keeps the figure that matters; text with none is cut with an ell
   const cutOnly = s("a ".repeat(100).trim());
   assert.ok(cutOnly.endsWith("\u2026") && cutOnly.length <= 91);
 });
+
+test("amounts without a symbol, Indian grouping and USD/EUR/GBP/AED prefixes are never the cut part", () => {
+  const pad = "word ".repeat(30);
+  for (const fig of ["1,23,45,678.90", "25,000", "USD 1,250.50", "AED 4,500", "EUR 99", "GBP 12,000"]) {
+    const out = s(`Please review the very long description ${pad}and then pay ${fig}`);
+    assert.ok(out.endsWith(fig), out);
+    assert.ok(s(`Dear Customer, your statement is ready ${pad}total ${fig} due`).includes(fig));
+  }
+});

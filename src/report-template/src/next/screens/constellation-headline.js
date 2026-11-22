@@ -10,7 +10,7 @@ const dir = (p) => { const s = str(p).replace(/^"([^"]*)".*$/, "$1"), t = tail(s
 const dot = (...a) => a.filter(Boolean).join(" · ");
 const who = (F) => g(F, "user", "username", "user_name", "account", "user_account") || tail(g(F, "home_folder"));
 // the one-line summary of a long message body: no greeting, links as hosts, first sentence, amounts and codes kept, only a cut ends in "…"
-const KEY = /(?:Rs\.?|INR|₹|\$|€|£)\s?\d[\d,]*(?:\.\d+)?|\b\d{4,}\b|\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,}\b/g;
+const KEY = /(?:Rs\.?|INR|USD|EUR|GBP|AED|₹|\$|€|£)\s?\d[\d,]*(?:\.\d+)?|\b\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\b|\b\d{4,}\b|\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,}\b/g;
 const ABBR = /(?:^|\s)(?:Rs|Mr|Mrs|Ms|Dr|No|Ref|Sr|Jr|St|vs|approx|Inc|Ltd|a\.m|p\.m|e\.g|i\.e)$/i;
 export function summaryLine(text, max = 90) {
   let s = str(text).replace(/\s+/g, " ");
