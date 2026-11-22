@@ -84,7 +84,7 @@ export function trio(app, facts, ds) {
     const top = [...ch].sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] ?? 1, groups = facts.filter((f) => f.SubArtifact === "WhatsApp Group Summary").length, kept = src.length, all = real(lead, kept);
     const stats = wa.length ? [stat(real("WhatsApp Messages", wa.length), "WhatsApp"), stat(ch.size, "chats"), stat(groups, "groups"), stat(real("Messages", sms.length), "SMS")] : [stat(ch.size, "senders and chats")];
     out.push(tcard("Messages", wa.length ? `${fmtN(real("WhatsApp Messages", wa.length) + real("Messages", sms.length))} messages` : `${fmtN(real("Messages", sms.length))} SMS messages`, el("div", {}, [el("div", { class: "acal-notes" }, stats),
-      group(wa.length ? "Busiest WhatsApp chats" : "Busiest SMS senders and chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, lead)), n / mx))), all > kept ? foot(`Ranked from the ${fmtN(kept)} newest of ${fmtN(all)} ${wa.length ? "WhatsApp messages" : "SMS"}.`) : null].filter(Boolean)), goBtn(sub(facts, lead), wa.length ? "Open WhatsApp Messages" : "Open Messages", app)));
+      group(wa.length ? "Busiest WhatsApp chats" : "Busiest SMS senders and chats", top.map(([k, n]) => mrow(k, null, n, () => app.go(sub(facts, lead)), n / mx)))].filter(Boolean)), goBtn(sub(facts, lead), wa.length ? "Open WhatsApp Messages" : "Open Messages", app)));
   }
   return out;
 }
