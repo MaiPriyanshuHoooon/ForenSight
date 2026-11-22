@@ -28,7 +28,7 @@
 .vw-lbp-m .mk { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-weight: 560; }
 .vw-lbp-m .mv { overflow-wrap: anywhere; font-size: var(--fs-subhead); color: var(--label-1); }
 .gl-grid .gl-more { white-space: normal; }
-.vw-lbp-pics { display: grid; gap: 2px; padding: var(--s3); border-top: 1px solid var(--hairline); flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: start; scrollbar-width: thin; }
+.vw-lbp-pics { display: grid; gap: 2px; padding: var(--s3); margin: 0 var(--s3) var(--s3); border-radius: var(--r-row); background: var(--fill-2); flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: start; scrollbar-width: thin; }
 .vw-lb-panel .vw-lbp-list:has(.vw-lbp-m) { flex: none; max-height: 45%; }
 .vw-lbp-nm .vw-lbp-p { display: block; color: var(--label-3); }
 .vw-lbp-grp { display: grid; gap: var(--s2); padding: 6px; }
