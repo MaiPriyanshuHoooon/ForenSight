@@ -72,7 +72,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string? _sidecarNotice;
 
     public string ResolvedSidecar => SidecarBase.Resolve(SidecarPath);
-    public string SidecarSummary => SidecarStatus.Describe(ResolvedSidecar);
+    public string SidecarSummary => SidecarStatus.Describe(ResolvedSidecar, withFolder: false);
     public bool HasCustomSidecar => SidecarPath is not null;
 
     /// <summary>Raised when anything a scan or another screen reads from here has changed.</summary>

@@ -29,7 +29,7 @@ public static class SidecarStatus
     };
 
     /// <summary>Human-readable summary of what resolved under <paramref name="baseDirectory"/>.</summary>
-    public static string Describe(string baseDirectory)
+    public static string Describe(string baseDirectory, bool withFolder = true)
     {
         var present = new List<string>();
         var missing = new List<string>();
@@ -60,13 +60,15 @@ public static class SidecarStatus
             (count > 0 ? present : missing).Add(label);
         }
 
+        // withFolder: false where the folder path is already shown beside the line
+        var from = withFolder ? $" from {baseDirectory}" : "";
         if (missing.Count == 0)
-            return $"Reference data loaded from {baseDirectory}. All sets present.";
+            return $"Reference data loaded{from}. All sets present.";
 
         if (present.Count == 0)
-            return $"No reference data found in {baseDirectory}. Missing: {string.Join(", ", missing)}.";
+            return withFolder ? $"No reference data found in {baseDirectory}. Missing: {string.Join(", ", missing)}." : $"No reference data found. Missing: {string.Join(", ", missing)}.";
 
-        return $"Reference data from {baseDirectory}: using {string.Join(", ", present)}. " +
+        return $"Reference data{from}: using {string.Join(", ", present)}. " +
                $"Missing: {string.Join(", ", missing)}.";
     }
 }
