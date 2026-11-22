@@ -30,4 +30,15 @@ public sealed class PiiEmailGlueTests
         Assert.Contains("mallikpriyanshu0O3@gmail.com", got);
         Assert.Contains("a@b.com.au", got);
     }
+
+    [Fact]
+    public void Real_addresses_that_share_a_tail_are_both_kept()
+    {
+        var list = Emails("To: admin@corp.com, sysadmin@corp.com");
+        Assert.Contains("admin@corp.com", list);
+        Assert.Contains("sysadmin@corp.com", list);
+        var pair = Emails("jane@x.com and mary.jane@x.com");
+        Assert.Contains("jane@x.com", pair);
+        Assert.Contains("mary.jane@x.com", pair);
+    }
 }

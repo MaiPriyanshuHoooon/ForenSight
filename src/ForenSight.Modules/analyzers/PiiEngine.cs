@@ -304,11 +304,25 @@ internal static class PiiEngine
             cut.Add((m, g.Success ? v[..(dot + 1)] + g.Groups[1].Value : v));
         }
 
-        var distinct = cut.Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return cut.Where(c => !distinct.Any(b =>
-            b.Length < c.Value.Length
-            && ((c.Value.EndsWith(b, StringComparison.OrdinalIgnoreCase) && b[0] != '.')
-                || (c.Value.StartsWith(b, StringComparison.OrdinalIgnoreCase) && c.Value[b.Length] is not ('.' or '-'))))).ToList();
+        var distinct = new HashSet<string>(cut.Select(c => c.Value), StringComparer.OrdinalIgnoreCase);
+        return cut.Where(c => !IsGlued(c.Value, distinct)).ToList();
+    }
+
+    // A candidate is glue only when a shorter standalone candidate sits inside it behind evident extraction glue; plain letter prefixes stay (sysadmin vs admin).
+    private static bool IsGlued(string v, HashSet<string> distinct)
+    {
+        var at = v.IndexOf('@');
+        for (var i = 1; i < at; i++)
+        {
+            var prev = v[i - 1];
+            var evident = char.IsDigit(prev) || (prev == '.' && i - 1 <= 3 && v[..(i - 1)].All(char.IsLetter));
+            if (evident && distinct.Contains(v[i..]))
+                return true;
+        }
+        for (var j = at + 2; j < v.Length; j++)
+            if (v[j] is not ('.' or '-') && distinct.Contains(v[..j]))
+                return true;
+        return false;
     }
 
     // UPI VPA shape: "handle@bank-suffix" with a single-word (no dot) domain part — the trait
