@@ -19,7 +19,7 @@ export function indicatorCheck(footprintEntries, facts) {
   const summary = lines.find((d) => /^Phone indicators: (No |\d|[\d,]+ known)/.test(d));
   if (!summary) return null;
   const num = (s) => Number(String(s).replace(/,/g, ""));
-  const m = summary.match(/\(([\d,]+) indicators from (\d+) files checked against ([\d,]+) facts\)/);
+  const m = summary.match(/\(([\d,]+) indicators from (\d+) files checked against ([\d,]+) (?:facts|artifacts)\)/);
   const hits = facts.filter((f) => f.SubArtifact === "Phone Indicator Match");
   const files = lines.map((d) => d.match(/^Phone indicators: '([^']+)' - (.*?); \d+ malformed/)).filter(Boolean)
     .map(([, name, types]) => ({ name, total: [...types.matchAll(/=(\d+)/g)].reduce((n, x) => n + num(x[1]), 0) }));
