@@ -55,6 +55,13 @@ const FIELD_LABELS = {
   source_doc_sha256: "File SHA-256",
   same_content_as: "Same Content As",
   md5: "MD5",
+  // Hash Collected Files: the digest of the file a row names, read after collection.
+  file_md5: "File MD5",
+  file_sha256: "File SHA-256",
+  file_hashed_path: "File Read for Hash",
+  file_hashed_size_bytes: "Size Hashed",
+  file_hashed_utc: "Hashed At",
+  file_hash_status: "File Hash Status",
   file_modified_utc: "Key File Last Changed",
   fingerprint_sha256: "Key Fingerprint (SHA-256)",
   extraction_method: "Text Extraction Method",
