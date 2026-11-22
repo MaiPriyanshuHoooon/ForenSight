@@ -45,12 +45,8 @@ export async function mount(host, app) {
   const clampRO = lineClamp();
 
   const info = (i) => ({ note: i.matches.length > 1 ? `${fmtN(i.matches.length)} matches on this picture` : i.value ? `${i.kind}: ${i.value}` : i.kind, action: { label: "Open Artifact", onClick: () => open(i.f, i.facts, { title: i.value ? trunc(i.value, 80) : i.kind, subtitle: i.file || i.kind }) } });
-  const SHOW = 2;
-  // the caption lists every value on the picture with its type; the tile keeps its size
-  const caption = (i) => [el("div", { class: "ct-name gl-name", title: i.file }, i.file || i.kind),
-    ...i.matches.slice(0, SHOW).map((m) => el("div", { class: "gl-m", title: `${m.kind}: ${m.value}` }, [el("b", {}, m.kind), m.value ? el("span", {}, m.value) : null])),
-    i.matches.length > SHOW ? el("div", { class: "av-meta gl-more" }, `${fmtN(i.matches.length - SHOW)} more ${i.matches.length - SHOW === 1 ? "match" : "matches"}`) : null,
-    i.locations.length > 1 ? el("div", { class: "av-meta gl-more" }, `Also at ${fmtN(i.locations.length - 1)} other ${i.locations.length === 2 ? "location" : "locations"}`) : null].filter(Boolean);
+  // the caption is the matched values only, every one; the row takes the tallest tile
+  const caption = (i) => i.matches.map((m) => el("div", { class: "gl-m", title: `${m.kind}: ${m.value}` }, m.value || m.kind));
   const tileOf = (i, list) => { const openPhoto = (card, pi, from) => zoomPhotos({ cards: list, card, pi, info, from }); const cell = hitTile(i, list, { open, clampRO, openPhoto, onClick: (e) => openPhoto(i, 0, e.currentTarget) }); cell.querySelector(".ct-cap")?.replaceChildren(...caption(i)); return cell; };
   function draw(sync) {
     const list = tiles.filter((i) => (!st.sev.size || st.sev.has(i.tier)) && (!st.kind.size || [...i.kinds].some((k) => st.kind.has(k))) && (!st.src.size || i.srcs.some((s) => st.src.has(s.mod))) && (!st.loc || i.region) && (!st.q || i.hay.includes(st.q)));
