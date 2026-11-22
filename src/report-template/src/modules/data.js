@@ -189,7 +189,7 @@ export function groupFacts(facts) {
  * declared order; undeclared ones are appended, named from the ModuleId
  * itself since stats carry no DisplayName. */
 // Post-pass stages that are not registered modules, so ModulesRun never names them.
-const UNDECLARED_LABELS = { "analyzers.correlation": "Correlation Records" };
+const UNDECLARED_LABELS = { "analyzers.correlation": "Correlated Findings" };
 
 /** The one module count: collectors and analysers that ran (not "Not run"), the same figure on the Dashboard and Scan Integrity. */
 export const modulesRan = (meta) => (Array.isArray(meta?.ModulesRunCollectors) ? meta.ModulesRunCollectors : Array.isArray(meta?.ModulesRun) ? meta.ModulesRun : []).filter((m) => !m.NotRun).length;

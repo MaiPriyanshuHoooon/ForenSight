@@ -75,7 +75,7 @@ export function mount(host, app, opts = {}) {
     const side = el("aside", { class: "dz-pane", "aria-label": "Result summary" });
     const clearBtn = el("button", { type: "button", class: "dz-clear", "aria-label": "Clear search", title: "Clear search", hidden: "", onClick: () => { input.value = ""; run(); input.focus(); } }, icon("x"));
     const qbar = el("div", { class: "dz-query" }, [ico("search", 18), input, el("span", { class: "dz-qr" }, [clearBtn, el("label", { class: "chip", style: "cursor:pointer" }, [smartBox, "Smart Match"])])]);
-    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search"), el("p", {}, `${fmt(facts.length)} artifacts searched.`)])]),
+    host.append(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Search")])]),
       el("div", { class: "stack gap3" }, [qbar, scopeRow, disclosure, summary, el("div", { class: "dz-split two" }, [results, side])]));
     let sgTok = 0;
     async function suggestions() {

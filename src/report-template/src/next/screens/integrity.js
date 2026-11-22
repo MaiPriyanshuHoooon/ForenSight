@@ -24,7 +24,7 @@ const firstSentence = (t) => {
 function metadata(meta) {
   const zone = meta.DisplayTimeZone && !hasDisplayZone() ? `${meta.DisplayTimeZone} is not available in this browser. Times are shown in UTC.` : null;
   return card("Scan Details", el("div", { class: "int-grid" }, [
-    el("div", {}, [kv("Case Number", meta.CaseNumber), kv("Operating System", meta.HostOs), kv("Privilege Level", meta.PrivilegeLevel), kv("Target Scanned", meta.TargetPath), kv("Scan Template", meta.ScanTemplateId ?? "Modules selected individually"), kv("Software Version", meta.ToolVersion), kv("Installed Version", meta.InstalledVersion), kv("Update Status", meta.VersionPointerState), kv("Report Time Zone", zone)]),
+    el("div", {}, [kv("Case Number", meta.CaseNumber), kv("Operating System", isPhoneReport(meta) ? meta.EvidenceSource?.OsVersion : meta.HostOs), kv("Privilege Level", meta.PrivilegeLevel), kv("Target Scanned", meta.TargetPath), kv("Scan Template", meta.ScanTemplateId ?? "Modules selected individually"), kv("Software Version", meta.ToolVersion), kv("Installed Version", meta.InstalledVersion), kv("Update Status", meta.VersionPointerState), kv("Report Time Zone", zone)]),
     el("div", {}, [kv("Scan Start", fmtInstant(meta.ScanStartUtc)), kv("Scan End", fmtInstant(meta.ScanEndUtc)), kv("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)), kv("Items Processed", meta.ItemsProcessed > 0 && !isPhoneReport(meta) ? fmt(meta.ItemsProcessed) : null)]),
   ]));
 }
@@ -41,7 +41,7 @@ function hashes(meta) {
 function modulesCard(mods) {
   const detail = (m) => (m.NotRun ? (m.IncompleteReason ? reasonText(m) : "Not applicable on this host or not licensed.") : m.IncompleteReason ? reasonText(m) : "");
   const sorted = [...mods].sort((a, b) => Number(!!b.NotRun || !!b.IncompleteReason) - Number(!!a.NotRun || !!a.IncompleteReason) || Number(!!a.IsAnalyzer) - Number(!!b.IsAnalyzer)); // problems first, then modules, then analysers
-  const rows = sorted.map((m) => { const bad = m.NotRun || m.IncompleteReason, d = detail(m); return el("tr", {}, [el("td", {}, moduleLabel(m.Id)), el("td", {}, [el("span", { class: `state-pill ${bad ? "inert" : "on"}` }, moduleState(m)), d ? el("span", { class: "c-2", style: "margin-left:var(--s3)" }, d) : null])]); });
+  const rows = sorted.map((m) => { const bad = m.NotRun || m.IncompleteReason, d = detail(m); return el("tr", {}, [el("td", {}, moduleLabel(m.Id) === m.Id ? m.DisplayName ?? m.Id : moduleLabel(m.Id)), el("td", {}, [el("span", { class: `state-pill ${bad ? "inert" : "on"}` }, moduleState(m)), d ? el("span", { class: "c-2", style: "margin-left:var(--s3)" }, d) : null])]); });
   return card("Modules and Analysers", el("div", { class: "cor-tscroll flat" }, el("table", { class: "cor-tbl int-tbl" }, [el("thead", {}, el("tr", {}, ["Name", "State"].map((h) => el("th", {}, h)))), el("tbody", {}, rows)])), "int-modules");
 }
 
@@ -101,7 +101,7 @@ export function mount(host, app) {
   clear(host);
   const tl = footprintCard(app), log = footprintLog(entries, total, meta.HostOs), modsCard = modulesCard(mods);
   const bad = mods.filter((m) => m.NotRun || m.IncompleteReason).length, elev = entries.filter((e) => e.Kind === "Elevation").length;
-  const sub = [meta.HostOs ? `${meta.HostOs} scan` : "Scan", meta.TargetPath ? `of ${meta.TargetPath}` : null, meta.PrivilegeLevel ? `· ${meta.PrivilegeLevel}` : null].filter(Boolean).join(" ");
+  const src = meta.EvidenceSource ?? {}, sub = isPhoneReport(meta) ? [src.Model, src.OsVersion, src.ExtractionType ? `${src.ExtractionType} extraction` : null].filter(Boolean).join(" · ") : [meta.HostOs ? `${meta.HostOs} scan` : "Scan", meta.TargetPath ? `of ${meta.TargetPath}` : null, meta.PrivilegeLevel ? `· ${meta.PrivilegeLevel}` : null].filter(Boolean).join(" ");
   const jump = (node, k) => () => { if (k !== undefined) node.setKind?.(k); landOn(node); };
   host.append(
     el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Scan Integrity"), el("p", {}, sub)])]),
