@@ -22,11 +22,10 @@ export function mount(host, app) {
     const st = { min: 1, q: "", hov: null, sel: null, open: new Set(), pins: new Map() };
     let cols = [], hdrsSig = null, nodes = [], links = [], fitted = false, last = { clientX: 0, clientY: 0 }, C = {}, adj = new Map(), shown = [];
     const chName = (i) => (i === ds.SMS ? "SMS" : ds.CH[i]), chCol = (i) => rgbVar(SERIES[i % SERIES.length]);
-    const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net", style: "height:640px" }), stat = el("div", {}), tierBar = el("div", { class: "ev-ctrl", style: "margin:0 0 var(--s3)" });
+    const hdrs = el("div", { class: "hd2" }), gh = el("div", { class: "dev-net", style: "height:700px" }), stat = el("div", {}), tierBar = el("div", { class: "ev-ctrl", style: "margin:0 0 var(--s3)" });
     const f = filters(ds, () => build()), mv = el("b", {}, "1");
     const card = vizCard({ title: "Call Network",
-      onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => G?.zoomToFit(300, 50), onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 50); }, 120),
-      extraTools: [el("button", { type: "button", class: "txt", title: "Unpin all nodes", "aria-label": "Unpin all nodes", onClick: () => { st.pins.clear(); nodes.forEach((n) => { if (!n.hub && !n.ghost && !n.__fixed) n.fx = n.fy = undefined; }); cal?.relayout(); } }, "Unpin")],
+      onZoom: (z) => G?.zoom(G.zoom() * z, 250), onReset: () => { st.pins.clear(); st.sel = null; nodes.forEach((n) => { if (!n.hub && !n.ghost) { n.fx = n.fy = undefined; n.__auto = false; } }); fitted = false; cal?.relayout(); }, onExpand: () => setTimeout(() => { G?.width(gh.clientWidth).height(gh.clientHeight); G?.zoomToFit(300, 70); }, 120),
       ctrl: [el("label", { class: "ev-date" }, ["Minimum ", mv, " calls", el("input", { type: "range", min: 1, max: 20, value: 1, "aria-label": "Minimum calls", style: "width:140px", onInput: (e) => { st.min = +e.target.value; mv.textContent = e.target.value; build(); } })]),
         el("input", { type: "search", class: "ev-select", placeholder: "Find a Person", "aria-label": "Find a person", style: "margin-left:auto", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(true); } })] });
     card.body.append(tierBar, gh); card.body.style.overflow = "hidden";
@@ -34,19 +33,19 @@ export function mount(host, app) {
     const primary = (o) => +Object.entries(o.ch).sort((a, b) => b[1] - a[1])[0][0];
 
     // a block of people in rows of up to `per`, busiest nearest the channels; returns its height
-    const place = (list, x0, y0, per) => {
-      const SX = 44, sx = Math.max(SX, Math.max(5, ...list.map((n) => n.r)) * 2 + 14), rows = [];
+    const place = (list, x0, y0, per, wide) => {
+      const SX = wide ? 215 : 44, sx = Math.max(SX, Math.max(5, ...list.map((n) => n.r)) * 2 + 14), rows = [];
       for (let i = 0; i < list.length; i += per) { const g = list.slice(i, i + per); rows.push({ g, h: Math.max(28, Math.max(...g.map((n) => n.r)) * 2 + 8) }); }
-      let y = y0; rows.forEach((r, ri) => { r.g.forEach((n, k) => { n.tx = x0 + (per - 1 - k - (per - 1) / 2) * sx; n.ty = y + r.h / 2; n.lab = per === 1 || k === 0; n.lr = ri; n.rh = r.h; }); y += r.h; });
+      let y = y0; rows.forEach((r, ri) => { r.g.forEach((n, k) => { n.tx = x0 + (per - 1 - k - (per - 1) / 2) * sx; n.ty = y + r.h / 2; n.lab = per === 1 || wide || k === 0; n.lr = ri; n.rh = r.h; }); y += r.h; });
       return { h: y - y0, w: (per - 1) * sx };
     };
     function layout(ch, pe, agg) {
-      cols = [{ label: "Phone Owner", x: 0 }, { label: "Channels", x: 210, n: `${ch.length} channels` }];
+      cols = [{ label: "Phone Owner", x: 0 }, { label: "Channels", x: 280, n: `${ch.length} channels` }];
       const gy = Math.max(78, 2 * Math.max(...ch.map((c) => c.r), 0) + 26), rank = new Map(ch.map((c, i) => [c.ch, i]));
-      ch.forEach((c, i) => { c.tx = 210; c.ty = (i - (ch.length - 1) / 2) * gy; });
-      const fq = pe.filter((n) => n.g === "f").sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t), per = fq.length > 28 ? 2 : 1;
-      let x = 210 + 150;
-      if (fq.length) { const b = place(fq, 0, 0, per); fq.forEach((n) => { n.ty -= b.h / 2; n.tx += x + b.w / 2 + 6; }); cols.push({ label: GROUPS[0].name, x: x + b.w / 2 + 6, n: `${fq.length} ${fq.length === 1 ? "person" : "people"}`, sub: GROUPS[0].sub }); x += b.w + 250; }
+      ch.forEach((c, i) => { c.tx = 280; c.ty = (i - (ch.length - 1) / 2) * gy; });
+      const fq = pe.filter((n) => n.g === "f").sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t), per = fq.length > 40 ? 2 : 1;
+      let x = 280 + 360;
+      if (fq.length) { const b = place(fq, 0, 0, per, per > 1); fq.forEach((n) => { n.ty -= b.h / 2; n.tx += x + b.w / 2 + 6; }); cols.push({ label: GROUPS[0].name, x: x + b.w / 2 + 6, n: `${fq.length} ${fq.length === 1 ? "person" : "people"}`, sub: GROUPS[0].sub }); x += b.w + 400; }
       const rest = GROUPS.slice(1).filter((g) => agg.has(g.key) || pe.some((n) => n.g === g.key));
       if (rest.length) {
         let tot = 0; const parts = rest.map((g) => { const l = pe.filter((n) => n.g === g.key).sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t); const a = agg.get(g.key); const per2 = Math.min(6, Math.ceil(l.length / 22) || 1); const b = a ? { h: Math.max(60, a.r * 2 + 40), w: 0 } : place(l, 0, 0, per2); tot += b.h + 28; return { g, l, a, b }; });
@@ -80,7 +79,7 @@ export function mount(host, app) {
         else { const ch = {}; l.forEach((o) => { for (const c in o.ch) ch[c] = (ch[c] || 0) + o.ch[c]; }); const tot = sum(l.map((o) => o.t)); agg.set(g.key, { id: `g${g.key}`, grp: g, n: l.length, tot, chs: ch, r: 12 + Math.sqrt(tot) * 0.5, match: l.some(mt) }); }
       }
       layout(chs, pe, agg);
-      const me = { id: "me", hub: 1, fx: 0, fy: 0, x: 0, y: 0, tx: 0, ty: 0, r: 18 };
+      const me = { id: "me", hub: 1, fx: 0, fy: 0, x: 0, y: 0, tx: 0, ty: 0, r: 30, tot: sum(chs.map((c) => c.tot)) };
       nodes = [me, ...chs, ...pe, ...agg.values()]; links = [];
       { const lx = Math.max(...cols.map((c) => c.x)), ty = Math.min(...nodes.map((n) => n.ty ?? 0)) - 70; nodes.push({ id: "ghost", ghost: 1, x: lx + 230, y: 0, fx: lx + 230, fy: 0, r: 1 }, { id: "ghost2", ghost: 1, x: 0, y: ty, fx: 0, fy: ty, r: 1 }); } // invisible anchors keep the column headings clear of the dots
       chs.forEach((c) => links.push({ source: "me", target: c.id, n: c.tot, kind: "mc", ch: c.ch }));
@@ -109,26 +108,26 @@ export function mount(host, app) {
         .linkCanvasObjectMode(() => "replace")
         .linkCanvasObject((l, g, s) => {
           const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh, z = Math.min(s, 2.5), c = bez(l);
-          g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "cp" ? 0.3 : 0.55; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1;
+          g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "cp" ? 0.3 : l.kind === "ca" ? 0.25 : 0.55; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1;
           if (l.kind === "mc" ? !dim : hh) { const mx = (c[0] + c[6]) / 2, my = (c[1] + c[7]) / 2, t = nCalls(l.n); g.font = `${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; g.strokeText(t, mx, my); g.fillStyle = chCol(l.ch); g.fillText(t, mx, my); }
         })
         .nodeCanvasObject((n, g, s) => {
           if (n.ghost) return;
           const z = Math.min(s, 2.5), a = active(), dimN = a != null && n.id !== a && !near(a).has(n.id) && !n.hub;
           g.globalAlpha = dimN ? 0.25 : 1;
-          if (n.hub) { g.beginPath(); g.arc(n.x, n.y, 18, 0, 7); g.fillStyle = C.tint; g.fill(); g.fillStyle = C.bg; g.font = `600 9px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Owner", n.x, n.y); g.globalAlpha = 1; return; }
+          if (n.hub) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = C.tint; g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillStyle = C.tint; g.fillText("Phone Owner", n.x, n.y + n.r + 4 / z); g.globalAlpha = 1; return; }
           if (n.ch != null) { g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.lineWidth = 4 / z; g.strokeStyle = chCol(n.ch); g.stroke(); g.fillStyle = C.l1; g.font = `600 ${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.tot), n.x, n.y); g.textBaseline = "top"; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillStyle = chCol(n.ch); g.fillText(chName(n.ch), n.x, n.y + n.r + 4 / z); g.globalAlpha = 1; return; }
           if (n.grp) {
             g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = C.bg; g.fill(); g.setLineDash([4 / z, 3 / z]); g.lineWidth = 1.6 / z; g.strokeStyle = n.match || n.id === a ? C.tint : C.l2; g.stroke(); g.setLineDash([]);
             g.fillStyle = C.l1; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(fmt(n.n), n.x, n.y);
-            g.textAlign = "left"; g.fillStyle = C.l1; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillText(n.grp.name, n.x + n.r + 8 / z, n.y - 8 / z); g.fillStyle = C.l2; g.font = `${11 / z}px ${FONT_STACK}`; g.fillText(`${n.grp.sub} · ${nCalls(n.tot)}`, n.x + n.r + 8 / z, n.y + 8 / z); g.globalAlpha = 1; return;
+            g.textAlign = "left"; g.lineJoin = "round"; g.lineWidth = 7 / z; g.strokeStyle = C.bg; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.strokeText(n.grp.name, n.x + n.r + 8 / z, n.y - 8 / z); g.font = `${11 / z}px ${FONT_STACK}`; g.strokeText(`${n.grp.sub} · ${nCalls(n.tot)}`, n.x + n.r + 8 / z, n.y + 8 / z); g.fillStyle = C.l1; g.font = `600 ${12 / z}px ${FONT_STACK}`; g.fillText(n.grp.name, n.x + n.r + 8 / z, n.y - 8 / z); g.fillStyle = C.l2; g.font = `${11 / z}px ${FONT_STACK}`; g.fillText(`${n.grp.sub} · ${nCalls(n.tot)}`, n.x + n.r + 8 / z, n.y + 8 / z); g.globalAlpha = 1; return;
           }
           const p = ds.PP[n.p], r = n.r, act = n.id === a, m = n.match;
           if (st.q && !m) g.globalAlpha = 0.15; g.lineWidth = 1.6 / z;
           if (act || m) { g.beginPath(); g.arc(n.x, n.y, r + 4, 0, 7); g.strokeStyle = C.tint; g.lineWidth = 2 / z; g.stroke(); g.lineWidth = 1.6 / z; }
           g.beginPath(); g.arc(n.x, n.y, r, 0, 7); if (p.saved) { g.fillStyle = C.l1; g.fill(); } else { g.fillStyle = C.bg; g.fill(); g.strokeStyle = C.l2; g.stroke(); }
           const Kk = n.lr == null ? 1 : Math.max(1, Math.ceil(16 / (n.rh * s)));
-          if ((n.lab && n.lr % Kk === 0) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = `${clip(p.l, 24)} · ${n.o.t}`, tx = n.x + r + 8 / z, ty = n.y; g.textAlign = "left"; g.textBaseline = "middle"; g.strokeText(t, tx, ty); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, tx, ty); }
+          if ((n.lab && n.lr % Kk === 0) || act || m || (s > 2.4 && n.o.t >= 3)) { g.font = `${12 / z}px ${FONT_STACK}`; g.lineWidth = 7 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; const t = `${clip(p.l, 24)} · ${n.o.t}`, tx = n.x + r + 8 / z, ty = n.y; g.textAlign = "left"; g.textBaseline = "middle"; g.strokeText(t, tx, ty); g.fillStyle = act || m ? C.l1 : C.l2; g.fillText(t, tx, ty); }
           g.globalAlpha = 1;
         })
         .nodePointerAreaPaint((n, c, g) => { if (n.ghost) return; g.fillStyle = c; g.beginPath(); g.arc(n.x, n.y, Math.max(n.r || 8, 7) + 2, 0, 7); g.fill(); })
