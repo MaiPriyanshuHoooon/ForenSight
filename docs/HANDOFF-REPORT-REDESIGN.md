@@ -1,5 +1,7 @@
 # Handoff — report redesign round, part 6 (2026-11-22)
 
+> **SUPERSEDED — continue from `docs/HANDOFF-GUI-PASS.md`.** The report round is closed.
+>
 > **STATUS (end of 2026-11-22):** §1, §2 and §7 steps 2–4 are DONE and pushed (code review: 8 bugs fixed; security audit: clean; Mac suites green; `template.html` in Resources at `1ca33305`; WHATS-LEFT.md updated). **Only left of the round:** §7 step 1's Windows VM and Linux VM CI-filter runs (`tools/vm-seed/push-to-vm.sh`, then the CI filter from `.github/workflows/release.yml:157`). Then §8, the desktop GUI pass.
 
 > **START HERE (new chat):** read, in order:

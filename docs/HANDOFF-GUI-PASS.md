@@ -1,0 +1,60 @@
+# Handoff — desktop GUI pass and loose ends (2026-11-22)
+
+> **START HERE (new chat):** read, in order:
+> 1. CLAUDE.md
+> 2. `docs/REPORT-REDESIGN-PRINCIPLES.md` (61 rules) and `docs/WRITING-STANDARD.md` (spell **artifact**; otherwise British; §7 now lists every C# line the report reads back: grep the report for a reader before rewording any C# string).
+> 3. This file. The report redesign round is closed (`docs/HANDOFF-REPORT-REDESIGN.md` is history now).
+> Start replies that report a result with "Hey Priyanshu,". Opus orchestrates and checks screenshots; Sonnet agents code.
+
+## 0. State at hand-off
+
+- `main` = `origin/main` at `d24f325f`, clean. Everything below marked done is pushed.
+- **Report round: done.** §1 content labels, §2 fixes, score-dial alignment (`c025da77`), phone Priority Findings drawer steps all items (`4fc25df2`), one code review (8 bugs, all fixed) and one security audit (clean), `template.html` in Resources (`1ca33305`), WHATS-LEFT.md updated.
+- **Tests:** Mac C# CI filter 6,824 passed / 0 failed; report suite 213 / 0. Linux VM 6,815 passed; its 5 real failures fixed in `9148dc6b` and verified on the VM. **Windows VM: not run** (see §2).
+- Both VMs are powered off.
+
+## 1. Desktop GUI pass (approved by the operator) — mostly built
+
+Proposal and before-shots: `/Volumes/exFAT/ForenSight-runs/gui-pass/shots/`. After-shots: `/Volumes/exFAT/ForenSight-runs/gui-pass/after/` (all screens + `footer-*.png`). Screenshot harness (headless Avalonia, real MainWindow): `/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/7308810d-142b-495d-851d-7d010c582372/scratchpad/shot/` — scratchpad, may be gone; if so rebuild it from `Avalonia.Headless` + Skia (the test project already references them). Its `Out` path writes to `gui-pass/shots/`: change it before re-running so the before-shots survive.
+
+**Operator decisions:** module cards one short line each, equal-height rows; licence request guidance cut to 2–3 short checks; Case-screen Licence card kept with the sidebar pill (text shortened); Scan Limits (days, rows) fixed in the footer bottom right.
+**My decisions (report Dashboard is the reference):** result card keeps verdict word, score and the five areas in full; "Basis" → Key Findings, all shown; Recommended Actions, repeat sentence, confidence and caveat caption deleted; no coloured borders; "Progress Log" → Scan Activity Log; module display names in tooltips and log lines; stepper Case · Evidence Source · Modules · Scan · Report; Full Disk Access banner on Modules only; Not Run in grey; module option side-effects kept as a short tag + one neutral line.
+
+**Built (10 commits, `e2e56f77` … `d24f325f`):** Modules screen, footer with Scan Limits, Scan screen, borders, Report Ready, finding counts neutral colour, Licence/Updates/Settings text, module option lines, Case and Evidence Source, Modules card sizing.
+
+**Still to do:**
+1. **Prove Scan Limits reach the scan.** Trace the two footer values from the view model to the scan options (CLI equivalents) and show that a chosen value reaches ScanRunner and that empty/"all" means no limit. Not confirmed yet. Also show the row cap with digit grouping ("5,000").
+2. Module id → display name in every GUI log line through one shared formatter: check it covers the "Scan identity" line and tooltips (the agent changed status lines; confirm the rest).
+3. Show the operator before/after for every screen (pairs from `shots/` and `after/`), then focused GUI tests, then the batched test/review/audit when the operator says done.
+4. **Settings → Reference Data card (new, operator request), unfinished, on branch `wip/gui-reference-data`** (3 commits on top of `d24f325f`: `84e7b3f0` ReferenceData catalogue + keyword add/remove in the scan's own list format, `ad5d18c2` round-trip + scanned-volume test, `b53577e4` WIP Settings card UI). Wanted: sidecar folder path + Open Folder; every list with kind, item count, loads-or-not (reuse the "which reference data loaded" code, `fce5f74b`); add a keyword to a list (or a new list) and remove one, from inside the tool; writes only to the sidecar folder, refused if that folder is on a volume selected for scanning; empty state "No reference data found." + Create Folder. Unreviewed: review the branch, finish, screenshot empty and populated, then merge. The operator liked an earlier design of this card; it was not found in the repo or the mockup folders, so ask for a screenshot if one exists.
+
+## 2. Windows VM test run — blocked on an operator decision
+
+- VM now at `Priyanshu@172.16.247.132` (DHCP moved from .128), ARM64. dotnet `C:\fs-dotnet-arm`, NuGet `C:\fs-nuget`, CLI home `C:\fs-home`. Source at `C:/Users/Priyanshu/ForenSight`; push with `VM_HOST=Priyanshu@172.16.247.132 tools/vm-seed/push-to-vm.sh` (now carries `assets/`, `839a553a`).
+- Run the filter from a `.cmd` file on the VM (the `&` in the filter breaks an inline `cmd /c`): the last one is `C:\Users\Priyanshu\run-ci.cmd`, log to `C:\Users\Priyanshu\ci-test.log`.
+- **Blocker:** Windows Defender quarantines `ForenSight.Tests.dll` right after the build (malware-like fixtures), so xUnit reports "could not find dependent assembly" and 0 tests run. Needs the operator's OK to add a Defender exclusion for `C:\Users\Priyanshu\ForenSight` (admin shell: `Add-MpPreference -ExclusionPath C:\Users\Priyanshu\ForenSight`), then re-run, then remove it. The operator chose to power off and test later.
+
+## 3. New-scan sweeps — not started (operator asked; parked for later)
+
+Some changes only show after a new scan: Chromium extension names (leftover → id; unpacked/command-line → own name, "Loaded from a folder outside the profile"), short extension state lines and settings note, reworded C# text and correlation titles, and the fixed report readers ("Included in …", Search Coverage limits, phone indicator counts). Run `tools/vm-seed/verify-windows-module.sh full-forensic-sweep --lab` (with `WIN_VM_HOST=Priyanshu@172.16.247.132`) and `tools/vm-seed/verify-linux-module.sh full-forensic-sweep --lab --no-carve` (Linux VM has one disk, carving output is refused). Outputs go to `/Volumes/exFAT/ForenSight-runs/vm-results/`. Run sweeps after the test runs, never at the same time (CPU load can push the Windows licence WMI read past its 30 s timeout). Then rebuild those reports and open them for the operator.
+
+## 4. Open items carried forward
+
+In `docs/WHATS-LEFT.md` under "Latest: report wording and redesign round". Also new from this session:
+- Email collapse: a real `abc1jane@x.com` next to `jane@x.com` still folds (digit prefix counts as glue). Operator decision pending.
+- Malware Detection coverage readers are inline in `mount()`: extract pure helpers so `test/wording-compat.test.mjs` covers them.
+- Optional: Content-Security-Policy meta tag in the report (audit hardening suggestion; operator not asked yet).
+- Old worktree `worktree-agent-a0f34e64edcb12734` holds an unapplied test commit `0334fbd`; its tests were redone on main, so the worktree and branch can be removed.
+
+## 5. Working rules that cost time this session
+
+- Agents share ONE tree: never `git pull`/`stash`/`rebase`; `git add <paths>`; one commit per change; no Co-Authored-By trailer. A stopped agent may leave local unpushed commits on `main`: check `git log origin/main..main` before resetting anything.
+- `git cherry-pick --abort` resets HEAD; use `--quit` to clear leftover state.
+- Screenshot driver needs ABSOLUTE report paths (`r3/driver/shot.mjs`), or Chrome shows ERR_INVALID_URL.
+- Never `rm -rf $VAR/...`; use literal paths or `"${VAR:?}"`.
+
+## 6. Paste-ready agent brief header (GUI work)
+
+```
+You are working in the ForenSight repo at /Users/priyanshu/Desktop/Forensic Tool/ForenSight, Avalonia GUI under src/ForenSight.Gui. Read CLAUDE.md, UI.md, docs/REPORT-REDESIGN-PRINCIPLES.md (61 rules), docs/WRITING-STANDARD.md (spell "artifact", otherwise British, §7 frozen lines) and docs/HANDOFF-GUI-PASS.md. Compile-check with `dotnet build ForenSight.sln -c Release`; focused tests only (`dotnet test tests/ForenSight.Tests -c Release --filter "FullyQualifiedName~Gui|FullyQualifiedName~Wizard|FullyQualifiedName~ReferenceData" < /dev/null`), never the full suite until the operator says done. UI.md tokens only; no coloured borders; equal-height row-filling cards; no hints, caveats or descriptions; module display names, never ids. Never write to a scanned volume. Git: `git add <your paths>` (never -a), one commit per change, `git push origin main` (or the named branch), no Co-Authored-By/Claude trailer, NEVER pull/stash/rebase. One-line code comments. Screenshots with the headless harness into /Volumes/exFAT/ForenSight-runs/gui-pass/after/ (never overwrite gui-pass/shots/). Report: commits, element → change table, screenshot paths, anything not done.
+```
