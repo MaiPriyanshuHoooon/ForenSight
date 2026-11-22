@@ -625,8 +625,8 @@ export function mount(host, app, { args = [] } = {}) {
     facts = facts.filter((f) => isTier(f, sevFilter.min) && inP(f));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
-    const panelWd = clamp(W * 0.3, 340, 480), panelL = W - panelWd - 24, itemW = clamp(W * 0.17, 190, 270), bulge = 46, VIS = 6;
-    const x0 = a.colX + a.cardW, fanX = Math.min(x0 + W * 0.1, panelL - 28 - itemW - bulge - 26), y0 = 134, y1 = H - 250, cyc = (y0 + y1) / 2, step = clamp((y1 - y0) / (2 * VIS) * 1.05, 34, 54), rowH = clamp(step - 6, 28, 42);
+    const panelWd = clamp(W * 0.3, 340, 480), panelL = W - panelWd - 24, bulge = 46, VIS = 6, trkX = panelL - 22;
+    const x0 = a.colX + a.cardW, itemW = clamp(trkX - 16 - (x0 + 14), 190, 340), fanX = Math.min(x0 + 14, trkX - 16 - itemW), y0 = 134, y1 = H - 250, cyc = (y0 + y1) / 2, step = clamp((y1 - y0) / (2 * VIS) * 1.05, 34, 54), rowH = clamp(step - 6, 28, 42);
     fanSvg = svg("svg", { class: "cn-links fan", width: W, height: H }); mod.append(fanSvg);
     const slots = 2 * VIS + 3, paths = [];
     for (let j = 0; j < slots; j++) {
@@ -635,7 +635,7 @@ export function mount(host, app, { args = [] } = {}) {
       it.addEventListener("pointerenter", () => hoverRow(+it.dataset.i)); it.addEventListener("pointerleave", () => unhover()); it.addEventListener("focus", () => hoverRow(+it.dataset.i));
       const ln = svg("path", { class: "lnk thin" }); fanSvg.append(ln); paths.push(ln);
     }
-    const posEl = el("div", { class: "cn-pos cn-glass" }, [el("b", { class: "num" })]), track = el("div", { class: "cn-trk" }, el("i")), trkX = fanX + itemW + bulge + 16;
+    const posEl = el("div", { class: "cn-pos cn-glass" }, [el("b", { class: "num" })]), track = el("div", { class: "cn-trk" }, el("i"));
     posEl.style.cssText = `left:${fanX}px;top:${y0 - 40}px`; track.style.cssText = `left:${trkX}px;top:${y0}px;height:${y1 - y0}px`; mod.append(posEl, track);
     fan = { ranked, N, pos: 0, tpos: 0, shown: -1, moved: false, dirty: true, snapT: 0, intro: reduced() ? 1 : 0 };
     const clampI = (v) => clamp(v, 0, N - 1);
@@ -645,7 +645,7 @@ export function mount(host, app, { args = [] } = {}) {
         const idx = base - VIS - 1 + j, sl = items[j], ln = paths[j], f = ranked[idx], u = (idx - fan.pos) / VIS;
         if (!f || Math.abs(u) > 1.08) { sl.el.hidden = true; ln.style.display = "none"; continue; }
         const e = sl.el, tier = tierOf(f), edge = clamp(1 - Math.abs(u) ** 2.4, 0, 1), y = cyc + VIS * step * Math.tanh(u * 1.25) / Math.tanh(1.25), x = fanX + bulge * u * u, sc = 1 - 0.3 * Math.min(1, Math.abs(u)) ** 1.4;
-        if (e.dataset.i !== String(idx)) { e.dataset.i = idx; e.children[1].textContent = rowLabel(f, sub); const t = factTime(f); e.children[2].textContent = t != null ? humanWhen(t).slice(0, -6) : ""; e.children[3].className = `sevdot ${tier ?? "none"}`; const th = factPictures(f)[0], tb = e.children[0]; tb.replaceChildren(); e.classList.toggle("pic", !!th); if (th) { const im = el("img", { alt: "", src: thumbSrc(th.F), draggable: "false" }); im.addEventListener("error", () => { im.remove(); e.classList.remove("pic"); }, { once: true }); tb.append(im); } }
+        if (e.dataset.i !== String(idx)) { e.dataset.i = idx; e.children[1].textContent = e.title = rowLabel(f, sub); const t = factTime(f); e.children[2].textContent = t != null ? humanWhen(t).slice(0, -6) : ""; e.children[3].className = `sevdot ${tier ?? "none"}`; const th = factPictures(f)[0], tb = e.children[0]; tb.replaceChildren(); e.classList.toggle("pic", !!th); if (th) { const im = el("img", { alt: "", src: thumbSrc(th.F), draggable: "false" }); im.addEventListener("error", () => { im.remove(); e.classList.remove("pic"); }, { once: true }); tb.append(im); } }
         const ig = I < 1 ? clamp(I * 1.7 - (Math.abs(u) * VIS / (VIS + 1)) * 0.7, 0, 1) : 1;
         e.hidden = false; e.style.left = `${x}px`; e.style.top = `${y - rowH / 2}px`; e.style.opacity = edge * outCubic(ig); e.style.transform = `scale(${sc})`; e.classList.toggle("sel", idx === tc);
         const sx = x0, sy = cardY, ex = x - 2, ey = y, dx = ex - sx; ln.style.display = ""; ln.setAttribute("d", `M${sx} ${sy} C${sx + dx * 0.5} ${sy}, ${ex - dx * 0.4} ${ey}, ${ex} ${ey}`); ln.style.stroke = tier ? `var(${SEV[tier]})` : "var(--tint-strong)"; ln.style.opacity = (idx === tc ? 0.95 : 0.12 + 0.5 * edge); ln.style.strokeWidth = idx === tc ? 1.8 : 1;
