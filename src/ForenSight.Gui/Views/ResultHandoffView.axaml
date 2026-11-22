@@ -22,7 +22,7 @@
       <Border Grid.Column="1" Classes="glassCard" Padding="22,18">
         <StackPanel Spacing="4">
           <SelectableTextBlock Text="Findings" Classes="caption" />
-          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource DangerBrush}" />
+          <SelectableTextBlock Text="{Binding DisplayedHitCount, StringFormat='{}{0:N0}'}" Classes="heroMetric" />
         </StackPanel>
       </Border>
       <Border Grid.Column="2" Classes="glassCard" Padding="22,18">

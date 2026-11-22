@@ -52,7 +52,7 @@
       <Border Grid.Column="1" Classes="liveSurface" Padding="22,18">
         <StackPanel Spacing="4">
           <SelectableTextBlock Text="Findings So Far" Classes="caption" />
-          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="heroMetric" Foreground="{DynamicResource DangerBrush}" />
+          <SelectableTextBlock Text="{Binding DisplayedHits, StringFormat='{}{0:N0}'}" Classes="heroMetric" />
         </StackPanel>
       </Border>
     </Grid>
