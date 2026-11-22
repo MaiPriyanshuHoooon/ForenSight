@@ -17,7 +17,6 @@
         <StackPanel Spacing="22" Margin="0,8,0,24">
           <StackPanel Spacing="10">
             <SelectableTextBlock Text="New Case" Classes="pageHeading" />
-            <SelectableTextBlock Text="Enter the case number and the report folder." Classes="lead" />
           </StackPanel>
           <Grid ColumnDefinitions="*,340" ColumnSpacing="16">
             <views:TemplateSelectorView />
@@ -112,7 +111,7 @@
           <!-- Step rows are jump targets: GoToStepCommand refuses forward jumps and everything mid-scan (with a spoken reason in the footer toast); rows dim rather than vanish. -->
           <StackPanel Spacing="2" IsVisible="{Binding IsScanSectionActive}">
               <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}" Classes.disabled="{Binding !CanJumpToTemplate}"
-                      Tapped="OnStepTapped" Tag="Template" ToolTip.Tip="Case Setup">
+                      Tapped="OnStepTapped" Tag="Template" ToolTip.Tip="Case">
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsTemplateStepActive}" Classes.done="{Binding IsTemplateStepDone}" VerticalAlignment="Center">
                     <Panel>
@@ -142,7 +141,7 @@
                 </StackPanel>
               </Border>
               <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}" Classes.disabled="{Binding !CanJumpToModules}"
-                      Tapped="OnStepTapped" Tag="Modules" ToolTip.Tip="Module Selection">
+                      Tapped="OnStepTapped" Tag="Modules" ToolTip.Tip="Modules">
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsModulesStepActive}" Classes.done="{Binding IsModulesStepDone}" VerticalAlignment="Center">
                     <Panel>
@@ -157,7 +156,7 @@
                 </StackPanel>
               </Border>
               <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}" Classes.disabled="{Binding !CanJumpToLiveScan}"
-                      Tapped="OnStepTapped" Tag="LiveScan" ToolTip.Tip="Progress Log">
+                      Tapped="OnStepTapped" Tag="LiveScan" ToolTip.Tip="Scan">
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Border Classes="stepDot" Classes.on="{Binding IsLiveScanStepActive}" Classes.done="{Binding IsLiveScanStepDone}" VerticalAlignment="Center">
                     <Panel>
@@ -262,7 +261,22 @@
         <Button Grid.Column="0" Classes="ghost" Content="← Back" Command="{Binding BackCommand}"
                 IsEnabled="{Binding CanGoBack}" IsVisible="{Binding ShowBackButton}" HorizontalAlignment="Left" />
         <Grid Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding FooterHint}" Classes="body" TextTrimming="CharacterEllipsis" />
+          <!-- Scan limits live in the footer on the Modules step so they stay visible. -->
+          <StackPanel Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding IsModulesStepActive}">
+            <WrapPanel HorizontalAlignment="Right" ItemSpacing="20" LineSpacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Last" Classes="body" VerticalAlignment="Center" />
+                <TextBox Text="{Binding ModuleStep.StaleAfterDays}" Watermark="all" Width="64" Classes="mono" ToolTip.Tip="Only activity from the last N days" />
+                <TextBlock Text="Days" Classes="body" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Max Rows per Table" Classes="body" VerticalAlignment="Center" />
+                <TextBox Text="{Binding ModuleStep.ReportFactCap}" Watermark="default" Width="84" Classes="mono" />
+              </StackPanel>
+            </WrapPanel>
+            <TextBlock Text="{Binding ModuleStep.LimitsError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" HorizontalAlignment="Right"
+                       IsVisible="{Binding ModuleStep.HasLimitsError}" />
+          </StackPanel>
           <!-- Toast: why the last navigation was refused. Retires itself after a few seconds and on any navigation. -->
           <Border Classes="toast" HorizontalAlignment="Left"
                   IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
@@ -274,8 +288,7 @@
         </Border>
         <!-- Stays CLICKABLE while the step is incomplete: clicking is what surfaces its inline validation. -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" IsVisible="{Binding ShowNextButton}">
-          <Button Classes="ghost" Content="Scan With Defaults" Command="{Binding ScanNowWithDefaultsCommand}" IsVisible="{Binding IsTemplateStepActive}"
-                  ToolTip.Tip="Starts a Live Triage scan of this computer's drives." />
+          <Button Classes="ghost" Content="Scan With Defaults" Command="{Binding ScanNowWithDefaultsCommand}" IsVisible="{Binding IsTemplateStepActive}" />
           <Border Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}" CornerRadius="14">
             <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}" Content="{Binding NextLabel}" Command="{Binding NextCommand}" />
           </Border>

@@ -365,7 +365,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsModulesStepDone));
         OnPropertyChanged(nameof(IsLiveScanStepDone));
         OnPropertyChanged(nameof(NextLabel));
-        OnPropertyChanged(nameof(FooterHint));
     }
 
     // Presentation state for the stepper and the one primary action; no rules live here.
@@ -390,14 +389,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         WizardStep.Scope => "Review Modules",
         WizardStep.Modules => "Start Scan",
         _ => "Next",
-    };
-
-    public string FooterHint => CurrentStep switch
-    {
-        WizardStep.Template => "The scan writes only to the report folder.",
-        WizardStep.Modules => "Analysis runs after collection regardless of the modules selected.",
-        WizardStep.Result => "The report opens offline in the default browser.",
-        _ => "",
     };
 
     partial void OnCurrentSectionChanged(AppSection value)
