@@ -1991,7 +1991,7 @@ internal sealed class CorrelationEngine
                 Tie = evs[0].Tie, LeadFact = evs[0].Fact, First = evs.Where(e => e.Orderable).Select(e => e.Ticks).DefaultIfEmpty(0).Min(),
                 Severity = evs.Any(e => e.HighPlus) ? Severity.High : Severity.Medium,
                 Completeness = $"{evs.Count} signals, {triage} groups, {modules} modules" + (evs.Count > StepCap ? $"; {StepCap} of {evs.Count} signals shown" : ""),
-                Others = new[] { "Each match can have its own ordinary explanation. They are shown together because they relate to the same file or hash." },
+                Others = new[] { "Each match can have its own ordinary explanation. They are shown together as they relate to the same file or hash." },
             };
             if (evs.Count > StepCap) _signalTrunc++;
             f.Steps.AddRange(Capped(evs).Select(e => new StepRec { E = e, Name = e.Signal!, Last = e.Last }));
