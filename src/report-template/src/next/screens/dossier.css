@@ -62,3 +62,4 @@
 button.dz-tile.go { all: unset; box-sizing: border-box; cursor: pointer; padding: var(--s4); border-radius: var(--r-row); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; min-height: 84px; transition: background var(--t-fast) var(--ease); }
 button.dz-tile.go:hover { background: var(--fill-2); } button.dz-tile.go:focus-visible { outline: 2px solid var(--tint-ring); }
 .dz-tile.tone-in .v { color: var(--ev-s1); } .dz-tile.tone-out .v { color: var(--ev-s2); }
+.dz-tbl.one td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; } .dz-tbl.one td.fill { max-width: 0; width: 100%; }
