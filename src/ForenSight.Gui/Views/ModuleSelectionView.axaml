@@ -137,7 +137,7 @@
 
   <!-- Padding leaves room for the 2px hover lift + card border; without it the first card's top
        edge is clipped by the ScrollViewer's own bounds the moment it lifts or is selected. -->
-  <ScrollViewer Padding="0,0,8,0">
+  <ScrollViewer Padding="0,0,8,0" HorizontalScrollBarVisibility="Disabled">
     <!-- Bottom margin on the CONTENT, not padding on the ScrollViewer: the viewer's own padding
          deflates the viewport rather than extending the scrollable extent, so scrolled fully down
          the last card ended flush against the wizard footer and read as cut off. -->
@@ -250,10 +250,13 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ModuleRow">
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-                      <ContentControl Grid.Column="0" Grid.ColumnSpan="{Binding LeftSpan}" Content="{Binding Left}" ContentTemplate="{StaticResource ModuleCardTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                      <ContentControl Grid.Column="1" Content="{Binding Right}" ContentTemplate="{StaticResource ModuleCardTemplate}" IsVisible="{Binding HasRight}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                    </Grid>
+                    <Panel>
+                      <UniformGrid Columns="2" IsVisible="{Binding HasRight}">
+                        <ContentControl Content="{Binding Left}" ContentTemplate="{StaticResource ModuleCardTemplate}" Margin="0,0,8,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                        <ContentControl Content="{Binding Right}" ContentTemplate="{StaticResource ModuleCardTemplate}" Margin="8,0,0,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                      </UniformGrid>
+                      <ContentControl Content="{Binding Left}" ContentTemplate="{StaticResource ModuleCardTemplate}" IsVisible="{Binding !HasRight}" HorizontalContentAlignment="Stretch" />
+                    </Panel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
