@@ -61,6 +61,8 @@ collected timestamps stay UTC on disk. It matches the CLI's `--timezone`.
 
 **Save Case Database** is ticked by default. It saves `case.sqlite` in the report folder with the same artifacts as `facts.json`. Untick it to skip the file (CLI `--no-db`).
 
+**Hash Collected Files (MD5 + SHA-256)** is unticked by default. When ticked, the scan reads every file named by the final results, and each artifact store a module parsed, once after collection and records its MD5 and SHA-256 (CLI `--hash-collected`). It works in Live Triage and Lab Mode.
+
 ### 2. Evidence Source
 
 Choose **Live Triage** (reads high-value locations on scene) or **Lab** (deeper analysis later at the lab),
