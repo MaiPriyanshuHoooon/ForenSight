@@ -106,11 +106,6 @@ Report: commit hashes; a table of element → change → rule; shared-file chang
 3. Copy `dist-next/template.html` into `src/ForenSight.Core/Resources/template.html` and commit.
 4. Commit and push; update `docs/WHATS-LEFT.md` (it was last refreshed 2026-08-17 and is stale).
 
-## 8. What is left after this round (for planning the next chats)
+## 8. What is left after this round
 
-1. **Release gate:** cross-OS CI filter on Mac, Windows laptop and Linux VM before any tag (memory: Mac-green hid 16 failures in v0.9.6); one tag build only (paid CI). New module ids need the production entitlements resealed.
-2. **Forensic Relevance pass back-fill:** every row still open in `docs/MODULE-INTELLIGENCE-PASS.md` (macOS Unified Logs is the named example in CLAUDE.md) against all eight global standards (parallel scan, performance, noise, brief, correlation projection, content identity, wording, real-host verification), then ONE final elevated sweep per OS.
-3. **Priority build list** (`docs/PRIORITY-BUILD.md`): X2 `--target` still reports the examiner's machine for Live/IoC; the Windows and macOS rows below it. The Encrypted-Content Sweep gateway is still awaiting the operator.
-4. **Feature ledger** (`docs/WHATS-LEFT.md`, `docs/CAPABILITY-GAPS.md`): refresh the counts first (last 2026-08-17: 104 to build, 11 must-fix).
-5. **Desktop GUI:** apply the same redesign principles and writing standard to the Avalonia screens (the report round did not touch them).
-6. **Finishing phase** (memory "Finishing tasks"): app icon, splash screen tied to real init, cross-OS signed packaging and EDR/AV compatibility (sign, never evade), ship as ForenSight.exe/.app, THIRD-PARTY-NOTICES.txt, no Avalonia.Diagnostics in release.
+- **Desktop GUI:** apply the redesign principles and the writing standard to the Avalonia screens (the report round did not touch them).
