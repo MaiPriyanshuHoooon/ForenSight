@@ -732,7 +732,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 IsRunning = false;
                 IsCancelling = false;
                 ErrorMessage = Named($"{ex.GetType().Name}: {ex.Message}");
-                AppendLog($"Error: {ErrorMessage}");
+                AppendLog($"Error: {ex.GetType().Name}: {ex.Message}");
             });
         }
         finally
@@ -870,8 +870,23 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private string Named(string text)
     {
         foreach (var (id, name) in _moduleNames.OrderByDescending(n => n.Key.Length))
-            text = text.Replace(id, name, StringComparison.OrdinalIgnoreCase);
+            text = ReplaceOutsidePaths(text, id, name);
         return text;
+    }
+
+    // An id sitting in a path segment (next to / or \) is a folder name, not a module reference.
+    internal static string ReplaceOutsidePaths(string text, string id, string name)
+    {
+        var sb = new System.Text.StringBuilder();
+        var pos = 0;
+        while (text.IndexOf(id, pos, StringComparison.OrdinalIgnoreCase) is var i and >= 0)
+        {
+            var end = i + id.Length;
+            var inPath = (i > 0 && text[i - 1] is '/' or '\\') || (end < text.Length && text[end] is '/' or '\\');
+            sb.Append(text, pos, i - pos).Append(inPath ? text.Substring(i, id.Length) : name);
+            pos = end;
+        }
+        return sb.Append(text, pos, text.Length - pos).ToString();
     }
 
     private void PumpUi()
