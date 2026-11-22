@@ -129,14 +129,17 @@ public static class ScanRunner
         // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
         PdfPageRenderDelegate? pdfRenderer = null,
         // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
-        TargetVolumeRuleDelegate? volumeRule = null)
+        TargetVolumeRuleDelegate? volumeRule = null,
+        // Hash Collected Files: read every file the final results name (plus each artifact store) once, MD5 + SHA-256. Off here so in-process callers opt in; the CLI and GUI pass the operator's choice.
+        bool hashCollectedFiles = false,
+        NamedFileHashDelegate? namedFileHasher = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -243,7 +246,10 @@ public static class ScanRunner
         // Gateway #16 §A.1: the PDF page renderer (lives in Modules). Null = PDF hits keep the snippet card.
         PdfPageRenderDelegate? pdfRenderer = null,
         // The selected-volume rule (MountBoundary, in Modules) for hit previews. Null = no hit path is opened for a preview (fails closed).
-        TargetVolumeRuleDelegate? volumeRule = null)
+        TargetVolumeRuleDelegate? volumeRule = null,
+        // Hash Collected Files: read every file the final results name (plus each artifact store) once, MD5 + SHA-256. Off here so in-process callers opt in; the CLI and GUI pass the operator's choice.
+        bool hashCollectedFiles = false,
+        NamedFileHashDelegate? namedFileHasher = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -485,6 +491,7 @@ public static class ScanRunner
                 CarveUnallocatedOptIn = carveUnallocated || carveWholeDisk,
                 CarveWholeDisk = carveWholeDisk,
                 HashAllOptIn = hashAll,
+                HashCollectedFilesOptIn = hashCollectedFiles,
                 HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 ContentScopeRoots = contentScopeRoots ?? Array.Empty<string>(),
                 DeletedScopeRoots = deletedScopeRoots ?? Array.Empty<string>(),
@@ -615,9 +622,7 @@ public static class ScanRunner
                 // a state-machine field that stays rooted until RunAsync completes unless nulled here.
                 analysisContext = null;
                 await DrainMemoTasksAsync(analysisMemo!);
-                foreach (var shared in analysisMemo!.Values)
-                    if (shared.IsValueCreated && shared.Value is IDisposable disposable)
-                        disposable.Dispose();
+                // The memo's disposables (the loaded hashsets) stay alive until Hash Collected Files has matched its late digests.
             }
             // The scan ENGINE's end: the instant the last analyzer finished, taken before facts.json
             // is written, before it is hashed, and before the exhibit budget runs. Those are
@@ -721,6 +726,40 @@ public static class ScanRunner
             allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
             RecordStageTime(footprint, "Exclusion of system activity, artifacts kept", allFacts.Count, stageClock);
 
+            // Hash Collected Files: after the noise drop, so only files the final results name are read. Never part of a phone scan.
+            IReadOnlyList<StoreHash>? collectedStores = null;
+            if (hashCollectedFiles && namedFileHasher is not null && device is null)
+            {
+                progress.SetPhase("Hashing Collected Files");
+                stageClock.Restart();
+                var droppedAsNoise = indexSnapshot.Count - allFacts.Count;
+                var hashed = namedFileHasher(allFacts, HashExport.ExistingDigest, context, analysisMemo, cancellationToken);
+                collectedStores = hashed.Stores;
+                var stampedFacts = hashed.Facts;
+                if (hashed.Findings.Count > 0)
+                {
+                    var findings = ThumbnailStage.Attach(hashed.Findings, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken, pdfRenderer, sidecar,
+                        volumeRule?.Invoke(target, context.HostOs));
+                    stampedFacts = OrderByModule(stampedFacts.Concat(findings).ToList(), moduleOrder);
+                    progress.ReportHits(findings.Count);
+                }
+                allFacts = stampedFacts;
+                footprint.Record(FootprintKind.Other, "scan",
+                    $"Hash Collected Files: {Math.Max(droppedAsNoise, 0):N0} artifacts excluded as system activity were not hashed. " +
+                    "The search index (index.db), when exported, is built before this pass and carries no file digests.");
+                RecordStageTime(footprint, "Hash Collected Files", allFacts.Count, stageClock);
+                scanEnd = DateTimeOffset.UtcNow;
+                metadata = metadata with { ScanEndUtc = scanEnd };
+            }
+            else if (hashCollectedFiles)
+                footprint.Record(FootprintKind.Other, "scan", device is not null
+                    ? "Hash Collected Files was requested but not run: a phone scan reads the device, not files on this computer."
+                    : "Hash Collected Files was requested but not run: no hashing component was supplied.");
+            if (analysisMemo is not null)
+                foreach (var shared in analysisMemo.Values)
+                    if (shared.IsValueCreated && shared.Value is IDisposable disposable)
+                        disposable.Dispose();
+
             var indexFacts = removedBodies.Count == 0
                 ? indexSnapshot
                 : indexSnapshot.Where(f => !(f.ModuleId == "crossplatform.carving" && f.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal)
@@ -812,7 +851,7 @@ public static class ScanRunner
             stageClock.Restart();
             try
             {
-                var hashOutcome = HashExport.Write(output, allFacts, cancellationToken);
+                var hashOutcome = HashExport.Write(output, allFacts, cancellationToken, collectedStores);
                 RecordStageTime(footprint, $"Per-module hash export ({HashExport.FolderName}/, {hashOutcome.RowsByModule.Values.Sum():N0} rows)", allFacts.Count, stageClock);
                 footprint.Record(FootprintKind.Other, "report", HashExport.Describe(hashOutcome));
             }

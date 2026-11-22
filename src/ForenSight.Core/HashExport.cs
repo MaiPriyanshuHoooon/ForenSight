@@ -79,6 +79,11 @@ internal static class HashExport
                     null, null, docSha, $"inside {container}", null)
                 : new Row("source document, read in full at its path", Get("path"), null, null, docSha, null, null);
         }
+        if (row is null && Hex(Get("file_sha256"), 64) is { } fileSha)
+            row = new Row(Get("file_hash_status") is { } st && st.StartsWith("Hashed earlier", StringComparison.Ordinal)
+                    ? "file named by this record; digest taken earlier in this scan by another module (final-list hash pass)"
+                    : "file named by this record, read in full at its path after collection (final-list hash pass)",
+                Get("file_hashed_path"), Get("file_hashed_size_bytes"), Hex(Get("file_md5"), 32), fileSha, null, null);
         if (row is not null)
             return row;
 
@@ -99,9 +104,13 @@ internal static class HashExport
         return null;
     }
 
+    /// <summary>The MD5 and SHA-256 a record already carries for the file it names, or null (a SHA-1 alone does not count).</summary>
+    internal static ObjectDigest? ExistingDigest(Fact fact) =>
+        Map(fact, out _) is { } r && (r.Md5 is not null || r.Sha256 is not null) ? new ObjectDigest(r.FilePath, r.Md5, r.Sha256) : null;
+
     /// <summary>Streams every mapped row into hashes/&lt;module&gt;.csv (created on a module's first row, de-duplicated per module),
     /// then writes README.txt when at least one CSV exists. No hashes/ folder at all when nothing was hashed.</summary>
-    internal static Outcome Write(string output, IEnumerable<Fact> facts, CancellationToken cancellationToken)
+    internal static Outcome Write(string output, IEnumerable<Fact> facts, CancellationToken cancellationToken, IReadOnlyList<StoreHash>? stores = null)
     {
         var dir = Path.Combine(output, FolderName);
         var writers = new Dictionary<string, (StreamWriter Writer, HashSet<string> Seen)>(StringComparer.Ordinal);
@@ -110,6 +119,34 @@ internal static class HashExport
         var line = new StringBuilder();
         try
         {
+            void Emit(string moduleId, string subArtifact, Row row)
+            {
+                var knownBadColumn = KnownBadColumnModules.Contains(moduleId);
+                var sha1Column = Sha1ColumnModules.Contains(moduleId);
+                if (!writers.TryGetValue(moduleId, out var w))
+                {
+                    Directory.CreateDirectory(dir);
+                    var stream = new FileStream(Path.Combine(dir, FileNameFor(moduleId)), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
+                    w = (new StreamWriter(stream, new UTF8Encoding(false)), new HashSet<string>(StringComparer.Ordinal));
+                    writers[moduleId] = w;
+                    w.Writer.Write("Artifact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
+                        (knownBadColumn ? ",Known-Bad Match" : "") + "\r\n");
+                }
+                line.Clear();
+                AppendCells(line, subArtifact, row.ObjectHashed, row.FilePath, row.SizeBytes, row.Md5, row.Sha256);
+                if (sha1Column)
+                    AppendCells(line.Append(','), row.Sha1);
+                AppendCells(line.Append(','), row.RecordOrContainer);
+                if (knownBadColumn)
+                    AppendCells(line.Append(','), row.KnownBad);
+                var text = line.ToString();
+                if (!w.Seen.Add(text))
+                    return; // the same object and digest from the same module: one row, never several
+                w.Writer.Write(text);
+                w.Writer.Write("\r\n");
+                rows[moduleId] = rows.GetValueOrDefault(moduleId) + 1;
+            }
+
             foreach (var fact in facts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -122,31 +159,12 @@ internal static class HashExport
                     }
                     continue;
                 }
-                var knownBadColumn = KnownBadColumnModules.Contains(fact.ModuleId);
-                var sha1Column = Sha1ColumnModules.Contains(fact.ModuleId);
-                if (!writers.TryGetValue(fact.ModuleId, out var w))
-                {
-                    Directory.CreateDirectory(dir);
-                    var stream = new FileStream(Path.Combine(dir, FileNameFor(fact.ModuleId)), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
-                    w = (new StreamWriter(stream, new UTF8Encoding(false)), new HashSet<string>(StringComparer.Ordinal));
-                    writers[fact.ModuleId] = w;
-                    w.Writer.Write("Artifact Type,Object Hashed,File Path,File Size (bytes),MD5,SHA-256" + (sha1Column ? ",SHA-1" : "") + ",Record / Container" +
-                        (knownBadColumn ? ",Known-Bad Match" : "") + "\r\n");
-                }
-                line.Clear();
-                AppendCells(line, fact.SubArtifact, row.ObjectHashed, row.FilePath, row.SizeBytes, row.Md5, row.Sha256);
-                if (sha1Column)
-                    AppendCells(line.Append(','), row.Sha1);
-                AppendCells(line.Append(','), row.RecordOrContainer);
-                if (knownBadColumn)
-                    AppendCells(line.Append(','), row.KnownBad);
-                var text = line.ToString();
-                if (!w.Seen.Add(text))
-                    continue; // the same object and digest from the same module: one row, never several
-                w.Writer.Write(text);
-                w.Writer.Write("\r\n");
-                rows[fact.ModuleId] = rows.GetValueOrDefault(fact.ModuleId) + 1;
+                Emit(fact.ModuleId, fact.SubArtifact, row);
             }
+            // Artifact stores come after the artifacts: one row per module and store file.
+            foreach (var h in stores ?? Array.Empty<StoreHash>())
+                Emit(h.ModuleId, "Artifact Store", new Row("artifact store this module parsed, read in full at its path (final-list hash pass)", h.Path,
+                    h.SizeBytes.ToString(CultureInfo.InvariantCulture), h.Md5, h.Sha256, null, null));
             foreach (var (w, _) in writers.Values)
                 w.Dispose();
             if (writers.Count > 0)
@@ -194,6 +212,7 @@ internal static class HashExport
         "One CSV per module that hashed at least one object during this scan, named <module-id>.csv.\r\n" +
         "Columns: Artifact Type, Object Hashed, File Path, File Size (bytes), MD5, SHA-256, Record / Container. windows.artifacts.csv adds SHA-1 (after SHA-256). The carving and hash-match analyser CSVs add Known-Bad Match.\r\n" +
         "\"Object Hashed\" says what the digest covers: a target file read at its path, a source document, an email attachment, a deleted file body recovered from the volume, or a file this run wrote into this output folder (a carved body, a RAM image, an exported page/hibernation copy). For those, File Path is where this scan wrote it.\r\n" +
+        "When Hash Collected Files was on, a file named by a record (or an artifact store a module parsed, listed once as Artifact Store) was read in full after collection; its digest is also in the File SHA-256 and related fields of facts.json.\r\n" +
         "Apart from the Amcache SHA-1 (next line), every digest is ForenSight's own read of the object during the scan, with the same access-time posture disclosed in footprint.json. They are not a hash of a disk or volume image, and a live file that changes after it was read will hash differently later.\r\n" +
         "Every digest is ForenSight's own except the Amcache SHA-1, which Windows recorded over the first 31,457,280 bytes of the file; its Object Hashed says so. SSH key fingerprints and digests of the operator's own inputs are not listed; footprint.json counts what was left out.\r\n" +
         "Each object is one row per module. The same file can appear in more than one module's CSV.\r\n" +

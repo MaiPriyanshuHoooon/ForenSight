@@ -1250,8 +1250,33 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     private static bool FailingAadhaar(PiiHit hit) =>
         hit.Kind == PiiKind.IndianAadhaar && !hit.ChecksumValid;
 
-    private Fact BuildHashFinding(Fact source, HashVerdict verdict) =>
-        new(Id, verdict.Conflict ? "Hash Match (Conflict)" : "Hash Match", FactClassification.ThreatAnomaly,
+    private Fact BuildHashFinding(Fact source, HashVerdict verdict) => BuildHashFinding(AnalyzerId, source, verdict);
+
+    private const string AnalyzerId = "analyzers.keywordhash";
+
+    /// <summary>
+    /// Hash Collected Files: matches digests taken after analysis against an already-loaded known-bad set. One finding per distinct file, read from
+    /// <paramref name="files"/> (path read, both digests, the first artifact naming it, how many name it). A set that was not loaded is never loaded here.
+    /// </summary>
+    internal static List<Fact> MatchLateDigests(HashMatcher matcher, IEnumerable<(string Path, string Md5, string Sha256, Fact First, int NamedBy)> files)
+    {
+        var findings = new List<Fact>();
+        foreach (var (path, md5, sha, first, namedBy) in files)
+        {
+            var probe = new Fact(first.ModuleId, first.SubArtifact, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = path, ["md5"] = md5, ["sha256"] = sha });
+            var verdict = matcher.MatchFact(probe);
+            if (!verdict.Conflict && verdict.Outcome != HashMatchOutcome.KnownBad)
+                continue;
+            var finding = BuildHashFinding(AnalyzerId, probe, verdict);
+            var fields = new Dictionary<string, string?>(finding.Fields) { ["named_by_count"] = namedBy.ToString(), ["found_by"] = "Hash Collected Files" };
+            findings.Add(finding with { Fields = fields });
+        }
+        return findings;
+    }
+
+    internal static Fact BuildHashFinding(string id, Fact source, HashVerdict verdict) =>
+        new(id, verdict.Conflict ? "Hash Match (Conflict)" : "Hash Match", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
                 ["sourceModuleId"] = source.ModuleId,

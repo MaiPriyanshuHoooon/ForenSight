@@ -44,6 +44,13 @@ public static class ScanSettings
                     "Each skipped file is named in the Scan Activity Log. A file missing from the hash results has not been checked and is not recorded as a non-match."),
             },
 
+            context.HashCollectedFilesOptIn
+                ? On("Hash Collected Files",
+                    "Every file named by the final artifacts, and each artifact store a module parsed, was read in full after collection and given an MD5 and a SHA-256, up to the 500MB per-file limit. " +
+                    "Folders, links, pipes, sockets, devices, cloud-only files, network shares and other volumes were not read. Each skip is counted in the Scan Activity Log. A file without a digest has not been checked.")
+                : Off("Hash Collected Files",
+                    "Files named by the results were not read again for hashing. Only the hashes taken by individual modules are recorded. A file without a hash has not been checked and is not recorded as a non-match."),
+
             context.EncryptionFileTriageEnabled
                 ? On("Find Encrypted Files",
                     "The File Types walk also read the encryption attribute, the archive encryption flag and the entropy of large unclassified files.")

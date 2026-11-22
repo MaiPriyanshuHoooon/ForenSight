@@ -209,6 +209,9 @@ public sealed record CollectionContext
     /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>
     public bool HashAllOptIn { get; init; }
 
+    /// <summary>Hash Collected Files (CLI <c>--hash-collected</c>): after collection, every file the final results name, and each artifact store a module parsed, is read once for MD5 and SHA-256. Off by default, available in Live Triage and Lab Mode.</summary>
+    public bool HashCollectedFilesOptIn { get; init; }
+
     /// <summary>
     /// Which roots the Lab-Mode <c>--hash-all</c> malware sweep may walk
     /// (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3). EMPTY (the default) means every fixed volume
