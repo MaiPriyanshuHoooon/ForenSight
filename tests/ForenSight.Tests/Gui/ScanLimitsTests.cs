@@ -62,4 +62,30 @@ public sealed class ScanLimitsTests
         Assert.Contains("staleBefore: _session.StaleAfterDays", live);
         Assert.Contains("reportFactCap: _session.ReportFactCap ?? ForenSight.Core.ReportBudget.DefaultPerSubArtifactCap", live);
     }
+
+    [Fact]
+    public void Row_cap_shows_digit_grouping_in_any_culture()
+    {
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            Assert.Equal("5,000", ModuleSelectionViewModel.DefaultReportFactCapText);
+            var vm = NewVm();
+            vm.ReportFactCap = "12000";
+            vm.GroupReportFactCap();
+            Assert.Equal("12,000", vm.ReportFactCap);
+            Assert.Equal(12000, vm.EffectiveReportFactCap);
+            Assert.False(vm.HasLimitsError);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = old; }
+    }
+
+    [Fact]
+    public void Every_scan_log_line_passes_the_module_name_formatter()
+    {
+        var live = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "ForenSight.Gui", "ViewModels", "LiveScanViewModel.cs"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(live, @"LogLines\.Add\("));
+        Assert.Contains("LogLines.Add(Named(line))", live);
+    }
 }
