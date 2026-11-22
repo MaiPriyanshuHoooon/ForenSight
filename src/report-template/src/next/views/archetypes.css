@@ -73,7 +73,7 @@
 .cv-rail { overflow: auto; padding: var(--s2); border-right: 1px solid var(--hairline); }
 .cv-railhead { padding: 6px var(--s3) var(--s2); }
 .cv-trow { gap: var(--s3); min-height: 62px; padding: 8px var(--s3); align-items: center; }
-.cv-tmid { flex: 1; min-width: 0; } .cv-ttl { display: flex; gap: 6px; align-items: center; min-width: 0; } .cv-ttl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cv-tmid { flex: 1; min-width: 0; } .cv-ttl { display: flex; gap: 6px; align-items: center; min-width: 0; } .cv-ttl { align-items: flex-start; } .cv-ttl b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .cv-ttl .sh-pill { flex: none; }
 .cv-prev { color: var(--label-3); font-size: var(--fs-footnote); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .cv-tr { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .vw-count-badge { min-width: 22px; padding: 0 7px; height: 18px; line-height: 18px; text-align: center; border-radius: var(--r-pill); background: var(--tint-fill); color: var(--tint-strong); font-size: var(--fs-caption); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -104,8 +104,8 @@
 .pe-card { padding: var(--s4); border-radius: var(--r-row); background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; cursor: pointer; display: flex; flex-direction: column; gap: var(--s3); }
 .pe-card:hover { background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline-strong) inset; } .pe-card.dim { opacity: .78; }
 .pe-top { display: flex; gap: var(--s3); align-items: center; } .pe-id { flex: 1; min-width: 0; }
-.pe-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-callout); font-weight: 620; letter-spacing: var(--tr-callout); } .pe-star { color: var(--sev-medium); margin-left: 6px; }
-.pe-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-name { display: block; overflow-wrap: anywhere; font-size: var(--fs-callout); font-weight: 620; letter-spacing: var(--tr-callout); } .pe-star { color: var(--sev-medium); margin-left: 6px; }
+.pe-sub { overflow-wrap: anywhere; }
 .pe-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pe-kv { display: grid; grid-template-columns: auto 1fr; gap: 3px var(--s3); margin: 0; font-size: var(--fs-footnote); } .pe-kv dt { color: var(--label-3); } .pe-kv dd { margin: 0; overflow-wrap: anywhere; }
 .pe-link { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: var(--s2); border-top: 1px solid var(--hairline); font-size: var(--fs-footnote); } .pe-link a { color: var(--tint-strong); font-weight: 560; font-variant-numeric: tabular-nums; } .pe-link a:hover { text-decoration: underline; }

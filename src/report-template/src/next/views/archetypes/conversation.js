@@ -15,7 +15,8 @@ const callLabel = (x) => {
   const kind = x.call_type ? `${x.call_type} call` : /facetime/i.test(x.app ?? "") ? "FaceTime" : "call";
   return { miss, text: `${dir} ${kind}`, detail: x.answered === "true" || Number(x.duration_seconds) > 0 ? `lasted ${fmtDur(x.duration_seconds)}` : (x.call_outcome ?? "") };
 };
-const noticeText = (x) => x.notice_text || (x.new_subject ? `Subject changed to "${x.new_subject}"` : x.affected_members ? `${x.action ?? "Group event"}: ${x.affected_members}` : (x.action ?? x.message_type ?? "Group event"));
+const JOIN = { "member joined or was added": "joined or was added", "member removed": "was removed", "member left": "left" };
+const noticeText = (x) => x.notice_text || (x.new_subject ? `Subject changed to "${x.new_subject}"` : x.affected_members && JOIN[x.action] ? `${x.affected_members} ${JOIN[x.action]}` : x.affected_members ? `${x.action ?? "Group event"}: ${x.affected_members}` : /\(type \d+\)$/.test(x.action ?? "") ? "Other group notice" : (x.action ?? x.message_type ?? "Group event"));
 const previewOf = (it) => it.k === "c" ? callLabel(it.x).text : it.k === "e" ? noticeText(it.x) : isDeleted(it.x) ? "Message deleted" : (it.x.body || it.x.message_type || it.x.attachment_names || "");
 
 export function mount(host, app, ctx) {
@@ -42,7 +43,7 @@ export function mount(host, app, ctx) {
       t.items.sort((a, b) => a.ts - b.ts);
       const dated = t.items.filter((i) => i.ts);
       t.last = dated.length ? dated[dated.length - 1].ts : 0; t.first = dated.length ? dated[0].ts : 0;
-      t.title = t.group ? (t.chat || "No name recorded") : (t.chat || t.name || t.peer || "(unknown)");
+      t.title = t.group ? (t.chat || "No name recorded") : (t.chat || t.name || t.peer || "Unknown contact");
       t.pk = t.group ? "" : peerKey(t.peer);
       t.preview = previewOf(t.items[t.items.length - 1]);
       t.hay = null;
@@ -65,7 +66,7 @@ export function mount(host, app, ctx) {
           if (t) { t.items.push(it); t.n[k]++; }
         }
       });
-      finish(); if (!dead) { drawRail(); drawMain(); }
+      finish(); if (!dead) { drawKinds(); drawRail(); drawMain(); }
     });
   }
 
@@ -84,11 +85,19 @@ export function mount(host, app, ctx) {
   const rail = el("div", { class: "l cv-rail" }), main = el("div", { class: "cv-main" });
   const filtering = () => st.dir !== "all" || st.kind !== "all" || st.del || st.hit;
   const dirItems = [{ key: "all", label: "All" }, { key: "sent", label: "Sent" }, { key: "recv", label: "Received" }];
-  const kindItems = [{ key: "all", label: "All" }, { key: "text", label: "Text" }, { key: "media", label: "Media" }, ...(mode === "m" ? [{ key: "calls", label: "Calls" }, { key: "notices", label: "Notices" }] : [])];
+  const kindHost = el("span", { class: "cv-kinds" });
+  const drawKinds = () => {
+    if (mode !== "m") return;
+    const any = (k) => list().some((t) => t.n[k]);
+    const items = [{ key: "all", label: "All" }, { key: "text", label: "Text" }, { key: "media", label: "Media" }, ...(any("c") ? [{ key: "calls", label: "Calls" }] : []), ...(any("e") ? [{ key: "notices", label: "Notices" }] : [])];
+    if (!items.some((i) => i.key === st.kind)) st.kind = "all";
+    kindHost.replaceChildren(seg(items, st.kind, (k) => { st.kind = k; redraw(); }, "Kind").node);
+  };
+  drawKinds();
   host.appendChild(el("div", { class: "av-bar" }, [
     mode === "e" ? null : seg(dirItems, "all", (k) => { st.dir = k; redraw(); }, "Direction").node,
-    mode === "m" ? seg(kindItems, "all", (k) => { st.kind = k; redraw(); }, "Kind").node : null,
-    chip("Deleted Only", false, (on) => { st.del = on; redraw(); }),
+    mode === "m" ? kindHost : null,
+    ctx.facts.some(isDeleted) ? chip("Deleted Only", false, (on) => { st.del = on; redraw(); }) : null,
     ctx.facts.some((f) => f.Fields.finding_refs) ? chip("Linked to a Finding", false, (on) => { st.hit = on; redraw(); }) : null,
     el("span", { class: "grow" }), searchBox((q) => { st.q = q; st.rail = RAIL_PAGE; drawRail(); }, "Search"),
   ].filter(Boolean)));
@@ -104,7 +113,7 @@ export function mount(host, app, ctx) {
       const n = filtering() ? t.items.filter(pass).length : t.items.length;
       const r = el("button", { type: "button", class: `av-row cv-trow ${t === st.sel ? "sel" : ""}` }, [
         monogram(t.title),
-        el("div", { class: "cv-tmid" }, [el("div", { class: "cv-ttl" }, [el("b", {}, trunc(t.title, 60)), t.group ? el("span", { class: "sh-pill" }, "Group") : null]), el("div", { class: "cv-prev" }, trunc(t.preview.replace(/\s+/g, " "), 80))]),
+        el("div", { class: "cv-tmid" }, [el("div", { class: "cv-ttl" }, [el("b", {}, t.title), t.group ? el("span", { class: "sh-pill" }, "Group") : null]), el("div", { class: "cv-prev" }, t.preview.replace(/\s+/g, " "))]),
         el("div", { class: "cv-tr" }, [el("span", { class: "av-meta" }, t.last ? shortDay(t.last) : ""), el("span", { class: "vw-count-badge" }, fmtN(n))]),
       ]);
       r.addEventListener("click", () => { st.sel = t; st.lim = THREAD_PAGE; st.tq = ""; drawRail(); drawMain(); });
@@ -120,7 +129,7 @@ export function mount(host, app, ctx) {
     const go = () => open(it.f, t.items.map((i) => i.f), { title: it.k === "c" ? callLabel(x).text : it.k === "e" ? "Group notice" : trunc(x.body || x.message_type || "Message", 90), subtitle: `${t.title} · ${fx(it.f, "timestamp_utc") ?? ""}` });
     if (it.k === "c" || it.k === "e") {
       const c = it.k === "c" ? callLabel(x) : null;
-      const p = el("button", { type: "button", class: `cv-pill ${c?.miss ? "miss" : ""}` }, [icon(it.k === "c" ? "target" : "warn", 13), it.k === "c" ? `${c.text}${c.detail ? ` · ${c.detail}` : ""}` : trunc(noticeText(x), 140), el("span", { class: "av-meta" }, it.ts ? hhmm(it.ts) : "")]);
+      const p = el("button", { type: "button", class: `cv-pill ${c?.miss ? "miss" : ""}` }, [icon(it.k === "c" ? "target" : "warn", 13), el("span", { class: "av-meta" }, it.ts ? hhmm(it.ts) : ""), el("span", {}, it.k === "c" ? `${c.text}${c.detail ? ` · ${c.detail}` : ""}` : noticeText(x))]);
       p.addEventListener("click", go); return el("div", { class: "cv-center" }, [p]);
     }
     const kind = bubbleKind(x), del = kind === "deleted";
@@ -129,11 +138,11 @@ export function mount(host, app, ctx) {
     const attach = x.attachment_names || x.attachment_type || x.media_title || x.attachment_count;
     const b = el("button", { type: "button", class: `cv-b ${out ? "out" : "in"} ${del ? "del" : ""}` }, [
       t.group && !out && who ? el("div", { class: "cv-who" }, who) : null,
-      attach && !del ? el("div", { class: "cv-att" }, [icon("file", 16), el("div", {}, [el("div", { class: "cv-attn" }, trunc(String(x.attachment_names ?? x.media_title ?? x.attachment_type ?? `${x.attachment_count} attachment(s)`).split(/[;|]/)[0], 60)), el("div", { class: "av-meta" }, [x.attachment_type, x.attachment_size_bytes ? fmtBytes(Number(x.attachment_size_bytes)) : null, x.duration_seconds ? fmtDur(x.duration_seconds) : null].filter(Boolean).join(" · "))])]) : null,
+      attach && !del ? el("div", { class: "cv-att" }, [icon("file", 16), el("div", {}, [el("div", { class: "cv-attn" }, String(x.attachment_names ?? x.media_title ?? x.attachment_type ?? `${x.attachment_count} attachment${Number(x.attachment_count) === 1 ? "" : "s"}`).split(/[;|]/)[0]), el("div", { class: "av-meta" }, [x.attachment_type, x.attachment_size_bytes ? fmtBytes(Number(x.attachment_size_bytes)) : null, x.duration_seconds ? fmtDur(x.duration_seconds) : null].filter(Boolean).join(" · "))])]) : null,
       kind === "location" && !del ? el("div", { class: "cv-att" }, [icon("target", 16), el("div", {}, `Location ${x.gps_latitude}, ${x.gps_longitude}`)]) : null,
-      del ? "Message deleted" : body ? el("div", { class: "cv-text" }, terms.length ? highlight(trunc(body, 1500), terms, [], []) : trunc(body, 1500)) : (!attach && x.message_type ? el("div", { class: "cv-text" }, x.message_type) : null),
+      del ? "Message deleted" : body ? el("div", { class: "cv-text" }, terms.length ? highlight(body, terms, [], []) : body) : (!attach && x.message_type ? el("div", { class: "cv-text" }, x.message_type) : null),
       !del && x.media_title && body !== x.media_title ? el("div", { class: "av-meta" }, x.media_title) : null,
-      el("div", { class: "cv-meta" }, [it.ts ? hhmm(it.ts) : "", x.read_utc || x.read === "true" ? "Read" : "", x.finding_refs ? el("span", { class: "vw-flag" }, "Linked to a Finding") : null]),
+      el("div", { class: "cv-meta" }, [it.ts ? el("span", {}, hhmm(it.ts)) : null, x.read_utc || x.read === "true" ? el("span", {}, "Read") : null, x.finding_refs ? el("span", { class: "vw-flag" }, "Linked to a Finding") : null]),
     ]);
     b.addEventListener("click", go);
     return el("div", { class: `cv-row ${out ? "out" : "in"}` }, [b]);
@@ -159,7 +168,7 @@ export function mount(host, app, ctx) {
       ...nodes, items.length ? null : el("div", { class: "av-empty" }, "No messages in this conversation match."),
     ].filter(Boolean));
     main.replaceChildren(
-      el("div", { class: "cv-head" }, [monogram(t.title), el("div", { class: "cv-hmid" }, [el("h3", { class: "av-title" }, t.title), el("div", { class: "av-meta" }, [t.group ? "Group conversation" : (t.peer && t.peer !== t.title ? t.peer : "Conversation"), counts, t.first ? `${shortDay(t.first)} to ${shortDay(t.last)}` : null].filter(Boolean).join(" · "))]), el("span", { class: "vw-search" }, [icon("search"), q])]),
+      el("div", { class: "cv-head" }, [monogram(t.title), el("div", { class: "cv-hmid" }, [el("h3", { class: "av-title" }, t.title), el("div", { class: "av-meta" }, [t.group ? "Group" : (t.peer && t.peer !== t.title ? t.peer : null), counts, t.first ? `${shortDay(t.first)} to ${shortDay(t.last)}` : null].filter(Boolean).join(" · "))]), el("span", { class: "vw-search" }, [icon("search"), q])]),
       scroller);
     scroller.scrollTop = scroller.scrollHeight;
   }
