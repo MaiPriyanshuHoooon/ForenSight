@@ -137,8 +137,10 @@ When one point appears in two places, keep the better place and delete the other
   - `Phone indicators` (phone.js)
   - `could not resolve a raw block device for volume '` and `Spotlight Store: '` (mac-volumes.js)
   - `crypto address watchlist` (CorrelationEngine.cs)
-  - the run-identity line (RunIdentity.cs)
+  - the run-identity line (RunIdentity.cs): reworded once to `Scan identity (…Triage Assessment): `; `TryParse` accepts it and the old `Run identity (…the verdict): ` through `LegacyPrefix`
   - `not evaluable`, `did not run`, `0 rows`, `not applicable` (correlation-summary.js, correlation-verdict.js)
+  - text the report reads back (each reader accepts the old and new wording): `Not run: included in ` (shell/names.js), `checked against N artifacts)` (modules/phone.js), the hashing-scope lines `files were not hashed`, `no known-bad set is loaded` and the YARA Lab-only line (malware.js `SCOPE_MARKERS`), `Several Matches on One Item — ` (insight-story.js), the keyword-analyser not-run line (verdict-hero.js)
+- **Before rewording any C# string, grep the front end for a regex or `includes` that reads it.** The 2026-11 wording pass broke six such readers silently.
 
 ## 8. Enforcement
 
