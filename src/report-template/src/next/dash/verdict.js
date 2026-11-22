@@ -153,9 +153,9 @@ function noVerdictHero(app, c) {
     el("div", { class: "meter" }, el("i", { style: `width:${m.of ? Math.max(m.n ? 2 : 0, Math.min(100, (m.n / m.of) * 100)) : 0}%;background:var(--sev-${m.tier})` }))])));
   return el("section", { class: "card hero tiered", "aria-label": "Triage Assessment", style: "--hero-tier:var(--label-3)" }, el("div", { class: "hero-grid" }, [
     el("div", { class: "hero-left" }, [
-      el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: "color:var(--label-3)", "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Triage Assessment for this ${c.device}`)]),
-      el("div", { class: "verdict-row" }, el("h2", { style: "font-size:36px" }, "No assessment computed")),
-      el("div", { class: "t-subhead c-2 hero-counts" }, [el("b", { class: "w6" }, plural(c.critical, "critical finding")), " · ", el("b", { class: "w6" }, plural(c.findings, "correlated finding"))]),
+      el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: "color:var(--label-3)", "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Findings for this ${c.device}`)]),
+      el("div", { class: "verdict-row" }, el("h2", { style: "font-size:36px" }, c.findings ? `${fmtN(c.findings)} Correlated ${c.findings === 1 ? "Finding" : "Findings"}` : "No Correlated Findings")),
+      el("div", { class: "t-subhead c-2 hero-counts" }, el("b", { class: "w6" }, plural(c.critical, "critical finding"))),
       c.line ? el("p", { class: "t-callout c-2", style: "margin-top:10px" }, c.line) : null,
       el("div", { class: "hero-actions" }, [c.findings ? el("button", { class: "btn primary", onClick: () => app.go("#/correlation") }, `Review ${plural(c.findings, "correlated finding")}`) : null, el("button", { class: "btn", onClick: () => app.go("#/critical") }, "Open Critical Findings")]),
       c.check ? el("p", { class: "t-subhead c-3 hero-note" }, c.check) : null]),
