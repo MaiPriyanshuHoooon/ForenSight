@@ -183,3 +183,19 @@ test("dragging a module ripples softly through the other modules, which settle b
   assert.ok(Math.hypot(near.x - hn[0], near.y - hn[1]) < peakNear);   // it settles back toward home
   assert.deepEqual([d.x, d.y], pinned); assert.equal(d.fx, d.x);
 });
+
+test("a period includes undated rows and only in-range dated rows, and counts agree", async () => {
+  const { inPeriod, tierCount, dayIndex, emptyText } = await import("../src/next/screens/constellation-time.js");
+  const f = (t) => ({ ModuleId: "m", SubArtifact: "s", Fields: { created: t } });
+  const rows = [f("2024-03-04T10:00:00Z"), f("2023-01-04T10:00:00Z"), f("0001-01-01T00:00:00Z"), f("garbage"), { ModuleId: "m", SubArtifact: "s", Fields: {} }];
+  const T = await buildTimeIndex(rows), key = keyOf("m", "s"), period = { d0: dayIndex(2024, 0, 1), d1: dayIndex(2024, 11, 31) };
+  const kept = rows.filter((r) => inPeriod(T, key, r, period));
+  assert.equal(kept.length, 4);   // 1 dated in 2024 + 3 undated
+  assert.ok(!kept.includes(rows[1]));
+  const count = sumRange(T.dser.get(key).all, period.d0, period.d1) + tierCount((k) => T.und.get(key)[k], 0);
+  assert.equal(count, kept.length);
+  assert.equal(rows.every((r) => inPeriod(T, key, r, null)), true);
+  assert.equal(emptyText("artifacts", 0, period), "No artifacts in the selected period.");
+  assert.equal(emptyText("artifacts", 2, null), "No artifacts at this severity.");
+  assert.equal(emptyText("artifacts", 0, null), "No artifacts recorded.");
+});
