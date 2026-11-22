@@ -151,11 +151,12 @@ function noVerdictHero(app, c) {
     el("span", { class: "t-subhead w5" }, m.name),
     el("span", { class: "t-subhead num" }, [el("b", { class: "w6" }, fmtN(m.n)), el("span", { class: "c-3" }, ` of ${fmtN(m.of)}`)]),
     el("div", { class: "meter" }, el("i", { style: `width:${m.of ? Math.max(m.n ? 2 : 0, Math.min(100, (m.n / m.of) * 100)) : 0}%;background:var(--sev-${m.tier})` }))])));
+  const tiers = [["Critical", c.critical], ...["high", "medium", "low"].map((t) => [t[0].toUpperCase() + t.slice(1), c.meters.find((m) => m.tier === t)?.n ?? 0])], top = tiers.map(([name, n]) => ({ name, n })).find((x) => x.n > 0);
   return el("section", { class: "card hero tiered", "aria-label": "Triage Assessment", style: "--hero-tier:var(--label-3)" }, el("div", { class: "hero-grid" }, [
     el("div", { class: "hero-left" }, [
       el("div", { class: "hero-eyebrow" }, [el("span", { class: "sevdot", style: "color:var(--label-3)", "aria-hidden": "true" }), el("span", { class: "t-subhead c-2 w5" }, `Findings for this ${c.device}`)]),
-      el("div", { class: "verdict-row" }, el("h2", { style: "font-size:36px" }, c.findings ? `${fmtN(c.findings)} Correlated ${c.findings === 1 ? "Finding" : "Findings"}` : "No Correlated Findings")),
-      el("div", { class: "t-subhead c-2 hero-counts" }, el("b", { class: "w6" }, plural(c.critical, "critical finding"))),
+      el("div", { class: "verdict-row" }, el("h2", { style: "font-size:36px" }, top ? `${fmtN(top.n)} ${top.name} ${top.n === 1 ? "Finding" : "Findings"}` : "No Scored Findings")),
+      (c.critical || c.findings) ? el("div", { class: "t-subhead c-2 hero-counts" }, el("b", { class: "w6" }, [c.critical ? plural(c.critical, "critical finding") : null, c.critical && c.findings ? " · " : null, c.findings ? plural(c.findings, "correlated finding") : null].filter(Boolean))) : null,
       c.line ? el("p", { class: "t-callout c-2", style: "margin-top:10px" }, c.line) : null,
       el("div", { class: "hero-actions" }, [c.findings ? el("button", { class: "btn primary", onClick: () => app.go("#/correlation") }, `Review ${plural(c.findings, "correlated finding")}`) : null, el("button", { class: "btn", onClick: () => app.go("#/critical") }, "Open Critical Findings")]),
       c.check ? el("p", { class: "t-subhead c-3 hero-note" }, c.check) : null]),
