@@ -87,7 +87,7 @@ function headParts(f) {
 const headline = (f) => headParts(f).join("");
 const basis = (f) => (f.SubArtifact === "Privacy Grant Risk" ? pick(f.Fields ?? {}, "reach", "scope") : "");
 
-/** Every unique High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index (position among the unique findings) for #/critical/<index>. */
+/** Every unique High and Critical finding in the screen's own order (Critical first), with the heading the list shows and its index (position among the unique High and Critical findings, the Critical Findings rows) for #/critical/<index>. */
 export function criticalItems(facts, os) {
   return uniqueFindings(facts, os).filter((f) => TIERS[severityTier(f)] >= 2).map((f, i) => ({ f, i, tier: severityTier(f), title: headline(f) })).sort((a, b) => TIERS[b.tier] - TIERS[a.tier] || a.i - b.i);
 }
@@ -117,7 +117,7 @@ export function mount(host, app, { args = [] } = {}) {
   app.allFacts().then((facts) => { if (alive) build(facts); });
   function build(facts) {
     clear(host);
-    const hits = uniqueFindings(facts).filter((f) => TIERS[severityTier(f)] >= 2), names = { get: moduleLabel };
+    const hits = uniqueFindings(facts, app.meta?.HostOs).filter((f) => TIERS[severityTier(f)] >= 2), names = { get: moduleLabel };
     const listWrap = el("div", {});
     host.appendChild(el("div", { class: "page-head", style: "display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s5);flex-wrap:wrap" }, [el("div", {}, [el("h1", {}, "Critical Findings"), el("p", { id: "cf-sub" })])]));
     if (!hits.length) { host.appendChild(emptyState("No High or Critical findings recorded.", "Scan Integrity lists what the scan covered.")); return; }
