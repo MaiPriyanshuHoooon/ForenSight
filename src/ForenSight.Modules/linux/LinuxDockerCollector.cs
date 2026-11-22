@@ -106,7 +106,7 @@ internal static class LinuxDockerCollector
         JsonDocument config;
         try
         {
-            using var stream = File.OpenRead(configPath);
+            using var stream = ReadOnlyOpen.Open(configPath);
             config = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -155,7 +155,7 @@ internal static class LinuxDockerCollector
             return;
         try
         {
-            using var stream = File.OpenRead(hostconfigPath);
+            using var stream = ReadOnlyOpen.Open(hostconfigPath);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
             var root = doc.RootElement;
             fields["privileged"] = JsonHelpers.GetBool(root, "Privileged")?.ToString();
@@ -308,7 +308,7 @@ internal static class LinuxDockerCollector
             return null;
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ReadOnlyOpen.Open(path);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream, 1024 * 1024));
             var registries = doc.RootElement.TryGetProperty("auths", out var auths) && auths.ValueKind == JsonValueKind.Object
                 ? string.Join(",", auths.EnumerateObject().Select(p => p.Name))

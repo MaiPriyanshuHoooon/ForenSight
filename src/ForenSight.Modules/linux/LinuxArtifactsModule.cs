@@ -48,7 +48,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         // test-engineer gate found THIS tier missing that disclosure and fixed macOS; this pass
         // fixes the same gap here).
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Linux Artifacts: files are read with the standard file API, which may update their access times. " +
+            "Linux Artifacts: files are read with O_NOATIME, so their access times are not updated; a file the process does not own and cannot override (no CAP_FOWNER) falls back to a normal open and is counted in a separate entry. The RPM database copy and any SQLite open follow their own entries. " +
 "Files read: wtmp, btmp, utmp, lastlog, auth.log or secure, shell-history files, systemd unit, cron, rc.local and XDG autostart files, SSH authorized_keys, known_hosts and identity files, dpkg, apt, dnf and yum text logs, recently-used.xbel, fstab, passwd, group and the RPM rpmdb.sqlite database.");
 
         // The ponytail marker that used to sit here predicted this exact ceiling and it was reached:
@@ -59,6 +59,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             "Linux Artifacts: every user home in the system user list was covered. This applies to Shell History, SSH, the per-user parts of Persistence (systemd user units, XDG autostart, shell profiles) and recently-used.xbel in Recent/Mount. " +
 "The 'Home directory discovery' entries above list the homes found. An account whose home directory was deleted leaves no per-user artifacts.");
 
+        var atimeFallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
         var facts = new List<Fact>();
 
         // Isolate each sub-collector: a malformed/hostile on-disk artifact (a corrupt wtmp record, a
@@ -83,6 +84,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             await RunTier("Package History", () => LinuxPackageHistoryCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
             await RunTier("Recent/Mount", () => Task.FromResult(LinuxRecentMountCollector.Collect(Id, context)));
         });
+        ReadOnlyOpen.RecordFallbackDisclosure(context.Footprint, Id, atimeFallbacksBefore);
         return facts;
     }
 }

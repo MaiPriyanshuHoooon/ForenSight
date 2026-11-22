@@ -131,7 +131,7 @@ $"Without 'Containers (Lab)' (Live Triage without --lab) the upper layer is coll
 
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ReadOnlyOpen.Open(path);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
             var records = new List<PodmanContainerRecord>();
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -190,7 +190,7 @@ $"Without 'Containers (Lab)' (Live Triage without --lab) the upper layer is coll
             return;
         try
         {
-            using var stream = File.OpenRead(specPath);
+            using var stream = ReadOnlyOpen.Open(specPath);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
             var root = doc.RootElement;
             var process = root.TryGetProperty("process", out var p) ? p : default;

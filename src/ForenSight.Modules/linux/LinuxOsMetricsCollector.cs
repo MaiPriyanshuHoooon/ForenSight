@@ -121,7 +121,7 @@ internal static class LinuxOsMetricsCollector
             ct.ThrowIfCancellationRequested();
             try
             {
-                foreach (var owned in File.ReadLines(listFile))
+                foreach (var owned in ReadOnlyOpen.ReadLines(listFile))
                 {
                     // Only the shared application directories count. A .desktop file under a user's
                     // autostart dir is persistence, not an installed application, and belongs to the
@@ -220,7 +220,7 @@ internal static class LinuxOsMetricsCollector
             try
             {
                 if (!File.Exists(path)) continue;
-                foreach (var (pkg, date) in ReadFirstInstallDates(File.ReadLines(path)))
+                foreach (var (pkg, date) in ReadFirstInstallDates(ReadOnlyOpen.ReadLines(path)))
                     if (!dates.TryGetValue(pkg, out var existing) || string.CompareOrdinal(date, existing) < 0)
                         dates[pkg] = date;
             }
@@ -251,7 +251,7 @@ internal static class LinuxOsMetricsCollector
         var withDesktopEntry = ReadPackagesWithDesktopEntries(context, moduleId, ct);
         var installDates = CollectInstallDates(context, moduleId);
 
-        var facts = ParseDpkgStatus(File.ReadLines(statusPath), moduleId, statusPath,
+        var facts = ParseDpkgStatus(ReadOnlyOpen.ReadLines(statusPath), moduleId, statusPath,
             autoInstalled, withDesktopEntry, installDates, out var skippedNotInstalled, out var skippedPlumbing, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -272,7 +272,7 @@ internal static class LinuxOsMetricsCollector
     {
         try
         {
-            return File.Exists(path) ? File.ReadLines(path) : Array.Empty<string>();
+            return File.Exists(path) ? ReadOnlyOpen.ReadLines(path) : Array.Empty<string>();
         }
         catch (IOException) { return Array.Empty<string>(); }
         catch (UnauthorizedAccessException) { return Array.Empty<string>(); }
@@ -675,7 +675,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
             Dictionary<string, Dictionary<string, string>> sections;
             try
             {
-                sections = LinuxIniParser.Parse(File.ReadLines(file));
+                sections = LinuxIniParser.Parse(ReadOnlyOpen.ReadLines(file));
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
@@ -731,6 +731,12 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
 
     // ---- Shared helpers ---------------------------------------------------------------------------
 
+    // /proc and /sys are synthetic (no atime, O_NOATIME on another user's file is EPERM); real files go through ReadOnlyOpen.
+    private static IEnumerable<string> ReadTargetLines(string path) =>
+        path.StartsWith("/proc/", StringComparison.Ordinal) || path.StartsWith("/sys/", StringComparison.Ordinal)
+            ? File.ReadLines(path) // procfs/sysfs: plain read by design
+            : ReadOnlyOpen.ReadLines(path);
+
     /// <summary>Reads a small single-value file (sysfs attribute, /etc/hostname, /etc/machine-id).
     /// Missing/permission-denied/binary-sysfs-quirk all return null — every caller treats null as
     /// "not available" and the enclosing sub-artifact discloses why.</summary>
@@ -740,7 +746,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
         {
             if (!File.Exists(path))
                 return null;
-            foreach (var line in File.ReadLines(path))
+            foreach (var line in ReadTargetLines(path))
                 return line.Trim() is { Length: > 0 } v ? v : null;
             return null;
         }
@@ -761,7 +767,7 @@ $"A UAS (USB 3 SSD) disk logs no port, so its storage (capacity, filesystem, mou
                 return null;
 
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var line in File.ReadLines(path))
+            foreach (var line in ReadTargetLines(path))
             {
                 var idx = line.IndexOf(separator);
                 if (idx <= 0)

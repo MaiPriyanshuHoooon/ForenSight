@@ -126,7 +126,7 @@ public sealed class LiveIocModule : ICollectorModule
         return context.HostOs switch
         {
             HostOs.MacOS => await MacOsLiveIocCollector.CollectAsync(Id, context, cancellationToken),
-            HostOs.Linux => await LinuxLiveIocCollector.CollectAsync(Id, context, cancellationToken),
+            HostOs.Linux => await ReadOnlyOpen.WithFallbackDisclosure(context.Footprint, Id, () => LinuxLiveIocCollector.CollectAsync(Id, context, cancellationToken)),
             _ => Array.Empty<Fact>(),
         };
     }

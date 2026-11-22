@@ -269,7 +269,7 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
                 byte[] bytes;
                 try
                 {
-                    using var stream = new FileStream(files[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var stream = ReadOnlyOpen.Open(files[i]);
                     bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxBytesPerFile);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -299,7 +299,7 @@ $"Kept: authentication and sessions, account and group changes, scheduled execut
                 parsed[i] = default; // release this file's entries once merged
                 if (error is null || !error.Contains("could not be read", StringComparison.Ordinal))
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{sub}: read the journal file '{file}'. It was opened with the standard file API, which may update the file's access time on a strictatime mount.");
+                        $"{sub}: read the journal file '{file}'. It was opened with O_NOATIME where the process may, so the file's access time is not updated.");
                 if (error is not null)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId, error);
@@ -466,7 +466,7 @@ $"{bytesRead / (1024 * 1024):N0} MB were read, newest journal files first. Histo
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var line in File.ReadLines("/etc/passwd"))
+            foreach (var line in ReadOnlyOpen.ReadLines("/etc/passwd"))
             {
                 // name:x:uid:gid:gecos:home:shell
                 var f = line.Split(':');

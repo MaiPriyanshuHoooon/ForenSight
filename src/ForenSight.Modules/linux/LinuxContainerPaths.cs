@@ -28,7 +28,7 @@ internal static class LinuxContainerPaths
             return fallback;
         try
         {
-            using var stream = File.OpenRead(configPath);
+            using var stream = ReadOnlyOpen.Open(configPath);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, 1024 * 1024);
             using var doc = JsonDocument.Parse(bytes);
             var value = JsonHelpers.GetString(doc.RootElement, key);
@@ -52,7 +52,7 @@ internal static class LinuxContainerPaths
             return fallback;
         try
         {
-            var sections = LinuxIniParser.Parse(File.ReadLines(configPath));
+            var sections = LinuxIniParser.Parse(ReadOnlyOpen.ReadLines(configPath));
             var value = sections.GetValueOrDefault("storage")?.GetValueOrDefault("graphroot")?.Trim().Trim('"');
             if (string.IsNullOrWhiteSpace(value))
                 return fallback;

@@ -122,7 +122,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
                     continue;
                 }
 
-                var sections = LinuxIniParser.Parse(File.ReadLines(file));
+                var sections = LinuxIniParser.Parse(ReadOnlyOpen.ReadLines(file));
                 sections.TryGetValue("Unit", out var unit);
                 sections.TryGetValue("Service", out var service);
                 sections.TryGetValue("Install", out var install);
@@ -213,7 +213,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         string moduleId, CollectionContext context, string file, string sourceKind, bool hasUserField, string? ownerFromFileName = null)
     {
         List<string> lines;
-        try { lines = File.ReadAllLines(file).ToList(); }
+        try { lines = ReadOnlyOpen.ReadAllLines(file).ToList(); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or FileNotFoundException) { return Array.Empty<Fact>(); }
 
         return ParseCronLines(moduleId, lines, file, sourceKind, hasUserField, ownerFromFileName);
@@ -252,7 +252,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
             return Array.Empty<Fact>();
 
         List<string> lines;
-        try { lines = File.ReadAllLines(path).ToList(); }
+        try { lines = ReadOnlyOpen.ReadAllLines(path).ToList(); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
@@ -300,7 +300,7 @@ $"Each kept row has a 'provenance' value naming which applies. Breakdown: {break
         {
             try
             {
-                var sections = LinuxIniParser.Parse(File.ReadLines(file));
+                var sections = LinuxIniParser.Parse(ReadOnlyOpen.ReadLines(file));
                 sections.TryGetValue("Desktop Entry", out var entry);
                 facts.Add(new Fact(moduleId, SubAutostart, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>

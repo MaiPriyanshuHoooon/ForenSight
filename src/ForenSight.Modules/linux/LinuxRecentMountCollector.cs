@@ -59,7 +59,7 @@ internal static class LinuxRecentMountCollector
         XDocument doc;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             doc = XDocument.Load(stream, LoadOptions.None);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
@@ -308,7 +308,7 @@ $"They have no members and are outside /etc/login.defs GID_MIN..GID_MAX ({range.
             return null;
         try
         {
-            return File.ReadAllLines(path).Take(MaxEntries).ToList();
+            return ReadOnlyOpen.ReadAllLines(path).Take(MaxEntries).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

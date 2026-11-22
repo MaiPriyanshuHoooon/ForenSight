@@ -191,7 +191,7 @@ internal static class LinuxLiveIocCollector
     {
         try
         {
-            return LinuxLiveIocParsers.ParsePasswd(File.ReadLines("/etc/passwd"));
+            return LinuxLiveIocParsers.ParsePasswd(ReadOnlyOpen.ReadLines("/etc/passwd"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -496,7 +496,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         {
             if (!File.Exists(path))
                 yield break;
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
                 var buffer = new byte[Math.Min(stream.Length, 4096)];
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             // keepLineBreaks: a shell profile's line structure IS its readability. The project-
@@ -722,7 +722,7 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
         return facts;
     }
 
-    // ---- small bounded /proc reads — never throw, never atime-sensitive (procfs is synthetic) ---
+    // ---- small bounded reads — /proc and /sys stay plain (synthetic, no atime); real files go through ReadOnlyOpen ---
 
     private static string? TryReadSmallFile(string path)
     {
@@ -734,7 +734,8 @@ $"Autostart .desktop, Cron and Shell Profile Hook entries are still collected he
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var synthetic = path.StartsWith("/proc/", StringComparison.Ordinal) || path.StartsWith("/sys/", StringComparison.Ordinal);
+            using var stream = synthetic ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) : ReadOnlyOpen.Open(path); // procfs: plain open
             return BoundedFileReader.ReadAllBytesCapped(stream);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)

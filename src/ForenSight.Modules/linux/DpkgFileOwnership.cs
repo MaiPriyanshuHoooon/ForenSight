@@ -1,3 +1,4 @@
+using ForenSight.Modules.Common;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Linux;
@@ -97,7 +98,7 @@ internal static class DpkgFileOwnership
     {
         try
         {
-            return File.ReadLines(file);
+            return ReadOnlyOpen.ReadLines(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -195,7 +196,7 @@ internal sealed class DpkgIndex
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var stream = ReadOnlyOpen.Open(path);
             var hash = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(stream));
             return string.Equals(hash, shipped, StringComparison.OrdinalIgnoreCase)
                 ? DpkgVerdict.PackagedUnmodified

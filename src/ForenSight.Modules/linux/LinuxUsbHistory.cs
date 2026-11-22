@@ -343,7 +343,7 @@ internal static class LinuxUsbHistory
             try
             {
                 var mtime = new DateTimeOffset(File.GetLastWriteTime(f)); // local: syslog stamps are host-local
-                using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var fs = ReadOnlyOpen.Open(f);
                 using Stream inner = name.EndsWith(".gz", StringComparison.Ordinal) ? new GZipStream(fs, CompressionMode.Decompress) : fs;
                 using var limited = new LimitedStream(inner, budget); // caps DECOMPRESSED bytes, so a gzip bomb stops here
                 using var rd = new StreamReader(limited, Encoding.UTF8);
@@ -364,8 +364,8 @@ internal static class LinuxUsbHistory
                 if (limited.Hit) skipped.Add(name + " (byte budget, read partially)");
                 text += fileLines;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{sub}: read the log file '{f}'. It was opened with the standard file API ({(name.EndsWith(".gz", StringComparison.Ordinal) ? "gzip-decompressed in memory" : "plain text")}); " +
-$"{fileLines:N0} USB or storage kernel or udisks line(s) kept from the time range before the journal begins. This may update access time on a strictatime mount.");
+                    $"{sub}: read the log file '{f}'. It was opened read-only ({(name.EndsWith(".gz", StringComparison.Ordinal) ? "gzip-decompressed in memory" : "plain text")}); " +
+$"{fileLines:N0} USB or storage kernel or udisks line(s) kept from the time range before the journal begins. It was opened with O_NOATIME where the process may, so access time is not updated.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {

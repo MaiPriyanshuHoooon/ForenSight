@@ -58,6 +58,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         }
 
 
+        var atimeFallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
         var facts = new List<Fact>();
 
         // Isolate each sub-collector: a malformed/hostile artifact (a corrupt journal object, a
@@ -70,6 +71,7 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
         await RunTier("journald", () => JournaldCollector.Collect(Id, context));
         await RunTier("syslog/messages", () => Task.FromResult(LinuxSyslogCollector.Collect(Id, context)));
         await RunTier("audit.log", () => Task.FromResult(LinuxAuditCollector.Collect(Id, context)));
+        ReadOnlyOpen.RecordFallbackDisclosure(context.Footprint, Id, atimeFallbacksBefore);
         return facts;
     }
 }

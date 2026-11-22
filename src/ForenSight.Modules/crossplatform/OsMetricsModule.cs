@@ -1,3 +1,4 @@
+using ForenSight.Modules.Common;
 using ForenSight.Core;
 using ForenSight.Modules.Linux;
 using ForenSight.Modules.MacOS;
@@ -43,7 +44,7 @@ public sealed class OsMetricsModule : ICollectorModule
             HostOs.MacOS when OperatingSystem.IsMacOS()
                 => await MacOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
             HostOs.Linux when OperatingSystem.IsLinux()
-                => await LinuxOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
+                => await ReadOnlyOpen.WithFallbackDisclosure(context.Footprint, Id, () => LinuxOsMetricsCollector.CollectAsync(Id, context, cancellationToken)),
             _ => Array.Empty<Fact>(),
         };
     }

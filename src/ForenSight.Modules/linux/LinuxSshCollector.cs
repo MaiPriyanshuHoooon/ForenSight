@@ -223,7 +223,7 @@ internal static class LinuxSshCollector
             return null;
         try
         {
-            return File.ReadLines(path).Take(MaxLines).ToList();
+            return ReadOnlyOpen.ReadLines(path).Take(MaxLines).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

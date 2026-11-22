@@ -135,7 +135,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
             return new List<string>();
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ReadOnlyOpen.Open(path);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 return new List<string>();
@@ -218,7 +218,7 @@ $"Both are walked and hashed against the known-bad sets. '{SubLayerContent}' is 
             return null;
         try
         {
-            using var stream = File.OpenRead(specPath);
+            using var stream = ReadOnlyOpen.Open(specPath);
             using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
             var destinations = new HashSet<string>(StringComparer.Ordinal);
             if (doc.RootElement.TryGetProperty("mounts", out var mounts) && mounts.ValueKind == JsonValueKind.Array)

@@ -920,7 +920,7 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
         try
         {
             if (!File.Exists(path)) return map;
-            foreach (var line in File.ReadLines(path))
+            foreach (var line in ReadOnlyOpen.ReadLines(path))
             {
                 if (++read > MaxPasswdLines) { disclose?.Invoke($"{path}: only the first {MaxPasswdLines:N0} lines were read to match user ids to names. Later accounts are shown as 'uid N'."); break; }
                 if (line.Length > MaxPasswdLineChars) { longLines++; continue; }
@@ -1046,9 +1046,9 @@ $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv, aarch64/riscv64-clas
             return null;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: read the log file '{path}'. It was opened with a standard file API, which may update its access time on a strictatime mount.");
+                $"{sub}: read the log file '{path}'. It was opened with O_NOATIME where the process may, so its access time is not updated.");
             // M3: a generous explicit cap (matching LinuxTextLogReader's own text-log cap and
             // JournaldCollector's precedent for its artifact type) — a wtmp/lastlog on a long-lived,
             // heavily-used host can legitimately exceed BoundedFileReader's general 64MB default.

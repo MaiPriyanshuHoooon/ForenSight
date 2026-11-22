@@ -78,7 +78,7 @@ internal static class LinuxTextLogReader
         List<string> lines;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             fileBytes = stream.Length; // BEFORE the bounded read: the size ON THE TARGET, not the size read
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, maxFileBytes);
             lines = Encoding.UTF8.GetString(bytes).Split('\n').ToList();
@@ -101,7 +101,7 @@ internal static class LinuxTextLogReader
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{sub}: read the log file '{path}'. It was opened with a standard file API, which may update its access time on a strictatime mount." + (accessNote is null ? "" : $" {accessNote}"));
+            $"{sub}: read the log file '{path}'. It was opened with O_NOATIME where the process may, so its access time is not updated." + (accessNote is null ? "" : $" {accessNote}"));
 
         // S5: bound each line's length BEFORE it ever reaches a downstream regex — a real log line
         // never legitimately needs this many characters (see MaxLineLengthChars's doc); a crafted

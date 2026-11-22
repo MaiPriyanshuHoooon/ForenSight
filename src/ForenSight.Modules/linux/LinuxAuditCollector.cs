@@ -891,7 +891,7 @@ internal static class LinuxAuditCollector
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var line in File.ReadLines("/etc/passwd"))
+            foreach (var line in ReadOnlyOpen.ReadLines("/etc/passwd"))
             {
                 var f = line.Split(':');
                 if (f.Length >= 3 && f[0].Length > 0 && f[2].Length > 0)
