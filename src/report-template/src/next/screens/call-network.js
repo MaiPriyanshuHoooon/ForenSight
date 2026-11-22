@@ -43,15 +43,21 @@ export function mount(host, app) {
       cols = [{ label: "Phone Owner", x: 0 }, { label: "Channels", x: 280, n: `${ch.length} channels` }];
       const gy = Math.max(78, 2 * Math.max(...ch.map((c) => c.r), 0) + 26), rank = new Map(ch.map((c, i) => [c.ch, i]));
       ch.forEach((c, i) => { c.tx = 280; c.ty = (i - (ch.length - 1) / 2) * gy; });
-      const fq = pe.filter((n) => n.g === "f").sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t), per = fq.length > 40 ? 2 : 1;
-      let x = 280 + 360;
-      if (fq.length) { const b = place(fq, 0, 0, per, per > 1); fq.forEach((n) => { n.ty -= b.h / 2; n.tx += x + b.w / 2 + 6; }); cols.push({ label: GROUPS[0].name, x: x + b.w / 2 + 6, n: `${fq.length} ${fq.length === 1 ? "person" : "people"}`, sub: GROUPS[0].sub }); x += b.w + 400; }
-      const rest = GROUPS.slice(1).filter((g) => agg.has(g.key) || pe.some((n) => n.g === g.key));
+      const fq = pe.filter((n) => n.g === "f").sort((a, b) => b.o.t - a.o.t), per = fq.length > 40 ? 2 : 1, x = 280 + 360, cx = x + (per > 1 ? 107 : 0) + 6, shut = GROUPS.slice(1).map((g) => agg.get(g.key)).filter(Boolean);
+      // people first, busiest at the top; collapsed groups sit under the last row so no line crosses a name
+      const b = fq.length ? place(fq, 0, 0, per, per > 1) : { h: 0, w: 0 };
+      fq.forEach((n) => { n.tx += cx; });
+      let y = b.h + (fq.length ? 40 : 0);
+      shut.forEach((g) => { g.tx = cx; g.ty = y + g.r; y += g.r * 2 + 34; });
+      const sh = -(y - (shut.length ? 34 : 0)) / 2;
+      fq.forEach((n) => { n.ty += sh; }); shut.forEach((g) => { g.ty += sh; });
+      if (fq.length || shut.length) cols.push({ label: GROUPS[0].name, x: cx, n: `${fq.length} ${fq.length === 1 ? "person" : "people"}`, sub: GROUPS[0].sub });
+      const rest = GROUPS.slice(1).filter((g) => pe.some((n) => n.g === g.key)), ox = cx + 440;
       if (rest.length) {
-        let tot = 0; const parts = rest.map((g) => { const l = pe.filter((n) => n.g === g.key).sort((a, b) => rank.get(primary(a.o)) - rank.get(primary(b.o)) || b.o.t - a.o.t); const a = agg.get(g.key); const per2 = Math.min(6, Math.ceil(l.length / 22) || 1); const b = a ? { h: Math.max(60, a.r * 2 + 40), w: 0 } : place(l, 0, 0, per2); tot += b.h + 28; return { g, l, a, b }; });
-        let y = -tot / 2, w = 0; parts.forEach((p) => { w = Math.max(w, p.b.w); });
-        parts.forEach((p) => { if (p.a) { p.a.tx = x; p.a.ty = y + p.b.h / 2; } else { const b = place(p.l, 0, y, Math.min(6, Math.ceil(p.l.length / 22) || 1)); p.l.forEach((n) => { n.tx += x + w / 2; }); } y += p.b.h + 28; });
-        cols.push({ label: "Other Contacts", x: x + w / 2, n: `${sum(parts.map((p) => p.l.length || p.a?.n || 0))} people`, sub: rest.map((g) => g.sub).join(" and ") });
+        const parts = rest.map((g) => { const l = pe.filter((n) => n.g === g.key).sort((a, b) => b.o.t - a.o.t), per2 = Math.min(6, Math.ceil(l.length / 22) || 1); return { l, per2 }; });
+        let yy = 0; const hs = parts.map((p) => { const bb = place(p.l, 0, yy, p.per2); yy += bb.h + 28; return bb; }), w = Math.max(...hs.map((h) => h.w)), off = -(yy - 28) / 2;
+        parts.forEach((p) => p.l.forEach((n) => { n.tx += ox + w / 2; n.ty += off; }));
+        cols.push({ label: "Other Contacts", x: ox + w / 2, n: `${sum(parts.map((p) => p.l.length))} people`, sub: rest.map((g) => g.sub).join(" and ") });
       }
     }
     const bez = (l) => { const a = l.source, b = l.target, sx = a.x + (a.r || 15) + 2, ex = b.x - (b.r || 5) - 2, dx = (ex - sx) * 0.5; return [sx, a.y, sx + dx, a.y, ex - dx, b.y, ex, b.y]; };
@@ -81,7 +87,7 @@ export function mount(host, app) {
       layout(chs, pe, agg);
       const me = { id: "me", hub: 1, fx: 0, fy: 0, x: 0, y: 0, tx: 0, ty: 0, r: 30, tot: sum(chs.map((c) => c.tot)) };
       nodes = [me, ...chs, ...pe, ...agg.values()]; links = [];
-      { const lx = Math.max(...cols.map((c) => c.x)), ty = Math.min(...nodes.map((n) => n.ty ?? 0)) - 70; nodes.push({ id: "ghost", ghost: 1, x: lx + 230, y: 0, fx: lx + 230, fy: 0, r: 1 }, { id: "ghost2", ghost: 1, x: 0, y: ty, fx: 0, fy: ty, r: 1 }); } // invisible anchors keep the column headings clear of the dots
+      { const lx = Math.max(...cols.map((c) => c.x)), ty = Math.min(...nodes.map((n) => (n.ty ?? 0) - (n.r || 0))) - 55; nodes.push({ id: "ghost", ghost: 1, x: lx + 230, y: 0, fx: lx + 230, fy: 0, r: 1 }, { id: "ghost2", ghost: 1, x: 0, y: ty, fx: 0, fy: ty, r: 1 }); } // invisible anchors keep the column headings clear of the dots
       chs.forEach((c) => links.push({ source: "me", target: c.id, n: c.tot, kind: "mc", ch: c.ch }));
       pe.forEach((n) => Object.entries(n.o.ch).forEach(([c, v]) => links.push({ source: `c${c}`, target: n.id, n: v, kind: "cp", ch: +c })));
       agg.forEach((a) => Object.entries(a.chs).forEach(([c, v]) => links.push({ source: `c${c}`, target: a.id, n: v, kind: "ca", ch: +c })));
@@ -137,11 +143,12 @@ export function mount(host, app) {
           if (n.hub || n.ghost) return;
           if (n.grp) { st.open.add(n.grp.key); st.sel = null; build(); return; }
           st.sel = st.sel === n.id && n.p == null ? null : n.id;
-          if (st.sel) zoomTo(n); else G.zoomToFit(450, 70);
+          if (st.sel) zoomTo(n); else G.zoomToFit(450, 30);
           if (n.p != null) openPerson(app, ds, n.p);
         })
-        .onBackgroundClick(() => { st.sel = null; G.zoomToFit(450, 70); })
+        .onBackgroundClick(() => { st.sel = null; G.zoomToFit(450, 30); })
         .onRenderFramePost(() => hdrsUpdate());
+      gh._G = G; // test hook: live node positions
       gh.append(hdrs);
       gh.addEventListener("pointermove", (e) => { last = e; });
       gh.addEventListener("pointerleave", tipHide);
@@ -153,7 +160,7 @@ export function mount(host, app) {
       ro = new ResizeObserver(() => { if (gh.clientWidth) G.width(gh.clientWidth).height(gh.clientHeight); }); ro.observe(gh);
       G.width(gh.clientWidth).height(gh.clientHeight);
       for (const k of ["onNodeHover", "onNodeClick", "onBackgroundClick"]) { const h = G[k](); G[k]((...a) => { h?.(...a); cal.redraw(); }); }
-      cal = calm(G, { settle: () => { if (!fitted) { fitted = true; const m = st.q ? nodes.filter((n) => n.match) : []; m.length ? G.zoomToFit(450, 70, (n) => n.match || n.id === "me") : G.zoomToFit(450, 70); } } });
+      cal = calm(G, { settle: () => { if (!fitted) { fitted = true; const m = st.q ? nodes.filter((n) => n.match) : []; m.length ? G.zoomToFit(450, 30, (n) => n.match || n.id === "me") : G.zoomToFit(450, 30); } } });
       G.graphData({ nodes, links });
     }
     const top = [...ds.CALLS.filter(f.F.okE).reduce((m, e) => m.set(e.p, (m.get(e.p) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1])[0];
