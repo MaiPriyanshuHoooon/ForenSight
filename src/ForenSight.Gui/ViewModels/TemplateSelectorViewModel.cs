@@ -29,10 +29,10 @@ public sealed partial class ScanTemplateCardViewModel : ObservableObject
     /// <summary>Plain-language line for the preset card; an unknown (USB override) template falls back to its counts.</summary>
     public string Blurb => Template.Id switch
     {
-        "quick-triage" => "Browsers, recent activity, encryption and running processes. First pass on scene.",
-        "usb-device-focus" => "USB and external device history, with keyword rules for device names.",
-        "full-forensic-sweep" => "Every module, including Lab analysis. Recommended at the lab.",
-        "custom" => "No modules selected. Select each module manually.",
+        "quick-triage" => "Browsers, recent activity, encryption, running processes",
+        "usb-device-focus" => "USB and external device history",
+        "full-forensic-sweep" => "Every module, including Lab",
+        "custom" => "Select each module manually",
         _ => Description,
     };
 

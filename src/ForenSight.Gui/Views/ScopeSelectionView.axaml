@@ -13,7 +13,6 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24">
         <StackPanel Spacing="10">
           <SelectableTextBlock Text="Evidence Source" Classes="pageHeading" />
-          <SelectableTextBlock Text="Live Triage reads high-value locations on scene. Lab runs deeper analysis later at the lab." Classes="lead" TextWrapping="Wrap" />
         </StackPanel>
         <!-- Depth: the Live/Lab decision, now made here beside the presets it filters. -->
         <Border Grid.Column="1" Classes="segmented" VerticalAlignment="Bottom" IsVisible="{Binding IsComputer}">
@@ -157,7 +156,6 @@
           <SelectableTextBlock Text="Existing Backup Password" Classes="microLabel" />
           <TextBox Text="{Binding IosBackupPassword}" PasswordChar="●" Width="360" HorizontalAlignment="Left"
                    Watermark="Leave empty if no backup password is set" />
-          <SelectableTextBlock Text="Held in memory for this scan only. It is not written to the report or logs. Without it, an iPhone with an encrypted backup returns device information, apps and crash reports only." Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
       </StackPanel>
 
@@ -170,7 +168,7 @@
             </Border>
             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
               <SelectableTextBlock Text="{Binding MachineName}" Classes="cardHeading" FontSize="{DynamicResource Fs17}" />
-              <SelectableTextBlock Text="Operating system detected automatically. Select the disks to scan." Classes="caption" TextWrapping="Wrap" />
+    <!-- -->
             </StackPanel>
             <Border Grid.Column="2" Background="{DynamicResource AccentWash15Brush}" BorderBrush="{DynamicResource BorderHoverGlowBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
               <SelectableTextBlock Text="{Binding DetectedOsName}" Foreground="{DynamicResource AccentCyanBrush}" FontWeight="Medium" />

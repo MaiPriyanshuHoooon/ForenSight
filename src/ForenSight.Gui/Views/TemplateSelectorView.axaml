@@ -16,10 +16,6 @@
         </TextBox>
         <!-- ShowCaseNumberError, not HasCaseNumberError: no red on a field the operator has not touched yet. -->
         <TextBlock Text="{Binding CaseNumberError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding ShowCaseNumberError}" />
-        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !HasCaseNumberError}">
-          <local:LineIcon Icon="check" Width="14" Height="14" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="Valid case number." Classes="caption" Foreground="{DynamicResource SuccessEmeraldBrush}" VerticalAlignment="Center" />
-        </StackPanel>
       </StackPanel>
 
       <!-- Display only: the report opens in this zone with a UTC switch; facts and exports stay UTC. -->
@@ -31,7 +27,6 @@
           <local:LineIcon Icon="clock" Width="18" Height="18" Margin="12,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False" Foreground="{DynamicResource TextMutedBrush}" />
         </Grid>
         <TextBlock Text="{Binding TimeZoneError}" Classes="caption" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" IsVisible="{Binding HasTimeZoneError}" />
-        <TextBlock Text="Display only. Defaults to this computer's time zone. Stored timestamps stay in UTC." Classes="caption" TextWrapping="Wrap" />
       </StackPanel>
 
       <StackPanel Spacing="8">
@@ -45,14 +40,12 @@
           </Border>
           <Button Grid.Column="1" Classes="ghost" Content="Choose…" Click="OnBrowseClicked" VerticalAlignment="Center" />
         </Grid>
-        <TextBlock Text="The only location the scan writes to." Classes="caption" />
       </StackPanel>
 
       <Border Classes="row" BorderThickness="0,1,0,0" Padding="0,18,0,0">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="3">
-            <TextBlock Text="Save Case Database" Classes="fieldLabel" />
-            <TextBlock Text="Saves case.sqlite in the report folder with the same artifacts as facts.json." Classes="caption" TextWrapping="Wrap" />
+            <TextBlock Text="Save Case Database (case.sqlite)" Classes="fieldLabel" />
           </StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveCaseDatabase}" OnContent="" OffContent="" VerticalAlignment="Center" />
         </Grid>
