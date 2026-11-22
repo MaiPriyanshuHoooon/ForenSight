@@ -2,6 +2,7 @@
 import { el, clear, fmt } from "./evkit.js";
 import { tip, landOn } from "../shell/kit.js";
 import "./integrity.css";
+import { isPhoneReport } from "../../modules/phone.js";
 import { footprintCard } from "../dash/charts.js";
 import { fmtInstant, fmtDuration, hasDisplayZone } from "../../modules/dom.js";
 import { foldFootprint } from "../../modules/mac-volumes.js";
@@ -24,7 +25,7 @@ function metadata(meta) {
   const zone = meta.DisplayTimeZone && !hasDisplayZone() ? `${meta.DisplayTimeZone} is not available in this browser. Times are shown in UTC.` : null;
   return card("Scan Details", el("div", { class: "int-grid" }, [
     el("div", {}, [kv("Case Number", meta.CaseNumber), kv("Operating System", meta.HostOs), kv("Privilege Level", meta.PrivilegeLevel), kv("Target Scanned", meta.TargetPath), kv("Scan Template", meta.ScanTemplateId ?? "Modules selected individually"), kv("Software Version", meta.ToolVersion), kv("Installed Version", meta.InstalledVersion), kv("Update Status", meta.VersionPointerState), kv("Report Time Zone", zone)]),
-    el("div", {}, [kv("Scan Start", fmtInstant(meta.ScanStartUtc)), kv("Scan End", fmtInstant(meta.ScanEndUtc)), kv("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)), kv("Items Processed", meta.ItemsProcessed == null ? null : fmt(meta.ItemsProcessed))]),
+    el("div", {}, [kv("Scan Start", fmtInstant(meta.ScanStartUtc)), kv("Scan End", fmtInstant(meta.ScanEndUtc)), kv("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)), kv("Items Processed", meta.ItemsProcessed > 0 && !isPhoneReport(meta) ? fmt(meta.ItemsProcessed) : null)]),
   ]));
 }
 
