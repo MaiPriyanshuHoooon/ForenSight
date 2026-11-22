@@ -30,8 +30,7 @@
       </StackPanel>
     </Grid>
 
-    <Border CornerRadius="14" Background="{DynamicResource RoseWash10Brush}" BorderBrush="{DynamicResource DangerBrush}"
-            BorderThickness="1" Padding="18" IsVisible="{Binding LicenceRefused}">
+    <Border CornerRadius="14" Background="{DynamicResource RoseWash10Brush}" Padding="18" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
         <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource DangerBrush}" />
         <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
@@ -114,10 +113,13 @@
                         <Viewbox IsVisible="{Binding IsComplete}"><Canvas Width="24" Height="24"><Path Stroke="{DynamicResource SuccessEmeraldBrush}" StrokeThickness="3.2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4 12.5 L9.5 18 L20 6.5" /></Canvas></Viewbox>
                         <Ellipse Width="9" Height="9" Fill="{DynamicResource AccentCyanBrush}" IsVisible="{Binding IsRunning}" />
                         <Ellipse Width="9" Height="9" Fill="{DynamicResource FillHoverBrush}" IsVisible="{Binding IsPending}" />
-                        <Ellipse Width="9" Height="9" Fill="{DynamicResource WarningAmberBrush}" IsVisible="{Binding IsSkipped}" />
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource TextMutedBrush}" IsVisible="{Binding IsSkipped}" />
                         <Ellipse Width="9" Height="9" Fill="{DynamicResource WarningAmberBrush}" IsVisible="{Binding IsIncomplete}" />
                       </Panel>
-                      <SelectableTextBlock Grid.Column="1" Text="{Binding DisplayName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Grid.Column="1">
+                        <SelectableTextBlock Text="{Binding DisplayName}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <SelectableTextBlock Text="{Binding IncompleteReason}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding IsSkipped}" />
+                      </StackPanel>
                       <SelectableTextBlock Grid.Column="2" Text="{Binding DisplayedCount, StringFormat='{}{0:N0}'}" Classes="mono caption" VerticalAlignment="Center"
                                            IsVisible="{Binding !IsPending}" />
                       <SelectableTextBlock Grid.Column="2" Text="Waiting" Classes="caption" VerticalAlignment="Center" IsVisible="{Binding IsPending}" />
@@ -136,13 +138,13 @@
           <Border Padding="20,12" BorderBrush="{DynamicResource BorderRestBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel VerticalAlignment="Center">
-                <SelectableTextBlock Text="Progress Log" Classes="sectionHeading" />
+                <SelectableTextBlock Text="Scan Activity Log" Classes="sectionHeading" />
               </StackPanel>
               <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}" Click="OnCopyLogClicked" Padding="12,5" />
             </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="20,0">
-            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,14,0,14" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" TextWrapping="Wrap" Margin="0,14,0,14" Foreground="{DynamicResource TextSecondaryBrush}" />
           </ScrollViewer>
         </Grid>
       </Border>

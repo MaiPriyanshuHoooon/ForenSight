@@ -541,6 +541,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             ModuleChecklist.Add(new ModuleChecklistItem { Id = module.Id, DisplayName = module.DisplayName });
             _moduleNames[module.Id] = module.DisplayName;
         }
+        foreach (var analyzer in _session.Analyzers)
+            _moduleNames[analyzer.Id] = analyzer.DisplayName;
 
         var progress = new ProgressBroadcaster();
         var footprint = new FootprintLog();
@@ -864,13 +866,21 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             row.DisplayedCount = row.Odometer.Snap(row.Count);
     }
 
+    /// <summary>Swaps any module id in a status line for its display name, the same names the sidebar of the report shows.</summary>
+    private string Named(string text)
+    {
+        foreach (var (id, name) in _moduleNames.OrderByDescending(n => n.Key.Length))
+            text = text.Replace(id, name, StringComparison.OrdinalIgnoreCase);
+        return text;
+    }
+
     private void PumpUi()
     {
         if (_progress is { } progress)
         {
             var snapshot = progress.Snapshot;
-            Phase = snapshot.Phase;
-            ActivityDetail = snapshot.Activity;
+            Phase = Named(snapshot.Phase);
+            ActivityDetail = Named(snapshot.Activity);
             ItemsProcessed = snapshot.ItemsProcessed;
             Hits = snapshot.Hits;
             var running = progress.RunningModules;
@@ -880,7 +890,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         }
 
         while (_pendingPhases.TryDequeue(out var phase))
-            AppendLog($"[{DateTime.Now:HH:mm:ss}] {phase}");
+            AppendLog($"[{DateTime.Now:HH:mm:ss}] {Named(phase)}");
 
         // Rationed to one line per ActivityLogInterval, and the queue is DRAINED either way, so a
         // content sweep changing activity once per file cannot flood the log or let a backlog build.
@@ -891,7 +901,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         if (latestActivity is not null && DateTime.UtcNow - _lastActivityLoggedAt >= ActivityLogInterval)
         {
             _lastActivityLoggedAt = DateTime.UtcNow;
-            AppendLog($"[{DateTime.Now:HH:mm:ss}]   {latestActivity}");
+            AppendLog($"[{DateTime.Now:HH:mm:ss}]   {Named(latestActivity)}");
         }
 
         RefreshActivity();
