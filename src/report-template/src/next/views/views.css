@@ -1,10 +1,14 @@
 /* Artifact pages: header, controls, modern table, record drawer. Tokens only; no hard-coded colours. */
 .vw-page { padding-bottom: var(--s12); }
-.vw-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s6); margin: var(--s2) 0 var(--s5); flex-wrap: wrap; }
+.vw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2) var(--s6); margin: var(--s2) 0 var(--s5); flex-wrap: wrap; }
 .vw-head h1 { margin: 0; font-size: var(--fs-title1); line-height: var(--lh-title1); letter-spacing: var(--tr-title1); font-weight: 700; }
 .vw-crumb { color: var(--label-3); font-size: var(--fs-subhead); margin-bottom: var(--s1); }
 .vw-sub { color: var(--label-2); font-size: var(--fs-callout); line-height: var(--lh-callout); max-width: 62ch; margin: var(--s2) 0 0; }
-.vw-head > div:first-child { flex: 1 1 200px; min-width: 0; }
+.vw-head > div:first-child { display: contents; }
+.vw-head .vw-crumb { flex: 1 0 100%; }
+.vw-head h1 { flex: 1 1 200px; min-width: 0; }
+.vw-head .vw-sub { flex: 1 0 100%; max-width: none; order: 3; margin: 0; }
+.vw-head h1 { order: 1; } .vw-head-r { order: 2; }
 .vw-head-r { display: flex; justify-content: flex-end; flex: none; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .vw-count { color: var(--label-3); font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; }
 
