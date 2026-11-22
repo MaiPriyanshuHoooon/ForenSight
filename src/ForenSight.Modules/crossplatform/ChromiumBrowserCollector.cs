@@ -691,16 +691,19 @@ internal static class ChromiumBrowserCollector
         {
             onDisk.TryGetValue(id, out var disk);
             prefs.TryGetValue(id, out var pref);
+            // Chromium ManifestLocation: 4 = unpacked (developer mode), 8 = command line; both load from a folder named in "path".
+            var outside = !onDisk.ContainsKey(id) && pref.Location is 4 or 8
+                && pref.Path is { } folder && System.IO.Path.IsPathRooted(folder) && Directory.Exists(folder);
             facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["extension_id"] = id,
-                    // Own-profile sources only; a leftover entry (no manifest on disk, no state) shows its id.
-                    ["name"] = disk.Name ?? (pref.State is null && !onDisk.ContainsKey(id) ? id : pref.Name ?? "[name not recorded]"),
+                    // Own-profile sources only; a true leftover (no state, no files, not an unpacked or command-line load) shows its id.
+                    ["name"] = disk.Name ?? (pref.State is null && !onDisk.ContainsKey(id) && !outside ? id : pref.Name ?? "[name not recorded]"),
                     ["version"] = disk.Version ?? pref.Version,
-                    ["state"] = StateLabel(pref.State, onDisk.ContainsKey(id)),
+                    ["state"] = StateLabel(pref.State, onDisk.ContainsKey(id), outside),
                     ["from_webstore"] = pref.FromWebstore,
                     ["description"] = disk.Description,
                     ["installed_on_disk"] = (disk.Name is not null || disk.Version is not null).ToString(),
@@ -710,19 +713,20 @@ internal static class ChromiumBrowserCollector
     }
 
     private readonly record struct ExtensionDiskInfo(string? Name, string? Version, string? Description);
-    private readonly record struct ExtensionPrefInfo(string? Name, string? Version, int? State, string? FromWebstore);
+    private readonly record struct ExtensionPrefInfo(string? Name, string? Version, int? State, string? FromWebstore, int? Location, string? Path);
 
     /// <summary>
     /// Chromium's Extension::State enum. A missing state is NOT the same as disabled — it means the
     /// profile holds only a settings fragment for this id (a permission or allow-list record left
     /// behind), which is itself worth stating rather than leaving the column blank.
     /// </summary>
-    private static string StateLabel(int? state, bool installedOnDisk) => state switch
+    private static string StateLabel(int? state, bool installedOnDisk, bool outsideProfile) => state switch
     {
         0 => "Disabled",
         1 => "Enabled",
         2 => "Uninstalled (external)",
         3 => "Enabled (component)",
+        null when outsideProfile => "Loaded from a folder outside the profile",
         null when installedOnDisk =>
             "Enabled state not recorded",
         null =>
@@ -763,7 +767,9 @@ internal static class ChromiumBrowserCollector
                     manifest is { } man ? JsonHelpers.GetString(man, "name") : null,
                     manifest is { } man2 ? JsonHelpers.GetString(man2, "version") : null,
                     state,
-                    JsonHelpers.GetBool(entry.Value, "from_webstore")?.ToString());
+                    JsonHelpers.GetBool(entry.Value, "from_webstore")?.ToString(),
+                    entry.Value.TryGetProperty("location", out var loc) && loc.TryGetInt32(out var locCode) ? locCode : null,
+                    JsonHelpers.GetString(entry.Value, "path"));
             }
         }
         catch (JsonException) { /* malformed target JSON — degrade to the on-disk manifests alone */ }
