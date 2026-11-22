@@ -118,7 +118,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         // spill and is deleted on exit. A per-file line would flood the log across up to
         // every candidate file, so this is the blanket-posture disclosure (FileCategoryModule
         // precedent) rather than one line per open.
-        var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
+        using var fallbackScope = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Document and image files were opened read-only to extract text. Opening supported document/image bodies under '{context.TargetPath}' with " +
             "read-only shared handles (read-only access); mtime/ctime never mutated. Per-OS atime effect " +
@@ -325,13 +325,6 @@ public sealed class ContentExtractionModule : ICollectorModule
             // "path" is an absolute OS path, not the volume-relative form the timeline/journal
             // collectors use, so both are re-applied here rather than assumed already covered.
             windowsRules?.Disclose(context, Id);
-            var fallbacksThisRun = ReadOnlyOpen.NoAtimeFallbackCount - fallbacksBefore;
-            if (OperatingSystem.IsLinux() && fallbacksThisRun > 0)
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"{fallbacksThisRun:N0} files may have had their access time updated. These file(s) this run fell back to a normal open " +
-                    "(atime not protected) since the process lacked ownership/CAP_FOWNER on that file — " +
-                    "O_NOATIME was refused (EPERM), and each such file may have had its access time updated " +
-                    "under relatime.");
             return kept;
         }
         finally

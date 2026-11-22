@@ -13,6 +13,7 @@ namespace ForenSight.Modules.Common;
 internal static class UnlockedFileReader
 {
     private const int O_RDONLY = 0;
+    private const int O_NOATIME = 0x40000;
     private const int ENOENT = 2;
     private const int EACCES = 13;
     private const int EPERM = 1;
@@ -39,7 +40,10 @@ internal static class UnlockedFileReader
     private static int NoFollow => OperatingSystem.IsMacOS() ? 0x100 : LinuxArm64 ? 0x8000 : 0x20000;
 
     // st_mode offset in struct stat: macOS 4 (uint16), Linux x64 24, Linux arm64 16 (uint32). Null when no fstat entry point exists.
-    private static bool? IsRegularFd(int fd)
+    private static bool? IsRegularFd(int fd) => FdFileType(fd) is { } t ? t == 0x8000 : null;
+
+    /// <summary>File-type bits (st_mode &amp; S_IFMT) of an open fd; 0 when fstat fails, null when no fstat entry point exists.</summary>
+    internal static uint? FdFileType(int fd)
     {
         var buf = new byte[512];
         int rc;
@@ -50,9 +54,9 @@ internal static class UnlockedFileReader
             catch (EntryPointNotFoundException) { return null; }
         }
         if (rc != 0)
-            return false;
+            return 0;
         var mode = OperatingSystem.IsMacOS() ? BitConverter.ToUInt16(buf, 4) : BitConverter.ToUInt32(buf, LinuxArm64 ? 16 : 24);
-        return (mode & 0xF000) == 0x8000;
+        return (uint)(mode & 0xF000);
     }
 
     [DllImport("libc", EntryPoint = "close", SetLastError = true)]
@@ -72,7 +76,14 @@ internal static class UnlockedFileReader
         }
         else
         {
-            int fd = SysOpen(path, O_RDONLY | NonBlock | NoFollow | CloExec);
+            int fd = SysOpen(path, O_RDONLY | NonBlock | NoFollow | CloExec | (OperatingSystem.IsLinux() ? O_NOATIME : 0));
+            if (fd < 0 && OperatingSystem.IsLinux())
+            {
+                // O_NOATIME refused (not the owner, no CAP_FOWNER): retry plain and count it for the module's disclosure.
+                fd = SysOpen(path, O_RDONLY | NonBlock | NoFollow | CloExec);
+                if (fd >= 0)
+                    ReadOnlyOpen.NoteFallback();
+            }
             if (fd < 0)
             {
                 int errno = Marshal.GetLastPInvokeError();

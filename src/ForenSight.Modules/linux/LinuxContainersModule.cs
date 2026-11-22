@@ -18,7 +18,7 @@ public sealed class LinuxContainersModule : ICollectorModule
             return Array.Empty<Fact>();
 
 
-        var atimeFallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
+        using var atimeFallbacks = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
         var facts = new List<Fact>();
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
             ArtifactTierRunner.RunAsync(context, facts, Id, "Containers", tier, collect);
@@ -63,7 +63,6 @@ $"('{dockerRoot}', '{podmanRootfulRoot}'" + (podmanRootlessRoots.Count > 0 ? $",
             facts.Add(cred);
             context.Progress.ReportItems(1);
         }
-        ReadOnlyOpen.RecordFallbackDisclosure(context.Footprint, Id, atimeFallbacksBefore);
         return facts;
     }
 }

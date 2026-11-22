@@ -751,8 +751,7 @@ public sealed class CarvingModule : ICollectorModule
             // N7 (security audit 2026-09-29): the same read-only, no-atime-mutation-WHERE-POSSIBLE open
             // every other target-file read in this codebase uses — an image-file target used to get a
             // plain FileStream here, the one place that still could have touched atime.
-            var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
-            var file = ReadOnlyOpen.Open(path);
+            var file = ReadOnlyOpen.Open(path, out var fellBackToAtimeUpdatingOpen);
             if (!raw)
             {
                 // N7 follow-up (BLOCKING, re-audit 2026-09-29): routing through ReadOnlyOpen is not
@@ -761,7 +760,6 @@ public sealed class CarvingModule : ICollectorModule
                 // at all. Disclose the actual per-OS outcome of THIS open rather than let the N7 fix
                 // imply a promise it cannot keep on two of the three shipped OSes. Precedent:
                 // ContentExtractionModule.cs:121-131/272-278, FileCategoryEngine.cs:569-596.
-                bool fellBackToAtimeUpdatingOpen = ReadOnlyOpen.NoAtimeFallbackCount != fallbacksBefore;
                 string atimeNote = OperatingSystem.IsLinux()
                     ? (fellBackToAtimeUpdatingOpen
                         ? "O_NOATIME refused (EPERM) — atime may update"

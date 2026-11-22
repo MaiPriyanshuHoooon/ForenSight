@@ -59,7 +59,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             "Linux Artifacts: every user home in the system user list was covered. This applies to Shell History, SSH, the per-user parts of Persistence (systemd user units, XDG autostart, shell profiles) and recently-used.xbel in Recent/Mount. " +
 "The 'Home directory discovery' entries above list the homes found. An account whose home directory was deleted leaves no per-user artifacts.");
 
-        var atimeFallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
+        using var atimeFallbacks = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
         var facts = new List<Fact>();
 
         // Isolate each sub-collector: a malformed/hostile on-disk artifact (a corrupt wtmp record, a
@@ -84,7 +84,6 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             await RunTier("Package History", () => LinuxPackageHistoryCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
             await RunTier("Recent/Mount", () => Task.FromResult(LinuxRecentMountCollector.Collect(Id, context)));
         });
-        ReadOnlyOpen.RecordFallbackDisclosure(context.Footprint, Id, atimeFallbacksBefore);
         return facts;
     }
 }

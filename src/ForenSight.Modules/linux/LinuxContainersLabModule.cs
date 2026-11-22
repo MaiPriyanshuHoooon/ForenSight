@@ -27,7 +27,7 @@ public sealed class LinuxContainersLabModule : ICollectorModule
         }
 
 
-        var atimeFallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
+        using var atimeFallbacks = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
         var facts = new List<Fact>();
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
             ArtifactTierRunner.RunAsync(context, facts, Id, "Containers (Lab)", tier, collect);
@@ -47,7 +47,6 @@ public sealed class LinuxContainersLabModule : ICollectorModule
             await RunTier($"Podman (rootless, {Path.GetFileName(home)}, full layers)",
                 () => LinuxPodmanLabCollector.CollectAsync(Id, root, context, cancellationToken));
         }
-        ReadOnlyOpen.RecordFallbackDisclosure(context.Footprint, Id, atimeFallbacksBefore);
         return facts;
     }
 }
