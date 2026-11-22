@@ -68,15 +68,15 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
   function drawMatches(card) {
     picItems = []; panel.hidden = false; root.classList.add("with-panel"); panel.setAttribute("aria-label", "Matches on this picture"); items = []; shownCard = card;
     const regs = () => [...layer.querySelectorAll(".vw-region")], pick = (k) => { const on = items[k]?.classList.contains("on"); items.forEach((b, j) => b.classList.toggle("on", !on && j === k)); layer.classList.toggle("has-hot", !on); const rs = regs(); rs.forEach((r, j) => r.classList.toggle("hot", !on && card.matches[k].ri.includes(j))); };
-    const pics = photosOf(card), have = new Set(pics.map((e) => e.path)), locs = pics.length > 1 ? [(card.locations ?? [])[0], ...(card.locations ?? []).filter((p) => !have.has(p))] : card.locations ?? [], head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, `${card.matches.length} ${card.matches.length === 1 ? "match" : "matches"}`)]);
+    const pics = photosOf(card), locs = card.locations ?? [], head = el("div", { class: "vw-lbp-head" }, [el("div", { class: "vw-lbp-kind" }, `${card.matches.length} ${card.matches.length === 1 ? "match" : "matches"}`)]);
     const where = locs.length > 1 ? el("div", { class: "vw-lbp-loc" }, [el("div", { class: "av-meta" }, `Also at ${locs.length - 1} other ${locs.length === 2 ? "location" : "locations"}`), ...locs.slice(1).map((p) => el("div", { class: "vw-lbp-p" }, p))]) : null;
     const col = el("div", { class: "vw-lbp-list" }, card.matches.map((m, k) => {
       const b = el("button", { type: "button", class: "vw-lbp-m", "aria-label": `${m.kind} ${m.value}${m.ri.length ? ". Highlight on the picture" : ""}` }, [el("span", { class: "mk" }, [m.kind, sevPill(m.f)]), m.value ? el("span", { class: "mv" }, m.value) : null,
-        m.also > 0 ? el("span", { class: "av-meta" }, `Also on ${m.also} ${m.also === 1 ? "other picture" : "other pictures"}`) : null, m.ri.length ? null : el("span", { class: "av-meta" }, "Position not recorded")].filter(Boolean));
+        m.ri.length ? null : el("span", { class: "av-meta" }, "Position not recorded")].filter(Boolean));
       b.addEventListener("click", () => pick(k)); items.push(b); return b;
     }));
-    const pcol = pics.length > 1 ? el("div", { class: "vw-lbp-pics" }, [el("div", { class: "av-meta" }, `The same values are on ${pics.length} pictures`), ...pics.map((e, k) => {
-      const b = el("button", { type: "button", class: "vw-lbp-it", title: e.path || e.file || "Picture", "aria-label": `Show ${e.file || "picture"}` }, [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), el("span", { class: "vw-lbp-nm" }, [e.file || "Picture", e.path ? el("span", { class: "vw-lbp-p" }, e.path) : null])]);
+    const pcol = pics.length > 1 ? el("div", { class: "vw-lbp-pics" }, [el("div", { class: "av-meta" }, `The same values are on ${pics.length} pictures`), ...pics.map((e, k) => { const same = pics.filter((z) => z.path === e.path && z.file === e.file), tag = same.length > 1 ? `Picture ${same.indexOf(e) + 1} of ${same.length} in this file` : "";
+      const b = el("button", { type: "button", class: "vw-lbp-it", title: e.path || e.file || "Picture", "aria-label": `Show ${e.file || "picture"}` }, [el("span", { class: "vw-lbp-th" }, previewEl(e.F, { onFail: () => b.classList.add("miss") })), el("span", { class: "vw-lbp-nm" }, [e.file || "Picture", e.path ? el("span", { class: "vw-lbp-p" }, e.path) : null, tag ? el("span", { class: "vw-lbp-p" }, tag) : null, e.copies?.length ? el("span", { class: "vw-lbp-p" }, `${e.copies.length} more ${e.copies.length === 1 ? "copy" : "copies"} of this picture`) : null])]);
       b.addEventListener("click", () => go(cur - flat[cur].pi + k)); picItems.push(b); return b; })]) : null;
     panel.replaceChildren(head, col, ...(pcol ? [pcol] : []), ...(where ? [where] : []));
   }
