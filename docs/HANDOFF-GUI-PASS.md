@@ -6,6 +6,24 @@
 > 3. This file. The report redesign round is closed (`docs/HANDOFF-REPORT-REDESIGN.md` is history now).
 > Start replies that report a result with "Hey Priyanshu,". Opus orchestrates and checks screenshots; Sonnet agents code.
 
+## 0b. Next chat — start here (2026-11-23 evening)
+
+Order of work:
+1. **Mac full sweep** (operator runs it with sudo; binary frozen at `817475a3` in `~/ForenSight-cli-817475a3`):
+   `cd "/Users/priyanshu/Desktop/Forensic Tool/ForenSight" && sudo ~/ForenSight-cli-817475a3/forensight scan -m macos.artifacts,macos.artifacts.lab,crossplatform.osmetrics,crossplatform.browser,crossplatform.filecategory,crossplatform.encryption,crossplatform.liveioc,crossplatform.contentextraction,crossplatform.deletedfiles --lab --content-extraction --target / --output /Volumes/exFAT/ForenSight-runs/sweep-2026-11-23/mac --case-number 2026-CF-0042 --license dev-license/license.forensight --sidecar sidecar 2>&1 | tee /Volumes/exFAT/ForenSight-runs/sweep-2026-11-23-mac.log`
+   Then check: Media Gallery emails clean (no "Schedule."/"count"/"Kaksha1" glue, no ".comd"), tiles 3 + "+N more", lightbox arrows, side list; open mac + linux + windows reports (paths in §0a).
+2. **Batched code review + security audit** over everything since `cad820ee` (`git diff cad820ee..main`), run while the sweep runs (both are read-only). Briefs below. Fix findings, then one Mac CI-filter test run: `dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true&Category!=Benchmark" < /dev/null`.
+3. **GUI before/after hand-over** (§1 item 3): show the operator each GUI screen as it was (`/Volumes/exFAT/ForenSight-runs/gui-pass/shots/`) beside how it is now (`gui-pass/after/`), one pair per screen, so the operator can sign off the GUI pass. Re-shoot any `after/` screen that is stale (Modules footer now shows "default"; Settings Reference Data card changed) with the harness backed up at `/Volumes/exFAT/ForenSight-runs/gui-pass/harness/` (copy to a scratch dir, never build on exFAT).
+
+Paste-ready briefs (agents die with the chat):
+
+```
+CODE REVIEW (subagent_type code-reviewer, model sonnet): Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight. Read CLAUDE.md and docs/HANDOFF-GUI-PASS.md §0a. Review `git diff cad820ee..main` for correctness bugs plus reuse/simplification. Focus: PiiEngine email canonicalisation (IsGlued, RealTld + Resources/iana-tlds.txt), gallery.js/gallery.css tile captions, lightbox CSS, ReadOnlyOpen helpers + every Linux/common call-site swap (lazy ReadLines disposal, exception parity with File.*), Settings Reference Data (ReferenceData.cs, SettingsReferenceData.cs, MountBoundary use), ModuleSelectionViewModel scan limits, LiveScanViewModel AppendLog/Named, push-to-vm.sh / push-to-linux-vm.sh. Read-only: do not edit or commit. Report findings ranked by severity with file:line and a concrete failure scenario.
+```
+```
+SECURITY AUDIT (subagent_type security-auditor, model sonnet): Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight. Read CLAUDE.md (read-only, no timestamp mutation, no shell concatenation, offline). Audit `git diff cad820ee..main`. Highest weight: Reference Data writes (only the sidecar folder, temp-file+move, list-name validation, refusal on a scanned volume via MountBoundary, path traversal via list names or keywords), ReadOnlyOpen O_NOATIME swaps (any target read left on a plain open, fallback disclosure accuracy), the embedded TLD list (no network at runtime), report-template changes (no new external requests, no HTML injection from matched values in tile captions/titles). Read-only: do not edit or commit. Report findings with severity, file:line, exploit/failure scenario.
+```
+
 ## 0a. Update 2026-11-23 (read first)
 
 - Done: Scan Limits proven end to end by real CLI scans (7 days: Browsing History 5,981 -> 395, oldest kept = 7 days back; cap 50 honoured in report.html); Days starts blank (no age limit), Rows placeholder "default". Log lines through one name formatter. Reference Data card merged (`fac18b1f`), summary line no longer repeats the path. Malware coverage readers extracted + tested.
