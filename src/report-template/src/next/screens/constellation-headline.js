@@ -38,7 +38,7 @@ const MEDIA = { Image: "Photo", Video: "Video", "Voice or audio": "Voice message
 function msgLine(F) {
   const them = g(F, "counterpart_name", "sender_chosen_name", "counterpart", "chat_name");
   const out = /^outgoing$/i.test(g(F, "direction"));
-  const who = out ? `You to ${g(F, "chat_name", "counterpart_name", "counterpart") || "contact"}` : them || "Unknown sender";
+  const who = out ? `Sent to ${g(F, "chat_name", "counterpart_name", "counterpart") || "contact"}` : them || "Unknown sender";
   const body = summaryLine(F.body);
   const t = body || MEDIA[g(F, "message_type")] || (/^other \(/.test(g(F, "message_type")) ? "" : g(F, "message_type")) || "Message";
   return `${who}: ${t}`;
