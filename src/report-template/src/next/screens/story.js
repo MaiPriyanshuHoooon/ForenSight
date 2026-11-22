@@ -30,13 +30,12 @@ export async function mount(host, app, { args = [] } = {}) {
   const seq = el("div", { class: "story-seq" }), und = M.undated, chapView = el("div", {});
   const openFinding = (f) => app.go(`#/correlation/${encodeURIComponent(f.id)}`);
   const orderSeg = seg([["new", "Newest First"], ["old", "Oldest First"]], () => st.order, (v) => { st.order = v; draw(); });
-  host.appendChild(pageHead("Timeline", M.activeDays ? "Use of the machine over time." : "Dated events and correlated findings.", el("div", { class: "flex gap3", style: "align-items:center;flex-wrap:wrap" }, [orderSeg])));
+  host.appendChild(pageHead("Timeline", null, el("div", { class: "flex gap3", style: "align-items:center;flex-wrap:wrap" }, [orderSeg])));
   if (rng) host.append(el("div", { class: "story-range", role: "status" }, [el("span", {}, [`Showing ${oneDate(rng.from)} \u2013 ${oneDate(rng.to)}`, M.hiddenUndated ? ` \u00b7 ${plural(M.hiddenUndated, "correlated finding")} with no time not shown` : "", " \u00b7 "]), el("button", { type: "button", class: "btn ghost", onClick: () => app.go("#/story") }, "Clear Range")]));
   host.append(chapView);
 
   if (!M.activeDays && !M.dated.length) chapView.appendChild(card("Timeline", null, empty("No dated activity recorded.")));
   else {
-    if (M.pre && !rng) chapView.append(el("p", { class: "t-footnote c-3" }, `${plural(M.pre.acts, "event")} on ${plural(M.pre.days, "day")} ${M.pre.acts === 1 ? "is" : "are"} dated before first use (${M.firstUse.source}) and not drawn.`));   // evidence kept off the chart, disclosed
     if (M.activeDays) chapView.append(strip(), ribbon(), el("h2", { class: "story-h" }, "Chapters"), seq);
     draw();
   }
@@ -81,7 +80,7 @@ export async function mount(host, app, { args = [] } = {}) {
     kids.push(sv("line", { x1: 10, x2: W - 10, y1: base + .5, y2: base + .5, class: "rb-axis" }));
     const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Recorded activity per month" }, kids);
     tip.bind(svg, ".hit", (t) => ({ title: t.dataset.t, rows: JSON.parse(t.dataset.r) }));
-    return el("div", { class: "card story-card" }, [el("h3", { class: "story-h3" }, "When This Machine Was in Use"), el("div", { class: "cs" }, "Recorded events per month, on a square-root scale. Two or more empty months fold into a break."), el("div", { style: "margin-top:10px" }, svg),
+    return el("div", { class: "card story-card" }, [el("h3", { class: "story-h3" }, "Recorded Activity by Month"), el("div", { style: "margin-top:10px" }, svg),
       el("div", { class: "story-legend" }, [el("span", {}, [el("i", { class: "sw now" }), "current chapter"]), el("span", {}, [el("i", { class: "sw old" }), "earlier"]), el("span", {}, [el("i", { class: "dia", style: "background:var(--label-3)" }), "dated finding, in its severity colour"]), el("span", {}, "// quiet months folded")])]);
   }
 

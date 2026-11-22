@@ -376,7 +376,7 @@ export function mount(host, app, { args = [] } = {}) {
   }
 
   // ---- verdict
-  const verdictSub = () => { if (V) kpiVerdict.nextSibling.textContent = `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings`; };
+  const verdictSub = () => { kpiVerdict.nextSibling.textContent = V ? `${V.tier === "REVIEW" ? "Review" : V.tier} · ${fmtN(nFind)} correlated findings` : `${fmtN(nFind)} correlated findings`; };
   app.cardCount().then((n) => { nFind = n; verdictSub(); }).catch(() => {});
   const vP = app.verdict().then((f) => {
     if (!alive || !f) { coreLabel.querySelector(".v").textContent = "No Triage Assessment"; return; }

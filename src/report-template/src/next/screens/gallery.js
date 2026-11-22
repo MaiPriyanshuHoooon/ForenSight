@@ -23,7 +23,7 @@ export async function mount(host, app) {
   try { pics = await app.pictures(); } catch (e) { host.replaceChildren(pageHead("Media Gallery"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, `Unable to load the media gallery. ${e?.message ?? e}`))); return {}; }
   const { tiles, facts } = pics, open = opener(app);
   host.replaceChildren(pageHead("Media Gallery"));
-  if (!tiles.length) { host.appendChild(card("Media Gallery", null, empty("No pictures with matched values recorded."))); return {}; }
+  if (!tiles.length) { host.appendChild(el("div", { class: "card" }, empty("No pictures with matched values recorded."))); return {}; }
 
   const count = (fn) => tiles.filter(fn).length;
   const sevs = ["critical", "high", "medium", "low"].map((t) => [t, count((i) => i.tier === t)]).filter(([, n]) => n);
