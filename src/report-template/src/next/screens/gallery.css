@@ -36,3 +36,4 @@
 .vw-lbp-pt { display: grid; justify-items: center; gap: 2px; padding: 3px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--label-3); cursor: pointer; font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
 .vw-lbp-pt:hover { background: var(--fill-2); } .vw-lbp-pt.on { background: var(--fill-1); color: var(--label-1); } .vw-lbp-pt:focus-visible { outline: 2px solid var(--tint); }
 .vw-lbp-pt .vw-lbp-th { width: 40px; height: 52px; }
+.gl-grid .gl-m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }   /* one line per value; full value in the tooltip and the zoom view */
