@@ -76,4 +76,22 @@ public class MacLastParserTests
         Assert.Equal("total nonsense here", sessions[0].Raw);
         Assert.Equal("unrecognised record format", sessions[0].EndState);
     }
+
+    [Fact]
+    public void Reads_day_before_month_layout_and_never_emits_a_min_date()
+    {
+        const string text = """
+            priyanshu  ttys006                         Mon 23 Nov 02:33   still logged in
+            priyanshu  ttys004                         Sun 22 Nov 15:27 - 15:30  (00:03)
+            reboot time                                Sun 22 Nov 15:20
+            garbled line with no date
+            """;
+        var s = MacOsMetricsCollector.ParseLastOutput(text, new DateTime(2026, 11, 23, 12, 0, 0), out var unparsed, out _);
+        Assert.Equal(new DateTime(2026, 11, 23, 2, 33, 0), s[0].LoginLocal);
+        Assert.Equal("still logged in", s[0].EndState);
+        Assert.Equal(new DateTime(2026, 11, 22, 15, 30, 0), s[1].LogoutLocal);
+        Assert.Equal(new DateTime(2026, 11, 22, 15, 20, 0), s[2].LoginLocal);
+        Assert.Equal(1, unparsed);
+        Assert.Null(s[3].LoginLocal);
+    }
 }
