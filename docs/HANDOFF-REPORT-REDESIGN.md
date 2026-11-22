@@ -8,6 +8,15 @@
 
 ## 0. Where the round stands
 
+**Update 2026-11-22 (part 5):** §1 (all three) and Task B (all four agents) are built, pushed and awaiting operator review in Brave. Latest reports: `/Volumes/exFAT/ForenSight-runs/wording-check/r10/`. Open items added by this pass:
+- **Extension name:** "Edge Copilot Bridge" is grouped under Chrome. It is a leftover entry in Chrome Preferences that took its name from the Edge manifest. A collector fix (show the id for leftover entries) awaits the operator.
+- **Medium/Low tiles:** these Risk Summary tiles on Device Summary are not clickable, because no screen lists Medium or Low findings.
+- **Timeline zoom:** Device Summary's timeline zooms on Ctrl+wheel only and has no double-click reset (shared chart helper).
+- **Phone-only views not seen:** Calendar and Screen Time are not reachable on either phone payload.
+- **Bundle ids:** iPhone Contact Interactions show raw bundle ids (com.airbnb.app). An optional C# display map would fix it.
+- **Two High counts:** Critical Findings counts 244 deduplicated High findings, while the Dashboard meter says 422 High matches.
+- **New C# strings:** the extension state (`ChromiumBrowserCollector.StateLabel`) and the scan settings note (`ScanSettings.cs:163`) show only after a new scan.
+
 - **Done and operator-reviewed:** Dashboard, Evidence Map, Timeline (Chapters), Correlated Findings.
 - **Done in Task A (2026-11-22), operator reviewed in Brave:** System Summary, User Activity, Network Activity, Media Gallery, Critical Findings, Malware Detection, Search, Scan Integrity, artifact pages (page head, Table, drawer, all archetype views). The operator found the defects in §1; everything else in Task A stands.
 - **C# done in Task A:** PII shape rules (`077bda9d`: cards need Luhn/boundaries, passports need a label, version strings are not IPs, failed-checksum crypto Low, Brave Wallet token lists dropped); analyser wording (`cafd9c36`); collector/Core wording (3 commits) and the plain-English sweep (`605a1028`: no "probed", "enumerate", "emitted", tool or API names; no Gateway/§/CLAUDE.md in any string). The sample payloads come from the older scanner, so these show only after a new scan.
