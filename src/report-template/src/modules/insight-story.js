@@ -42,7 +42,7 @@ function headline(f) {
   if (is("COR-ROOTCRON")) return `Root scheduled job runs ${n}`;
   if (is("COR-SSHKEY")) return "SSH key added or used";
   if (is("COR-WALLET")) return "Crypto wallet in use";
-  if (is("COR-SIGNALS")) return `Several flagged artifacts on ${f.title.replace(/^Several signals on /, "")}`;
+  if (is("COR-SIGNALS")) return `Several flagged artifacts on ${f.title.replace(/^Several (?:signals on |Matches on One Item \u2014 )/i, "")}`;
   return f.title;
 }
 
