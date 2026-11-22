@@ -62,7 +62,7 @@ export function galleryTiles(facts, modName = (id) => id) {
   // pictures holding the same matched value set are one tile; the others are further pictures of it
   const sets = new Map();
   for (const p of pages.values()) { const k = [...p.ms.keys()].sort().join("\n"), g = sets.get(k); if (!g) { sets.set(k, p); p.more = []; continue; }
-    g.locs = new Set([...g.locs, ...p.locs]); g.more.push({ F: p.F, file: p.file, path: p.path || [...p.locs][0] || "" });
+    const at = [...p.locs]; g.more.push({ F: p.F, file: p.file, path: p.path || at[0] || "", copies: at.filter((l) => l !== (p.path || at[0])) });   // other pictures keep their own copies; only copies of the cover are "locations"
     for (const [mk, m] of p.ms) { const gm = g.ms.get(mk); gm.facts.push(...m.facts); for (const q of m.srcs) if (!gm.srcs.some((r) => r.sub === q.sub && r.mod === q.mod)) gm.srcs.push(q); gm.hay += m.hay; } }
   const merged = [...sets.values()], where = new Map();   // value key -> pictures it is on
   for (const p of merged) for (const k of p.ms.keys()) where.set(k, (where.get(k) ?? 0) + 1);
@@ -70,7 +70,7 @@ export function galleryTiles(facts, modName = (id) => id) {
   for (const p of merged) {
     const matches = [...p.ms.values()].sort((a, b) => RANK[b.tier] - RANK[a.tier] || a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)), rs = [];
     for (const m of matches) { m.ri = []; for (const r of m.regions) for (const q of r.split(";")) { m.ri.push(rs.length); rs.push(q); } m.also = where.get(m.key) - 1; delete m.regions; }
-    const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path }, ...p.more];
+    const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path, copies: [] }, ...p.more];
     tiles.push({ ...it, f: top.f, tier: top.tier, kind: top.kind, value: top.value, file: p.file, x: F, img: true, matches, facts: matches.flatMap((m) => m.facts), srcs: [...new Map(matches.flatMap((m) => m.srcs).map((q) => [q.sub + q.mod, q])).values()], kinds: new Set(matches.map((m) => m.kind)),
       region: rs.length > 0, strip, locations: [...p.locs], photos: strip.length, places: 1, hay: `${p.file} ${p.more.map((e) => e.file).join(" ")} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
       title: `${p.file || "Picture"}: ${matches.map((m) => `${m.kind} ${m.value}`.trim()).join("; ")}` });
