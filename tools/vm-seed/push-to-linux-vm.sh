@@ -23,8 +23,14 @@ ssh "$VM" "mkdir -p '$REMOTE'"
 # Untracked files (a local probe test once failed a VM run) are excluded; android-collector/ sources are read by tests.
 rsync -az --delete --delete-excluded --filter='protect bin/' --filter='protect obj/' --filter='protect node_modules/' \
   --exclude 'bin/' --exclude 'obj/' --exclude 'node_modules/' --exclude '.git/' \
-  --exclude-from=<(git ls-files -o -- src tests tools assets android-collector | grep -v -E '/(bin|obj|node_modules)/' | sed 's#^#/#') \
+  --exclude-from=<(git -c core.quotepath=off ls-files -o --exclude-standard -- src tests tools assets android-collector | grep -v -E '/(bin|obj|node_modules)/' | sed 's#^#/#') \
   src tests tools assets android-collector ForenSight.sln Directory.Build.targets \
   "$VM:$REMOTE/"
 
+skipped="$(git -c core.quotepath=off ls-files -o --exclude-standard -- src tests tools assets android-collector | grep -v -E '/(bin|obj|node_modules)/' || true)"
+if [ -n "$skipped" ]; then
+  n="$(printf '%s\n' "$skipped" | wc -l | tr -d ' ')"
+  echo "Skipped $n untracked file(s)"
+  [ "$n" -le 10 ] && printf '%s\n' "$skipped" | sed 's/^/  /'
+fi
 echo "pushed $REPO -> $VM:$REMOTE"

@@ -20,4 +20,10 @@ git ls-files -z src tests tools assets android-collector ForenSight.sln Director
   | COPYFILE_DISABLE=1 tar czf - --null -T - \
   | ssh "$VM" "tar xzf - -C \"$REMOTE\""
 
+skipped="$(git -c core.quotepath=off ls-files -o --exclude-standard -- src tests tools assets android-collector | grep -v -E '/(bin|obj|node_modules)/' || true)"
+if [ -n "$skipped" ]; then
+  n="$(printf '%s\n' "$skipped" | wc -l | tr -d ' ')"
+  echo "Skipped $n untracked file(s)"
+  [ "$n" -le 10 ] && printf "%s\n" "$skipped" | sed "s/^/  /"
+fi
 echo "pushed $REPO -> $VM:$REMOTE (stale .cs/.csproj cleared first)"
