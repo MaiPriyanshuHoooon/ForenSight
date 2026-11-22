@@ -123,6 +123,9 @@ public sealed class ScanSession
     /// <summary>Export case.sqlite beside the report — the GUI mirror of the CLI's default-on (--no-db to skip).</summary>
     public bool SaveCaseDatabase { get; set; } = true;
 
+    /// <summary>Hash Collected Files: the GUI mirror of the CLI's --hash-collected. Off by default, available in Live Triage and Lab Mode.</summary>
+    public bool HashCollectedFiles { get; set; }
+
     public string? TemplateId { get; set; }
 
     /// <summary>Operator-chosen modules-at-once from Settings, threaded to <see cref="ScanRunner.RunAsync"/>'s
@@ -156,7 +159,6 @@ public sealed class ScanSession
     /// <summary>GUI mirror of <c>--hash-all</c>. Purely local compute - it lifts the 500MB per-file
     /// hashing cap and hands the Downloads/Desktop/removable sweep to size-less known-bad sets -
     /// so unlike the network opt-ins above there was never a reason for the GUI to withhold it.</summary>
-    public bool HashAll { get; set; }
 
     /// <summary>GUI mirror of <c>--wifi-passwords</c>. Reads stored wireless credentials from local
     /// OS state; it sends nothing, so it sits with the local opt-ins rather than the network ones.</summary>
@@ -239,6 +241,7 @@ public sealed class ScanSession
         CaseNumber = "";
         DisplayTimeZone = null;
         SaveCaseDatabase = true;
+        HashCollectedFiles = false;
         TemplateId = null;
         MaxParallelModules = null;
         WorkerThreads = null;
@@ -249,7 +252,6 @@ public sealed class ScanSession
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;
-        HashAll = false;
         WifiPasswords = false;
         RecoverFileVaultSnapshots = false;
         AllEventIds = false;

@@ -51,6 +51,15 @@
         </Grid>
       </Border>
 
+      <Border Classes="row" BorderThickness="0,1,0,0" Padding="0,18,0,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Text="Hash Collected Files (MD5 + SHA-256)" Classes="fieldLabel" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding HashCollectedFiles}" OnContent="" OffContent="" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
     </StackPanel>
   </Border>
 </UserControl>

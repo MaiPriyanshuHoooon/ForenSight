@@ -234,6 +234,10 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     /// <summary>Write case.sqlite beside the report. Ticked by default, matching the CLI (--no-db opts out).</summary>
     [ObservableProperty]
     private bool _saveCaseDatabase = true;
+
+    /// <summary>Hash Collected Files: read every file the results name once for MD5 and SHA-256. Unticked by default, matching the CLI (--hash-collected opts in).</summary>
+    [ObservableProperty]
+    private bool _hashCollectedFiles;
 }
 
 /// <summary>One time-zone choice; <see cref="ToString"/> is what the type-to-search box shows and filters on.</summary>

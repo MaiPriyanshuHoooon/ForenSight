@@ -134,7 +134,7 @@ public enum OptionTone
 /// <summary>
 /// One scan option, rendered inside the module it belongs to. The flag's value still lives on
 /// <see cref="ModuleSelectionViewModel"/> itself — this is a view onto that property, not a second
-/// copy of it, so <c>MainWindowViewModel</c> keeps reading <c>ModuleStep.HashAll</c> and friends
+/// copy of it, so <c>MainWindowViewModel</c> keeps reading <c>ModuleStep.ContentExtraction</c> and friends
 /// exactly as before and no flag can drift between two owners.
 /// </summary>
 public sealed partial class ModuleOptionItem : ObservableObject
@@ -363,11 +363,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 : null;
         }
 
-        // Widening the sweep is meaningless with the pipeline off; leaving it set would arm a
-        // whole-volume read the operator thinks they switched off.
-        if (!value)
-            HashAll = false;
-
         OnPropertyChanged(nameof(IsValid));
         OnPropertyChanged(nameof(SelectedModules));
         RefreshOptions();
@@ -380,19 +375,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         ? "Off. The scan records nothing about malware."
         : "Turns on File Types.";
 
-    /// <summary>How long this scan will take because of what is ticked, stated on the card itself
-    /// rather than inside the option drawer.
-    ///
-    /// "Select all" arms <c>--hash-all</c>, which turns a minutes-long pass into an hours-long one by
-    /// reading and fingerprinting every file in scope. An operator who pressed one button to select
-    /// everything has no reason to expect that, and the only place it was ever said was a paragraph
-    /// inside a collapsed drawer. On scene, an unexpected multi-hour scan is not a nuisance — it is
-    /// the difference between finishing the search and not.</summary>
+    /// <summary>What the malware pipeline covers when it is on, stated on the card itself.</summary>
     public string MalwareDetectionCost => !MalwareDetection
         ? ""
-        : HashAll
-            ? "Every readable file in the selected folders is hashed. Can take several hours."
-            : "Downloads, Desktop, removable media and recognised file types.";
+        : "Downloads, Desktop, removable media and recognised file types.";
 
     public bool HasMalwareDetectionCost => MalwareDetectionCost.Length > 0;
 
@@ -513,21 +499,13 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// own opt-in flags. <c>activeNetworkSweep</c>/<c>screenshot</c>/<c>externalIp</c>/<c>reverseDns</c>
     /// remain deliberately excluded — a GUI scan emits nothing onto the network and takes no picture
     /// of the operator's screen. That reasoning only ever applied to flags that REACH OUT, but it had
-    /// also been suppressing <c>hashAll</c>, which is local compute; it is a checkbox now.</summary>
+    /// also been suppressing <c>wifiPasswords</c>, which is local compute; it is a checkbox now.</summary>
     [ObservableProperty]
     private bool _contentExtraction;
 
     /// <summary>GUI mirror of <c>--no-ocr</c> (inverted): ticked = OCR on, the default.</summary>
     [ObservableProperty]
     private bool _ocr = true;
-
-    /// <summary>GUI mirror of <c>--hash-all</c>. Lab-only, matching the CLI contract: it widens the
-    /// sweep from the high-value directories to every readable file on the chosen roots and hands
-    /// that sweep to size-less known-bad sets — exactly the heavy work Live Triage exists to avoid.
-    /// The 500MB per-file cap still applies, here as everywhere.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MalwareDetectionCost), nameof(HasMalwareDetectionCost))]
-    private bool _hashAll;
 
     // ---- flags that existed only on the CLI until now -----------------------------------------
     // Each is shown inside the module that reads it (see OptionsFor), never as a global list.
@@ -751,13 +729,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var item in _itemsByKind[TargetKind.Computer])
             Modules.Add(item);
 
-        MalwareOptions = new[]
-        {
-            new ModuleOptionItem(
-                "Hash All Files", "--hash-all",
-                "Hashes every readable file in the selected folders. Files over 500 MB are listed, not hashed.",
-                () => HashAll, v => HashAll = v, OptionTone.Slow, neverInSelectAll: true),
-        };
+        MalwareOptions = Array.Empty<ModuleOptionItem>();
 
         if (Modules.Count == 1)
             Modules[0].IsEnabled = true;
@@ -982,7 +954,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             foreach (var m in Modules.Where(m => m.LabOnly))
                 m.IsEnabled = false;
 
-            ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = HashAll = false;
+            ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
             // Same reasoning as the Lab-only flags above: the index is Lab-Mode-only, so its state
             // must not survive a flip back to Live just because its controls got hidden.
             SaveSearchIndex = IndexLicenceBound = false;
@@ -1023,7 +995,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         CarveUnallocated = IsLabMode && template.Flag("carveUnallocated");
         EncryptionFileTriage = IsLabMode && template.Flag("encryptionFileTriage");
         BitlockerRecoveryKey = IsLabMode && template.Flag("bitlockerRecoveryKey");
-        HashAll = IsLabMode && template.Flag("hashAll");
         WifiPasswords = template.Flag("wifiPasswords");
         // Templates may drive the newly-reachable flags too; absent keys stay false, so a template
         // written before these existed behaves exactly as it did.
@@ -1051,7 +1022,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var m in Modules)
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
-        HashAll = WifiPasswords = false;
+        WifiPasswords = false;
         Ocr = true;
         RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;

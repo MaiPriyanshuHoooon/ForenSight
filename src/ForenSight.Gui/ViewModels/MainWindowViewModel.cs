@@ -273,6 +273,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.CaseNumber = TemplateStep.CaseNumber;
             _session.DisplayTimeZone = TemplateStep.TimeZoneId;
             _session.SaveCaseDatabase = TemplateStep.SaveCaseDatabase;
+            _session.HashCollectedFiles = TemplateStep.HashCollectedFiles;
             _session.TemplateId = TemplateStep.Selected.Template.Id;
             _session.CaptureRam = ModuleStep.CaptureRam;
             _session.RecoverFileVaultSnapshots = ModuleStep.RecoverFileVaultSnapshots;
@@ -281,7 +282,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.CarveUnallocated = ModuleStep.CarveUnallocated;
             _session.EncryptionFileTriage = ModuleStep.EncryptionFileTriage;
             _session.BitlockerRecoveryKey = ModuleStep.BitlockerRecoveryKey;
-            _session.HashAll = ModuleStep.HashAll;
             _session.WifiPasswords = ModuleStep.WifiPasswords;
             _session.AllEventIds = ModuleStep.AllEventIds;
             _session.AllLogRecords = ModuleStep.AllLogRecords;
