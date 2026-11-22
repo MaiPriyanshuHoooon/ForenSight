@@ -22,7 +22,7 @@ ssh "$VM" "mkdir -p '$REMOTE'"
 # produces confusing runtime failures rather than a clean rebuild.
 rsync -az --delete \
   --exclude 'bin/' --exclude 'obj/' --exclude 'node_modules/' --exclude '.git/' \
-  src tests tools ForenSight.sln Directory.Build.targets \
+  src tests tools assets ForenSight.sln Directory.Build.targets \
   "$VM:$REMOTE/"
 
 echo "pushed $REPO -> $VM:$REMOTE"
