@@ -1319,7 +1319,7 @@ public static class ScanRunner
               "and systemd records a 'session-N.scope' start and stop with CPU and peak memory in '/var/log/syslog' and journald. No module wrote outside the report output folder. " +
               "The licence rollback marker ('.forensight-hwm') is written beside the licence file on the tool media, never on the target. " +
               "The launch method changes these entries: a root shell, 'systemd-run' or 'pkexec' produces different records than 'sudo'. " +
-              "On a relatime mount (the default on mainstream distributions) reading an artifact does not normally advance its access time; on a strictatime mount it does, and each module that reads files states this above. " + where
+              "Files are opened with O_NOATIME, so reading an artifact does not advance its access time on any mount; where the kernel refuses that flag (a file the process does not own, without CAP_FOWNER) the read falls back to a normal open, and each module states how many reads did. " + where
             : HostOsDetector.Current == HostOs.MacOS
             ? "Running this program leaves traces on the machine it runs on. macOS records that a program ran; the program does not write them, and they cannot be prevented without changing the target. " +
               "A before-and-after check of a full '-m all' scan on macOS (Darwin 25.x, Apple Silicon) found the unified log records this process by name: one full scan produced 717 entries for process 'triage', " +
