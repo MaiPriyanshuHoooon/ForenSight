@@ -302,14 +302,23 @@ internal static class PiiEngine
             var dot = v.LastIndexOf('.');
             var g = GluedTld.Match(v[(dot + 1)..]);
             var tld = g.Success ? g.Groups[1].Value : v[(dot + 1)..];
-            cut.Add((m, v[..(dot + 1)] + RealTld(tld)));
+            var real = RealTld(tld);
+            if (real is null || IsVersionDomain(v, dot)) continue;
+            cut.Add((m, v[..(dot + 1)] + real));
         }
 
         var distinct = new HashSet<string>(cut.Select(c => c.Value), StringComparer.OrdinalIgnoreCase);
         return cut.Where(c => !IsGlued(c.Value, distinct)).ToList();
     }
 
-    // ponytail: IANA snapshot (2026-11-22) + PrivateEndings; a later-delegated TLD starting with an older one ("comx"), or an unknown private ending outside PrivateEndings that starts with a real TLD, would still be cut
+    // Digit-only labels before the ending ("1.8.2.3442.ma", "icu4c@79.rb") are a version or file name; one digit label on a common ending ("163.com") is a real mail host.
+    private static bool IsVersionDomain(string v, int dot)
+    {
+        var domain = v[(v.IndexOf('@') + 1)..dot];
+        return domain.All(c => c is '.' or (>= '0' and <= '9')) && (domain.Contains('.') || !GlueHosts.Contains(v[(dot + 1)..]));
+    }
+
+    // ponytail: IANA snapshot (2026-11-22) + PrivateEndings; an unknown private ending outside PrivateEndings is dropped, and a glued tail is cut only back to a GlueHosts ending (a longer real TLD glued to a word, or a typo like "iin", is dropped)
     private static readonly Lazy<HashSet<string>> Tlds = new(() =>
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -325,14 +334,25 @@ internal static class PiiEngine
     private static readonly HashSet<string> PrivateEndings = new(StringComparer.OrdinalIgnoreCase)
     { "test", "example", "invalid", "localhost", "local", "localdomain", "internal", "intranet", "private", "corp", "lan", "home", "lab", "domain" };
 
-    /// <summary>A lowercase word glued after the domain ending ("comd", "netor") is cut back to the longest real ending it starts with; a real or unknown ending stays.</summary>
-    internal static string RealTld(string tld)
+    // Common endings a text-extraction glue can run onto; the only prefixes RealTld cuts back to.
+    private static readonly HashSet<string> GlueHosts = new(StringComparer.OrdinalIgnoreCase)
+    { "com", "net", "org", "edu", "gov", "mil", "in", "co", "io", "me", "info", "biz", "uk", "us", "de", "ca", "au" };
+
+    /// <summary>A real or private ending stays; a word glued after a common ending ("comd", "netor") is cut back to it; anything else is not a domain ending and returns null.</summary>
+    internal static string? RealTld(string tld)
     {
         var set = Tlds.Value;
         if (set.Count == 0 || set.Contains(tld) || PrivateEndings.Contains(tld)) return tld;
         for (var n = tld.Length - 1; n >= 2; n--)
-            if (set.Contains(tld[..n])) return tld[..n];
-        return tld;
+            if (GlueHosts.Contains(tld[..n]) && set.Contains(tld[..n])) return tld[..n];
+        return null;
+    }
+
+    // A match followed by ".letter" lost its real ending to a truncated field ("rgg@mail.gmail.c"): not a whole address.
+    private static bool TruncatedTail(string text, Match m)
+    {
+        var i = m.Index + m.Length;
+        return i + 1 < text.Length && text[i] == '.' && char.IsLetter(text[i + 1]);
     }
 
     // A candidate is glue only as another candidate plus a domain suffix; any prefix, dotted or not, is a separate mailbox (jo.smith vs smith: operator 2026-11-23).
@@ -540,7 +560,7 @@ internal static class PiiEngine
         // cannot fall through and be re-reported as a payment address either.
         var hasAt = text.Contains('@');
         var emailMatches = hasAt && IsEmailEligibleField(fieldName, subArtifact)
-            ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList()
+            ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value) && !TruncatedTail(text, m)).ToList()
             : new List<Match>();
         foreach (var (m, emailValue) in CanonicalEmails(emailMatches))
         {
