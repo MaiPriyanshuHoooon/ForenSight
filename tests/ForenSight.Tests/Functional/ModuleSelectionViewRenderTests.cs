@@ -80,7 +80,7 @@ public sealed class ModuleSelectionViewRenderTests
                 Relayout(window);
 
                 var headings = view.GetVisualDescendants()
-                    .OfType<SelectableTextBlock>()
+                    .OfType<TextBlock>()   // plain and selectable labels alike: the theme selector is :is(TextBlock)
                     .Where(t => t.Classes.Contains("sectionHeading"))
                     .ToList();
 
@@ -89,7 +89,7 @@ public sealed class ModuleSelectionViewRenderTests
                 // stopped matching, every one of these would come back at the default size.
                 Assert.All(headings, h => Assert.True(h.FontSize > 14,
                     $"sectionHeading rendered at {h.FontSize}px — the theme selector is no longer matching"));
-                Assert.All(headings, h => Assert.NotNull(h.SelectionBrush));
+                Assert.All(headings.OfType<SelectableTextBlock>(), h => Assert.NotNull(h.SelectionBrush));
             }
             catch (Exception ex) { failure = ex; }
             done.Set();
