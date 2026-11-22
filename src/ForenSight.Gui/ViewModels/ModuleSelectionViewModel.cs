@@ -676,7 +676,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         int.TryParse(StaleAfterDays, out var days) && days > 0 ? days : null;
 
     public int? EffectiveReportFactCap =>
-        int.TryParse(ReportFactCap, System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out var cap) && cap > 0 ? cap : null;
+        ParseCap(ReportFactCap) is { } cap && cap > 0 ? cap : null;
+
+    // Plain digits or correctly grouped thousands only; "5,0" is not 50.
+    internal static int? ParseCap(string? text) =>
+        text is not null && System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^(\d+|\d{1,3}(,\d{3})+)$")
+        && int.TryParse(text.Trim().Replace(",", ""), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>Row counts are shown with comma grouping in every culture.</summary>
     public static string GroupRows(int rows) => rows.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
