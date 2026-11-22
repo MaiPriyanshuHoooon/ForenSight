@@ -50,4 +50,22 @@ public sealed class PiiEmailGlueTests
         Assert.Contains("jane@x.com", pair);
         Assert.Contains("mary.jane@x.com", pair);
     }
+
+    [Fact]
+    public void Lowercase_word_glued_after_a_real_ending_is_cut_back()
+    {
+        Assert.Equal(new[] { "jad@magnetforensics.com" }, Emails("contact jad@magnetforensics.comd for help"));
+        Assert.Equal(new[] { "wayne@wayneperkins.net" }, Emails("wayne@wayneperkins.netor call"));
+    }
+
+    [Fact]
+    public void Real_and_unknown_endings_are_left_alone()
+    {
+        var got = Emails("a@b.community c@d.co.in e@f.photography g@h.co x@y.zzzq");
+        Assert.Contains("a@b.community", got);
+        Assert.Contains("c@d.co.in", got);
+        Assert.Contains("e@f.photography", got);
+        Assert.Contains("g@h.co", got);
+        Assert.Contains("x@y.zzzq", got);
+    }
 }
