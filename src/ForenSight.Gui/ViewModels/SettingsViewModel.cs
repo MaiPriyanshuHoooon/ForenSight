@@ -149,6 +149,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ResolvedSidecar));
         OnPropertyChanged(nameof(SidecarSummary));
         OnPropertyChanged(nameof(HasCustomSidecar));
+        RefreshReference();
         EffectiveChanged?.Invoke();
     }
 

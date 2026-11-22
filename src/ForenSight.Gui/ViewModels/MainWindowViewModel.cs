@@ -118,7 +118,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // One effective sidecar and performance setting feeds the template list, the Modules screen and the scan.
         _syncedSidecar = Settings.ResolvedSidecar;
+        Settings.ScannedRoots = () => ScopeStep.SelectedRoots;
         Settings.EffectiveChanged += SyncSettings;
+        Settings.RefreshReference();
         SyncSettings();
 
         LiveScanStep.Completed += () =>
@@ -397,6 +399,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // scan-wizard warning across with it.
         ClearNotice();
         RefreshSidebarState();
+        if (value == AppSection.Settings) Settings.RefreshReference();
     }
 
     [RelayCommand]

@@ -231,7 +231,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     /// Argument arrays throughout (Planning.md §4): the path is never concatenated into a shell string.
     /// Unelevated, or with no SUDO_USER, this is exactly the shell-execute call it always was.
     /// </summary>
-    private static void OpenAsOperator(string path)
+    internal static void OpenAsOperator(string path)
     {
         var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
         var opener = OperatingSystem.IsMacOS() ? "/usr/bin/open"
