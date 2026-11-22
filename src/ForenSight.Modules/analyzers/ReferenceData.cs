@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Analyzers;
 
@@ -9,43 +10,52 @@ public sealed record ReferenceListInfo(string Kind, string Name, string FileName
 /// <summary>Lists the operator's reference data and edits the keyword lists, in the format the scan loader reads (one keyword per line, '#' comments, ".substr"/".seize" stems).</summary>
 public static partial class ReferenceData
 {
-    private static readonly (string Folder, string Kind, string Pattern)[] Kinds =
+    private static readonly (string Folder, string Kind, string[] Extensions)[] Kinds =
     {
-        ("keywords", "Keywords", "*.txt"),
-        ("keywords-regex", "Patterns", "*.txt"),
-        ("hashsets/known-bad", "Known-Bad Hashes", "*"),
-        ("hashsets/known-good", "Known-Good Hashes", "*"),
-        ("yara-rules", "YARA Rules", "*.y*"),
-        ("crypto-addresses", "Wallet Addresses", "*.txt"),
-        ("ioc/c2-ips", "C2 Addresses", "*"),
-        ("ioc/c2-domains", "C2 Domains", "*"),
-        ("ioc/filename-patterns", "Filename Patterns", "*"),
-        ("oui", "MAC Vendors", "*.csv"),
+        ("keywords", "Keywords", new[] { ".txt" }),
+        ("keywords-regex", "Patterns", new[] { ".txt" }),
+        ("hashsets/known-bad", "Known-Bad Hashes", Array.Empty<string>()),
+        ("hashsets/known-good", "Known-Good Hashes", Array.Empty<string>()),
+        ("yara-rules", "YARA Rules", new[] { ".yar", ".yara" }),
+        ("crypto-addresses", "Wallet Addresses", new[] { ".txt" }),
+        ("ioc/c2-ips", "C2 Addresses", Array.Empty<string>()),
+        ("ioc/c2-domains", "C2 Domains", Array.Empty<string>()),
+        ("ioc/filename-patterns", "Filename Patterns", Array.Empty<string>()),
+        ("oui", "MAC Vendors", new[] { ".csv" }),
     };
 
     [GeneratedRegex(@"^\s*(?:(?:private|global)\s+)*rule\s+\w+")]
     private static partial Regex YaraRule();
 
-    /// <summary>Every list under <paramref name="sidecarBase"/>, read once with the loader's own line reader; a missing folder gives an empty list.</summary>
+    /// <summary>Every list under <paramref name="sidecarBase"/>, enumerated and counted with the loaders' own readers; a missing folder gives an empty list.</summary>
     public static IReadOnlyList<ReferenceListInfo> List(string sidecarBase)
     {
         var result = new List<ReferenceListInfo>();
-        foreach (var (folder, kind, pattern) in Kinds)
+        foreach (var (folder, kind, extensions) in Kinds)
         {
-            var dir = Path.Combine(sidecarBase, folder);
-            if (!Directory.Exists(dir)) continue;
-            foreach (var file in Directory.EnumerateFiles(dir, pattern, SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
+            foreach (var file in SidecarPaths.ListFiles(Path.Combine(sidecarBase, folder)))
             {
-                var fileName = Path.GetFileName(file);
-                if (SidecarBase.IsFilesystemMetadata(fileName)) continue;
+                if (extensions.Length > 0 && !extensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
                 var stem = Path.GetFileNameWithoutExtension(file);
                 var name = folder == "keywords" ? KeywordListLoader.ParseKeywordStem(stem).Name : stem;
-                var count = kind == "YARA Rules" ? SafeRuleCount(file) : KeywordListLoader.ReadLines(file).Count;
-                var loads = count > 0 && (folder != "keywords" || fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
-                result.Add(new ReferenceListInfo(kind, name, fileName, folder, count, loads));
+                var count = Count(file, kind);
+                result.Add(new ReferenceListInfo(kind, name, Path.GetFileName(file), folder, count, count > 0));
             }
         }
         return result;
+    }
+
+    // Text lists use the loaders' line reader; a .hashidx reads its header only, never as text.
+    private static int Count(string file, string kind)
+    {
+        if (kind == "YARA Rules") return SafeRuleCount(file);
+        if (kind.EndsWith("Hashes", StringComparison.Ordinal))
+        {
+            if (!file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase)) return HashsetLoader.ParseFile(file).Entries.Count;
+            using var store = MappedFileHashSetStore.TryOpen(file, kind.StartsWith("Known-Good", StringComparison.Ordinal));
+            return (int)Math.Min(store?.Count ?? 0, int.MaxValue);
+        }
+        return KeywordListLoader.ReadLines(file).Count;
     }
 
     private static int SafeRuleCount(string file)
@@ -82,21 +92,18 @@ public static partial class ReferenceData
     {
         var file = Path.Combine(KeywordsDir(sidecarBase), Path.GetFileName(listFile));
         if (!File.Exists(file)) return (false, "List not found.");
-        var kept = File.ReadAllLines(file).Where(l => !l.Trim().Equals(keyword.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        var all = File.ReadAllLines(file);
+        var kept = all.Where(l => !l.Trim().Equals(keyword.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        if (kept.Count == all.Length) return (false, "Not in the list.");
         var temp = file + ".tmp";
         File.WriteAllLines(temp, kept);
         File.Move(temp, file, overwrite: true);
         return (true, "Removed.");
     }
 
-    /// <summary>True when <paramref name="path"/> sits inside any scanned root, so an edit there would touch an examined volume.</summary>
-    public static bool IsUnderAny(string path, IEnumerable<string> roots)
-    {
-        static string Dir(string p) => Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var target = Dir(path);
-        return roots.Any(r => target.StartsWith(Dir(r), cmp));
-    }
+    /// <summary>True when <paramref name="path"/> is on a volume selected for scanning, by the scan's own MountBoundary rule.</summary>
+    public static bool IsOnScannedVolume(string path, IEnumerable<string> scannedRoots) =>
+        scannedRoots.Any(r => MountBoundary.PathRule(r, HostOsDetector.Current)(Path.GetFullPath(path)));
 
     // A path that is not an existing list file is a new list's name; names cannot carry path or stem characters.
     private static string? ResolveFile(string sidecarBase, string listFile)
