@@ -697,7 +697,8 @@ internal static class ChromiumBrowserCollector
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["extension_id"] = id,
-                    ["name"] = disk.Name ?? pref.Name ?? "[name not recorded]",
+                    // Own-profile sources only; a leftover entry (no manifest on disk, no state) shows its id.
+                    ["name"] = disk.Name ?? (pref.State is null && !onDisk.ContainsKey(id) ? id : pref.Name ?? "[name not recorded]"),
                     ["version"] = disk.Version ?? pref.Version,
                     ["state"] = StateLabel(pref.State, onDisk.ContainsKey(id)),
                     ["from_webstore"] = pref.FromWebstore,
