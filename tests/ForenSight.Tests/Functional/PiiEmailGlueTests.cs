@@ -67,7 +67,7 @@ public sealed class PiiEmailGlueTests
         Assert.Contains("c@d.co.in", got);
         Assert.Contains("e@f.photography", got);
         Assert.Contains("g@h.co", got);
-        Assert.Contains("x@y.zzzq", got);
+        Assert.DoesNotContain("x@y.zzzq", got);
     }
 
     [Theory]
@@ -87,4 +87,18 @@ public sealed class PiiEmailGlueTests
         Assert.Equal("net", PiiEngine.RealTld("netor"));
         Assert.Contains("a@b.com", Emails("a@b.comSchedule"));
     }
+
+    [Theory]
+    [InlineData("uacloudhelper@1.8.2.3442.mac")] [InlineData("changelogen@0.6.2.pa(tches)")] [InlineData("openssl@3.rb")]
+    [InlineData("icu4c@79.rb")] [InlineData("foo@1.2.rb")] [InlineData("Z@P.....Zu")] [InlineData("F@-3D.FC")]
+    [InlineData("U.I8......@2..cV")] [InlineData("8tdubazns3y9bbiooiecyw@xmpp.zoom.us.encks.db")]
+    [InlineData("ref <C6_=9OR=rgg@mail.gmail.c")] [InlineData("help@uidai.gov.iin")]
+    public void Non_email_shapes_are_dropped(string text) => Assert.Empty(Emails(text));
+
+    [Theory]
+    [InlineData("help@uidai.gov.in")] [InlineData("devinroth@existential.audio")] [InlineData("jocelyn@boullier.bzh")] [InlineData("newelevenken@163.com")] [InlineData("admin@dc01.corp")]
+    public void Real_and_private_addresses_are_kept(string a) => Assert.Contains(a, Emails("mail " + a + " ok"));
+
+    [Fact]
+    public void Glue_onto_a_common_ending_is_cut() => Assert.Equal("com", PiiEngine.RealTld("comd"));
 }
