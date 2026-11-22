@@ -50,8 +50,11 @@ export async function mount(host, app, { args = [] } = {}) {
 
   function strip() {
     const total = M.first ? daysBetween(M.first, M.last) + 1 : 0, ch = M.blocks.filter((b) => !b.sparse).length, light = M.blocks.length - ch;
-    const cells = [["Time Span", span(total), range(M.first, M.last)], ["Active Days", fmtN(M.activeDays), `${Math.round(M.activeDays / total * 100)}% of the days in that span`], ["Chapters", String(ch), light ? `plus ${plural(light, "stretch", "stretches")} of light use` : "No stretches of light use"], ["Correlated Findings", `${fmtN(M.dated.length)} dated`, und.length ? `${fmtN(und.length)} more with no time, listed below` : "All have a time"]];
-    return el("div", { class: "story-strip" }, cells.map(([k, v, n]) => el("div", {}, [el("div", { class: "k" }, k), el("div", { class: "v" }, v), el("div", { class: "n" }, n)])));
+    const cfNote = () => (und.length ? "Some have no time, listed below" : "Each is placed on its date");
+    const cells = [["Time Span", span(total), range(M.first, M.last)], ["Active Days", fmtN(M.activeDays), `${Math.round(M.activeDays / total * 100)}% of the days in that span`], ["Chapters", String(ch), light ? `plus ${plural(light, "stretch", "stretches")} of light use` : "No stretches of light use"], ["Correlated Findings", fmtN(M.dated.length + und.length), cfNote()]];
+    const strip = el("div", { class: "story-strip" }, cells.map(([k, v, n]) => el("div", {}, [el("div", { class: "k" }, k), el("div", { class: "v" }, v), el("div", { class: "n" }, n)])));
+    if (!rng) app.cardCount().then((t) => { const c = strip.children[3]; if (c) c.querySelector(".v").textContent = fmtN(t); }).catch(() => {});
+    return strip;
   }
 
   function ribbon() {
