@@ -160,7 +160,7 @@ public static class ScanSettings
                     "Deleted-file records with no recorded original folder were kept in the report with the ones that have a known location."),
 
             On("Match Previews and Camera Details",
-                "Always on. A preview thumbnail and the camera make, model, owner and serial number (EXIF) are read only for artifacts scored High or Critical whose file still exists. Each file opened is named in the Scan Activity Log."),
+                "Reads the thumbnail and camera details of High and Critical files."),
 
             (context.RecoverFileVaultSnapshotsOptIn, mac) switch
             {
