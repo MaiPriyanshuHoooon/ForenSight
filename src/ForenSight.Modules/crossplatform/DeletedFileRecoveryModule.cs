@@ -1,3 +1,4 @@
+using ForenSight.Modules.Common;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -29,7 +30,10 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
 
-    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
+        ReadOnlyOpen.WithFallbackDisclosure(context.Footprint, Id, () => CollectCoreAsync(context, cancellationToken));
+
+    private async Task<IReadOnlyList<Fact>> CollectCoreAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         // Runtime OS gate (§4): empty set cleanly on an unsupported host, never throw.
         if (!SupportedOs.Contains(context.HostOs))

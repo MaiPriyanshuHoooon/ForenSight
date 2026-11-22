@@ -39,7 +39,7 @@ internal static class BinaryIntegrityScan
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             Span<byte> buffer = stackalloc byte[HeaderReadBytes];
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             foreach (var (magic, format) in Signatures)

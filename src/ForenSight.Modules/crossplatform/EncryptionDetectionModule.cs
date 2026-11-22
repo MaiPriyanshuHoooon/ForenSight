@@ -31,7 +31,10 @@ public sealed class EncryptionDetectionModule : ICollectorModule
 
     private static readonly TimeSpan CliTimeout = TimeSpan.FromSeconds(30);
 
-    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
+        ReadOnlyOpen.WithFallbackDisclosure(context.Footprint, Id, () => CollectCoreAsync(context, cancellationToken));
+
+    private async Task<IReadOnlyList<Fact>> CollectCoreAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         // Runtime OS gate (§4/§5 #8): return empty cleanly on an unsupported host, never throw.
         if (!SupportedOs.Contains(context.HostOs))

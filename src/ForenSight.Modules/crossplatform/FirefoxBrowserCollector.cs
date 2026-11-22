@@ -604,7 +604,7 @@ internal static class FirefoxBrowserCollector
         if (!File.Exists(path))
             return Array.Empty<Fact>();
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var doc = JsonDocument.Parse(stream);
         var facts = new List<Fact>();
         if (doc.RootElement.TryGetProperty("addons", out var addons) && addons.ValueKind == JsonValueKind.Array)
@@ -637,7 +637,7 @@ internal static class FirefoxBrowserCollector
             return Array.Empty<Fact>();
 
         byte[] raw;
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var stream = ReadOnlyOpen.Open(path))
         {
             raw = BoundedFileReader.ReadAllBytesCapped(stream);
         }

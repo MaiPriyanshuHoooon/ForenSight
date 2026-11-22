@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -1546,7 +1547,7 @@ internal static class LinuxDeletedCollector
                 continue;
             try
             {
-                foreach (var line in File.ReadLines(path))
+                foreach (var line in ReadOnlyOpen.ReadLines(path))
                 {
                     if (line.Length < 19)
                         continue;

@@ -627,7 +627,7 @@ internal static class ChromiumBrowserCollector
             return Array.Empty<Fact>();
 
         // Read-only, share-permissive — the profile may be open in a running browser.
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var doc = JsonDocument.Parse(stream);
         var facts = new List<Fact>();
         if (doc.RootElement.TryGetProperty("roots", out var roots))
@@ -748,7 +748,7 @@ internal static class ChromiumBrowserCollector
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             using var doc = JsonDocument.Parse(stream);
             if (!doc.RootElement.TryGetProperty("extensions", out var extensions) ||
                 !extensions.TryGetProperty("settings", out var settings) ||
@@ -807,7 +807,7 @@ internal static class ChromiumBrowserCollector
 
             try
             {
-                using var stream = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = ReadOnlyOpen.Open(manifestPath);
                 using var doc = JsonDocument.Parse(stream);
                 var rootEl = doc.RootElement;
                 var locale = JsonHelpers.GetString(rootEl, "default_locale");
@@ -848,7 +848,7 @@ internal static class ChromiumBrowserCollector
                 continue;
             try
             {
-                using var stream = new FileStream(messages, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = ReadOnlyOpen.Open(messages);
                 using var doc = JsonDocument.Parse(stream);
                 // Message keys are case-insensitive in the extension i18n system.
                 foreach (var entry in doc.RootElement.EnumerateObject())
