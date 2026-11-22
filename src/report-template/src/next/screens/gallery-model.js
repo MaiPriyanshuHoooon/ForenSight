@@ -31,6 +31,8 @@ export function setEmailCanon(facts) {
   }
 }
 export function canonValue(value) { if (!EMAIL.test(value)) return value.toLowerCase(); const k = cutTail(value).toLowerCase(); return canon.get(k) ?? k; }
+/** The address as it should read: the real address inside a glued variant, with the evidence text's own case. */
+export function shownValue(v) { if (!EMAIL.test(v)) return v; const c = canonValue(v), i = v.toLowerCase().indexOf(c); return i >= 0 ? v.slice(i, i + c.length) : c; }
 const stripOf = (x) => { try { const l = JSON.parse(x.ThumbnailStrip); return Array.isArray(l) ? l.filter((e) => e && /^thumbs\//.test(e.file ?? "")) : []; } catch { return []; } };
 const entry = (F, file, path = "") => ({ F, file: file || "", path });
 
@@ -49,24 +51,28 @@ export function galleryTiles(facts, modName = (id) => id) {
       const pk = picKey(F); let p = pages.get(pk); if (!p) pages.set(pk, p = { F, file: file || "", path, locs: new Set(), ms: new Map() });
       if (path) p.locs.add(path); if (!p.file && file) p.file = file;
       if (own && F === x && !p.own) { p.F = x; p.own = true; }
-      let m = p.ms.get(key); if (!m) p.ms.set(key, m = { key, kind: it.kind, value: it.value, tier: it.tier, f, facts: [], srcs: [], regions: new Set(), hay: "" });
+      let m = p.ms.get(key); if (!m) p.ms.set(key, m = { key, kind: it.kind, value: shownValue(it.value), tier: it.tier, f, facts: [], srcs: [], regions: new Set(), hay: "" });
       m.facts.push(f); if (!m.srcs.some((q) => q.sub === src.sub && q.mod === src.mod)) m.srcs.push(src); m.hay += ` ${it.hay}`;
       if (RANK[it.tier] > RANK[m.tier]) Object.assign(m, { tier: it.tier, f, kind: it.kind });
-      if (it.value.toLowerCase() === canonValue(it.value) && m.value.toLowerCase() !== canonValue(it.value)) m.value = it.value;
       if (region) m.regions.add(region);
     };
     if (own) at(x, it.file, x.path, hasRegion(x) ? x.matchRegion : "");
     for (const e of strip) at({ ThumbnailFile: e.file, ThumbnailSourceWidth: e.w, ThumbnailSourceHeight: e.h }, basename(e.path ?? ""), e.path, "");
   }
-  const where = new Map();   // value key -> pictures it is on
-  for (const p of pages.values()) for (const k of p.ms.keys()) where.set(k, (where.get(k) ?? 0) + 1);
+  // pictures holding the same matched value set are one tile; the others are further pictures of it
+  const sets = new Map();
+  for (const p of pages.values()) { const k = [...p.ms.keys()].sort().join("\n"), g = sets.get(k); if (!g) { sets.set(k, p); p.more = []; continue; }
+    g.locs = new Set([...g.locs, ...p.locs]); g.more.push({ F: p.F, file: p.file, path: p.path || [...p.locs][0] || "" });
+    for (const [mk, m] of p.ms) { const gm = g.ms.get(mk); gm.facts.push(...m.facts); for (const q of m.srcs) if (!gm.srcs.some((r) => r.sub === q.sub && r.mod === q.mod)) gm.srcs.push(q); gm.hay += m.hay; } }
+  const merged = [...sets.values()], where = new Map();   // value key -> pictures it is on
+  for (const p of merged) for (const k of p.ms.keys()) where.set(k, (where.get(k) ?? 0) + 1);
   const tiles = [];
-  for (const p of pages.values()) {
+  for (const p of merged) {
     const matches = [...p.ms.values()].sort((a, b) => RANK[b.tier] - RANK[a.tier] || a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)), rs = [];
     for (const m of matches) { m.ri = []; for (const r of m.regions) for (const q of r.split(";")) { m.ri.push(rs.length); rs.push(q); } m.also = where.get(m.key) - 1; delete m.regions; }
-    const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path }];
+    const F = { ...p.F, ...(rs.length ? { matchRegion: rs.join(";") } : {}) }, top = matches[0], it = hitItem(top.f), strip = [{ F, file: p.file, path: p.path }, ...p.more];
     tiles.push({ ...it, f: top.f, tier: top.tier, kind: top.kind, value: top.value, file: p.file, x: F, img: true, matches, facts: matches.flatMap((m) => m.facts), srcs: [...new Map(matches.flatMap((m) => m.srcs).map((q) => [q.sub + q.mod, q])).values()], kinds: new Set(matches.map((m) => m.kind)),
-      region: rs.length > 0, strip, locations: [...p.locs], photos: 1, places: 1, hay: `${p.file} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
+      region: rs.length > 0, strip, locations: [...p.locs], photos: strip.length, places: 1, hay: `${p.file} ${p.more.map((e) => e.file).join(" ")} ${matches.map((m) => m.hay).join(" ")}`.toLowerCase(), t: nameTime(p.file),
       title: `${p.file || "Picture"}: ${matches.map((m) => `${m.kind} ${m.value}`.trim()).join("; ")}` });
   }
   return { tiles, facts: n };
