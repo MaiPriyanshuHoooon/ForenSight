@@ -16,24 +16,35 @@ public static class HostFileStat
     [DllImport("libc", EntryPoint = "__xstat", SetLastError = true)]
     private static extern int XStat(int version, string path, byte[] buffer);
 
+    [DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
+    private static extern int LStat(string path, byte[] buffer);
+
+    [DllImport("libc", EntryPoint = "lstat$INODE64", SetLastError = true)]
+    private static extern int LStatDarwinX64(string path, byte[] buffer);
+
+    [DllImport("libc", EntryPoint = "__lxstat", SetLastError = true)]
+    private static extern int LXStat(int version, string path, byte[] buffer);
+
     // st_dev is at offset 0 everywhere; st_mode is at 4 (Darwin, u16), 24 (Linux x86_64) or 16 (Linux arm64, generic layout).
-    private static byte[]? Read(string path)
+    private static byte[]? Read(string path, bool link = false)
     {
         if (OperatingSystem.IsWindows())
             return null;
         var buffer = new byte[256];
         try
         {
-            var rc = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64
-                ? StatDarwinX64(path, buffer)
-                : Stat(path, buffer);
+            var darwinX64 = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+            var rc = link
+                ? (darwinX64 ? LStatDarwinX64(path, buffer) : LStat(path, buffer))
+                : (darwinX64 ? StatDarwinX64(path, buffer) : Stat(path, buffer));
             return rc == 0 ? buffer : null;
         }
         catch (EntryPointNotFoundException) when (OperatingSystem.IsLinux())
         {
             try
             {
-                return XStat(RuntimeInformation.ProcessArchitecture == Architecture.X64 ? 1 : 0, path, buffer) == 0 ? buffer : null;
+                var version = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? 1 : 0;
+                return (link ? LXStat(version, path, buffer) : XStat(version, path, buffer)) == 0 ? buffer : null;
             }
             catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
             {
@@ -90,4 +101,29 @@ public static class HostFileStat
     /// <summary>True for a macOS cloud-only file: reading its bytes makes the OS download it (network egress and a change on the target).</summary>
     public static bool IsDataless(string path) =>
         TryGetDarwinFlags(path, out var flags, out _) && (flags & SfDataless) != 0;
+
+    /// <summary>What lstat(2) says about a path without following a final symbolic link.</summary>
+    public readonly record struct Identity(long Device, ulong Inode, uint Mode, long Size, long MtimeNs, long CtimeNs)
+    {
+        public bool IsRegular => (Mode & 0xF000) == 0x8000;
+        public bool IsSymlink => (Mode & 0xF000) == 0xA000;
+    }
+
+    /// <summary>lstat of a path: device, inode, type, size, mtime and ctime. Null on Windows, on an unreadable path, or without a stat symbol.</summary>
+    public static Identity? Lstat(string path)
+    {
+        if (Read(path, link: true) is not { } b)
+            return null;
+        var darwin = OperatingSystem.IsMacOS();
+        long dev = darwin ? BitConverter.ToInt32(b, 0) : BitConverter.ToInt64(b, 0);
+        uint mode = darwin ? BitConverter.ToUInt16(b, 4)
+            : RuntimeInformation.ProcessArchitecture == Architecture.X64 ? BitConverter.ToUInt32(b, 24)
+            : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? BitConverter.ToUInt32(b, 16) : 0;
+        if (mode == 0)
+            return null;
+        long Ns(int sec, int nsec) => BitConverter.ToInt64(b, sec) * 1_000_000_000L + BitConverter.ToInt64(b, nsec);
+        // Darwin stat64: mtimespec at 48, ctimespec at 64; Linux x86_64 and arm64: mtime at 88, ctime at 104 (nsec 8 bytes on).
+        return new Identity(dev, BitConverter.ToUInt64(b, 8), mode, BitConverter.ToInt64(b, darwin ? DarwinStSizeOffset : 48),
+            darwin ? Ns(48, 56) : Ns(88, 96), darwin ? Ns(64, 72) : Ns(104, 112));
+    }
 }
