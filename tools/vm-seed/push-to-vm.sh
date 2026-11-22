@@ -15,9 +15,9 @@ cd "$REPO"
 ssh "$VM" "powershell -NoProfile -Command \"Get-ChildItem -Path '$REMOTE\\src','$REMOTE\\tests' -Include *.cs,*.csproj -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; exit 0\""
 
 # COPYFILE_DISABLE: macOS bsdtar otherwise emits AppleDouble ._* siblings, and a ._ForenSight.sln makes MSBuild refuse the folder.
-COPYFILE_DISABLE=1 tar czf - \
-  --exclude='*/bin' --exclude='*/obj' --exclude='node_modules' --exclude='.git' \
-  src tests tools assets ForenSight.sln Directory.Build.targets \
+# Only git-tracked files (plus their local edits): an untracked local probe test once failed a VM run, and android-collector/ sources are read by tests.
+git ls-files -z src tests tools assets android-collector ForenSight.sln Directory.Build.targets \
+  | COPYFILE_DISABLE=1 tar czf - --null -T - \
   | ssh "$VM" "tar xzf - -C \"$REMOTE\""
 
 echo "pushed $REPO -> $VM:$REMOTE (stale .cs/.csproj cleared first)"
