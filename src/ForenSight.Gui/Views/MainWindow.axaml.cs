@@ -14,6 +14,12 @@ public partial class MainWindow : Window
         Closing += OnWindowClosing;
     }
 
+    private void OnReportFactCapLostFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.ModuleStep.GroupReportFactCap();
+    }
+
     private void OnScanSectionTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

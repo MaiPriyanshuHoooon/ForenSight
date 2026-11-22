@@ -676,7 +676,19 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         int.TryParse(StaleAfterDays, out var days) && days > 0 ? days : null;
 
     public int? EffectiveReportFactCap =>
-        int.TryParse(ReportFactCap, out var cap) && cap > 0 ? cap : null;
+        int.TryParse(ReportFactCap, System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out var cap) && cap > 0 ? cap : null;
+
+    /// <summary>Row counts are shown with comma grouping in every culture.</summary>
+    public static string GroupRows(int rows) => rows.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string DefaultReportFactCapText { get; } = GroupRows(ForenSight.Core.ReportBudget.DefaultPerSubArtifactCap);
+
+    /// <summary>Re-shows a valid typed cap with digit grouping; invalid text is left for the error line.</summary>
+    public void GroupReportFactCap()
+    {
+        if (EffectiveReportFactCap is { } cap)
+            ReportFactCap = GroupRows(cap);
+    }
 
     /// <summary>A typo'd limit must not silently become "no limit" — that would change the report's
     /// contents while looking like it was honoured.</summary>
