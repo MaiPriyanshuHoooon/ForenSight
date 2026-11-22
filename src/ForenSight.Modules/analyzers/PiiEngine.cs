@@ -308,14 +308,14 @@ internal static class PiiEngine
         return cut.Where(c => !IsGlued(c.Value, distinct)).ToList();
     }
 
-    // A candidate is glue only when a shorter standalone candidate sits inside it behind evident extraction glue; plain letter prefixes stay (sysadmin vs admin).
+    // A candidate is glue only behind a short "xx." prefix or a domain suffix; letter and digit prefixes stay (sysadmin vs admin, abc1jane vs jane: operator 2026-11-23).
     private static bool IsGlued(string v, HashSet<string> distinct)
     {
         var at = v.IndexOf('@');
         for (var i = 1; i < at; i++)
         {
             var prev = v[i - 1];
-            var evident = char.IsDigit(prev) || (prev == '.' && i - 1 <= 3 && v[..(i - 1)].All(char.IsLetter));
+            var evident = prev == '.' && i - 1 <= 3 && v[..(i - 1)].All(char.IsLetter);
             if (evident && distinct.Contains(v[i..]))
                 return true;
         }

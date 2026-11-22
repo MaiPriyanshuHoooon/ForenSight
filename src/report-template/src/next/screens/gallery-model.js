@@ -16,7 +16,7 @@ const hasRegion = (x) => !!x.matchRegion && Number(x.ThumbnailSourceWidth) > 0 &
 const num = (v) => Number(v) || 0;
 /** The one normaliser for a matched value: kind (entity or list) plus lowercased value. */
 export const hitKey = (f) => { const it = hitItem(f); return `${it.kind}|${canonValue(it.value)}`; };
-// PDF text extracted with glued words yields emails like "Kaksha1x@gmail.com" or "x@gmail.comMobile"; the display merge folds them into the real address (the evidence text is never changed)
+// PDF text glue like "etc.x@gmail.com" or "x@gmail.comMobile" folds into the real address for display; letter/digit prefixes ("abc1jane") stay their own value (evidence text never changed)
 const EMAIL = /^[^@\s]+@[^@\s]+$/, TAIL = /^([^@\s]+@[a-z0-9.-]*?\.[a-z]{2,24})(?=[A-Z])/;
 const cutTail = (v) => (v.includes("@") ? TAIL.exec(v)?.[1] ?? v : v);
 let canon = new Map(); const cnt = new Map(), learnt = new WeakSet();
@@ -26,7 +26,7 @@ export function setEmailCanon(facts) {
   canon = new Map();
   for (const k of cnt.keys()) {
     let best = null;
-    for (const s of cnt.keys()) if (s !== k && s.length < k.length && k.endsWith(s) && s.indexOf("@") >= 8 && (!best || cnt.get(s) > cnt.get(best) || (cnt.get(s) === cnt.get(best) && s.length < best.length))) best = s;
+    for (const s of cnt.keys()) if (s !== k && s.length < k.length && k.endsWith(s) && /^[a-z]{1,3}\.$/.test(k.slice(0, k.length - s.length)) && (!best || cnt.get(s) > cnt.get(best) || (cnt.get(s) === cnt.get(best) && s.length < best.length))) best = s;
     if (best) canon.set(k, best);
   }
 }
