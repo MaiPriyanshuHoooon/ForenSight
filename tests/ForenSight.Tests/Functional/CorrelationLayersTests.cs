@@ -70,7 +70,6 @@ public sealed class CorrelationLayersTests
         strings.AddRange(fp.Snapshot().Where(e => e.ModuleId == Corr).Select(e => e.Detail));
         foreach (var pb in CorrelationTable.Playbooks) { strings.Add(pb.Name); strings.AddRange(pb.OtherExplanations); strings.AddRange(pb.Steps.Select(s => s.Name)); }
         foreach (var s in Enum.GetValues<Stage>()) strings.Add(CorrelationTable.StagePhrase(s));
-        strings.AddRange(CorrelationTable.ShortNames.Select(n => n.Name));
         Assert.True(strings.Count > 50);
         foreach (var s in strings)
             foreach (var w in Banned)

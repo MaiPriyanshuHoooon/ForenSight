@@ -217,13 +217,6 @@ internal static class CorrelationTable
         return string.Join(" and ", parts);
     }
 
-    /// <summary>Short names for common stage sets; every other combination keeps its composed title.</summary>
-    public static readonly (Stage[] Set, string Name)[] ShortNames =
-    {
-        (new[] { Stage.Arrived, Stage.Ran, Stage.Persisted }, "Program arrived and set to start automatically"),
-        (new[] { Stage.Ran, Stage.Hid }, "Data removal activity"),
-    };
-
     /// <summary>The plain heading each rule's finding title carries before the object; a rule not listed uses its own name.</summary>
     public static string Meaning(string ruleId, string name) => ruleId switch
     {
