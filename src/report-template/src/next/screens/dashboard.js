@@ -57,11 +57,11 @@ export function mount(host, app) {
   if (app.isPhone) {
     body.append(el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Loading findings…")));
     let gone = false;
-    app.allFacts().then((facts) => {
+    Promise.all([app.allFacts(), app.cardCount()]).then(([facts, nCorr]) => {
       if (gone) return;
       const ds = phoneDataset(facts); if (!ds.empty) { relocalize(ds); ds.PP.forEach((p) => { p.l = cleanText(p.l); }); }
-      const { hero } = buildVerdict(app, null, app.truncations, heroCounts(app, facts)), look = lookFirst(app, facts), fp = app.footprint.length ? footprintCard(app) : null, cards = trio(app, facts, ds), cards2 = trio2(app, facts);
-      body.replaceChildren(...[warnCard ? el("div", { style: "margin-bottom:20px" }, warnCard) : null, hero, look.list ? section("Priority Findings", `${fmtN(look.counts.high)} High · ${fmtN(look.counts.medium)} Medium`) : null, look.list, cards.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s10)" }, cards) : null, cards2.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s5)" }, cards2) : null, fp, foot].filter(Boolean));
+      const { hero } = buildVerdict(app, null, app.truncations, heroCounts(app, facts, nCorr)), look = lookFirst(app, facts, nCorr), fp = app.footprint.length ? footprintCard(app) : null, cards = trio(app, facts, ds), cards2 = trio2(app, facts);
+      body.replaceChildren(...[warnCard ? el("div", { style: "margin-bottom:20px" }, warnCard) : null, hero, look.list ? section("Priority Findings", `${fmtN(look.counts.high)} High · ${fmtN(look.counts.medium)} Medium`) : null, look.list, cards.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s10)" }, cards) : null, cards2.length ? el("div", { class: "dash-trio", style: "margin-top:var(--s5)" }, cards2) : null, fp ? el("div", { style: "margin-top:var(--s5)" }, fp) : null, foot].filter(Boolean));
     }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "Unable to load findings"), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
     return { unmount() { gone = true; } };
   }
