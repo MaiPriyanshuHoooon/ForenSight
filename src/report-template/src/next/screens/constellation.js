@@ -19,7 +19,7 @@ import { MERGED_HIT_SUBS } from "./gallery-model.js";
 import { buildCards } from "./correlation-cards.js";
 import { criticalItems } from "./critical.js";
 import { makeCtx, reasonItems, openReason } from "../dash/verdict.js";
-import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS } from "./constellation-time.js";
+import { buildTimeIndex, keyOf, sumRange, periodLabel, weekRangeLabel, weekMs, SERIES_KEY, findFirstUse, yearSpans, yearSpan, monthSpan, monthGrid, weekBins, rangeOf, extendPeriod, normalizePeriod, describePeriod, dayMs, MONTHS, inPeriod, tierCount, emptyText } from "./constellation-time.js";
 import { refTime, localOffset } from "./story-model.js";
 import { createSim } from "./constellation-sim.js";
 import "./constellation.css";
@@ -125,8 +125,8 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- severity filter and time period: one state shared by every level
   const sevFilter = { min: C.min ?? 0 };
   let T = C.T ?? null, period = C.period ?? null;
-  const tierRange = (a, t, d0, d1) => { const g = (k) => sumRange(a[k], d0, d1); return t === 0 ? g("all") : t === 1 ? g("sc") - g("med") : t === 2 ? g("med") - g("high") : t === 3 ? g("high") - g("crit") : g("crit"); };   // exactly one tier, from the cumulative series
-  const subCount = (m, x) => { const t = sevFilter.min, key = keyOf(m.id, x.sub); if (period && T) { const a = T.dser.get(key); if (a) return tierRange(a, t, period.d0, period.d1); if (T.pre.series.has(key)) return 0; } return inTier(x.bucket, t); };   // a sub-artifact with no dated rows has no time evidence: it stays, undimmed
+  const tierRange = (a, t, d0, d1) => tierCount((k) => sumRange(a[k], d0, d1), t);   // exactly one tier, from the cumulative series
+  const subCount = (m, x) => { const t = sevFilter.min, key = keyOf(m.id, x.sub); if (period && T) { const a = T.dser.get(key), u = T.und.get(key); if (a || T.pre.series.has(key)) return (a ? tierRange(a, t, period.d0, period.d1) : 0) + (u ? tierCount((k) => u[k], t) : 0); } return inTier(x.bucket, t); };   // undated rows are always in a period (same rule as inPeriod); a sub with no dated rows keeps its whole bucket
   const modCount = (m) => (period || sevFilter.min ? m.subs.reduce((n, x) => n + subCount(m, x), 0) : m.total);
   let hitMods = null;
   const undatedMod = (m) => !!T && !(T.mod.get(m.id)?.some((v) => v > 0)) && !T.pre.mod.get(m.id);
@@ -587,7 +587,7 @@ export function mount(host, app, { args = [] } = {}) {
       const y = top + shown.length * (cardH + gap), step = (d) => pageCards(d), c = el("div", { class: "cn-card more", style: `left:${a.colX}px;top:${y}px;width:${a.cardW}px;height:${cardH}px` }, [el("span", { class: "tx" }, [el("b", { class: "num" }, `${cardOff + 1}-${cardOff + shown.length}`), el("small", {}, `of ${fmtN(subs.length)} artifact types`)]), el("button", { type: "button", class: "cn-b sm", "aria-label": "Previous artifact types", disabled: cardOff === 0, onClick: () => step(-MAXC) }, icon("chevron")), el("button", { type: "button", class: "cn-b sm", "aria-label": "Next artifact types", disabled: cardOff + MAXC >= subs.length, onClick: () => step(MAXC) }, icon("chevron"))]);
       cards.push({ el: c, y: y + cardH / 2, s: null, h: cardH }); mod.append(c);
     }
-    if (!subs.length) mod.append(el("p", { class: "cn-empty", style: `left:${a.colX}px;top:${top}px;width:${a.cardW + 80}px` }, "No artifact types have artifacts at this severity in the selected period."));
+    if (!subs.length) mod.append(el("p", { class: "cn-empty", style: `left:${a.colX}px;top:${top}px;width:${a.cardW + 80}px` }, emptyText("artifact types have artifacts", sevFilter.min, period)));
     const linkD = (c) => { const x0 = a.orbX + 96, x1 = a.colX, dx = x1 - x0; return `M${x0} ${a.orbY} C${x0 + dx * 0.55} ${a.orbY}, ${x1 - dx * 0.45} ${c.y}, ${x1} ${c.y}`; };
     if (quiet) { for (const c of cards) { const d = linkD(c), col = c.s?.worst ? `var(${SEV[c.s.worst]})` : "var(--tint-strong)"; linkSvg.append(svg("path", { d, class: "lnk glow", style: `stroke:${col}` }), svg("path", { d, class: "lnk", style: `stroke:${col}` })); } showPanel("module"); return; }
     // entrance: orb glides in, links grow one by one with a spark, cards slide in staggered
@@ -621,8 +621,8 @@ export function mount(host, app, { args = [] } = {}) {
     let facts;
     try { facts = await app.subFacts(cur.id, sub); } catch (e) { if (selSub === my) showPanel("error", String(e?.message ?? e)); return; }
     if (selSub !== my || !alive) return;
-    const fld = T?.fieldOf.get(keyOf(cur.id, sub)), inP = (f) => { if (!period || !fld) return true; const v = f.Fields?.[fld], t = typeof v === "string" ? Date.parse(v) + T.off : NaN; return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1); };
-    facts = facts.filter((f) => isTier(f, sevFilter.min) && inP(f));
+    const pk = keyOf(cur.id, sub);
+    facts = facts.filter((f) => isTier(f, sevFilter.min) && inPeriod(T, pk, f, period));
     const ranked = rankByTime(facts), N = ranked.length;
     if (!N) { showPanel("sub", { sub, facts, empty: true }); return; }
     const panelWd = clamp(W * 0.3, 340, 480), panelL = W - panelWd - 24, bulge = 46, VIS = 6, trkX = panelL - 22;
@@ -691,7 +691,7 @@ export function mount(host, app, { args = [] } = {}) {
   let panelKind = null;
   function showPanel(kind, d, quiet) {
     const first = panel.hidden && !quiet;
-    const body = kind === "module" ? modPanel(cur) : kind === "loading" ? [el("p", { class: "c-3", style: "padding:20px" }, "Loading artifacts…")] : kind === "error" ? [el("p", { class: "c-3", style: "padding:20px" }, `Unable to load artifacts. ${d}`)] : kind === "sub" ? [el("p", { class: "c-3", style: "padding:20px" }, "No artifacts at this severity in the selected period.")] : rowPanel(d);
+    const body = kind === "module" ? modPanel(cur) : kind === "loading" ? [el("p", { class: "c-3", style: "padding:20px" }, "Loading artifacts…")] : kind === "error" ? [el("p", { class: "c-3", style: "padding:20px" }, `Unable to load artifacts. ${d}`)] : kind === "sub" ? [el("p", { class: "c-3", style: "padding:20px" }, emptyText("artifacts", sevFilter.min, period))] : rowPanel(d);
     panel.replaceChildren(...body); panelKind = kind; panel.hidden = false;
     const pb = panel.querySelector(".pb"); if (pb) pb.scrollTop = 0;
     if (quiet) { panel.style.opacity = 1; panel.style.transform = ""; return; }

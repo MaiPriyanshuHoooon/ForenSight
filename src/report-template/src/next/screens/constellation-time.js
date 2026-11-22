@@ -22,13 +22,18 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
   const pre = { total: 0, series: new Map(), mod: new Map() }, fu = firstUse != null ? Math.floor((firstUse + off - START) / DAY) : null;   // days are the target's local days (off = Story's local offset)
   const nD = Math.ceil((limit - START) / DAY) + 1, dser = new Map(), dtot = new Int32Array(nD), dsev = { med: new Int32Array(nD), high: new Int32Array(nD), crit: new Int32Array(nD) };
   const nW = Math.ceil((limit - START) / WEEK) + 1, fieldOf = new Map(), series = new Map(), total = new Int32Array(nW), mod = new Map();
+  const und = new Map();   // per module+sub: rows with no valid in-range date, by cumulative tier
   let dated = 0, undated = 0, t0 = performance.now();
   for (let i = 0; i < facts.length; i++) {
     const f = facts[i], F = f.Fields ?? {}, key = keyOf(f.ModuleId, f.SubArtifact);
     let fld = fieldOf.get(key);
     if (fld === undefined) { fld = timeField(F); if (fld) fieldOf.set(key, fld); }
     const v = fld ? F[fld] : null, t = typeof v === "string" && ISO.test(v) ? MS(v) : NaN;
-    if (!(t >= START && t <= limit)) { undated++; }
+    if (!(t >= START && t <= limit)) {
+      undated++;
+      let u = und.get(key); if (!u) und.set(key, (u = { all: 0, sc: 0, med: 0, high: 0, crit: 0 }));
+      const r0 = tierOf(f); u.all++; if (r0) u.sc++; if (r0 === "medium" || r0 === "high" || r0 === "critical") u.med++; if (r0 === "high" || r0 === "critical") u.high++; if (r0 === "critical") u.crit++;
+    }
     else if (fu != null && Math.floor((t + off - START) / DAY) < fu) {   // dated before first use: evidence, kept apart from the weekly series
       pre.series.set(key, 1); pre.total++; pre.mod.set(f.ModuleId, (pre.mod.get(f.ModuleId) ?? 0) + 1);
       dated++;
@@ -50,9 +55,21 @@ export async function buildTimeIndex(facts, { limit = Date.now() + 365 * 8640000
   w1 = Math.min(nW - 1, Math.max(w1, w0 + 1));
   if (firstUse != null) w0 = Math.max(0, Math.floor(fu * DAY / WEEK));   // the list starts at the first-use week
   const d0 = fu != null ? fu : w0 * 7, d1 = Math.floor((Math.min(limit, Date.now()) + off - START) / DAY);
-  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre, dser, dtot, dsev, d0, d1, off };
+  return { nW, w0, w1: Math.max(w1, w0 + 1), fieldOf, series, mod, total, sev, dated, undated, firstUse, pre, dser, dtot, dsev, d0, d1, off, und, limit };
 }
 
+/** One period rule for counts and rows: a row with no valid in-range date in its sub's time field is undated and always included; a dated row only when its day is inside the period. */
+export function inPeriod(T, key, f, period) {
+  if (!period || !T) return true;
+  const fld = T.fieldOf.get(key), v = fld ? f.Fields?.[fld] : null, raw = typeof v === "string" && ISO.test(v) ? MS(v) : NaN;
+  if (!(raw >= START && raw <= T.limit)) return true;
+  const t = raw + T.off;
+  return t >= dayMs(period.d0) && t < dayMs(period.d1 + 1);
+}
+/** Count of exactly one tier from cumulative getters g("all"|"sc"|"med"|"high"|"crit"). */
+export const tierCount = (g, t) => (t === 0 ? g("all") : t === 1 ? g("sc") - g("med") : t === 2 ? g("med") - g("high") : t === 3 ? g("high") - g("crit") : g("crit"));
+/** Empty-state sentence naming only the filters in force. */
+export const emptyText = (subject, sev, period) => `No ${subject} ${[sev ? "at this severity" : "", period ? "in the selected period" : ""].filter(Boolean).join(" ") || "recorded"}.`;
 export const weekMs = (w) => START + w * WEEK;
 export const sumRange = (arr, a, b) => { let n = 0; for (let w = Math.max(0, a); w <= Math.min(arr.length - 1, b); w++) n += arr[w]; return n; };
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
