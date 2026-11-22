@@ -64,7 +64,7 @@ internal static class EvtxParser
         int Flags, int RecordsParsed, int MalformedRecordSpans);
 
     public sealed record EventRecord(
-        ulong RecordId, DateTime TimeCreatedUtc, int EventId, int? EventIdQualifiers,
+        ulong RecordId, DateTime? TimeCreatedUtc, int EventId, int? EventIdQualifiers,
         string? Provider, string? ProviderGuid, string? Channel, string? Computer, string? UserSid,
         long? ProcessId, long? ThreadId, long? Level, long? Task, string? KeywordsHex,
         IReadOnlyDictionary<string, string?> EventData, string? RawXml);
@@ -196,9 +196,9 @@ internal static class EvtxParser
 
             var recordId = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(pos + 8, 8));
             var fileTime = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(pos + 16, 8));
-            DateTime timeCreated;
+            DateTime? timeCreated;
             try { timeCreated = DateTime.FromFileTimeUtc(fileTime); }
-            catch (ArgumentOutOfRangeException) { timeCreated = DateTime.MinValue; }
+            catch (ArgumentOutOfRangeException) { timeCreated = null; } // unparsed time is null, never MinValue
 
             try
             {
@@ -594,7 +594,7 @@ internal static class EvtxParser
     /// </summary>
     private static EventRecord? ParseRecordBinXml(
         byte[] data, int chunkBase, int chunkEnd, int binXmlStart, int binXmlEnd,
-        ulong recordId, DateTime timeCreated, bool includeRawXml, Dictionary<int, BinXmlElement> templateCache)
+        ulong recordId, DateTime? timeCreated, bool includeRawXml, Dictionary<int, BinXmlElement> templateCache)
     {
         var frag = U8(data, chunkBase, chunkEnd, binXmlStart);
         if ((frag & 0x3f) != 0x0f)

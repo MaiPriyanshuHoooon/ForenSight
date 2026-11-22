@@ -42,7 +42,8 @@ internal static class UsbEventSources
         // A removal record carries a zero capacity and zeroed tables; anything with real bytes or size is an arrival.
         var hasBytes = (table is not null && table.Any(x => x != 0)) || vbrs.Count > 0;
         var connect = (capacity ?? 0) > 0 || hasBytes || capacity is null;
-        return new UsbPartitionEvent(r.TimeCreatedUtc, r.RecordId, F("ParentId"), F("SerialNumber"),
+        if (r.TimeCreatedUtc is not { } at) return null; // undated record cannot be placed on the device timeline
+        return new UsbPartitionEvent(at, r.RecordId, F("ParentId"), F("SerialNumber"),
             F("Manufacturer"), F("Model"), F("Revision"), capacity, connect, table, vbrs);
     }
 
@@ -51,7 +52,7 @@ internal static class UsbEventSources
         if (r.EventId is not (400 or 410 or 420))
             return null;
         var id = r.EventData.FirstOrDefault(kv => kv.Key.Equals("DeviceInstanceId", StringComparison.OrdinalIgnoreCase)).Value;
-        return string.IsNullOrWhiteSpace(id) ? null : new UsbPnpEvent(r.TimeCreatedUtc, r.EventId, id.Trim());
+        return string.IsNullOrWhiteSpace(id) || r.TimeCreatedUtc is not { } at ? null : new UsbPnpEvent(at, r.EventId, id.Trim());
     }
 
     /// <summary>Tolerant hex decode ("EB5290..", "0xEB 52 ..", "EB-52"); null for empty, odd or over-long input.</summary>

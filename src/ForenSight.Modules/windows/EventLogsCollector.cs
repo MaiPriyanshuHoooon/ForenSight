@@ -515,8 +515,8 @@ internal static class EventLogsCollector
             var at = fact.Fields.GetValueOrDefault("time_created_utc");
             if (at is { Length: > 0 })
             {
-                if (string.CompareOrdinal(at, into.GetValueOrDefault("first_event_utc")) < 0) into["first_event_utc"] = at;
-                if (string.CompareOrdinal(at, into.GetValueOrDefault("last_event_utc")) > 0) into["last_event_utc"] = at;
+                if (into.GetValueOrDefault("first_event_utc") is not { Length: > 0 } fe || string.CompareOrdinal(at, fe) < 0) into["first_event_utc"] = at;
+                if (into.GetValueOrDefault("last_event_utc") is not { Length: > 0 } le || string.CompareOrdinal(at, le) > 0) into["last_event_utc"] = at;
             }
             into["record_count"] = (int.Parse(into["record_count"]!) + 1).ToString();
             result[index] = result[index] with { Fields = into };
@@ -603,9 +603,9 @@ internal static class EventLogsCollector
 
             var first = fact.Fields.GetValueOrDefault("first_event_utc") ?? at;
             var last = fact.Fields.GetValueOrDefault("last_event_utc") ?? at;
-            if (first is { Length: > 0 } && string.CompareOrdinal(first, into.GetValueOrDefault("first_event_utc")) < 0)
+            if (first is { Length: > 0 } && (into.GetValueOrDefault("first_event_utc") is not { Length: > 0 } f0 || string.CompareOrdinal(first, f0) < 0))
                 into["first_event_utc"] = first;
-            if (last is { Length: > 0 } && string.CompareOrdinal(last, into.GetValueOrDefault("last_event_utc")) > 0)
+            if (last is { Length: > 0 } && (into.GetValueOrDefault("last_event_utc") is not { Length: > 0 } l0 || string.CompareOrdinal(last, l0) > 0))
                 into["last_event_utc"] = last;
             if (at is { Length: > 0 })
                 times[index].Add(at);
@@ -726,8 +726,8 @@ internal static class EventLogsCollector
             var at = fact.Fields.GetValueOrDefault("time_created_utc");
             if (at is { Length: > 0 })
             {
-                if (string.CompareOrdinal(at, into.GetValueOrDefault("first_event_utc")) < 0) into["first_event_utc"] = at;
-                if (string.CompareOrdinal(at, into.GetValueOrDefault("last_event_utc")) > 0) into["last_event_utc"] = at;
+                if (into.GetValueOrDefault("first_event_utc") is not { Length: > 0 } fe || string.CompareOrdinal(at, fe) < 0) into["first_event_utc"] = at;
+                if (into.GetValueOrDefault("last_event_utc") is not { Length: > 0 } le || string.CompareOrdinal(at, le) > 0) into["last_event_utc"] = at;
             }
             into["record_count"] = (int.Parse(into["record_count"]!) + 1).ToString();
             fragments[index].Add((number, text));
@@ -775,7 +775,7 @@ internal static class EventLogsCollector
         var fields = new Dictionary<string, string?>
         {
             ["record_id"] = r.RecordId.ToString(),
-            ["time_created_utc"] = r.TimeCreatedUtc.ToString("O"),
+            ["time_created_utc"] = r.TimeCreatedUtc?.ToString("O"),
             ["event_id"] = r.EventId.ToString(),
             // Dropped, Rule 4C: event_id_qualifiers (filled on 6% of records on the real Windows 11
             // host and its only value there was "0"), provider_guid (one guid per provider name, so
