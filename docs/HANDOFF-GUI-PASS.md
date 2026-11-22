@@ -6,6 +6,16 @@
 > 3. This file. The report redesign round is closed (`docs/HANDOFF-REPORT-REDESIGN.md` is history now).
 > Start replies that report a result with "Hey Priyanshu,". Opus orchestrates and checks screenshots; Sonnet agents code.
 
+## 0a. Update 2026-11-23 (read first)
+
+- Done: Scan Limits proven end to end by real CLI scans (7 days: Browsing History 5,981 -> 395, oldest kept = 7 days back; cap 50 honoured in report.html); Days starts blank (no age limit), Rows placeholder "default". Log lines through one name formatter. Reference Data card merged (`fac18b1f`), summary line no longer repeats the path. Malware coverage readers extracted + tested.
+- Email: digit/letter prefixes never fold (operator); lowercase word glued after a real domain ending is cut via embedded IANA list (`Resources/iana-tlds.txt`). PDF glue ("Schedule.") already fixed 2026-11-18; old reports need a new scan.
+- Media Gallery: tiles show 3 strongest values + "+N more", one line per value; lightbox arrows on dark glass; same-value picture list fills the panel.
+- Linux: every collector reads target files through ReadOnlyOpen (O_NOATIME), verified on the real VM; tripwire test blocks new plain reads.
+- VM push scripts send git-tracked files only (incl. android-collector). Windows VM licence re-minted (old one renamed `license.forensight.stale-20261123`); Windows sweeps need `--no-carve` (one disk).
+- Tests: Windows 6,825/0, Linux 6,827/0. Sweeps: Linux `vm-results/linux/verify/full-forensic-sweep-20261122T195048Z`, Windows `vm-results/windows/verify/full-forensic-sweep-20261122T200256Z`. Both VMs off.
+- Left: Mac full sweep (operator runs it with sudo; command in chat, rebuild the frozen CLI from main first); §1 item 3 before/after hand-over; batched review + audit when the operator says done.
+
 ## 0. State at hand-off
 
 - `main` = `origin/main` at `d24f325f`, clean. Everything below marked done is pushed.
