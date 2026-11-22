@@ -1,4 +1,4 @@
-// Sub-artifact page: header, About brief, notices, View/Table toggle, filters. Falls back to the modern table.
+// Sub-artifact page: title row with description and view switcher, notices, filters. Falls back to the modern table.
 import "./views.css";
 import "./archetypes.css";
 import { el, icon, seg, sevPill } from "./ui.js";
@@ -16,18 +16,7 @@ const plural = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
-function brief(sub) {
-  const b = Object.hasOwn(briefs, sub) ? briefs[sub] : null;
-  if (!b) return null;
-  return el("div", {}, [el("details", { class: "vw-brief" }, [
-    el("summary", {}, [icon("chevR", 14), "About This Artifact Type"]),
-    el("div", { class: "vw-brief-body" }, [
-      el("p", { class: "lead" }, b.summary),
-      el("div", {}, [el("h4", {}, "Data Recorded"), el("ul", {}, (b.shows ?? []).map((s) => el("li", {}, s)))]),
-      el("div", {}, [el("h4", {}, "Investigative Relevance"), el("p", {}, b.matters)]),
-    ]),
-  ])]);
-}
+const briefOf = (sub) => (Object.hasOwn(briefs, sub) ? briefs[sub] : null);
 const note = (kind, ico, ...kids) => el("div", { class: `vw-note ${kind}`, role: "status" }, [icon(ico, 16), el("div", {}, kids)]);
 
 export function mountSubArtifact(host, app, moduleId, subArtifact) {
@@ -40,12 +29,10 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   let dead = false;
 
   const head = el("div", { class: "vw-head" }, [
-    el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", { title: subArtifact }, displayName(subArtifact))]),
+    el("div", {}, [el("div", { class: "vw-crumb" }, mod?.DisplayName ?? moduleId), el("h1", { title: subArtifact }, displayName(subArtifact)), ...(briefOf(subArtifact)?.summary ? [el("p", { class: "vw-sub" }, briefOf(subArtifact).summary)] : [])]),
     el("div", { class: "vw-head-r" }, [el("span", { class: "vw-count" }, stat ? plural(stat.count) : "")]),
   ]);
-  const tools = el("div", { class: "vw-tools-line" });
-  tools.style.display = "contents";
-  const bar = el("div", { class: "vw-viewbar no-print" }, [tools]); // view switcher left, search and download right, just above the content
+  const tools = el("div", { class: "vw-viewbar no-print" }); // search and download (or the noise toggle) on one line above the content; hidden when empty
   page.append(head, el("p", { class: "vw-status" }, "Loading artifacts…"));
 
   (async () => {
@@ -63,8 +50,6 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
     count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
-    const b = brief(subArtifact);
-    if (b) page.appendChild(b);
     if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artifact type."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
@@ -75,7 +60,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       return;
     }
 
-    page.appendChild(bar);
+    page.appendChild(tools);
     const stage = el("div", {});
     const arche = await archetypeFor(moduleId, subArtifact, facts).catch(() => null);
     const noiseN = facts.filter((f) => f.Fields?.noise_class).length;
@@ -103,7 +88,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     if (arche || gallery) {
       const dflt = !isHitSub && imgFacts.length ? "gallery" : arche ? "view" : "table", start = document.documentElement.dataset.printMode === "complete" || hasLandTarget(subArtifact) ? "table" : (chosen.get(subArtifact) ?? dflt); // a complete-record exhibit prints the full table, as main does
       const s = seg([...(arche ? [{ key: "view", label: arche.label }] : []), ...(gallery ? [{ key: "gallery", label: isHitSub ? "Matches Gallery" : "Photos" }] : []), { key: "table", label: "Table" }], start, (k) => { chosen.set(subArtifact, k); show(k); }, "Show As");
-      bar.prepend(s.node);
+      right.appendChild(s.node); // the view switcher sits in the title row
       await show(start);
     } else await show("table");
     const lay = withToc(stage); // right-hand "On this page" index appears when the view draws 3 or more sections
