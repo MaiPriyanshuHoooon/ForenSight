@@ -88,7 +88,7 @@ internal static class DefaultBrowserDetector
             Dictionary<string, object?>? root;
             try
             {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = ReadOnlyOpen.Open(path);
                 root = PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream)) as Dictionary<string, object?>;
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { continue; } // one unreadable/odd home must not hide the others
@@ -148,7 +148,7 @@ internal static class DefaultBrowserDetector
         {
             if (!File.Exists(path))
                 continue;
-            var sections = LinuxIniParser.Parse(File.ReadLines(path));
+            var sections = LinuxIniParser.Parse(ReadOnlyOpen.ReadLines(path));
             foreach (var section in new[] { "Default Applications", "Added Associations" })
             {
                 if (!sections.TryGetValue(section, out var entries))

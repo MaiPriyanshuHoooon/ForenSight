@@ -245,7 +245,7 @@ internal static class WalletFileParser
     {
         const int maxScanBytes = 8 * 1024 * 1024;
         byte[] data;
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var stream = ReadOnlyOpen.Open(path))
             data = BoundedFileReader.ReadAllBytesCapped(stream, maxScanBytes);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -492,7 +492,7 @@ internal static class WalletFileParser
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var buffer = new byte[count];
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             return read == buffer.Length ? buffer : buffer[..read];
@@ -506,7 +506,7 @@ internal static class WalletFileParser
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, maxBytes);
             return Encoding.UTF8.GetString(bytes);
         }

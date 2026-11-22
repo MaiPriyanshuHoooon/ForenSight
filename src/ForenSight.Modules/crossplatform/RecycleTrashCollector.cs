@@ -73,7 +73,7 @@ internal static class RecycleTrashCollector
                     return;
 
                 byte[] bytes;
-                try { bytes = File.ReadAllBytes(metaPath); }
+                try { bytes = ReadOnlyOpen.ReadAllBytes(metaPath); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
 
                 var meta = ParseRecycleMetadata(bytes);
@@ -185,7 +185,7 @@ internal static class RecycleTrashCollector
     private static (string? Path, string? Deletion) ReadTrashInfo(string infoPath)
     {
         string[] lines;
-        try { lines = File.ReadAllLines(infoPath); }
+        try { lines = ReadOnlyOpen.ReadAllLines(infoPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, null); }
 
         string? path = null, deletion = null;

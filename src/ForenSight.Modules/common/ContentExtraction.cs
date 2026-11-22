@@ -884,7 +884,7 @@ internal static class ContentExtraction
 
     private static string ReadFileCappedChars(string path, int maxChars)
     {
-        using var sr = new StreamReader(path, Encoding.Latin1); // RTF control layer is 7-bit ASCII; Latin1 keeps byte-for-byte fidelity for \'hh handling
+        using var sr = new StreamReader(ReadOnlyOpen.Open(path), Encoding.Latin1); // RTF control layer is 7-bit ASCII; Latin1 keeps byte-for-byte fidelity for \'hh handling
         var buffer = new char[maxChars];
         var n = sr.Read(buffer, 0, buffer.Length);
         return new string(buffer, 0, n);
@@ -894,7 +894,7 @@ internal static class ContentExtraction
 
     private static Fact ExtractPlainText(string moduleId, string path, string? containerPath, int depth)
     {
-        using var sr = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        using var sr = new StreamReader(ReadOnlyOpen.Open(path), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var buffer = new char[MaxExtractedTextChars];
         var n = sr.Read(buffer, 0, buffer.Length);
         var truncated = !sr.EndOfStream;

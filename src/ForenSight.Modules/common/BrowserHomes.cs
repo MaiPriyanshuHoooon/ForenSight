@@ -93,7 +93,7 @@ internal static class BrowserHomes
         {
             if (File.Exists("/etc/passwd"))
             {
-                foreach (var line in File.ReadLines("/etc/passwd"))
+                foreach (var line in ReadOnlyOpen.ReadLines("/etc/passwd"))
                 {
                     var f = line.Split(':');
                     // username:x:uid:gid:comment:home:shell — skip service accounts and the shared

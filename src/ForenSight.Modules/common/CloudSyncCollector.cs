@@ -186,7 +186,7 @@ internal static class CloudSyncCollector
                 string? cid = null;
                 try
                 {
-                    foreach (var line in File.ReadLines(ini))
+                    foreach (var line in ReadOnlyOpen.ReadLines(ini))
                     {
                         var separator = line.IndexOf('=');
                         if (separator > 0 && line.AsSpan(0, separator).Trim().SequenceEqual("cid"))

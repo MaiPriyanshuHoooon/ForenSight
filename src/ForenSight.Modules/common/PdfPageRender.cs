@@ -226,7 +226,7 @@ public static class PdfPageRender
     // PdfPig pass: per request, the page whose text layer holds the snippet (then the value), and the matched letters' boxes in preview pixels.
     internal static Located[] Locate(string path, IReadOnlyList<PdfRenderRequest> reqs)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var fs = ReadOnlyOpen.Open(path);
         if (fs.Length is 0 or > MaxPdfBytes)
             return reqs.Select(_ => new Located(0, 0, 0, null, "outside the PDF size window")).ToArray();
         using var doc = PdfDocument.Open(fs);

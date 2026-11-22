@@ -134,7 +134,7 @@ internal static class FirefoxBrowserCollector
         }
 
         string[] lines;
-        try { lines = File.ReadAllLines(iniPath); }
+        try { lines = ReadOnlyOpen.ReadAllLines(iniPath); }
         catch (IOException) { yield break; }
         catch (UnauthorizedAccessException ex) { onDenied?.Invoke(iniPath, ex); yield break; }
 

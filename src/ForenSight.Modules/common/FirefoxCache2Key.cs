@@ -64,7 +64,7 @@ internal static class FirefoxCache2Key
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var length = stream.Length;
             if (length < 4) return null;
 

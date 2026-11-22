@@ -516,7 +516,7 @@ internal static class OcrSidecarRunner
         try
         {
             // Same read-only, share-permissive open posture as every other extractor in this module.
-            using var stream = new FileStream(pdfPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(pdfPath);
             using var document = UglyToad.PdfPig.PdfDocument.Open(stream);
             var pagesToRead = Math.Min(document.NumberOfPages, MaxOcrPagesPerPdf);
 
@@ -679,7 +679,7 @@ internal static class OcrSidecarRunner
         string hash;
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ReadOnlyOpen.Open(path);
             hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -231,7 +231,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
         {
             if (!File.Exists(path))
                 return names;
-            foreach (var raw in File.ReadLines(path))
+            foreach (var raw in ReadOnlyOpen.ReadLines(path))
             {
                 var line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith('#'))

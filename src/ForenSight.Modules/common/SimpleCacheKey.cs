@@ -30,7 +30,7 @@ internal static class SimpleCacheKey
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             Span<byte> header = stackalloc byte[HeaderBytes];
             if (stream.Read(header) != HeaderBytes)
                 return null;

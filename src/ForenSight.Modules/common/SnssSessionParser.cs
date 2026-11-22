@@ -41,7 +41,7 @@ internal static class SnssSessionParser
         byte[] data;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             if (stream.Length is < 8 or > MaxFileBytes)
                 return Array.Empty<SnssTab>();
             data = new byte[stream.Length];

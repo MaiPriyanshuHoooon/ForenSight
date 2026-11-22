@@ -245,7 +245,7 @@ internal static class ContentSanitizer
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var sha = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
 
             stream.Position = 0;

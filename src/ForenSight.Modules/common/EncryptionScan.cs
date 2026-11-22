@@ -406,7 +406,7 @@ internal static class EncryptionSidecar
         var truncated = false;
         try
         {
-            foreach (var raw in File.ReadLines(path))
+            foreach (var raw in ReadOnlyOpen.ReadLines(path))
             {
                 lines.Add(raw);
                 if (lines.Count >= MaxSidecarLines)
@@ -484,7 +484,7 @@ internal static class EncryptionSidecar
         string hash;
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = ReadOnlyOpen.Open(path);
             hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
