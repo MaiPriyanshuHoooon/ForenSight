@@ -50,6 +50,21 @@ public sealed class EvtxParserTests
     }
 
     [Fact]
+    public void Out_of_range_filetime_yields_null_time_and_no_year_one_text()
+    {
+        var bytes = EvtxBuilder.BuildSingleRecordFile(4624, "Prov", "Security", "H", 1, 1, []);
+        // First record sits right after the file header and chunk header; its FILETIME is at +16.
+        BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(EvtxParser.FileHeaderSize + EvtxParser.ChunkHeaderSize + 16, 8), long.MaxValue);
+
+        var rec = Assert.Single(EvtxParser.Parse(bytes, includeRawXml: true, maxRecordsTotal: int.MaxValue)!.Records);
+        Assert.Null(rec.TimeCreatedUtc);
+
+        var fact = EventLogsCollector.ToFact("m", "Logon Events", "Security", rec);
+        Assert.Null(fact.Fields["time_created_utc"]);
+        Assert.DoesNotContain(fact.Fields.Values, v => v is not null && v.Contains("0001-01-01"));
+    }
+
+    [Fact]
     public void Bad_file_magic_fails_closed_rather_than_guessing()
     {
         var bytes = new byte[EvtxParser.FileHeaderSize + EvtxParser.ChunkSize];
