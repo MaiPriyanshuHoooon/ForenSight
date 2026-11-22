@@ -9,7 +9,6 @@
   <StackPanel Spacing="20" Margin="0,8,0,20">
     <StackPanel Spacing="10">
       <SelectableTextBlock Text="Report Ready" Classes="pageHeading" />
-      <SelectableTextBlock Text="Triage Assessment, recommended actions and report location." Classes="lead" />
     </StackPanel>
 
     <!-- Static post-scan numbers; the scan ENGINE's time only (collection plus analysis), the same figure the report states. -->
@@ -36,15 +35,12 @@
 
       <!-- Triage verdict: read from the fact, never recomputed here. -->
       <Border Grid.Column="0" Classes="glassCard verdict" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" Padding="30,26" IsVisible="{Binding HasVerdict}">
-        <Grid ColumnDefinitions="3*,Auto,2*">
+        <Grid ColumnDefinitions="*">
         <StackPanel Grid.Column="0" Spacing="20">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="8">
               <SelectableTextBlock Text="Triage Assessment" Classes="caption" />
               <SelectableTextBlock Text="{Binding VerdictWord}" Classes="verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" FontSize="{DynamicResource Fs40}" FontWeight="SemiBold" LetterSpacing="-1.2" />
-              <SelectableTextBlock Text="{Binding VerdictText}" Classes="body" TextWrapping="Wrap" />
-              <SelectableTextBlock Text="{Binding VerdictConfidence}" Classes="caption"
-                                   IsVisible="{Binding VerdictConfidence, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="16,0,0,0">
               <SelectableTextBlock Text="{Binding VerdictScore}" Classes="heroMetric verdictWord" Classes.seize="{Binding IsSeize}" Classes.review="{Binding IsReview}" Classes.low="{Binding IsLow}" />
@@ -55,7 +51,7 @@
           <ItemsControl ItemsSource="{Binding VerdictLenses}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:VerdictLens">
-                <Grid ColumnDefinitions="150,*,32" Margin="0,5" ToolTip.Tip="{Binding Note}">
+                <Grid ColumnDefinitions="260,*,32" Margin="0,5" ToolTip.Tip="{Binding Note}">
                   <SelectableTextBlock Text="{Binding Name}" Classes="body" VerticalAlignment="Center" />
                   <ProgressBar Grid.Column="1" Minimum="0" Maximum="20" Value="{Binding Value}" Height="4" MinHeight="4"
                                CornerRadius="2" Margin="12,0" Opacity="{Binding BarOpacity}"
@@ -67,7 +63,7 @@
           </ItemsControl>
 
           <StackPanel Spacing="6">
-            <SelectableTextBlock Text="Basis" Classes="microLabel" />
+            <SelectableTextBlock Text="Key Findings" Classes="microLabel" />
             <ItemsControl ItemsSource="{Binding VerdictReasons}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -80,23 +76,8 @@
           <StackPanel Spacing="4">
             <SelectableTextBlock Text="{Binding VerdictNotExamined}" Classes="caption" TextWrapping="Wrap"
                                  IsVisible="{Binding VerdictNotExamined, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-            <SelectableTextBlock Text="{Binding VerdictCaveat}" Classes="caption" TextWrapping="Wrap"
-                                 IsVisible="{Binding VerdictCaveat, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-            <SelectableTextBlock Text="{Binding VerdictLabel}" Classes="caption" TextWrapping="Wrap"
-                                 IsVisible="{Binding VerdictLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </StackPanel>
-          <Border Grid.Column="1" Width="1" Margin="28,0" Background="{DynamicResource HairlineStrongBrush}" IsVisible="{Binding VerdictActions.Count}" />
-          <StackPanel Grid.Column="2" Spacing="12" IsVisible="{Binding VerdictActions.Count}">
-            <SelectableTextBlock Text="Recommended Actions" Classes="microLabel" />
-            <ItemsControl ItemsSource="{Binding VerdictActions}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <Border Classes="row"><SelectableTextBlock Text="{Binding}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" /></Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
         </Grid>
       </Border>
 
@@ -120,7 +101,6 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <SelectableTextBlock Text="The report folder is the only location the scan wrote to." Classes="caption" />
           <WrapPanel Margin="0,6,0,0" ItemSpacing="10" LineSpacing="10">
             <Button Classes="ghost" Content="Open Output Folder" Command="{Binding OpenOutputFolderCommand}" />
             <Button Classes="ghost" Content="Start New Scan" Command="{Binding StartNewScanCommand}" />

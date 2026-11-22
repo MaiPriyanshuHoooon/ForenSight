@@ -192,7 +192,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
             return new VerdictLens(Str(l, "name") ?? "", un ? "—" : $"{Num(l, "score"):0}", Num(l, "score"),
                 state == "partial" ? 0.55 : 1, string.IsNullOrEmpty(note) ? null : note);
         }).ToList();
-        VerdictReasons = Items(F("reasons")).Select(r => Str(r, "text") ?? "").Where(t => t.Length > 0).Take(3).ToList();
+        VerdictReasons = Items(F("reasons")).Select(r => Str(r, "text") ?? "").Where(t => t.Length > 0).ToList();
         VerdictActions = Items(F("actions")).Select(a => Str(a, "text") ?? "").Where(t => t.Length > 0).ToList();
         var notExamined = Items(F("not_examined")).Select(n => n.ToString()).Where(t => t.Length > 0).ToList();
         VerdictNotExamined = notExamined.Count > 0 ? "Not examined: " + string.Join(" · ", notExamined) : "";
@@ -214,7 +214,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Unable to open the report. {ex.Message}";
+            StatusMessage = $"Unable to open the report. {ex.Message} Open it from the report folder.";
         }
     }
 
@@ -261,7 +261,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Unable to open the folder. {ex.Message}";
+            StatusMessage = $"Unable to open the report folder. {ex.Message}";
         }
     }
 
