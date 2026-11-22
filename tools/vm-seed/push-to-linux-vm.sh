@@ -20,9 +20,11 @@ ssh "$VM" "mkdir -p '$REMOTE'"
 # never build against source this repo no longer has.
 # bin/obj are excluded because they hold the MAC's osx-arm64 build output — reusing it on the VM
 # produces confusing runtime failures rather than a clean rebuild.
-rsync -az --delete \
+# Untracked files (a local probe test once failed a VM run) are excluded; android-collector/ sources are read by tests.
+rsync -az --delete --delete-excluded --filter='protect bin/' --filter='protect obj/' --filter='protect node_modules/' \
   --exclude 'bin/' --exclude 'obj/' --exclude 'node_modules/' --exclude '.git/' \
-  src tests tools assets ForenSight.sln Directory.Build.targets \
+  --exclude-from=<(git ls-files -o -- src tests tools assets android-collector | grep -v -E '/(bin|obj|node_modules)/' | sed 's#^#/#') \
+  src tests tools assets android-collector ForenSight.sln Directory.Build.targets \
   "$VM:$REMOTE/"
 
 echo "pushed $REPO -> $VM:$REMOTE"
