@@ -42,12 +42,13 @@ export function heroCounts(app, facts, nCorr) {
 /** The numbered tiles of "What needs a look first": High and Medium findings grouped by what they found, worst and largest first. */
 export function lookFirst(app, facts, nCorr) {
   const { hits, corr } = findingsOf(facts, app.meta?.HostOs), g = new Map();
+  const when = (f) => { for (const v of Object.values(f.Fields ?? {})) if (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v)) { const t = Date.parse(v); if (!Number.isNaN(t)) return t; } return 0; };   // newest dated field, 0 when undated
   for (const f of hits) {
     const t = severityTier(f); if (RANK[t] < 1) continue;
-    const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f };
-    o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } const sa = f.Fields?.sourceSubArtifact ?? f.SubArtifact; o.src.set(sa, (o.src.get(sa) ?? 0) + 1); g.set(k, o);
+    const k = NAME[f.Fields?.entityType ?? f.Fields?.listName] ?? String(f.Fields?.entityType ?? f.Fields?.listName ?? f.SubArtifact), o = g.get(k) ?? { k, n: 0, t, src: new Map(), f, items: [] };
+    o.items.push(f); o.n++; if (RANK[t] > RANK[o.t]) { o.t = t; o.f = f; } const sa = f.Fields?.sourceSubArtifact ?? f.SubArtifact; o.src.set(sa, (o.src.get(sa) ?? 0) + 1); g.set(k, o);
   }
-  const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t[0].toUpperCase()}${o.t.slice(1)} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => app.openRecord(o.f, { title: o.f.SubArtifact }), t: o.t }));
+  const tiles = [...g.values()].sort((a, b) => RANK[b.t] - RANK[a.t] || b.n - a.n).map((o) => ({ title: o.k, why: `${fmtN(o.n)} ${o.t[0].toUpperCase()}${o.t.slice(1)} in ${[...o.src].sort((a, b) => b[1] - a[1])[0][0]}`, go: () => { const l = o.items.sort((a, b) => RANK[severityTier(b)] - RANK[severityTier(a)] || when(b) - when(a)); app.openRecord(l[0], { title: l[0].SubArtifact, siblings: l }); }, t: o.t }));   // the drawer steps through every item the count counts
   const m = nCorr === 0 ? [] : corr.filter((f) => RANK[severityTier(f)] >= 1);
   if (m.length) { const kinds = new Set(m.map((f) => String(f.Fields?.title ?? "").replace(/:.*/, ""))); tiles.push({ title: [...kinds][0] || "Correlated Findings", why: `${fmtN(m.length)} correlated finding${m.length === 1 ? "" : "s"} to review`, go: () => app.go("#/correlation"), t: "medium" }); }
   tiles.sort((a, b) => RANK[b.t] - RANK[a.t]);

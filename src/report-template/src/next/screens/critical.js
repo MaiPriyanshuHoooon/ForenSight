@@ -138,7 +138,7 @@ export function mount(host, app, { args = [] } = {}) {
         if (st.grp && st.grp !== id) continue;
         const rs = rows.filter((r) => r.g === id && (st.sev === "all" || r.t === st.sev)).sort((a, b) => TIERS[b.t] - TIERS[a.t]);
         if (!rs.length) continue;
-        const lim = open.has(id) || printing() ? rs.length : 5, sib = rs.slice(0, 50).map((r) => r.f);
+        const lim = open.has(id) || printing() ? rs.length : 5, sib = rs.map((r) => r.f);
         list.appendChild(el("section", { class: "card gcard dz-igroup", "aria-label": title }, [
           el("div", { class: "ghead" }, [el("h3", { class: "t-headline", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, fmt(rs.length))]),
           el("div", {}, rs.slice(0, lim).map((r) => row(r, sib, false))),

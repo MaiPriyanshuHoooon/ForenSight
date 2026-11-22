@@ -150,7 +150,8 @@ function overview(host, app, facts, ds) {
   // top findings, newest scoring first by severity
   const top = sevd.filter((f) => TIER_RANK[severityTier(f)] >= 1).sort((a, b) => TIER_RANK[severityTier(b)] - TIER_RANK[severityTier(a)] || (dt(b) ?? 0) - (dt(a) ?? 0)).slice(0, 8), mod = { get: moduleLabel };
   const sect = (title, aside, body) => el("section", { class: "dz-pane dz-card", style: "margin-top:var(--s4)" }, [el("p", { class: "dz-sec" }, [title, aside ? el("small", {}, aside) : null]), body]);
-  const rowOf = (f, cells) => el("tr", { class: "rw", tabindex: "0", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }), onKeydown: (e) => { if (e.key === "Enter") app.openRecord(f, { title: f.SubArtifact, siblings: [] }); } }, cells);
+  const rowOf = (f, cells) => el("tr", { class: "rw", tabindex: "0", onClick: () => openRow(f), onKeydown: (e) => { if (e.key === "Enter") openRow(f); } }, cells);
+  const openRow = (f) => { const all = topRows.flatMap((x) => x.items); app.openRecord(f, { title: f.SubArtifact, siblings: all }); };   // steps through every row and every merged repeat
   const gist = (f) => { const F = f.Fields ?? {}, v = F.matchedValue ? `${F.entityType ? `${prettyEnum(F.entityType)} — ` : ""}${F.matchedValue}` : String(F.title ?? F.name ?? F.app ?? F.path ?? F.address ?? f.SubArtifact); return cleanTitle(ct(v)).replace(/\s+/g, " "); };
   const hasDate = top.some((f) => dt(f) != null), chk = indicatorCheck(app.footprint, facts);
   // spyware check sits straight under the risk row, as the first thing an officer asks
@@ -161,7 +162,7 @@ function overview(host, app, facts, ds) {
       ...chk.hits.slice(0, 10).map((f) => el("p", { class: "t-subhead", style: "margin:4px 0;word-break:break-all" }, `${f.Fields?.malwareName ?? "Indicator"} — ${f.Fields?.matchedValue ?? ""} (${f.Fields?.sourceSubArtifact ?? f.SubArtifact})`)),
       chk.files.length ? el("div", { class: "filters", style: "margin:var(--s3) 0 0" }, chk.files.map((x) => el("span", { class: "chip" }, `${x.name.replace(/\.stix2$/, "")} · ${fmt(x.total)}`))) : null]));
   }
-  const topRows = []; top.forEach((f) => { const k = `${severityTier(f)}|${gist(f)}|${f.Fields?.sourceSubArtifact ?? f.SubArtifact}`, r = topRows.find((x) => x.k === k); if (r) r.n++; else topRows.push({ k, f, n: 1 }); });
+  const topRows = []; top.forEach((f) => { const k = `${severityTier(f)}|${gist(f)}|${f.Fields?.sourceSubArtifact ?? f.SubArtifact}`, r = topRows.find((x) => x.k === k); if (r) { r.n++; r.items.push(f); } else topRows.push({ k, f, n: 1, items: [f] }); });
   const cell = (v, cls = "") => el("td", { class: cls, title: String(v) }, v);
   if (top.length) host.appendChild(sect("Top Findings", el("a", { href: "#/critical" }, "All High and Critical findings"), el("div", { class: "dz-scroll" }, el("table", { class: "dz-tbl one" }, [el("thead", {}, el("tr", {}, ["Severity", "Finding", "Found In", ...(hasDate ? ["Date"] : [])].map((h) => el("th", {}, h)))), el("tbody", {}, topRows.map(({ f, n }) => rowOf(f, [el("td", { class: "c-w" }, sevPill(f)), cell(`${gist(f)}${n > 1 ? `  ×${n}` : ""}`, "fill"), cell(f.Fields?.sourceSubArtifact ?? f.SubArtifact, "c-w"), ...(hasDate ? [cell(dt(f) == null ? "" : fmtDay(dt(f)), "c-w")] : [])])))]))));
   // activity timeline with a range filter, anchored on the newest record (not on today)
