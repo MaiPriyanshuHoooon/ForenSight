@@ -13,6 +13,12 @@ public partial class SettingsView : UserControl
             vm.SelectThemeCommand.Execute(option);
     }
 
+    private void OnRemoveKeywordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is SettingsViewModel vm && sender is Button { DataContext: string keyword })
+            vm.RemoveKeywordCommand.Execute(keyword);
+    }
+
     private async void OnChooseSidecarClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (DataContext is SettingsViewModel vm && await OperatorPicker.PickFolderAsync(this, "Choose the Reference Data Folder") is { } path)

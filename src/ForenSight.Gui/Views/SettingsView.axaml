@@ -119,22 +119,73 @@
         </StackPanel>
       </Border>
 
-      <!-- Reference Data: the GUI version of the CLI sidecar option. -->
+      <!-- Reference Data: the sidecar folder the scan reads, what is in it, and keyword edits written back to it. -->
       <Border Classes="glassCard" Padding="26,22">
-        <StackPanel Spacing="14">
+        <StackPanel Spacing="16">
           <SelectableTextBlock Text="Reference Data" Classes="sectionHeading" />
           <StackPanel Spacing="4">
             <SelectableTextBlock Text="Folder in Use" Classes="microLabel" />
             <SelectableTextBlock Text="{Binding ResolvedSidecar}" Classes="mono body" TextWrapping="Wrap" />
           </StackPanel>
-          <SelectableTextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="cyanAction" Content="Choose Folder…" Click="OnChooseSidecarClicked" />
+          <WrapPanel ItemSpacing="8" LineSpacing="8">
+            <Button Classes="cyanAction" Content="Open Folder" Command="{Binding OpenSidecarFolderCommand}" />
+            <Button Classes="ghost" Content="Choose Folder…" Click="OnChooseSidecarClicked" />
             <Button Classes="ghost" Content="Use Default" Command="{Binding UseDefaultSidecarCommand}" IsEnabled="{Binding HasCustomSidecar}" />
-          </StackPanel>
+          </WrapPanel>
           <Border Classes="toast" IsVisible="{Binding SidecarNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
             <SelectableTextBlock Text="{Binding SidecarNotice}" Classes="body" TextWrapping="Wrap" />
           </Border>
+
+          <StackPanel Spacing="10" IsVisible="{Binding HasNoReferenceData}">
+            <SelectableTextBlock Text="No reference data found." Classes="body" />
+            <Button Classes="ghost" Content="Create Folder" Command="{Binding CreateSidecarFolderCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasReferenceLists}">
+            <Grid ColumnDefinitions="*,170,80,110" ColumnSpacing="12">
+              <TextBlock Text="Name" Classes="microLabel" />
+              <TextBlock Grid.Column="1" Text="Kind" Classes="microLabel" />
+              <TextBlock Grid.Column="2" Text="Items" Classes="microLabel" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="3" Text="Status" Classes="microLabel" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding ReferenceLists}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ReferenceListRow">
+                  <Border Classes="row" Padding="0,8">
+                    <Grid ColumnDefinitions="*,170,80,110" ColumnSpacing="12">
+                      <TextBlock Text="{Binding Name}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding Kind}" Classes="body" />
+                      <TextBlock Grid.Column="2" Text="{Binding CountText}" Classes="mono body" HorizontalAlignment="Right" />
+                      <TextBlock Grid.Column="3" Text="{Binding StatusText}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="10" IsVisible="{Binding SidecarFolderExists}">
+            <SelectableTextBlock Text="Add Keyword" Classes="microLabel" />
+            <WrapPanel ItemSpacing="10" LineSpacing="10">
+              <ComboBox ItemsSource="{Binding KeywordListChoices}" SelectedItem="{Binding SelectedKeywordList}" MinWidth="240" />
+              <TextBox Text="{Binding NewListName}" Watermark="List Name" Width="180" IsVisible="{Binding IsNewList}" />
+              <TextBox Text="{Binding NewKeyword}" Watermark="Keyword" Width="240" />
+              <Button Classes="cyanAction" Content="Add" Command="{Binding AddKeywordCommand}" />
+            </WrapPanel>
+            <SelectableTextBlock Text="{Binding ReferenceMessage}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReferenceMessage}" />
+            <ItemsControl ItemsSource="{Binding SelectedKeywords}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Border Classes="row" Padding="0,4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding}" Classes="body" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Button Grid.Column="1" Classes="ghost" Content="Remove" Padding="12,4" Click="OnRemoveKeywordClicked" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </Border>
     </StackPanel>
