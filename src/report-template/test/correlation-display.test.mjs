@@ -30,16 +30,16 @@ test("a chain finding is named from its stages and the program", () => {
     { step: "Ran", item: "C:\\Users\\Public\\svchost-update.exe", process: "C:\\Users\\Public\\svchost-update.exe" },
     { step: "Flagged", item: "C:\\Users\\Public\\svchost-update.exe" },
   ]);
-  assert.equal(describe(f, rn).title, "Program Set to Start and Run \u2014 svchost-update.exe");
+  assert.equal(describe(f, rn).title, "Persistence \u2014 svchost-update.exe");
 });
 
 test("a match finding names the match kind from the step's artifact type and the cited artifact's fields", () => {
   const f = mk("COR-FLAGIN-01", [{ step: "Flagged file", sub_artifact: "Keyword Hit", item: "/Users/p/Downloads/Feature List.docx" }, { step: "Arrived", sub_artifact: "Downloads", item: "/Users/p/Downloads/Feature List.docx", link_type: "record", join_key: "Path" }]);
   const d = describe(f, rn, () => ({ Fields: { matchedValue: "Encrypted Container", listName: "financial-crime-terms" } }));
-  assert.equal(d.title, "Keyword Match in Downloaded File \u2014 Feature List.docx");
-  assert.match(d.sub, /^Matched keyword 'Encrypted Container' on list financial-crime-terms/);
+  assert.equal(d.title, "Matched File Downloaded \u2014 Feature List.docx");
+  assert.match(d.summary, /matched keyword 'Encrypted Container' on list financial-crime-terms/);
   const h = describe(mk("COR-FLAGIN-01", [{ step: "Flagged file", sub_artifact: "Hash Match", item: "C:\\a\\tool.exe" }]), rn);
-  assert.equal(h.title, "Hash Match in Downloaded File \u2014 tool.exe");
+  assert.equal(h.title, "Matched File Downloaded \u2014 tool.exe");
 });
 
 test("a posture finding lists every object and never reads as flagged", () => {
@@ -49,17 +49,17 @@ test("a posture finding lists every object and never reads as flagged", () => {
     { step: "VPN", sub_artifact: "VPN Apps", item: "OpenVPN" }, { step: "W", sub_artifact: "Crypto Wallet Files", item: "Electrum" }, { step: "T", sub_artifact: "P2P Apps", item: "x" },
   ]);
   const d = describe(f, rn);
-  assert.equal(d.title, "Anonymity and Anti-Forensic Tools \u2014 Tor (bridges), BleachBit, VPN profiles, Crypto wallet, +1");
-  assert.doesNotMatch(d.sub, /T\d\d:\d\d/);
+  assert.equal(d.title, "Hidden or Anonymous Tools \u2014 Tor (bridges), BleachBit, VPN profiles, Crypto wallet, +1");
+  assert.doesNotMatch(d.summary, /T\d\d:\d\d/);
 });
 
-test("other rules read Title Case rule name, dash, object", () => {
-  assert.equal(describe(mk("COR-ACCTABUSE-01", [{ step: "Account created", item: "p2-admin" }]), rn).title, "Account Abuse \u2014 p2-admin");
+test("rules read their plain meaning, dash, object", () => {
+  assert.equal(describe(mk("COR-ACCTABUSE-01", [{ step: "Account created", item: "p2-admin" }]), rn).title, "New Administrator Account \u2014 p2-admin");
 });
 
 test("the chain line collapses consecutive repeats", () => {
   const f = mk("COR-CHAIN-01", ["File seen (file-system record)", "File seen (file-system record)", "Arrived", "Ran", "Ran", "Set to start automatically"].map((step, i) => ({ step, act_utc: `2026-01-01T00:00:0${i}Z` })));
-  assert.deepEqual(chainParts(f), ["File seen \u00d72", "Arrived", "Ran \u00d72", "Set to start"]);
+  assert.deepEqual(chainParts(f), ["Seen on disk \u00d72", "Arrived", "Ran \u00d72", "Set to start"]);
 });
 
 test("a merged step reads as a count of what it stands for", () => {

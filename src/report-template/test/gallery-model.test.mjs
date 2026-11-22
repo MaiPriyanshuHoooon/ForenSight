@@ -22,7 +22,7 @@ test("a record with only a ThumbnailStrip still makes a tile, covered by its fir
   assert.equal(tiles[0].img, true);
   assert.equal(tiles[0].x.ThumbnailFile, "thumbs/s1.jpg");
   assert.equal(tiles[0].photos, 2);
-  assert.equal(tiles[0].places, 3);
+  assert.equal(tiles[0].places, 1);   // copies belong to their own picture, the cover has none
   assert.equal(tiles[0].strip[0].file, "s1.png");
 });
 

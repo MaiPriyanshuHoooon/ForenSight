@@ -20,9 +20,9 @@ test("fpSummary: other kinds read the label and the first clause, with paths as 
   assert.equal(fpSummary({ Kind: "Other", Detail: "Full Disk Access preflight: read-only directory listing of /Users/p/Library/Safari -> Granted." }), "Full Disk Access preflight: read-only directory listing of Safari -> Granted");
 });
 
-test("fpSummary: capped at about 90 characters on a word boundary", () => {
+test("fpSummary: one line that is never cut (the cell wraps)", () => {
   const s = fpSummary({ Kind: "Other", Detail: `Label: ${"word ".repeat(60)}` });
-  assert.ok(s.length <= 90 && !s.endsWith(" "), s);
+  assert.ok(s.startsWith("Label: word word") && !s.endsWith(" ") && !s.includes("\u2026"), s);
   assert.equal(fpKindName("CliChild"), "Programs Started");
 });
 

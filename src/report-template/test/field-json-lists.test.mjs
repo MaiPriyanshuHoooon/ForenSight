@@ -13,7 +13,7 @@ test("finding steps render as a numbered list, not JSON", () => {
 
 test("coverage rules render one per line", () => {
   const rules = JSON.stringify([{ rule_id: "COR-01", name: "Drop and run", status: "not evaluable", found: 0 }, { rule_id: "COR-02", name: "Wipe", status: "evaluated", found: 2 }]);
-  assert.equal(fieldValueFor("rules", rules), "1. COR-01 Drop and run: not evaluable\n2. COR-02 Wipe: evaluated (2 found)");
+  assert.equal(fieldValueFor("rules", rules), "1. Drop and run: not evaluable\n2. Wipe: evaluated (2 found)");
 });
 
 test("a value that is not the engine's shape is left as it is", () => {
@@ -24,5 +24,5 @@ test("a value that is not the engine's shape is left as it is", () => {
 
 test("each place of a value hit renders one per line", () => {
   const v = JSON.stringify([{ at: "/a/x.pdf", field: "text", page: 3, snippet: "mail a@b.c now" }, { at: "item_id 9", field: "contact_email", snippet: "a@b.c" }]);
-  assert.equal(fieldValueFor("occurrences", v), "1. /a/x.pdf · text · p.3 · mail a@b.c now\n2. item_id 9 · contact_email · a@b.c");
+  assert.equal(fieldValueFor("occurrences", v), "1. /a/x.pdf · Text · p.3 · mail a@b.c now\n2. item_id 9 · Contact Email · a@b.c");
 });

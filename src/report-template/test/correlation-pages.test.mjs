@@ -150,9 +150,9 @@ test("buildEndpoints keeps every connection fact and flags remotes at the worst 
 
 test("map collapses listening sockets to one node per program and shares a remote across programs", () => {
   const { left, right } = mapNodes(conns);
-  assert.deepEqual(left.map((p) => p.name), ["curl", "nginx", "owner not resolved", "pid 7", "sshd"]);
+  assert.deepEqual(left.map((p) => p.name), ["curl", "nginx", "Program not identified", "Process 7", "sshd"]);
   const listen = right.filter((n) => n.kind === "listen");
-  assert.deepEqual(listen.map((n) => [n.prog, n.facts.length]).sort(), [["nginx", 3], ["pid 7", 1], ["sshd", 1]]);
+  assert.deepEqual(listen.map((n) => [n.prog, n.facts.length]).sort(), [["Process 7", 1], ["nginx", 3], ["sshd", 1]]);
   const remotes = right.filter((n) => n.kind === "remote");
   assert.deepEqual(remotes.map((n) => n.addr), ["8.8.8.8:443", "203.0.113.9:80", "1.1.1.1:53"]);
   assert.equal(remotes[0].facts.length, 2, "nginx and curl both reach 8.8.8.8:443");
@@ -202,8 +202,8 @@ test("account filter: a step naming no account matches \"Unattributed\"", () => 
 test("Machine Summary's connection drawer uses the endpoints' listening test and program name", () => {
   for (const r of ["[::]:0", "*:*", "None", "0.0.0.0:0", "", null]) assert.equal(isListen({ remote_address: r }), true, String(r));
   assert.equal(isListen({ remote_address: "8.8.8.8:443", state: "ESTABLISHED" }), false);
-  assert.equal(progOf({ owner_command: "None", pid: "42" }), "pid 42");
-  assert.equal(progOf({ owner_command: "null", pid: "None" }), "owner not resolved");
+  assert.equal(progOf({ owner_command: "None", pid: "42" }), "Process 42");
+  assert.equal(progOf({ owner_command: "null", pid: "None" }), "Program not identified");
 });
 
 test("hourOf stays in 0-23 before 1970", () => {
