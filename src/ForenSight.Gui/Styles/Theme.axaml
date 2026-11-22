@@ -605,8 +605,6 @@
        screen, so blocking the UI to say so would cost a click and teach nothing. -->
   <Style Selector="Border.toast">
     <Setter Property="Background" Value="{DynamicResource RoseWash12Brush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" />
-    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Padding" Value="14,9" />
   </Style>
@@ -1063,7 +1061,7 @@
 
 
   <!-- Verdict card wash and word colour: one rule per verdict, drawn from theme tokens, so SEIZE is the same critical red in every theme. -->
-  <Style Selector="Border.glassCard.verdict.seize"><Setter Property="Background" Value="{DynamicResource VerdictWashSeizeBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource RoseBorder55Brush}" /></Style>
+  <Style Selector="Border.glassCard.verdict.seize"><Setter Property="Background" Value="{DynamicResource VerdictWashSeizeBrush}" /></Style>
   <Style Selector="Border.glassCard.verdict.review"><Setter Property="Background" Value="{DynamicResource VerdictWashReviewBrush}" /></Style>
   <Style Selector="Border.glassCard.verdict.low"><Setter Property="Background" Value="{DynamicResource VerdictWashLowBrush}" /></Style>
   <Style Selector=":is(TextBlock).verdictWord.seize"><Setter Property="Foreground" Value="{DynamicResource CriticalRedBrush}" /></Style>

@@ -137,9 +137,9 @@
           </StackPanel>
         </Border>
 
-        <!-- Disclosed BEFORE it happens (amber rail = a cost to the evidence, same token as slowCost),
+        <!-- Disclosed BEFORE it happens (a cost to the evidence),
              and again in the report's Scan Integrity view. -->
-        <Border Classes="glassCard" Padding="16" BorderBrush="{DynamicResource WarningAmberBrush}" BorderThickness="3,0,0,0"
+        <Border Classes="glassCard" Padding="16"
                 IsVisible="{Binding SelectedPhone, Converter={x:Static ObjectConverters.IsNotNull}}">
           <StackPanel Spacing="6">
             <SelectableTextBlock Text="Changes This Scan Makes to the Phone" Classes="microLabel" />

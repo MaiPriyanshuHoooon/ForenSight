@@ -19,8 +19,7 @@
 
       <StackPanel Spacing="20" IsEnabled="{Binding IsAvailable}">
 
-        <Border Classes="glassCard" Padding="26,22" IsVisible="{Binding RestartBanner, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                BorderBrush="{DynamicResource AccentCyanBrush}">
+        <Border Classes="glassCard" Padding="26,22" IsVisible="{Binding RestartBanner, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
           <SelectableTextBlock Text="{Binding RestartBanner}" Classes="cardHeading" Foreground="{DynamicResource AccentCyanBrush}" TextWrapping="Wrap" />
         </Border>
 
