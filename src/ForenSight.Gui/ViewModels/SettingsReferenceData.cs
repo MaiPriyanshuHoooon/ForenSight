@@ -76,12 +76,12 @@ public sealed partial class SettingsViewModel
     [RelayCommand]
     private void AddKeyword()
     {
-        if (Refuse(ResolvedSidecar)) return;
         var target = IsNewList ? NewListName : SelectedKeywordList;
-        var (ok, message) = ReferenceData.AddKeyword(ResolvedSidecar, target ?? "", NewKeyword);
+        var (ok, message) = ReferenceData.AddKeyword(ResolvedSidecar, target ?? "", NewKeyword, ScannedRoots());
         ReferenceMessage = message;
         if (!ok) return;
         var file = IsNewList ? NewListName.Trim() + ".txt" : SelectedKeywordList;
+        if (file is not null && !KeywordListChoices.Contains(file) && KeywordListChoices.FirstOrDefault(c => c.Equals(file, StringComparison.OrdinalIgnoreCase)) is { } same) file = same;
         NewKeyword = "";
         NewListName = "";
         SelectedKeywordList = file;
@@ -91,8 +91,8 @@ public sealed partial class SettingsViewModel
     [RelayCommand]
     private void RemoveKeyword(string keyword)
     {
-        if (SelectedKeywordList is null || IsNewList || Refuse(ResolvedSidecar)) return;
-        ReferenceMessage = ReferenceData.RemoveKeyword(ResolvedSidecar, SelectedKeywordList, keyword).Message;
+        if (SelectedKeywordList is null || IsNewList) return;
+        ReferenceMessage = ReferenceData.RemoveKeyword(ResolvedSidecar, SelectedKeywordList, keyword, ScannedRoots()).Message;
         RefreshReference();
     }
 
