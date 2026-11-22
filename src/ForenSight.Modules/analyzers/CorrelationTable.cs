@@ -526,7 +526,7 @@ internal static class CorrelationTable
             },
             new[]
             {
-                "Files copied to a personal backup drive.",
+                "A personal backup of the same files.",
                 "The file may have been copied in from the removable volume, as its name and size do not show the direction.",
             },
             Note: "A copy is inferred from file name and size only; the direction cannot be told. Only drives the shell reports as removable are recognised. Files under 1 KB and program, system or housekeeping files (.exe .dll .sys .msi .msp .drv .ocx .cpl .scr .lnk .tmp .ini .inf .cat .mui) are not matched. When the target is the removable volume itself, its own File Activity Timeline row can fill step 1, so the copy may be one file. The device step needs a volume serial in USB history, which is empty on Windows 11.",
