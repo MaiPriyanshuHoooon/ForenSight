@@ -943,6 +943,12 @@ words, so a scoped run's silence about a volume is never read as a clean result.
 When the sweep is withheld, the footprint names how many candidates were held back, why, and that
 a non-match for them is **not** a clearance.
 
+## Hash Collected Files (Lab Mode)
+
+`--hash-collected` and the Case-screen switch behave identically in Lab Mode: see "Hash Collected Files — every module" in [FEATURES-LIVE-TRIAGE.md](FEATURES-LIVE-TRIAGE.md) for the algorithm, per-OS behaviour and ceilings. In Lab Mode the pass covers every artifact type that `FactFilePaths` resolves, including the Lab-tier types, and its stage time is added to the scan total. The 500 MB per-file limit applies to it as to every other read, and `--hash-all` does not lift it for this pass.
+
+---
+
 ## Extension/content mismatch
 
 Stage 2 produces a second result for free: a file whose name claims a flat format but whose header is
