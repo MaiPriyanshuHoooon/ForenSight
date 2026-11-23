@@ -156,10 +156,6 @@ public sealed class ScanSession
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
 
-    /// <summary>GUI mirror of <c>--hash-all</c>. Purely local compute - it lifts the 500MB per-file
-    /// hashing cap and hands the Downloads/Desktop/removable sweep to size-less known-bad sets -
-    /// so unlike the network opt-ins above there was never a reason for the GUI to withhold it.</summary>
-
     /// <summary>GUI mirror of <c>--wifi-passwords</c>. Reads stored wireless credentials from local
     /// OS state; it sends nothing, so it sits with the local opt-ins rather than the network ones.</summary>
     public bool WifiPasswords { get; set; }
