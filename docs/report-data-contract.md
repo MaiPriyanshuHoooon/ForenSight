@@ -501,6 +501,57 @@ Content Extraction hashes each candidate that shares a size with another once (S
 - **Content index:** a copy row is indexed with its first copy's text appended, so a search finds the copy's path.
 - **Footprint:** one `Content Extraction: content identity` line per run: files hashed and seconds, distinct contents, copies not re-extracted (light rows, withheld, read in full), bytes not re-read, OCR runs avoided, unique-size files not pre-hashed.
 
+## Hash Collected Files (opt-in, `--hash-collected`)
+
+Off by default. When on, `NamedFileHasher` runs once, after system activity is excluded and before `facts.json`, `case.sqlite`, `hashes/` and the report are written. It adds fields to the artifacts that name a file, adds `Artifact Store` rows to `hashes/<module>.csv`, and can add late `Hash Match` findings. Phone scans never run it. When off, none of the fields below exist and the `Hash Collected Files` scan setting reads `Off`.
+
+**Fields stamped on an artifact** (new keys; `md5` and `sha256` are not reused because the report labels them "Extracted Content SHA-256"). Only an artifact that names a file (resolved through `FactFilePaths`) is stamped. Stamping copies the artifact; the collector's own fields are unchanged.
+
+| Key | Label | Value |
+|---|---|---|
+| `file_md5` | File MD5 | Lowercase hex, 32 digits. Present only when the file was read, or its digest was reused |
+| `file_sha256` | File SHA-256 | Lowercase hex, 64 digits. Same rule |
+| `file_hashed_path` | File Read for Hash | The absolute path that was opened. On a skip it carries the path that was named |
+| `file_hashed_size_bytes` | Size Hashed | Decimal bytes read. Not written when the digest was reused or the file was skipped |
+| `file_hashed_utc` | Hashed At | ISO 8601 round-trip UTC time at the end of the read. Same rule as the size |
+| `file_hash_status` | File Hash Status | One of the strings below |
+
+`file_hash_status` values, exactly as written by the code:
+
+| Status | Digest fields present | Meaning |
+|---|---|---|
+| `Hashed` | Yes | The file was read in full and did not change during the read |
+| `Hashed — may be a later file of the same name` | Yes | As `Hashed`, on a macOS FSEvents row whose decoded flags include `Removed`: the record is a deletion and a file of that name exists now |
+| `Hashed earlier in this scan (<module id> / <artifact type>)` | Yes (md5, sha256, path only) | Another artifact (File Hash, Binary Integrity and so on) already carried a digest for the same path; the file was not read again |
+| `Not hashed — over the 500 MB limit` | No | The file is larger than 500 MB |
+| `Not hashed — access denied or file locked` | No | The open or the type check was refused |
+| `Not hashed — changed while being read` | No | Size, modification time or change time differed before and after the read, or the bytes read did not equal the size. The digest was discarded |
+| `Not hashed — read stalled (timed out)` | No | No data arrived for 15 seconds, or the device was skipped after two stalls |
+| `Not hashed — cloud-only placeholder` | No | A macOS dataless file, or a Windows file with the Offline or recall attributes. Reading it would download it |
+| `Not hashed — on a network share` | No | The path is on a network location |
+| `Not hashed — the pass stopped before this file` | No | More worker threads were abandoned than there are workers, or the pass was stopped, before the file was reached |
+
+A file that is gone, a folder, a pipe, socket or device, a link, this scan's own output or tool medium, or a file on another volume than the selected one is not stamped. The artifact keeps no `file_hash_status`; the count by reason is in the Scan Activity Log (module `scan`, line "Hash Collected Files, files not read"). An artifact that already carried its own digest (File Hash, Binary Integrity, Document Content and the other types `HashExport` maps) is not re-read and is counted as "already carried their own digest".
+
+**`hashes/<module-id>.csv`.** A stamped artifact is listed with the standard columns. Its Object Hashed is "file named by this record, read in full at its path after collection (final-list hash pass)", or "file named by this record; digest taken earlier in this scan by another module (final-list hash pass)" for a reused digest; File Path is `file_hashed_path`. Each artifact store a module parsed (the file named by `source_file`, `source_log_files` split on `; `, `source_db`, `store`, `store_path`, `config_source`, `resume_source`, `registry_source`, `task_file`, `log_path`, `config_source_file`, `hostconfig_source_file` or `oci_spec_source_file`) is read once and written as one row per module and file, after that module's artifacts:
+
+| Column | Value |
+|---|---|
+| Artifact Type | `Artifact Store` |
+| Object Hashed | `artifact store this module parsed, read in full at its path (final-list hash pass)` |
+| File Path | The store path |
+| File Size (bytes) | Bytes read |
+| MD5, SHA-256 | The digests |
+
+A store is never stamped onto the artifacts parsed from it: one journald file can feed thousands of rows. `hashes/README.txt` describes the pass. An artifact store whose read was skipped has no row.
+
+**Late `Hash Match` findings.** If a known-bad hashset was already loaded by the keyword and hash analyser, the new digests are matched against it, and each match is a `Hash Match` (or `Hash Match (Conflict)`) finding from `analyzers.keywordhash`, with the fields of any other hash match (`sourceModuleId`, `sourceSubArtifact`, `matchKind`, `listOrSet`, `path`, `md5`, `sha256`, `conflictNote`, `seize_on_match`) plus two more:
+
+- `named_by_count`: how many artifacts named this file. One finding is raised per distinct file, not per artifact; `sourceModuleId` and `sourceSubArtifact` come from the first artifact that named it.
+- `found_by`: always `Hash Collected Files`.
+
+`path` is the absolute path that was read. These findings are added after correlation, so they are not linked to other artifacts, and YARA candidacy was not widened by this pass. When no known-bad set was loaded the Scan Activity Log says the new digests were not matched. Scan end time (`ScanEndUtc`) is set after this pass, so it includes the hashing time.
+
 ## What the frontend deliberately does NOT ask for
 
 - No severity tier invented client-side beyond the `Severity` -> Classification fallback chain
