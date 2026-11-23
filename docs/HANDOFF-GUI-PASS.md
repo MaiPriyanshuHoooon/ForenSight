@@ -6,6 +6,14 @@
 > 3. This file. The report redesign round is closed (`docs/HANDOFF-REPORT-REDESIGN.md` is history now).
 > Start replies that report a result with "Hey Priyanshu,". Opus orchestrates and checks screenshots; Sonnet agents code.
 
+## 0c. Update 2026-11-23 night (read first; supersedes 0b's order)
+
+- **Done:** batched review + audit over `cad820ee..main`, all findings fixed (email private endings kept, dotted prefixes are separate mailboxes, email false positives dropped — 28 of 1,353 on the Mac sweep; Linux O_NOATIME coverage widened + per-module fallback scope + FIFO/dir refusal; Reference Data fail-soft/atomic/refusal in library; log path naming; strict row cap; push-script untracked notice; lightbox tokens). **GUI pass signed off by the operator.**
+- **New feature: Hash Collected Files** (`docs/PLAN-NAMED-FILE-HASHING.md`, operator amendments at the top): opt-in switch on the Case screen, `--hash-collected`, MD5+SHA-256 in one read, Live + Lab, `hashes/<module>.csv`; Hash All Files removed from the GUI (CLI `--hash-all` unchanged, Lab only). Path table `common/FactFilePaths.cs` + tripwire = new global standard row in CLAUDE.md.
+- **Real-host bugs from the Mac sweep, fixed:** macOS `last` day-first dates (all 95 logged-on rows had 0001-01-01) → C locale + both formats, null never MinValue; Evidence Map period filter (card counted undated rows, panel dropped them) → one shared `inPeriod` rule; EVTX out-of-range FILETIME → null.
+- **Tests:** Mac CI filter 6,933 / 0 after the scan-settings count fix (`312aebf9`). Report suite 217 / 0.
+- **Left:** (1) frozen CLI rebuild from main (`dotnet publish src/ForenSight.Cli -c Release -r osx-arm64 -o ~/ForenSight-cli-<sha>`); (2) new Mac sweep with that binary (+ `--hash-collected`) to see login times and clean emails; (3) Linux + Windows VM: CI-filter test run, then sweeps — unverified there: ReadOnlyOpen O_NONBLOCK/fstat + Linux-only tests, Hash Collected Files lstat offsets and Windows paths, EVTX null time; (4) docs left by the hashing build: report-data-contract.md, FEATURES-*.md, MODULE-INTELLIGENCE-PASS back-fill. Agents: never use `pgrep` wait loops (VS Code dotnet servers keep them alive forever).
+
 ## 0b. Next chat — start here (2026-11-23 evening)
 
 Order of work:
