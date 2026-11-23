@@ -743,13 +743,16 @@ public static FileStream Open(string path)
 {
     if (OperatingSystem.IsLinux())
     {
-        var fd = open(path, O_RDONLY | O_NOATIME | O_CLOEXEC, 0);
+        var fd = open(path, O_RDONLY | O_NOATIME | O_CLOEXEC | O_NONBLOCK, 0);
+        if (fd < 0)
+        {
+            // O_NOATIME refused (EPERM) or any other failure: retry without it; a success is counted as a fallback.
+            fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK, 0);
+            if (fd >= 0)
+                NoteFallback();
+        }
         if (fd >= 0)
-            return new FileStream(new SafeFileHandle((IntPtr)fd, ownsHandle: true), FileAccess.Read);
-
-        if (Marshal.GetLastPInvokeError() == EPERM)
-            Interlocked.Increment(ref _noAtimeFallbackCount);
-        // Any other errno (ENOENT, EACCES, …) — let the normal open surface its own exception.
+            return FromFd(path, fd); // fstat: only a regular file is returned; a FIFO, socket, device or directory is refused
     }
 
     return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -764,8 +767,11 @@ Line by line:
 - `O_CLOEXEC` stops the descriptor leaking into any child process.
 - The runtime check `OperatingSystem.IsLinux()` is the "runtime OS gating" rule, not an `#if`.
 - `SafeFileHandle(ownsHandle: true)` makes .NET close the fd when the stream is disposed.
-- Only `EPERM` — the one error `O_NOATIME` itself causes — is counted as a fallback. Any other error
-  falls through to the normal open so the caller sees the same exception it always did.
+- Any failure of the `O_NOATIME` open is retried without it, and a successful retry is counted as a fallback.
+  If the retry fails too, the normal open raises its own exception, so the caller sees what it always did.
+- `O_NONBLOCK` stops a FIFO from hanging the open; `FromFd` then refuses anything that is not a regular file.
+- The count is kept per module through `BeginFallbackScope`, so modules running in parallel do not mix their counts.
+- Every read under `linux/`, `crossplatform/` and `common/` goes through this helper (or `UnlockedFileReader`); a test fails otherwise.
 - `Interlocked` because the scan is parallel ([Chapter 10](10-concurrency-and-correctness.md)).
 
 And the macOS half, `src/ForenSight.Modules/common/FileCategoryEngine.cs:365-381`: `BuildFact` reads
