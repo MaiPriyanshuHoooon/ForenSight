@@ -1172,3 +1172,22 @@ Built from the 2026-11-12 sweep replay (213,014 facts). The elevated sweep that 
 ## Back-fill — Wording (standard added 2026-11-19, `docs/WRITING-STANDARD.md`)
 
 Every module's user-facing text needs the wording standard applied: its footprint `Detail` prose, finding and status text, artefact-type description (`sub-artifact-briefs.json`), and column labels. The one-pass rewrite of every existing module is tracked in `docs/HANDOFF-WORDING-PASS.md` (Phase 3: agents C1, C2, C3 ×2, B1, R1–R3). A module is back-filled when its text passes the guard tests and the DOM-text sweep. A module added later must pass the standard before it is done.
+
+## Back-fill — Collected-file paths (standard added 2026-11-23, `PLAN-NAMED-FILE-HASHING.md`)
+
+Standard: every artifact type a module emits is either resolved in `common/FactFilePaths.cs` (which field names the live file, and its resolver) or listed under `NoLiveFile` with a reason, so the opt-in Hash Collected Files pass (`--hash-collected`) can hash it. A tripwire test fails on any `sub-artifact-briefs.json` key that is neither, so the declaration half is enforced for every module that has a brief. A module added later declares its types in the same change.
+
+What remains open is real-host verification, per OS. The pass is verified only where its field was read against a real host's artifacts; a resolved field that never meets a real path is the same class of defect as a collector that reads a missing directory (Real-Host Verification Gate).
+
+| OS | Item | Status |
+|---|---|---|
+| Linux | Every module's artifact types declared in `FactFilePaths` (resolved or `NoLiveFile` with a reason) | DONE for every type in `sub-artifact-briefs.json`, enforced by the tripwire |
+| Linux | Run `--hash-collected` on the Linux VM (`tools/vm-seed/verify-linux-module.sh`) and confirm each resolved type stamps real files (`Recent Files (XBEL)`, `Audit Log (auditd)` `file_path` and `executable`, `Trash`, `Persistence (On-Disk Catalog)`, `Downloads`, store files of journald, syslog, auth, package history); confirm the `O_NOATIME` fallback count | OPEN |
+| Linux | Verify the `NoLiveFile` entry "path field not yet verified" on a real host (`Downloads Without Source URL`) and promote it to a resolver if its field holds a live path | OPEN |
+| Windows | Every module's artifact types declared in `FactFilePaths` | DONE for every type in `sub-artifact-briefs.json`, enforced by the tripwire |
+| Windows | Run `--hash-collected` on the Windows VM (`tools/vm-seed/verify-windows-module.sh`) and confirm the resolvers that need Windows path forms: `Amcache` and `Shimcache` `path`, `LNK Files` and both `JumpList` types `target_path`, `ShellBags` `resolved_path`, `Process Execution` `data_NewProcessName`, `File Activity Timeline` and `NTFS $UsnJrnl` volume-relative `path`, `Recycle Bin` `content_pointer` | OPEN |
+| Windows | Verify the `NoLiveFile` entries listed as "path field not yet verified" or as command lines (`Prefetch`, `BAM/DAM`, `Run Keys`, `Scheduled Tasks`, `Service Installs`) and promote any that hold a resolvable file path | OPEN |
+| macOS | Every module's artifact types declared in `FactFilePaths` | DONE for every type in `sub-artifact-briefs.json`, enforced by the tripwire |
+| macOS | Run `--hash-collected` on the real Mac (`macos.artifacts.lab`) and confirm `Spotlight Store` (`liveness_checked_at` when `liveness` is Present), `macOS FSEvents` (volume-joined path, Data-volume paths), `Recent Items (MRU)`, `QuickLook Thumbnail Cache`, `Trash` stamp real files; a firmlinked `/Users/x` and its Data-volume alias read once; a dataless iCloud file is skipped | OPEN |
+| macOS | Verify the `NoLiveFile` entries "path field not yet verified" on a real host (`Download Provenance (Quarantine)`, `Downloads Without Source URL`) and promote them if their path field holds a live file | OPEN |
+| Cross-platform | `crossplatform.*` and analyser types (`Hash Match`, `YARA Hit`, `Keyword Hit`, `PII Hit`, `Regex Hit`, `Known-Bad Process Image`) declared | DONE for every type in `sub-artifact-briefs.json`, enforced by the tripwire |
