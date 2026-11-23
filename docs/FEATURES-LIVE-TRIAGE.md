@@ -28,6 +28,7 @@ For the heavy analysis tier, see [FEATURES-LAB-MODE.md](FEATURES-LAB-MODE.md).
   - [12. Keyword Hits — `analyzers.keywordhash`](#12-keyword-hits--analyzerskeywordhash)
   - [13. Encryption severity — `analyzers.encryption`](#13-encryption-severity--analyzersencryption)
   - [14. Live IoC severity — `analyzers.liveioc`](#14-live-ioc-severity--analyzersliveioc)
+- [Hash Collected Files — every module (opt-in)](#hash-collected-files--every-module-opt-in)
 - [How modules combine](#how-modules-combine)
 - [What Live Triage deliberately does not do](#what-live-triage-deliberately-does-not-do)
 
@@ -1323,6 +1324,44 @@ POSTURE" off nothing but iCloud and a VMware entry.
 Every collector and analyzer: it runs inside the correlation stage, after all of them, so it sees the
 collector facts and the analyzers' own findings. The watchlist signal reads the sidecar address list
 itself and also matches the analyzer's watchlist-hit fact.
+
+---
+
+## Hash Collected Files — every module (opt-in)
+
+Off by default. Enabled by `--hash-collected` or the Case-screen switch "Hash Collected Files (MD5 + SHA-256)". It works the same in Live Triage and Lab Mode, and it is not a module: it is a stage of the scan that runs after every module and the exclusion of system activity. A phone scan never runs it. It is separate from `--hash-all` (Lab Mode, CLI only), which widens the malware hashing sweep; the two do not depend on each other.
+
+### In plain language
+
+The artifacts a scan collects name files: a download target, a program that ran, a shortcut target, a wallet, a document. This pass opens each of those files once, records its MD5 and SHA-256 on the artifact, and also hashes each file a module parsed its artifacts from (a log, a database), listing it once under `Artifact Store`. Digests are matched against any known-bad hashset already loaded. An investigator can then cite a digest for every file the report points at, not only for the files a malware or document module chose to read.
+
+### Logic and algorithm
+
+1. **Resolve.** `FactFilePaths` names, for every artifact type, the field that holds the file (`target_path`, `path`, `image`, `source_path`, `content_pointer` and so on), or lists the type under `NoLiveFile` with a reason. A path is accepted only when it is one local, fully qualified path: joined lists, URIs (other than a `file://` link, which is decoded), device and network forms, `/proc`, `/sys`, `/dev`, and paths with environment variables are refused. Volume-relative NTFS paths are joined to the selected drive, and FSEvents paths must stay under their own volume. Records of a deleted object name no file.
+2. **Reuse.** An artifact that already carries its own MD5 and SHA-256 (File Hash, Binary Integrity, Document Content, carves and so on) is not read again; other artifacts naming the same path take that digest and the status `Hashed earlier in this scan`.
+3. **Probe.** Each distinct path is checked in parallel: this scan's own output, the tool medium, the sidecar folder and snapshot mounts are skipped; network paths and paths outside the selected volume are skipped. On macOS and Linux `lstat` decides: a symbolic link, folder or special file is skipped, a macOS dataless file is a cloud-only placeholder, and a file over 500 MB is skipped before it is opened. On Windows the file attributes decide: reparse points, offline and recall files, devices and reserved device names.
+4. **One read per file.** Paths with the same device and inode (a firmlinked `/Users/x` and `/System/Volumes/Data/Users/x`) share one read; on Windows paths compare case-insensitively. Files are read in device and inode order (path order on Windows), one MD5 and one SHA-256 over a single pass, in 80 KB chunks, by `--workers` threads. The file is opened without following a link, and its type is checked on the open handle.
+5. **Changed-while-read check.** Size, modification time and change time are taken before and after the read. If any differ, or the byte count differs from the size, the digest is discarded and the status is `Not hashed — changed while being read`.
+6. **Stall watchdog.** A read with no progress for 15 seconds is marked stalled, its thread is abandoned and replaced, and a device with two stalls is skipped. If more threads are abandoned than there are workers, the pass stops and the rest are marked `the pass stopped before this file`. The abandoned threads remain until the process exits, and the Scan Activity Log says so.
+7. **Stamp and match.** Artifacts are copied with `file_md5`, `file_sha256`, `file_hashed_path`, `file_hashed_size_bytes`, `file_hashed_utc` and `file_hash_status` (see `docs/report-data-contract.md`). New digests are matched against the loaded known-bad sets and each match becomes a `Hash Match` finding with `named_by_count` and `found_by`.
+
+### Per-OS behaviour
+
+| OS | Read | Access time |
+|---|---|---|
+| **Linux** | `open` with `O_NOATIME`, `O_NONBLOCK` and `O_CLOEXEC`, no link followed | The access time is not updated. When the process neither owns the file nor holds `CAP_FOWNER` the kernel refuses `O_NOATIME`; the file is then opened normally and the count of such files is stated in the Scan Activity Log |
+| **macOS** | Normal read-only open, no link followed; dataless files are skipped | No equivalent of `O_NOATIME`: a read can move the access time. Modification and change times do not move |
+| **Windows** | Read-only open sharing read, write and delete; reparse points refused | The access time may move, depending on the volume's last-access setting. Modification and change times do not move |
+
+On every OS the Scan Activity Log records the files read, bytes, speed and workers; the files not read by reason; the artifacts stamped per artifact type; the access-time posture; the matching line; and the number of artifacts excluded as system activity, which were never hashed. The search index (`index.db`) is built before this pass and carries no file digests. Stage time is recorded, and the scan end time includes the hashing.
+
+### Disclosed ceilings
+
+- A record that names two files stamps the first acceptable one only (a shortcut stamps its target, not its folder).
+- Artifact types whose objects are folders or application bundles, command lines or registry values, deleted objects, this scan's own output, paths inside containers, URLs, system metrics and phone data are `NoLiveFile`; their artifact stores are still hashed. The Quarantine download-source type (`Download Provenance (Quarantine)`) and `Downloads Without Source URL` are `NoLiveFile` because their path field has not been verified on a real host; the `NoLiveFile` entries are a back-fill item in `docs/MODULE-INTELLIGENCE-PASS.md`.
+- Files over 500 MB, cloud-only placeholders, files on network shares or other volumes, and files that changed during the read have no digest. A file without a digest has not been checked and is not recorded as a non-match.
+- Digests are the state of the file at the moment of the read. A live file that changes afterwards hashes differently.
+- Findings from this pass are not correlated with other artifacts.
 
 ---
 
