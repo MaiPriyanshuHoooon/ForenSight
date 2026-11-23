@@ -32,6 +32,18 @@ and does not claim it to be zero.
 **How it is verified:** integrity tests assert a module never changes a test file's
 `atime`/`mtime`/`ctime`.
 
+**Linux target reads.** Every read of a target file's bytes under `linux/`, `crossplatform/` and `common/` goes through one shared helper (`ReadOnlyOpen`, or `UnlockedFileReader` for a strict regular-file open). On Linux it opens with `O_NOATIME`, so a read does not update the access time. If the kernel refuses that flag (the process neither owns the file nor holds `CAP_FOWNER`), the file is opened normally and counted; each module's Scan Activity Log entry states how many of its files fell back and may have had the access time updated. A scope per module keeps the count from mixing with modules running in parallel. The helper refuses a FIFO, socket, device or directory instead of reading it, and a test fails if one of these folders reads a target file by any other route. macOS and Windows have no equivalent flag, so their entries state that a read may move the access time.
+
+**Hash Collected Files (opt-in, `--hash-collected`).** This pass reads each regular file the final results name, and each artifact store a module parsed, once, after collection. Its read posture:
+
+- Each file is opened read-only without following a link; its type is checked on the open handle, and a pipe, socket, device or folder is never read. The 500 MB limit is applied from the file's size before it is opened.
+- A cloud-only placeholder is never read, because reading it would download it. A network share, a file on another volume than the selected one, and this scan's own output folder, tool medium and snapshot mounts are never read.
+- Size, modification time and change time are taken before and after each read. A file that changed during the read gets no digest and the status `Not hashed — changed while being read`.
+- Linux uses `O_NOATIME` as above. On macOS and Windows a read can move the access time; the modification and change times cannot move. The Scan Activity Log states this for the run.
+- A read that stops returning data for 15 seconds is abandoned and its file marked as stalled.
+
+The Scan Activity Log records, under the `scan` module, the files read, bytes and speed; the files not read, counted by reason; the artifacts stamped per artifact type; the access-time posture; whether new digests were matched against a loaded known-bad set; and the artifacts excluded as system activity that were never hashed. A file without a digest has not been checked and is not recorded as a non-match. With the switch off, none of this happens and the `Hash Collected Files` row of the scan settings reads `Off`.
+
 ### 3. Offline-first
 
 Licensing, report generation and every module work with no network connectivity. The shipped product, desktop application and
