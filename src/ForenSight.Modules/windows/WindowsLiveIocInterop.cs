@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Raw P/Invoke surface for the Windows Live/IoC socket→PID join and process snapshot
-/// (docs/gateways/live-ioc.md §0 — ".NET's managed <c>IPGlobalProperties</c> returns connections
+/// (docs/decisions/live-ioc.md §0 — ".NET's managed <c>IPGlobalProperties</c> returns connections
 /// WITHOUT an owning PID; only <c>GetExtendedTcpTable</c>/<c>GetExtendedUdpTable</c> with
 /// <c>MIB_*TABLE_OWNER_PID</c> supply it" — the single fact that makes this module unavoidably
 /// per-OS native). Every method here is <see cref="SupportedOSPlatformAttribute"/>-marked and

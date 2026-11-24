@@ -4,7 +4,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-// Guards docs/WRITING-STANDARD.md in C# string literals; "because/clean/safe/likely/supports" are left out as they occur in legitimate non-finding text.
+// Guards docs/manual/23-writing-and-design-standard.md in C# string literals; "because/clean/safe/likely/supports" are left out as they occur in legitimate non-finding text.
 public sealed class WordingGuardTests
 {
     private static readonly Regex Banned = new(

@@ -7,7 +7,7 @@ using static ForenSight.Tests.Functional.CorrelationKit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Replays the verdict over saved sweeps (docs/gateways/triage-verdict.md §7); a sweep folder that is absent skips its row.</summary>
+/// <summary>Replays the verdict over saved sweeps (docs/decisions/triage-verdict.md §7); a sweep folder that is absent skips its row.</summary>
 [Trait("Category", "Calibration")]
 public sealed class TriageVerdictCalibrationTests
 {

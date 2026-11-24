@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Volume Shadow Copy (VSS) CATALOG ENUMERATION — Gateway #15 amendment W6, Option B
-/// (docs/gateways/filesystem-system-artifacts-vss-amendment.md §7). Resolves the VSS catalog file
+/// (docs/decisions/filesystem-system-artifacts-vss-amendment.md §7). Resolves the VSS catalog file
 /// (<c>System Volume Information\{3808876b-c176-4e48-b7ae-04046e6cc752}</c>) on the target's boot
 /// volume via <see cref="WindowsRawVolumeReader.TryReadFile"/> — the SAME raw-$MFT-index route every
 /// other Gateway #15 targeted-path collector uses (<c>AmcacheShimcacheCollector</c>/<c>RunKeysCollector</c>)

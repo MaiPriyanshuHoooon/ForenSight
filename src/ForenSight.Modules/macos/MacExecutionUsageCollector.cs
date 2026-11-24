@@ -6,7 +6,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Execution/Usage sub-collector for Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2 row "Execution / usage"): the
+/// (docs/decisions/filesystem-system-artifacts.md §1.2 row "Execution / usage"): the
 /// <c>knowledgeC.db</c> app-usage/focus event store and the <c>QuarantineEventsV2</c>
 /// download-provenance store — both real SQLite databases (verified on this dev host, not
 /// guessed), read via the SAME safe-open idiom Browser Artifacts already established

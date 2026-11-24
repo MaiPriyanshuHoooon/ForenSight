@@ -5,7 +5,7 @@ using System.Text;
 
 namespace ForenSight.Modules.Common;
 
-/// <summary>The pre-flight capacity verdict (docs/gateways/ram-acquisition.md §6 Q5, LOCKED).</summary>
+/// <summary>The pre-flight capacity verdict (docs/decisions/ram-acquisition.md §6 Q5, LOCKED).</summary>
 internal enum CapacityVerdict
 {
     /// <summary>Free space ≥ required raw image size — proceed uncompressed (evidentiary default).</summary>
@@ -24,7 +24,7 @@ internal readonly record struct CapacityDecision(CapacityVerdict Verdict, long R
 
 /// <summary>
 /// Mandatory pre-flight free-space check on the operator's <c>--output</c>/external destination,
-/// BEFORE any driver/module loads (docs/gateways/ram-acquisition.md §6 Q5, LOCKED). Dump size ≈
+/// BEFORE any driver/module loads (docs/decisions/ram-acquisition.md §6 Q5, LOCKED). Dump size ≈
 /// physical RAM size. Raw/uncompressed is the evidentiary default; if free space is short we
 /// auto-enable compression (disclosed); if a compressed image still won't fit we hard-refuse rather
 /// than start-and-fail. The decision math is pure and unit-checkable; the OS probes are isolated so
@@ -41,7 +41,7 @@ internal static class RamCapacityCheck
     // Under-promising here means we compress-and-fit rather than refusing a capture that would fit.
     private const double CompressedFraction = 0.5;
 
-    /// <summary>Pure decision (docs/gateways/ram-acquisition.md §6 Q5). <paramref name="ramBytes"/>
+    /// <summary>Pure decision (docs/decisions/ram-acquisition.md §6 Q5). <paramref name="ramBytes"/>
     /// is the physical RAM size estimate, <paramref name="freeBytes"/> the destination free space,
     /// <paramref name="compressionAvailable"/> whether the acquirer/format can compress. No I/O.</summary>
     /// <param name="imageOverBytes">Extra bytes the on-disk image carries beyond <paramref name="ramBytes"/>.

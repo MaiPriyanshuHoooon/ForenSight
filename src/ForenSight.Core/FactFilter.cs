@@ -1,7 +1,7 @@
 namespace ForenSight.Core;
 
 /// <summary>
-/// Gateway #13 — Filter Search (docs/gateways/filter-search-live-triage.md, Option B). A pure,
+/// Gateway #13 — Filter Search (docs/decisions/filter-search-live-triage.md, Option B). A pure,
 /// CLI-first matching engine over facts ALREADY in the ephemeral store: a view/query layer, never
 /// target access, no footprint. Match semantics are LOCKED (§6, 2026-07-29): case-insensitive
 /// substring **+ whitespace token-AND** — a multi-token query requires EVERY token to be a

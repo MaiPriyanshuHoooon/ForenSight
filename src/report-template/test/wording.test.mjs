@@ -1,4 +1,4 @@
-// Wording guard (WRITING-STANDARD section 8): briefs, field labels, screen names and user-visible literals in the live report source.
+// Wording guard (docs/manual/23-writing-and-design-standard.md, 23.8): briefs, field labels, screen names and user-visible literals in the live report source.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -32,7 +32,7 @@ const ALLOW = new Map([
   ["Persistence (On-Disk Catalog)", "artifact-type data key"],
   ["Encrypted Container (corroborated by the container tool's own history)", "artifact-type data key (alias source)"],
 ]);
-// Allowed only where the pattern's own rule name matches: data-key comparisons and machine-read markers (WRITING-STANDARD section 7).
+// Allowed only where the pattern's own rule name matches: data-key comparisons and machine-read markers (docs/manual/23-writing-and-design-standard.md, 23.7).
 const ALLOW_RE = [
   [/^System-noise drop:|System-noise drop|known-good suppression|Keyword\/Hash: loaded|Phone indicators/, "machine-read footprint marker (WRITING-STANDARD section 7)"],
 ];

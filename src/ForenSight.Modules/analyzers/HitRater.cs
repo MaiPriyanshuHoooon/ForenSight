@@ -14,7 +14,7 @@ internal enum HitConf { Weak, Plausible, Validated, Confirmed }
 
 internal readonly record struct HitRating(Severity Severity, HitConf Conf, string Confidence, string Basis);
 
-/// <summary>The two-axis hit rule (docs/HIT-SEVERITY-RULES.md): confidence from validation checks x inherent sensitivity gives the tier; where the hit sits shifts it. Pure functions, no I/O.</summary>
+/// <summary>The two-axis hit rule (docs/manual/11-findings-and-severity.md): confidence from validation checks x inherent sensitivity gives the tier; where the hit sits shifts it. Pure functions, no I/O.</summary>
 internal static class HitRater
 {
     private const Severity L = Severity.Low, M = Severity.Medium, H = Severity.High;

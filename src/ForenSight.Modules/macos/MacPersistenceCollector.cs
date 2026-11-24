@@ -5,7 +5,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Persistence sub-collector for Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2 row "Persistence"): launchd
+/// (docs/decisions/filesystem-system-artifacts.md §1.2 row "Persistence"): launchd
 /// LaunchAgents/LaunchDaemons (user + global + Apple's own <c>/System/Library</c> roots), login
 /// items, <c>cron</c>, and the deprecated-but-still-live <c>emond</c> vector.
 ///

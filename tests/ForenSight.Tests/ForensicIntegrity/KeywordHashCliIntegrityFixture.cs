@@ -9,7 +9,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// synthetic HOME tree — once with no sidecar hashset provisioned, once with a known-bad hashset
 /// whose size index matches exactly one of two candidate files — to prove the load-bearing
 /// opt-in guarantee of the Keyword Hits + Hash Matching engine
-/// (docs/gateways/keyword-hash.md §0.1/§3 MAG24, §5 #1/#6):
+/// (docs/decisions/keyword-hash.md §0.1/§3 MAG24, §5 #1/#6):
 ///
 ///  (a) NO hashset loaded -&gt; the collection-time hashing hook in
 ///      <c>FileCategoryModule</c> is a no-op (empty MAG24 size index -&gt; early return) — the walk's

@@ -5,7 +5,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// Pure parsers for the macOS §8.2 logical volatile-state collector
-/// (docs/gateways/ram-acquisition.md §6 Q3). Every method is validated against output captured on
+/// (docs/decisions/ram-acquisition.md §6 Q3). Every method is validated against output captured on
 /// this Apple-Silicon dev host — the ONLY hardware-verifiable path in the RAM module (Apple Silicon
 /// has no physical-image path). No I/O here, so the parsing is unit-checkable against fixtures.
 /// </summary>

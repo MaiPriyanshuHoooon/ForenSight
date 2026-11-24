@@ -15,14 +15,14 @@ const ALIAS = {
 /** The name shown for an artifact-type key: an alias where the key is unclear or long, else the key itself. */
 export const displayName = (sub) => ALIAS[sub] ?? String(sub);
 
-/** Screen names by route key (WRITING-STANDARD section 4); the router, print sections and not-built notices read it. */
+/** Screen names by route key (docs/manual/23-writing-and-design-standard.md, 23.4); the router, print sections and not-built notices read it. */
 export const SCREEN_NAMES = { constellation: "Evidence Map", dashboard: "Dashboard", correlation: "Correlated Findings", gallery: "Media Gallery", story: "Timeline", machine: "System Summary", activity: "User Activity", network: "Network Activity", critical: "Critical Findings", malware: "Malware Detection", integrity: "Scan Integrity", search: "Search", device: "Device Summary", calls: "Call Logs", "call-network": "Call Network", money: "Financial Activity", modules: "Modules" };
 
 const COVERED = /covered by '([^']+)' which was also selected/i, INCLUDED = /^\s*(?:Not run:\s*)?included in (.+?)\.?\s*$/i; // old and new wording
 const coveredBy = (r) => (COVERED.exec(r) ?? INCLUDED.exec(r))?.[1];
 /** A module that did not run only because another selected module already covers it: informational, not a fault. */
 export const isSuperseded = (m) => !!m?.NotRun && !!coveredBy(m.IncompleteReason ?? "");
-/** The module's end state in the standard's four words (WRITING-STANDARD section 3). */
+/** The module's end state in the standard's four words (docs/manual/23-writing-and-design-standard.md, 23.3). */
 export const moduleState = (m) => (m.NotRun ? "Not run" : m.IncompleteReason ? (/cancel|operator/i.test(m.IncompleteReason) ? "Stopped by operator" : "Completed with errors") : "Completed");
 /** The reason text without the machine-read "Not run: " prefix; a supersede reads "Included in <module>". */
 export function reasonText(m) {

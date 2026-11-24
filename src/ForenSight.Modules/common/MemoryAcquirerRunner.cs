@@ -45,7 +45,7 @@ internal sealed record AcquireOutcome(
 
 /// <summary>
 /// Embed-extract-run-purge orchestration for a physical-memory acquirer
-/// (docs/gateways/ram-acquisition.md §4 Option C + §6.1, LOCKED). Resolves the acquirer from EITHER
+/// (docs/decisions/ram-acquisition.md §4 Option C + §6.1, LOCKED). Resolves the acquirer from EITHER
 /// an embedded resource OR the USB sidecar dir; if BOTH are absent this SKIPS WITH FULL DISCLOSURE —
 /// an honest "acquirer not provisioned" degraded outcome, never a throw, never a faked image (the
 /// Gateway #4 YARA-CLI absent posture).
@@ -67,7 +67,7 @@ internal static class MemoryAcquirerRunner
     private static readonly string[] ChmodPaths = { "/bin/chmod", "/usr/bin/chmod" };
     private const string TmpfsFallback = "/dev/shm";
 
-    // The default acquirer self-integrity check: the Ed25519-signed manifest (docs/gateways/licensing.md
+    // The default acquirer self-integrity check: the Ed25519-signed manifest (docs/decisions/licensing.md
     // §7 Q8). Injectable so tests can exercise the run/hash/purge path with a synthetic acquirer that
     // ISN'T in the shipped manifest; production always uses this default (the real avml pins).
     private static readonly Func<string, string, (bool Allowed, string Detail)> DefaultIntegrityVerifier =
@@ -277,7 +277,7 @@ internal static class MemoryAcquirerRunner
                         await src.CopyToAsync(dst, ct);
             }
 
-            // M1 RESOLVED (§15 self-integrity, docs/gateways/licensing.md §7 Q8): compute the extracted
+            // M1 RESOLVED (§15 self-integrity, docs/decisions/licensing.md §7 Q8): compute the extracted
             // acquirer's own SHA-256 and ENFORCE it against the Ed25519-signed acquirer manifest BEFORE
             // any chmod/exec. A swapped/tampered resource fails the pinned-digest check and is REFUSED
             // (degrade, never run) — not merely logged. Same Ed25519 verify path as the licence.

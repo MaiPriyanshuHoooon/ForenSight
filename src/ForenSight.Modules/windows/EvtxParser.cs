@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Hand-rolled EVTX (Windows Event Log) file + chunk + BinXML parser — Gateway #20 (docs/gateways/
+/// Hand-rolled EVTX (Windows Event Log) file + chunk + BinXML parser — Gateway #20 (docs/decisions/
 /// windows-event-logs.md), Option C, APPROVED 2026-08-21. NO external package (specifically NOT Eric
 /// Zimmerman's <c>evtx</c>, which hard-depends on ServiceStack.Text's commercial-terms licence — see
 /// the gateway §2/§4). Every offset here is bounds-checked against the byte layout VERIFIED against

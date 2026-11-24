@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux Recent/Mount sub-collector for Gateway #15 phase-3a
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Recent / mount"):
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "Recent / mount"):
 /// <c>~/.local/share/recently-used.xbel</c> (XBEL/XML — stdlib <c>System.Xml.Linq</c>, same tool
 /// <see cref="ForenSight.Modules.Windows.ScheduledTasksCollector"/> already uses for Task Scheduler
 /// XML), <c>/etc/fstab</c> (plain text), and <c>/etc/passwd</c>+<c>/etc/group</c> (colon-delimited

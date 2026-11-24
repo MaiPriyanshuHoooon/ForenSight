@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Parent-module contract tests for Browser Artifacts (docs/gateways/browser-artifacts.md):
+/// Parent-module contract tests for Browser Artifacts (docs/decisions/browser-artifacts.md):
 /// the ephemeral scratch-directory lifecycle (§5 #2 — copies live only in scratch, deleted
 /// before the module returns) and the runtime-OS-gating contract (§4) that every sub-collector
 /// and the parent must honor.

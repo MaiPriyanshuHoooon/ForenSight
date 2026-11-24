@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Lab-tier, opt-in raw export sub-collector for Gateway #15 amendment W8 (docs/gateways/
+/// Lab-tier, opt-in raw export sub-collector for Gateway #15 amendment W8 (docs/decisions/
 /// filesystem-system-artifacts-page-hibernation-amendment.md §8.1/§8.2, Option B): streams
 /// <c>pagefile.sys</c>/<c>hiberfil.sys</c>/<c>swapfile.sys</c> byte-for-byte to
 /// <c>--output/memory-artifacts/</c> via <see cref="WindowsRawVolumeReader.OpenFileStream"/> — the ONE

@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Normalisers for the identifiers two records must BOTH name before the correlation engine will
-/// link them (docs/gateways/correlation-engine.md §3.2). Every method is pure, returns null for a
+/// link them (docs/decisions/correlation-engine.md §3.2). Every method is pure, returns null for a
 /// value that cannot identify anything, and never touches the filesystem.
 /// </summary>
 internal static class JoinKeys
@@ -23,7 +23,7 @@ internal static class JoinKeys
         return t is { Length: 64 } && t.All(char.IsAsciiHexDigit) && !t.All(c => c == '0') ? t.ToLowerInvariant() : null;
     }
 
-    /// <summary>The other party of a message or call (docs/schema/common-fields.md <c>counterpart</c>): an e-mail folded
+    /// <summary>The other party of a message or call (docs/manual/12-data-formats.md <c>counterpart</c>): an e-mail folded
     /// to lower case, or the last ten digits of a phone number, so "+91 98765 44102" and "09876544102" are one
     /// person. Null for a short code ("VK-HDFCBK") or anything with fewer than six digits — not an identity — and
     /// for a group: several addresses ("+911…; +912…", "a@x, b@y") or an iMessage group-chat id ("chat123…"),

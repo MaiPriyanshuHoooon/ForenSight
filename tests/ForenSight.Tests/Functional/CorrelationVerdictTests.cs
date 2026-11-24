@@ -6,7 +6,7 @@ using static ForenSight.Tests.Functional.CorrelationKit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>CorrelationVerdict over synthetic facts only (docs/gateways/triage-verdict.md §6, §7, §10); calibration replay lives in TriageVerdictCalibrationTests.</summary>
+/// <summary>CorrelationVerdict over synthetic facts only (docs/decisions/triage-verdict.md §6, §7, §10); calibration replay lives in TriageVerdictCalibrationTests.</summary>
 public sealed class CorrelationVerdictTests
 {
     private const string KH = "analyzers.keywordhash";

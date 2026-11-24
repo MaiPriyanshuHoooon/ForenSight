@@ -39,7 +39,7 @@ internal sealed record LicenseAnchor(byte[] PublicKey, byte[] EntitlementsBlob)
 }
 
 /// <summary>
-/// The launch-time licence gate (docs/gateways/licensing.md §7, LOCKED). Reads the tool-media
+/// The launch-time licence gate (docs/decisions/licensing.md §7, LOCKED). Reads the tool-media
 /// controller serial, verifies the Ed25519 signature against the embedded public key, checks the bound
 /// fingerprint + expiry + clock-rollback high-water-mark, and (Q8) decrypts the crypto-load-bearing
 /// entitlement table. Any failure ⇒ a non-Valid <see cref="Decision"/> ⇒ Q7 total rejection upstream.
@@ -217,7 +217,7 @@ internal sealed class LicenseGate : ILicenseGate
         return allowed is not null && allowed.Contains(moduleId);
     }
 
-    /// <summary>Gateway #10 (docs/gateways/content-search-index.md §6 Q7) licence-bound index key.
+    /// <summary>Gateway #10 (docs/decisions/content-search-index.md §6 Q7) licence-bound index key.
     /// Only derivable from a VALID licence — returns null otherwise — so a caller cannot get a key for a
     /// forged/expired/cloned licence. Re-derives from the same cached fingerprint + licence key material
     /// used for the entitlement KEK, via the key-separated <see cref="LicenseCrypto.DeriveIndexKey"/>.</summary>

@@ -10,7 +10,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #11 QuickLook feature spec (docs/gateways/deleted-file-recovery-quicklook-thumbnails.md),
+/// Gateway #11 QuickLook feature spec (docs/decisions/deleted-file-recovery-quicklook-thumbnails.md),
 /// §15 authoritative. This collector is a CONSUMER of an already-mounted APFS snapshot — every test
 /// here hands it two plain synthetic directories standing in for "the mounted snapshot root" and
 /// "the live volume root", exactly the same seam <c>MacDeletedRecoveryMountIntegrityTests</c>'s

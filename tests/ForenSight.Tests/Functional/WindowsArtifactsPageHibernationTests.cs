@@ -10,7 +10,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
+/// Gateway #15 amendment W8 (docs/decisions/filesystem-system-artifacts-page-hibernation-
 /// amendment.md §8.3): pagefile.sys/hiberfil.sys/swapfile.sys, Option B (metadata Live / raw export
 /// Lab, opt-in). Never real case data — every record/registry value/volume here is synthetic.
 ///

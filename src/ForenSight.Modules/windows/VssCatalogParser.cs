@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Hand-rolled parser for the Volume Shadow Copy (VSS) CATALOG file — Gateway #15 amendment W6
-/// (docs/gateways/filesystem-system-artifacts-vss-amendment.md §7.2), Option B: enumeration only, no
+/// (docs/decisions/filesystem-system-artifacts-vss-amendment.md §7.2), Option B: enumeration only, no
 /// content recovery. Written from the PUBLISHED format specification (libyal/dtformats' "Volume Shadow
 /// Snapshot (VSS) format" document, cross-referenced against CCL Forensics' published analysis of the
 /// same structure) — never against libvshadow's own LGPL/GPL source, which this suite does not link or

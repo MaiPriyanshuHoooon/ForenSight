@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
 /// Cross-platform trash / Recycle Bin sub-collector for Deleted-File Recovery
-/// (docs/gateways/deleted-file-recovery.md §4 Option A — the Live-Triage-safe tier of the approved
+/// (docs/decisions/deleted-file-recovery.md §4 Option A — the Live-Triage-safe tier of the approved
 /// Option B). Pure managed parsing of the OS trash structures; NO raw-volume read, NO elevation for
 /// per-user trash. Emits FACTS only (original path, deletion time, size, recoverable-content pointer).
 ///

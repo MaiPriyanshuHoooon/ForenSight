@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Linux sub-collector for Live System Artifacts &amp; IoC Radar (docs/gateways/live-ioc.md,
+/// Linux sub-collector for Live System Artifacts &amp; IoC Radar (docs/decisions/live-ioc.md,
 /// Gateway #6, Option C). §6 Q6/Q7 LOCKED: pure `/proc` reads — no P/Invoke, no CLI shell-out for
 /// the core surfaces (the socket→PID join is a metadata read: /proc/net/{tcp,tcp6,udp,udp6}'s
 /// inode column matched against every /proc/&lt;pid&gt;/fd/* symlink target). "Fixture-tested real

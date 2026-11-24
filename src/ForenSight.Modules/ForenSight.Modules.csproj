@@ -15,7 +15,7 @@
     <ProjectReference Include="..\ForenSight.Core\ForenSight.Core.csproj" />
   </ItemGroup>
 
-  <!-- Gateway #8 licensing (docs/gateways/licensing.md §7 Q2): Ed25519 detached-signature verify.
+  <!-- Gateway #8 licensing (docs/decisions/licensing.md §7 Q2): Ed25519 detached-signature verify.
        net8's System.Security.Cryptography has AES-256-GCM + HKDF but NO Ed25519, so BouncyCastle
        (pure-managed, NativeAOT-friendly — no libsodium native dep to break single-file publish)
        provides it. We do NOT hand-roll the curve. AES-GCM/HKDF/SHA-256 stay on the stdlib. -->
@@ -25,14 +25,14 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
   </ItemGroup>
 
-  <!-- File Category Scanner's embedded catalog (docs/gateways/file-category.md §5 #3) — Live
+  <!-- File Category Scanner's embedded catalog (docs/decisions/file-category.md §5 #3) — Live
        Triage uses this compiled-in copy only; Lab Mode may merge an external override on top
        (see FileCategoryCatalog). Embedded as ForenSight.Modules.Resources.file-categories.json. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\file-categories.json" />
   </ItemGroup>
 
-  <!-- Gateway #18 (docs/gateways/scan-templates.md §6.1 point 2): the embedded default scan-
+  <!-- Gateway #18 (docs/decisions/scan-templates.md §6.1 point 2): the embedded default scan-
        template catalog — Quick Triage / Full Forensic Sweep / USB-Device Focus — read via
        ScanTemplateCatalogSource. An optional USB-side override/additional catalog
        (<sidecar>/templates/triage_profile.json) is searched first by ForenSight.Core.TemplateResolver;
@@ -56,14 +56,14 @@
     <EmbeddedResource Include="Resources\bip39-english.txt" />
   </ItemGroup>
 
-  <!-- Gateway #7 (docs/gateways/ram-acquisition.md §4 Option C + §6.1): the vendored physical-memory
+  <!-- Gateway #7 (docs/decisions/ram-acquisition.md §4 Option C + §6.1): the vendored physical-memory
        acquirer, embedded so a single-file publish carries it (USB-sidecar override still honored).
        avml = AVML (MIT), Linux x86-64 ELF + aarch64 ELF. Logical names:
        ForenSight.Modules.Resources.avml / .avml-aarch64. Neither runs on macOS arm64 (this dev host)
        — extract-run there degrades honestly (wrong arch, exec fails cleanly).
 
        LINUX ONLY, deliberately. There is NO embedded Windows acquirer: amendment 1
-       (docs/gateways/ram-acquisition-windows-acquirer-amendment.md) found the winpmem.exe formerly
+       (docs/decisions/ram-acquisition-windows-acquirer-amendment.md) found the winpmem.exe formerly
        embedded here shipped a Binalyze-LLC-signed, cert-expired kernel driver under an "Apache-2.0"
        claim we could not substantiate, and that Windows blocks it from loading regardless. Per
        amendment 3, the Windows acquirer is Magnet DumpIt, provisioned by the operator onto the USB
@@ -79,7 +79,7 @@
     <EmbeddedResource Include="Resources\avml-aarch64" />
   </ItemGroup>
 
-  <!-- Gateway #8 licensing (docs/gateways/licensing.md §7): the field binary's TRUST ANCHOR.
+  <!-- Gateway #8 licensing (docs/decisions/licensing.md §7): the field binary's TRUST ANCHOR.
        license-pubkey.bin = Ed25519 public key (verifies licences);
        release-pubkey.bin = the §17.0(a) SECOND Ed25519 public key (verifies update-bundle manifests
        and the acquirer manifest — a release key that almost never leaves the safe);
@@ -100,7 +100,7 @@
     <InternalsVisibleTo Include="ForenSight.Tests" />
   </ItemGroup>
 
-  <!-- Gateway #9 (docs/gateways/doc-ocr-content-extraction.md §6 LOCKED): Tier-1 managed document
+  <!-- Gateway #9 (docs/decisions/doc-ocr-content-extraction.md §6 LOCKED): Tier-1 managed document
        parsers — all pure-managed, no native binaries, NativeAOT-friendly (§4 Option C). OCR/PDF
        rasterization (Tier 2) is deliberately NOT an in-process native-lib dependency here — it
        rides the USB sidecar as a CLI child process (OcrSidecarRunner), the same process-isolation
@@ -158,7 +158,7 @@
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
   </ItemGroup>
 
-  <!-- Gateway #15 (docs/gateways/filesystem-system-artifacts.md §6.3, LOCKED): "reuse vetted external
+  <!-- Gateway #15 (docs/decisions/filesystem-system-artifacts.md §6.3, LOCKED): "reuse vetted external
        code — pull in MIT/Apache parser LIBRARIES, Eric Zimmerman's libraries, and open-source parser
        code (in-process, license-checked per §17). Do NOT write in-house managed parsers from scratch
        where a vetted library exists." These are the in-process library refs that decision mandates —
@@ -200,7 +200,7 @@
     <PackageReference Include="MFT" Version="2026.5.1" />
   </ItemGroup>
 
-  <!-- Gateway #15 phase-1a (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1a"):
+  <!-- Gateway #15 phase-1a (docs/decisions/filesystem-system-artifacts.md §6.5, table row "1a"):
        Prefetch (*.pf run-history) and Registry (Amcache.hve / SYSTEM / SOFTWARE / NTUSER.DAT hive
        parsing for Shimcache/USBSTOR/MountedDevices/Run-keys) — both Eric Zimmerman, MIT, in-process
        per §6.3 ("reuse vetted external code, do NOT hand-roll a parser where a vetted library

@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Gateway #20 (docs/gateways/windows-event-logs.md) — Windows Event Log (EVTX) collector, shared by
+/// Gateway #20 (docs/decisions/windows-event-logs.md) — Windows Event Log (EVTX) collector, shared by
 /// both the Live tier (<c>windows.eventlogs</c>, 8 curated channels + curated event IDs) and the Lab
 /// tier (<c>windows.eventlogs.lab</c>, every <c>*.evtx</c> file actually present, every record). All
 /// reading goes through <see cref="WindowsHiveAccess.TryReadFileBytes"/> (raw-volume-first, disclosed

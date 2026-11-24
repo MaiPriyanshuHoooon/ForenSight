@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #21 (docs/gateways/linux-container-artifacts.md), Option B. Synthetic on-disk fixtures
+/// Gateway #21 (docs/decisions/linux-container-artifacts.md), Option B. Synthetic on-disk fixtures
 /// only — never real case data, no real container runtime needed.
 /// </summary>
 public sealed class LinuxContainersTests

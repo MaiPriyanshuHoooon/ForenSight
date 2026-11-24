@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// macOS Lab Artifacts — Gateway #15 phase-2b (docs/gateways/filesystem-system-artifacts.md
+/// macOS Lab Artifacts — Gateway #15 phase-2b (docs/decisions/filesystem-system-artifacts.md
 /// §1.2, APPROVED Option B). A SEPARATE registry-visible module from <see cref="MacArtifactsModule"/>
 /// (Live tier), mirroring the established Live-vs-Lab split precedent already used twice in this
 /// suite (<c>crossplatform.carving</c> split from <c>crossplatform.deletedfiles</c>, Gateway
@@ -14,7 +14,7 @@ namespace ForenSight.Modules.MacOS;
 ///
 ///  - <see cref="FsEventsCollector"/> — <c>/.fseventsd/*</c>, a coarse per-volume filesystem
 ///    change timeline (DLS1/DLS2 page format) that survives file deletion.
-///  - <see cref="MacSpotlightCollector"/> — Gateway #22 (docs/gateways/spotlight-store.md):
+///  - <see cref="MacSpotlightCollector"/> — Gateway #22 (docs/decisions/spotlight-store.md):
 ///    <c>.Spotlight-V100/Store-V2/&lt;uuid&gt;/{store.db,.store.db}</c>, Apple's per-file metadata
 ///    index (filenames, content types, <c>kMDItemWhereFroms</c> download provenance, dates) — a
 ///    hand-rolled parser (header/block-walk/LZ4/attribute-and-category-table/record framing), since
@@ -22,7 +22,7 @@ namespace ForenSight.Modules.MacOS;
 ///    host; see the class's own doc comment for exactly what's proven vs. still degraded.
 ///
 /// Unified Logs: a curated user-intent subset is collected by the Live tier of <c>macos.artifacts</c> (Gateway #25,
-/// docs/gateways/macos-unified-logs.md); a full tracev3 parse (dead-box images) remains not built here.
+/// docs/decisions/macos-unified-logs.md); a full tracev3 parse (dead-box images) remains not built here.
 ///
 /// FSEvents is genuinely FULL-tier (a heavy/whole-artifact-directory parse, not the bounded Live
 /// subset — §6.6): Lab-Mode-gated the same way <c>WindowsArtifactsLabModule</c>/<c>CarvingModule</c>

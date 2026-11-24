@@ -14,7 +14,7 @@ namespace ForenSight.Modules.Common;
 /// Windows needs no table: a walk of C:\ cannot reach D:\, and mounted folders are reparse points the
 /// walk already skips. Reads the kernel mount table only (getmntinfo / /proc/self/mountinfo); no child process.
 /// </summary>
-// Exempt fixed-path OS-kept reads (Trash, FSEvents, Spotlight, encryption state, USB history): see docs/gateways/file-category.md amendment 2026-11-13.
+// Exempt fixed-path OS-kept reads (Trash, FSEvents, Spotlight, encryption state, USB history): see docs/decisions/file-category.md amendment 2026-11-13.
 public sealed class MountBoundary
 {
     private static readonly HashSet<string> LinuxForeignFsTypes = new(StringComparer.Ordinal)

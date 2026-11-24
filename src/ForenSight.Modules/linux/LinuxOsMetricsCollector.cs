@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux sub-collector for the OS Artifacts / Operating System Metrics module (Gateway #1,
-/// docs/gateways/os-artifacts-metrics.md §4 Option C + §5). Everything here is a DIRECT config/sysfs
+/// docs/decisions/os-artifacts-metrics.md §4 Option C + §5). Everything here is a DIRECT config/sysfs
 /// file read — no `dpkg`/`nmcli`/`lsusb` shell-out at all, which is strictly below the footprint
 /// budget Option A's Unix path allowed (UAC's shell-to-native-tools idiom): no child PID, no process
 /// accounting entry, nothing for the target's own audit log to record beyond an open().

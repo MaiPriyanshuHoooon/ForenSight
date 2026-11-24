@@ -7,7 +7,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Synthetic self-checks for the Live IoC severity layer (Gateway Review #6,
-/// docs/gateways/live-ioc.md, analyzer half) — one runnable check per locked severity rule
+/// docs/decisions/live-ioc.md, analyzer half) — one runnable check per locked severity rule
 /// (§6): known-bad hash (dormant vs. currently-running -> CriticalIoc), C2 endpoint (dormant vs.
 /// ESTABLISHED -> CriticalIoc), persistence evasion, heuristic-only signals + two-signal
 /// promotion, known-good suppression, bounded/hostile sidecar loading, and the module-id fact

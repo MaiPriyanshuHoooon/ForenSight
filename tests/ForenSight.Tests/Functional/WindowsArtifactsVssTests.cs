@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 amendment W6 (docs/gateways/filesystem-system-artifacts-vss-amendment.md §7.4):
+/// Gateway #15 amendment W6 (docs/decisions/filesystem-system-artifacts-vss-amendment.md §7.4):
 /// Volume Shadow Copy catalog enumeration. Never real case data — every catalog byte here is
 /// synthetic, built from this parser's own OWN assumed layout (see <see cref="VssCatalogParser"/>'s
 /// class-level confidence note — the outer block shape is well corroborated, the inner per-entry

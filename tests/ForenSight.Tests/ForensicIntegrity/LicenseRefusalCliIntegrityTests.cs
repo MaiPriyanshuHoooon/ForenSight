@@ -3,7 +3,7 @@ using Xunit;
 namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
-/// Planning.md §19 / docs/gateways/licensing.md §7 Q7 (LOCKED strict): "No licence ⇒ no module runs,
+/// Planning.md §19 / docs/decisions/licensing.md §7 Q7 (LOCKED strict): "No licence ⇒ no module runs,
 /// period." This is the one property in the whole licensing gateway that must be proven end-to-end,
 /// out-of-process, through the real CLI — every other §7 property is proven closer to the code in
 /// <c>LicensingTests</c>/<c>LicensingScanRunnerTests</c>, but THIS is the one a patched-out in-process

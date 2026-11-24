@@ -10,7 +10,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B / §6.1) — the post-analyzer
+/// Gateway #16 (docs/decisions/critical-hits-thumbnails.md §5 Option B / §6.1) — the post-analyzer
 /// thumbnail pass, exercised directly against a synthetic <see cref="Fact"/> list (§4.8's contained
 /// alternative to driving a whole CLI scan). Everything under test is on a generated scratch
 /// directory: no real case data, no real image ever leaves a fixture.

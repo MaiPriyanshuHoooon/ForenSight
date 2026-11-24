@@ -79,7 +79,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     public void SetLicensePath(string path) => _session.SetLicensePath(path);
 
     // Copies a picked licence (from this computer or any drive) into the licence home (docs/manual/
-    // 09-licensing.md §9.6), then points the session at it so status re-reads automatically.
+    // 16-licensing.md §16.6), then points the session at it so status re-reads automatically.
     public async Task ImportLicenseAsync(string sourcePath)
     {
         var dest = ScanSession.CanonicalLicensePath;

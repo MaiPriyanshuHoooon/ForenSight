@@ -9,7 +9,7 @@ namespace ForenSight.Tests.Functional;
 /// SafariBinaryCookies is a from-scratch reader for Safari's <c>Cookies.binarycookies</c>
 /// format — hand-builds a single-page, single-record cookies file byte-for-byte (matching the
 /// documented widely-reverse-engineered layout) and asserts the parser reads it correctly,
-/// AND (docs/gateways/browser-artifacts.md §5 #4) that the cookie's value is never surfaced as
+/// AND (docs/decisions/browser-artifacts.md §5 #4) that the cookie's value is never surfaced as
 /// a string anywhere in the parsed record — only a presence flag.
 /// </summary>
 public sealed class SafariBinaryCookiesTests

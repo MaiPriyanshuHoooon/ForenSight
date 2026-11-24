@@ -26,7 +26,7 @@ public delegate IReadOnlyList<PdfRenderResult> PdfPageRenderDelegate(
     IReadOnlyList<PdfRenderRequest> requests, string thumbsDir, string sidecarBaseDirectory, FootprintLog footprint, int workers, CancellationToken cancellationToken);
 
 /// <summary>
-/// Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1 LOCKED) — the
+/// Gateway #16 (docs/decisions/critical-hits-thumbnails.md §5 Option B, §6.1 LOCKED) — the
 /// post-analyzer, pre-write thumbnail pass. NOT a collector and NOT an analyzer: it runs once in
 /// <see cref="ScanRunner"/> after every analyzer has finished (so <see cref="Fact.Severity"/> is
 /// final) and before facts.json/report.html are serialized, and it scores nothing — it only attaches

@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Binary Integrity Mapping (docs/gateways/live-ioc.md §0.2 row "Binary integrity" / §4 Option C):
+/// Binary Integrity Mapping (docs/decisions/live-ioc.md §0.2 row "Binary integrity" / §4 Option C):
 /// magic-number header verification vs declared extension + double-extension check, on a BOUNDED
 /// candidate set only (process images + persistence targets — never a disk walk). Reuses the
 /// existing bounded-header-read discipline (<see cref="FileSignatures"/>'s pattern) and
@@ -15,7 +15,7 @@ internal static class BinaryIntegrityScan
     public const int HeaderReadBytes = 16;
 
     // A hand-curated executable/script magic set — same "small curated table, not a libmagic-scale
-    // classifier" philosophy as FileSignatures (docs/gateways/file-category.md §4 Option C).
+    // classifier" philosophy as FileSignatures (docs/decisions/file-category.md §4 Option C).
     private static readonly (byte[] Magic, string Format)[] Signatures =
     {
         (new byte[] { 0x4D, 0x5A }, "PE (MZ)"),                                  // Windows EXE/DLL/SYS

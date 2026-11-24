@@ -9,7 +9,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Gap-closing hardening tests for Document + OCR Content Extraction (Gateway #9,
-/// docs/gateways/doc-ocr-content-extraction.md §0.2/§4): the dev's own happy-path tests
+/// docs/decisions/doc-ocr-content-extraction.md §0.2/§4): the dev's own happy-path tests
 /// (<see cref="ContentExtractionModuleTests"/>) prove each format parses correctly and that ONE
 /// oversized/absent-sidecar case degrades honestly. This file proves the load-bearing claim next
 /// to it — "every parse in try/catch -> skip-and-log, never throw... one malformed file never

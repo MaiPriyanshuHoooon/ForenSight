@@ -7,7 +7,7 @@ using ForenSight.Modules.Windows;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Live System Artifacts &amp; IoC Radar — Gateway Review #6 (docs/gateways/live-ioc.md), USER-
+/// Live System Artifacts &amp; IoC Radar — Gateway Review #6 (docs/decisions/live-ioc.md), USER-
 /// APPROVED 2026-07-19, Option C (Q1–Q7 locked in its §6). This is the COLLECTOR half only —
 /// facts are strictly neutral (§0.1 layer table): process/socket/ARP/persistence/binary-header
 /// state, never a severity verdict. The IoC-scoring analyzer (list matching, path-evasion/magic-

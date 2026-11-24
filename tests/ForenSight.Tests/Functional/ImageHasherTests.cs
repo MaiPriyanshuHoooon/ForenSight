@@ -6,7 +6,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Checks for <see cref="ImageHasher"/> — the single-pass SHA-256 + MD5 over the PERSISTED memory
-/// image file (docs/gateways/ram-acquisition.md §6 Q4, LOCKED; resolves review deferral-D). The
+/// image file (docs/decisions/ram-acquisition.md §6 Q4, LOCKED; resolves review deferral-D). The
 /// acquirer writes the image itself, so we hash the exact bytes that landed on the evidence drive.
 /// </summary>
 public sealed class ImageHasherTests

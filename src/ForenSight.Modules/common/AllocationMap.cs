@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Filesystem allocation-map reader — resolves the FREE extents of a volume so the carver can scan only
-/// unallocated space instead of the whole surface (Gateway #12, docs/gateways/unallocated-carving.md:
+/// unallocated space instead of the whole surface (Gateway #12, docs/decisions/unallocated-carving.md:
 /// "reading it lets a carver skip allocated clusters and scan only genuine free space").
 ///
 /// FAILS CLOSED, always. Every unrecognised layout, out-of-range field, short read or implausible result

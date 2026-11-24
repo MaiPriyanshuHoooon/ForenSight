@@ -21,7 +21,7 @@ public sealed class ModuleRegistry
     }
 
     /// <summary>Register an analyzer. Duplicate ids are rejected. Analyzers are OS-agnostic
-    /// (docs/gateways/keyword-hash.md §5 #1) — no host-OS filtering exists for this list, unlike
+    /// (docs/decisions/keyword-hash.md §5 #1) — no host-OS filtering exists for this list, unlike
     /// <see cref="ForHost"/> for collectors.</summary>
     public ModuleRegistry RegisterAnalyzer(IAnalyzerModule analyzer)
     {
@@ -54,7 +54,7 @@ public sealed class ModuleRegistry
     }
 
     /// <summary>
-    /// Modules applicable to the host AND entitled by the verified licence (docs/gateways/licensing.md
+    /// Modules applicable to the host AND entitled by the verified licence (docs/decisions/licensing.md
     /// §7 Q6, LOCKED). This is the single licence-tier/LE gate — the registry reads the entitlement,
     /// nothing downstream adds a second ad-hoc check. FAIL-CLOSED (§7 M2): a null entitlement is a hard
     /// error, NOT "no filtering" — a caller that forgets it must not silently expose every module. The

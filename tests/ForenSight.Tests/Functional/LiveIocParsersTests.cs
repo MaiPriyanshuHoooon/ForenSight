@@ -10,7 +10,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Self-checks for Gateway #6 Live System Artifacts &amp; IoC Radar (docs/gateways/live-ioc.md,
+/// Self-checks for Gateway #6 Live System Artifacts &amp; IoC Radar (docs/decisions/live-ioc.md,
 /// Option C). macOS parsers are validated against output ACTUALLY CAPTURED on this dev Mac (see
 /// inline comments citing the real command); Windows/Linux parsers are validated against
 /// synthetic fixtures built to the documented struct/text layouts — "fixture-tested real code",
@@ -869,7 +869,7 @@ public sealed class LiveIocParsersTests
 
     // ============================================================================================
     // ExternalIpProbe refactor-safety (extracted OUT of MacOsMetricsCollector into common/ —
-    // docs/gateways/live-ioc.md §0.2 row 3, "reuse the same egress mechanism/footprint wording
+    // docs/decisions/live-ioc.md §0.2 row 3, "reuse the same egress mechanism/footprint wording
     // instead of a second implementation"). Never asserts a specific online/offline OUTCOME (that
     // would depend on this machine's live network state); asserts the CONTRACT that survives the
     // extraction regardless of which branch actually runs: never throws, and discloses exactly one

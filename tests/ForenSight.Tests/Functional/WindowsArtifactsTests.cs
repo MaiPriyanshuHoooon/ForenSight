@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-1a (docs/gateways/filesystem-system-artifacts.md §6.5): Windows Live Artifacts
+/// Gateway #15 phase-1a (docs/decisions/filesystem-system-artifacts.md §6.5): Windows Live Artifacts
 /// — Prefetch/Amcache/Shimcache/USBSTOR/MountedDevices/Run-keys. Prefetch and hive parsing are
 /// delegated to Eric Zimmerman's vetted libraries (§6.3), so the money path to test directly is the
 /// ONE hand-rolled parser this suite ships: <see cref="ShimcacheParser"/>, against synthetic/crafted

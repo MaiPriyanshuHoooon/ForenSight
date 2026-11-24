@@ -7,7 +7,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// macOS Unified Logs sub-collector — Gateway #25 (docs/gateways/macos-unified-logs.md, APPROVED
+/// macOS Unified Logs sub-collector — Gateway #25 (docs/decisions/macos-unified-logs.md, APPROVED
 /// 2026-10-09, Option A): ONE curated, OR'd <c>log show --style ndjson --predicate</c> pass over the
 /// live host, keeping only rows that record an act a person performed (sudo, ssh, unlock, wrong
 /// password, Gatekeeper/XProtect, manual profile install). Never <c>log collect</c>, never

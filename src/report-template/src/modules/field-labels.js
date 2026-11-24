@@ -189,7 +189,7 @@ function prettify(key) {
     .join(" ");
 }
 
-// Engine bookkeeping that stays in the data and exports but never shows on screen (REDESIGN-PRINCIPLES rule 18).
+// Engine bookkeeping that stays in the data and exports but never shows on screen (docs/manual/23-writing-and-design-standard.md 23.9 rule 18).
 const HIDDEN_FIELDS = new Set(["finding_refs", "rule_id", "rule_source", "finding_id"]);
 /** True for a field the report never shows: finding references and correlation rule ids. */
 export const isHiddenField = (key) => HIDDEN_FIELDS.has(key);

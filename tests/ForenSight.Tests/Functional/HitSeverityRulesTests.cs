@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>One assertion per row of docs/HIT-SEVERITY-RULES.md: confidence (checks passed) x sensitivity gives the tier, location shifts it. Synthetic values only.</summary>
+/// <summary>One assertion per row of docs/manual/11-findings-and-severity.md: confidence (checks passed) x sensitivity gives the tier, location shifts it. Synthetic values only.</summary>
 public sealed class HitSeverityRulesTests
 {
     private const Severity L = Severity.Low, M = Severity.Medium, H = Severity.High;

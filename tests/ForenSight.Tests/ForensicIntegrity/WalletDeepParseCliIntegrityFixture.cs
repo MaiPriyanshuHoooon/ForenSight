@@ -8,7 +8,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// <summary>
 /// Runs `triage scan --module crossplatform.filecategory` out-of-process TWICE against the SAME
 /// synthetic HOME (once WITHOUT <c>--lab</c>, once WITH) to prove A3's crypto-wallet deep parse
-/// (docs/gateways/file-category.md §5, already-approved Gateway #3) end to end through the REAL
+/// (docs/decisions/file-category.md §5, already-approved Gateway #3) end to end through the REAL
 /// CLI: the Lab-Mode double-gate is a genuine no-op off, real facts land on, and — the whole
 /// point of running this through the full pipeline instead of just in-process — no planted secret
 /// (a fake seed phrase / vault ciphertext) survives all the way into report.html.

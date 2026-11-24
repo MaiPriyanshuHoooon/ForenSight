@@ -1,7 +1,7 @@
 namespace ForenSight.Core;
 
 /// <summary>
-/// The Gateway #10 (docs/gateways/content-search-index.md §6) persisted content-search-index export
+/// The Gateway #10 (docs/decisions/content-search-index.md §6) persisted content-search-index export
 /// seam. Core holds only this interface so <see cref="ScanRunner"/> can drive the export without Core
 /// depending on the crypto/SQLite-FTS5 build (which lives in ForenSight.Modules) — exactly the
 /// <see cref="ILicenseGate"/> pattern.

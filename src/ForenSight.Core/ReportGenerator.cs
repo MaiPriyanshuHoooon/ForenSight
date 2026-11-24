@@ -5,7 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace ForenSight.Core;
 
-/// <summary>One collector module the operator selected, for the report header. See report-data-contract.md.
+/// <summary>One collector module the operator selected, for the report header. See 12-data-formats.md.
 /// <paramref name="IncompleteReason"/> is null when the module ran to completion, and otherwise says
 /// why it is partial, empty or absent — failed, skipped, superseded or not entitled. Every selected
 /// collector is credited, because a module missing from this list is invisible in the report.
@@ -22,7 +22,7 @@ public sealed record ReportModuleIsland(string ModuleId, string ElementId);
 
 /// <summary>
 /// Precomputed per (module, sub-artifact) counts and severity mix. The narrow carve-out to
-/// report-data-contract.md's "no aggregate counts precomputed" rule: the Dashboard and the sidebar
+/// 12-data-formats.md's "no aggregate counts precomputed" rule: the Dashboard and the sidebar
 /// need these numbers to paint, and deriving them client-side means parsing every module island
 /// first — which is exactly the wait per-module islands exist to remove. Nothing else is
 /// precomputed; every other grouping is still derived from the real facts.
@@ -48,7 +48,7 @@ public sealed record SubArtifactStat(
     bool HasMatchKind);
 
 /// <summary>
-/// Scan header block. Field shapes are fixed by docs/report-data-contract.md (§ScanMetadata) —
+/// Scan header block. Field shapes are fixed by docs/manual/12-data-formats.md (§ScanMetadata) —
 /// the report frontend parses these names verbatim. <see cref="HostOs"/> serializes as its
 /// string name via the converter on the enum; the DateTimeOffsets serialize in ISO-8601 "O"
 /// round-trip form (the same form <see cref="FootprintEntry.TimestampUtc"/> already uses).
@@ -139,10 +139,10 @@ public sealed record ReportPayload(
 /// module's facts are decoded the first time one of its views is opened. The default encoder
 /// escapes '&lt;' as <, so an attacker-controlled fact value containing "&lt;/script&gt;"
 /// cannot break out of the data island — do NOT switch this to UnsafeRelaxedJsonEscaping
-/// (report-data-contract.md §"The injection token").
+/// (12-data-formats.md §"The injection token").
 ///
 /// That JSON is then GZIPPED AND BASE64'd before injection, and the front-end decodes it with the
-/// built-in `DecompressionStream("gzip")` (no library, no network — see report-data-contract.md).
+/// built-in `DecompressionStream("gzip")` (no library, no network — see 12-data-formats.md).
 /// Measured on a real macOS Lab report: a 96,860,877-byte island became 11,923,929 bytes gzipped
 /// and 15,898,572 base64, a 6.09x reduction, because the browser cannot paint anything until it
 /// has read and JSON.parse'd the WHOLE blob — no amount of front-end laziness fixes a 93 MB one.

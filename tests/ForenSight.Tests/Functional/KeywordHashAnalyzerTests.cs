@@ -7,7 +7,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Minimal self-checks for the Keyword Hits + Hash Matching analyzer
-/// (docs/gateways/keyword-hash.md, Gateway Review #4) — one runnable check per non-trivial path,
+/// (docs/decisions/keyword-hash.md, Gateway Review #4) — one runnable check per non-trivial path,
 /// per the build task's own scope note (full xUnit/forensic-integrity suites are test-engineer's
 /// job in the next gate). Synthetic fixtures only, never real case data.
 /// </summary>

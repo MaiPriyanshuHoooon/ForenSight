@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Analyzers;
 internal enum HashAlgoKind { Unknown, Md5, Sha256 }
 
 /// <summary>One hashset entry: the raw hash bytes and, when the source format carries it, the
-/// file size (the MAG24 prefilter signal, docs/gateways/keyword-hash.md §3/§5 #6/#7).</summary>
+/// file size (the MAG24 prefilter signal, docs/decisions/keyword-hash.md §3/§5 #6/#7).</summary>
 internal readonly record struct HashsetEntry(byte[] Hash, long? SizeBytes);
 
 /// <summary>One loaded, named hashset with its known-good/known-bad tag, detected algorithm, and
@@ -30,7 +30,7 @@ internal readonly record struct KnownBadSizeIndexResult(IReadOnlySet<long> Sizes
 }
 
 /// <summary>
-/// Loads USB-sidecar hashsets (docs/gateways/keyword-hash.md §4/§5 #3): plain hash-per-line,
+/// Loads USB-sidecar hashsets (docs/decisions/keyword-hash.md §4/§5 #3): plain hash-per-line,
 /// `hash,size` CSV, an NSRL-RDS-shaped quoted CSV (header carries "SHA-256"/"MD5"/"FileSize"
 /// columns), and a Project VIC-shaped JSON array (crypto-hash fields only — PhotoDNA/perceptual
 /// fields are read never, per the §0.3 scope boundary). Kind (known-good vs known-bad) comes from
@@ -69,7 +69,7 @@ internal static class HashsetLoader
     }
 
     /// <summary>
-    /// The collector-side MAG24 prefilter's input (docs/gateways/keyword-hash.md §0.1/§3):
+    /// The collector-side MAG24 prefilter's input (docs/decisions/keyword-hash.md §0.1/§3):
     /// every distinct file size that appears in a KNOWN-BAD sidecar set, plus whether a sizeless
     /// known-bad set was loaded (fix B1 — see <see cref="KnownBadSizeIndexResult"/>). Known-good
     /// (NSRL-class) sets never drive this index — per gateway §5 #7 they are "a lookup on

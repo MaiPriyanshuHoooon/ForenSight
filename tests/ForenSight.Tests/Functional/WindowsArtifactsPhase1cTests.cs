@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-1c (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1c"):
+/// Gateway #15 phase-1c (docs/decisions/filesystem-system-artifacts.md §6.5, table row "1c"):
 /// $MFT super-timeline + $UsnJrnl. EVTX is explicitly OUT OF SCOPE this round (deferred, see the
 /// gateway doc §7) — nothing here tests it.
 ///
@@ -567,7 +567,7 @@ public sealed class WindowsArtifactsPhase1cTests
     // ================================================================================================
     // W2 fix, round 2 (2026-08-21): $ATTRIBUTE_LIST entry hand-parser (EZ's own AttributeInformations
     // decode confirmed EMPTY on a real host against a genuine 136-byte resident list with real '$J'
-    // entries — see docs/gateways/filesystem-system-artifacts.md). Synthetic content buffers only.
+    // entries — see docs/decisions/filesystem-system-artifacts.md). Synthetic content buffers only.
     // ================================================================================================
 
     /// <summary>Build one ATTRIBUTE_LIST_ENTRY: type(4)@0, entry length(2)@4, name len chars(1)@6,

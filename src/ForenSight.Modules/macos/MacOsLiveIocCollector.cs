@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// macOS sub-collector for Live System Artifacts &amp; IoC Radar (docs/gateways/live-ioc.md,
+/// macOS sub-collector for Live System Artifacts &amp; IoC Radar (docs/decisions/live-ioc.md,
 /// Gateway #6, Option C — USER-APPROVED 2026-07-19). §6 Q6 LOCKED: native-first (libproc) where
 /// feasible, arg-array `lsof -i -n -P`/`netstat -anv`/`ps`/`arp` CLI as the DISCLOSED fallback —
 /// this build ships the CLI path only (libproc's `proc_pidinfo`/`proc_pidfdinfo` struct layouts are

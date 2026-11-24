@@ -7,7 +7,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// <c>$UsnJrnl</c> (NTFS change journal) sub-collector for Gateway #15 phase-1c (docs/gateways/
+/// <c>$UsnJrnl</c> (NTFS change journal) sub-collector for Gateway #15 phase-1c (docs/decisions/
 /// filesystem-system-artifacts.md §1.1/§6.5): reads <c>$Extend\$UsnJrnl</c>'s named <c>:$J</c>
 /// alternate data stream and decodes every <c>USN_RECORD_V2</c>/<c>V3</c> entry — file create/
 /// delete/rename/close-with-data-change events, including for files that no longer exist.

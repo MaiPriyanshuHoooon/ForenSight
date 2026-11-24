@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// journald sub-collector for Gateway #15 phase-3b (docs/gateways/filesystem-system-artifacts.md
+/// journald sub-collector for Gateway #15 phase-3b (docs/decisions/filesystem-system-artifacts.md
 /// §1.3 row "journald / syslog"): I/O + enumeration layer over <see cref="JournaldParser"/>.
 ///
 /// Targeted enumeration only (never a filesystem walk): the well-known persistent journal root

@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #13 Filter Search engine (docs/gateways/filter-search-live-triage.md). Pins the locked
+/// Gateway #13 Filter Search engine (docs/decisions/filter-search-live-triage.md). Pins the locked
 /// literal semantics (§6: case-insensitive substring + whitespace token-AND) AND the approved
 /// smart-match amendment (offline stemmer + DFIR thesaurus, with short synonyms matched on word
 /// boundaries so "eth" can't leak into "ethernet"). Values only — never field keys.

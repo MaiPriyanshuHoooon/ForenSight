@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
 /// Sidecar folder resolution for the Keyword Hits + Hash Matching engine
-/// (docs/gateways/keyword-hash.md §5 #3/#9). Every list/hashset/rule file is local to the tool's
+/// (docs/decisions/keyword-hash.md §5 #3/#9). Every list/hashset/rule file is local to the tool's
 /// own media — resolved relative to <see cref="AnalysisContext.SidecarBaseDirectory"/> (the
 /// running binary's directory by default, same USB-sidecar model as
 /// <c>FileCategoryCatalog</c>'s Lab-Mode override), NEVER a hardcoded absolute path and NEVER a
@@ -20,7 +20,7 @@ internal static class SidecarPaths
     public static string YaraRulesDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara-rules");
     public static string YaraBinaryDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara");
 
-    // Live IoC (docs/gateways/live-ioc.md task instruction #1): process-image/persistence-target
+    // Live IoC (docs/decisions/live-ioc.md task instruction #1): process-image/persistence-target
     // HASH indicators deliberately reuse the SAME hashsets/known-bad|known-good folders as the
     // Gateway #4 file engine above — a malicious hash is a malicious hash whether it was found on
     // disk or as a running process image, so one shared set is the smaller, honest design (no

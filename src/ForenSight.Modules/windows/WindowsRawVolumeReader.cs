@@ -10,7 +10,7 @@ using MFT.Other;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows raw-volume/sector reader — the FOUNDATION of Gateway #15 (docs/gateways/
+/// Windows raw-volume/sector reader — the FOUNDATION of Gateway #15 (docs/decisions/
 /// filesystem-system-artifacts.md §6.2, locked). Opens <c>\\.\C:</c> read-only and reads NTFS
 /// structures directly off the volume, which:
 ///   • bypasses Windows file locks entirely (<c>$MFT</c>, live registry hives and active EVTX are
@@ -569,7 +569,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// <summary>
     /// Open an absolute Windows path's unnamed $DATA as a seekable READ-ONLY STREAM over its raw
     /// cluster runs — <see cref="OpenMftStream"/>'s streaming shape generalized to an ARBITRARY
-    /// resolved path, built for Gateway #15 W8 (docs/gateways/filesystem-system-artifacts-page-
+    /// resolved path, built for Gateway #15 W8 (docs/decisions/filesystem-system-artifacts-page-
     /// hibernation-amendment.md §8.1): <c>pagefile.sys</c>/<c>hiberfil.sys</c> routinely exceed
     /// <see cref="TryReadFile"/>'s 256 MB <see cref="MaxFileBytes"/> cap, and this streams instead of
     /// materializing a multi-GB file in memory at all.

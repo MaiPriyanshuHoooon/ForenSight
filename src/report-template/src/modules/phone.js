@@ -1,7 +1,7 @@
 // Phone triage views (Gateways #26/#27):
 // the device card that stands in for the machine header, the Device summary that stands in for the
 // Machine Summary, and the Communications view — conversation threads as chat bubbles beside a call
-// log. Every value comes from facts in the shared vocabulary (docs/schema/common-fields.md), so the
+// log. Every value comes from facts in the shared vocabulary (docs/manual/12-data-formats.md), so the
 // same code reads an Android and an iPhone report.
 
 const PHONE_KINDS = new Set(["AndroidPhone", "iPhone"]);

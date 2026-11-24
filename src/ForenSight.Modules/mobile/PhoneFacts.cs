@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Mobile;
 
 /// <summary>
 /// Shared building blocks for Android and iPhone facts, so both platforms speak the vocabulary in
-/// docs/schema/common-fields.md: one way to write a UTC instant, a direction, a counterpart.
+/// docs/manual/12-data-formats.md: one way to write a UTC instant, a direction, a counterpart.
 /// </summary>
 internal static class PhoneFacts
 {

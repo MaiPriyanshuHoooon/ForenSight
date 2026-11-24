@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// XFS deleted-file recovery (docs/gateways/deleted-file-recovery-xfs-btrfs-amendment.md, the internal-log
+/// XFS deleted-file recovery (docs/decisions/deleted-file-recovery-xfs-btrfs-amendment.md, the internal-log
 /// + AGI-unlinked-list tier). Exercises the pure byte-parsers against synthetic XFS structures whose byte
 /// offsets were verified against a real mkfs.xfs v5 (CRC, bigtime) volume — see the amendment doc for the
 /// real-host byte dumps this test data mirrors. Covers the superblock, the deleted-inode-core decode

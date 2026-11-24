@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux Persistence sub-collector for Gateway #15 phase-3a
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Persistence"): systemd unit files
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "Persistence"): systemd unit files
 /// (<c>/etc/systemd/system</c>, <c>~/.config/systemd/user</c>, <c>/lib/systemd/system</c> or
 /// <c>/usr/lib/systemd/system</c> — distro-family path variance, all candidates are tried),
 /// <c>cron</c>/<c>crontab</c> (<c>/var/spool/cron/crontabs/*</c> or <c>/var/spool/cron/*</c> plus

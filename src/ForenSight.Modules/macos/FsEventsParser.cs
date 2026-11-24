@@ -6,7 +6,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// Hand-rolled parser for a decompressed <c>/.fseventsd/&lt;hex&gt;</c> stream — Gateway #15
-/// phase-2b (docs/gateways/filesystem-system-artifacts.md §1.2 row "FSEvents"). Per §6.3's
+/// phase-2b (docs/decisions/filesystem-system-artifacts.md §1.2 row "FSEvents"). Per §6.3's
 /// "hand-roll where the format is simple, bounded, and well-documented" carve-out (no library —
 /// managed or otherwise — is mirrored in the offline NuGet cache, and none would apply here
 /// anyway: this isn't a NuGet-shaped ecosystem gap, the reference implementations are all

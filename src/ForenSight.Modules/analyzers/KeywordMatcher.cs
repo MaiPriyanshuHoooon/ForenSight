@@ -7,7 +7,7 @@ namespace ForenSight.Modules.Analyzers;
 internal readonly record struct KeywordHit(string MatchedValue, int Offset);
 
 /// <summary>
-/// One compiled, case-insensitive keyword list (docs/gateways/keyword-hash.md §4/§5 #3/#5) —
+/// One compiled, case-insensitive keyword list (docs/decisions/keyword-hash.md §4/§5 #3/#5) —
 /// flat `.txt`, one keyword per line, per-list whole-word (`\b…\b`) vs substring toggle. Both
 /// modes compile the entire list into ONE alternation <see cref="Regex"/> — a KAPE/Aho-Corasick-
 /// equivalent single text pass regardless of list size (gateway §2), the whole-word mode wrapping
@@ -81,7 +81,7 @@ internal sealed class CompiledKeywordList
 }
 
 /// <summary>
-/// One compiled user-supplied regex list (docs/gateways/keyword-hash.md §4 "keywords-regex/"
+/// One compiled user-supplied regex list (docs/decisions/keyword-hash.md §4 "keywords-regex/"
 /// folder). Each pattern is compiled and matched independently (unlike the literal keyword list,
 /// user regexes may carry capture groups/backreferences that don't compose safely under one
 /// shared alternation) — every pattern still carries its own hard <see cref="Regex.MatchTimeout"/>
@@ -149,7 +149,7 @@ internal sealed class CompiledRegexList
     }
 }
 
-/// <summary>Loads keyword and regex sidecar lists (docs/gateways/keyword-hash.md §5 #3).
+/// <summary>Loads keyword and regex sidecar lists (docs/decisions/keyword-hash.md §5 #3).
 /// A missing sidecar folder yields an empty list, never a throw.</summary>
 internal static class KeywordListLoader
 {

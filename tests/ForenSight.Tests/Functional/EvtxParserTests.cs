@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #20 (docs/gateways/windows-event-logs.md): <see cref="EvtxParser"/>, the hand-rolled EVTX/
+/// Gateway #20 (docs/decisions/windows-event-logs.md): <see cref="EvtxParser"/>, the hand-rolled EVTX/
 /// BinXML parser. Builds a SYNTHETIC minimal single-chunk, single-record <c>.evtx</c> byte array from
 /// scratch (never real case data — see <see cref="EvtxBuilder"/> below) with the exact byte layout
 /// VERIFIED against real EVTX bytes pulled from the Windows VM before <c>EvtxParser.cs</c> was

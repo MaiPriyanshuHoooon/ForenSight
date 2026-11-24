@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-1b (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1b"):
+/// Gateway #15 phase-1b (docs/decisions/filesystem-system-artifacts.md §6.5, table row "1b"):
 /// LNK/JumpLists + Scheduled Tasks. Both money-path parsers here are hand-rolled (no EZ Lnk/JumpList
 /// library in the offline mirror; Scheduled Tasks is stdlib XML by design) — <see cref="LnkParser"/>
 /// against synthetic/crafted ShellLink byte arrays, <see cref="ScheduledTasksCollector.ParseTaskXml"/>

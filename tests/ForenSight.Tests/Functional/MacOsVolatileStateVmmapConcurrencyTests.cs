@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/manual/08-architecture.md §8.7a — vmmap over the top-RSS pids now runs concurrently
+/// docs/manual/13-architecture.md §13.7a — vmmap over the top-RSS pids now runs concurrently
 /// (<see cref="MacOsVolatileStateCollector.VmmapRunner"/> test seam, no real process spawned).
 /// Proves the RSS-descending output order survives even when a LATER pid's vmmap finishes first.
 /// </summary>

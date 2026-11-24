@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// The Encryption/FDE §9.2 high-speed file-triage stage (docs/gateways/encryption-fde.md §4
+/// The Encryption/FDE §9.2 high-speed file-triage stage (docs/decisions/encryption-fde.md §4
 /// Option C, §5 #4). Rides the EXISTING File Category walk — it never adds a second traversal:
 /// <see cref="ForenSight.Modules.Crossplatform.FileCategoryModule"/> hands it (a) the matched-file
 /// paths already enumerated and (b) the walk's residue (files that matched no category), exactly

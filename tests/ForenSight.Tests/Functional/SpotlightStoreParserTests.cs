@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #22 (docs/gateways/spotlight-store.md): the Spotlight store parser/collector.
+/// Gateway #22 (docs/decisions/spotlight-store.md): the Spotlight store parser/collector.
 ///
 ///  - <see cref="SpotlightStoreParser"/>: synthetic byte-level tests against a hand-built '8tsd'
 ///    store (header, one '2pbd' LZ4 block, attribute/category tables, one record) — covers the

@@ -15,7 +15,7 @@ public enum TargetKind
     IosDevice,
 }
 
-/// <summary>The kind of evidence a report describes. Serialized by name (docs/report-data-contract.md).</summary>
+/// <summary>The kind of evidence a report describes. Serialized by name (docs/manual/12-data-formats.md).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<EvidenceKind>))]
 public enum EvidenceKind
 {
@@ -81,7 +81,7 @@ public sealed record DeviceTarget(TargetKind Kind, string Identifier)
 /// <summary>
 /// The evidence a scan describes — carried in <see cref="ScanMetadata.EvidenceSource"/> and exported as
 /// the one row of case.sqlite's <c>evidence_source</c> table. The SAME shape for a laptop and a phone,
-/// so a later AI or cross-case query asks one question of every report (docs/schema/common-fields.md).
+/// so a later AI or cross-case query asks one question of every report (docs/manual/12-data-formats.md).
 /// </summary>
 /// <param name="Kind">Computer, AndroidPhone or iPhone.</param>
 /// <param name="Model">Human model name ("Samsung Galaxy A54 5G", "iPhone 13"); the host name for a computer.</param>
@@ -120,7 +120,7 @@ public sealed record EvidenceSource(
         ExtractionType: "Logical");
 
     /// <summary>
-    /// Fills the gaps from the phone's own <c>Device</c> fact (common-fields vocabulary: <c>model</c>,
+    /// Fills the gaps from the phone's own <c>Device</c> fact (common field vocabulary, docs/manual/12-data-formats.md 12.2: <c>model</c>,
     /// <c>manufacturer</c>, <c>os_version</c>, <c>connected_via</c>). For model, manufacturer and OS version the
     /// values the caller already supplied (discovery) win. <c>connected_via</c> is the exception: the FACT wins,
     /// because only the module knows how the phone was actually read ("ADB + Collector app v1.0" vs "USB (ADB)").

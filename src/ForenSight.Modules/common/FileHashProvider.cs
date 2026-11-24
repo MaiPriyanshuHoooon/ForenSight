@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// The collector-side half of the Keyword Hits + Hash Matching engine's hash pipeline
-/// (docs/gateways/keyword-hash.md §0.1/§3 MAG24): hash *computation* is byte access, which only
+/// (docs/decisions/keyword-hash.md §0.1/§3 MAG24): hash *computation* is byte access, which only
 /// a collector may do — the analyzer (<c>ForenSight.Modules.Analyzers.KeywordHashAnalyzerModule</c>)
 /// only ever matches already-computed hash facts, never opens a file itself.
 ///

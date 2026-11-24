@@ -80,7 +80,7 @@ internal static class JsonHelpers
     /// <summary>True if <paramref name="value"/> matches a private-key/seed/extended-key SHAPE,
     /// regardless of length. Deliberately narrow: [xyzuvt]prv only (never xpub/ypub/zpub), a
     /// 62+ hex-char run with or without a "0x" prefix (never a 40-hex/"0x…" address), a real
-    /// BIP-39 word run (never ordinary free-text prose — see docs/gateways/file-category.md §5
+    /// BIP-39 word run (never ordinary free-text prose — see docs/decisions/file-category.md §5
     /// for the WIF base58 ceiling this detector deliberately does not chase).</summary>
     public static bool LooksLikeSecret(string value, out string shapeClass)
     {

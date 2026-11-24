@@ -5,7 +5,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
 /// Planning.md §19 forensic-integrity assertions for the Encryption/FDE §9.2 file-triage stage
-/// (docs/gateways/encryption-fde.md §4 Option C), run out-of-process against a synthetic HOME
+/// (docs/decisions/encryption-fde.md §4 Option C), run out-of-process against a synthetic HOME
 /// tree (<see cref="EncryptionFileTriageCliIntegrityFixture"/>) — never real case data. This is
 /// the crown-jewel gate for the §9.2 half of Gateway #5: proves BOTH the opt-in guarantee (flag
 /// off -&gt; the File Category walk's behaviour is byte-identical, zero extra file-body reads) and,

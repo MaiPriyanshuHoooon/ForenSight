@@ -4,9 +4,9 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Elevation-split home-directory discovery, originally built for browser profile scanning
-/// (docs/gateways/browser-artifacts.md §4/§5 #7, mirrors Gateway #1's normal-vs-admin split)
+/// (docs/decisions/browser-artifacts.md §4/§5 #7, mirrors Gateway #1's normal-vs-admin split)
 /// and reused verbatim by File Category Scanner's Home-rooted catalog rules
-/// (docs/gateways/file-category.md §4 "never a hardcoded absolute path — home enumeration
+/// (docs/decisions/file-category.md §4 "never a hardcoded absolute path — home enumeration
 /// only") — the same elevation split applies to both, so this stays a single shared helper
 /// rather than being forked per caller. Unprivileged → current user's home only. Elevated → every
 /// real user home on the host.

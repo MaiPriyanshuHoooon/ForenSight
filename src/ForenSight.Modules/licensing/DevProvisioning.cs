@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// DEV / LAB provisioning tooling (docs/gateways/licensing.md §7 Q9, §17). This is the offline lab
+/// DEV / LAB provisioning tooling (docs/decisions/licensing.md §7 Q9, §17). This is the offline lab
 /// signing-station role, reduced to a dev helper: generate an Ed25519 keypair + a random entitlement
 /// content key, seal the tier→module table, and mint signed licences bound to a device fingerprint.
 ///

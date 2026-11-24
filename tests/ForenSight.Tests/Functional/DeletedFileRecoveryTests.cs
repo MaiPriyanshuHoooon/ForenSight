@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Deleted-File Recovery (docs/gateways/deleted-file-recovery.md, Gateway #11 Option B). Exercises
+/// Deleted-File Recovery (docs/decisions/deleted-file-recovery.md, Gateway #11 Option B). Exercises
 /// the pure byte-parsers — the money paths — against synthetic artifacts (never real case data):
 /// the Windows $I Recycle-Bin record, the NTFS FILE-record parser (fixup + $SI/$FN/$DATA), and the
 /// data-run decoder. Plus the runtime-OS / elevation gates that keep the raw-read tier from ever

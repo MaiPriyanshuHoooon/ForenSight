@@ -5,13 +5,13 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Analyzers;
 
 /// <summary>Set-membership lookup over one hashset's raw hash bytes. Pure computation — no
-/// target/network access (docs/gateways/keyword-hash.md §5 #7 tiered store).</summary>
+/// target/network access (docs/decisions/keyword-hash.md §5 #7 tiered store).</summary>
 internal interface IHashSetStore : IDisposable
 {
     bool Contains(ReadOnlySpan<byte> hash);
 }
 
-/// <summary>Small-tier store (docs/gateways/keyword-hash.md §5 #7: "&lt;= ~2M entries -> in-memory
+/// <summary>Small-tier store (docs/decisions/keyword-hash.md §5 #7: "&lt;= ~2M entries -> in-memory
 /// hash set"). Hex-string keyed — simplest correct representation; at this tier the string
 /// allocation per lookup is immaterial next to the O(1) win over a linear scan.</summary>
 internal sealed class InMemoryHashSetStore : IHashSetStore

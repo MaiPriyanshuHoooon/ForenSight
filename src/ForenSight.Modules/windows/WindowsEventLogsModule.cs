@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows Event Logs — Gateway #20 (docs/gateways/windows-event-logs.md), Option C, APPROVED
+/// Windows Event Logs — Gateway #20 (docs/decisions/windows-event-logs.md), Option C, APPROVED
 /// 2026-08-21. Live tier: 8 curated channels (§5.3), curated event-ID set per channel (§5.2), bounded
 /// via <see cref="EventLogsCollector.CollectLive"/>. Sibling module <see cref="WindowsEventLogsLabModule"/>
 /// is the Lab-tier counterpart (every channel present, every record).

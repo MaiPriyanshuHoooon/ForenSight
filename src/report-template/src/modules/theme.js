@@ -29,7 +29,7 @@ globalThis.matchMedia?.("(prefers-color-scheme: light)").addEventListener?.("cha
 
 
 
-// --- A1 fix (docs/gateways/critical-hits-thumbnails.md §0.2): the single
+// --- A1 fix (docs/decisions/critical-hits-thumbnails.md §0.2): the single
 // place that resolves a Fact to one of the four fixed UI.md §1 severity
 // tiers, and the single badge/highest-tier helpers built on top of it.
 // Every call site that used to branch on `Fact.Classification`

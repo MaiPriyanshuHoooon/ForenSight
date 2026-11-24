@@ -1,4 +1,4 @@
-// Gateway #16 A1 fix (docs/gateways/critical-hits-thumbnails.md §0.2) — pins
+// Gateway #16 A1 fix (docs/decisions/critical-hits-thumbnails.md §0.2) — pins
 // theme.js's severityTier/highestSeverityTier fallback chain: Fact.Severity
 // wins when present (all 6 enum values), the old Classification-based
 // heuristic only applies when Severity is null/absent. Pure functions, no

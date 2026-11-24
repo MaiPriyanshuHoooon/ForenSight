@@ -7,7 +7,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Install/Mount sub-collector for Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2 row "Install / mount"): the installer log
+/// (docs/decisions/filesystem-system-artifacts.md §1.2 row "Install / mount"): the installer log
 /// (<c>/var/log/install.log</c>) and a reduced-scope Gatekeeper (<c>SystemPolicyConfiguration</c>)
 /// pass. Disk-arbitration / external-media-attach history is deliberately NOT built here — the
 /// gateway brief allows skipping it when there is no clean on-disk log beyond what USB

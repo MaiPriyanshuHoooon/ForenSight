@@ -4,7 +4,7 @@ using ForenSight.Modules.Crossplatform;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// APFS container free-space map (Gateway #12 Option D — docs/gateways/unallocated-carving.md names the
+/// APFS container free-space map (Gateway #12 Option D — docs/decisions/unallocated-carving.md names the
 /// space-manager map explicitly).
 ///
 /// Reads the checkpoint descriptor ring for the highest-xid valid container superblock, its checkpoint

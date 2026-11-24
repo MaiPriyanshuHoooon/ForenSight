@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// FSEvents sub-collector for Gateway #15 phase-2b (docs/gateways/filesystem-system-artifacts.md
+/// FSEvents sub-collector for Gateway #15 phase-2b (docs/decisions/filesystem-system-artifacts.md
 /// §1.2 row "FSEvents"): reads every per-volume <c>/.fseventsd/&lt;hex&gt;</c> gzip-compressed log
 /// file and decodes it with <see cref="FsEventsParser"/> — a coarse filesystem-change timeline
 /// that survives file deletion (the event says a path was removed; it doesn't need the path to

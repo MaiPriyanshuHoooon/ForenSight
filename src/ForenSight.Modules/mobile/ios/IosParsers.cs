@@ -27,7 +27,7 @@ internal sealed record SchemaGap(IReadOnlyList<string> MissingTables, IReadOnlyL
 }
 
 /// <summary>
-/// iPhone backup databases → facts in the shared vocabulary (docs/schema/common-fields.md). Table and
+/// iPhone backup databases → facts in the shared vocabulary (docs/manual/12-data-formats.md). Table and
 /// column names follow Apple's schemas as documented by iLEAPP (MIT; consulted, not copied). Each parser
 /// opens a decrypted SCRATCH copy read-only and tolerates a missing optional column (schemas drift across iOS
 /// versions) by degrading that field to null; a missing key column or table fails only that artifact, and the line says so.

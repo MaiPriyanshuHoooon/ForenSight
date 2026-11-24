@@ -6,7 +6,7 @@ using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
 
-// docs/gateways/correlation-engine.md §4b: HQ playbooks as data from sidecar/correlation/*.json. A pack only combines acts the engine
+// docs/decisions/correlation-engine.md §4b: HQ playbooks as data from sidecar/correlation/*.json. A pack only combines acts the engine
 // already projects: no code, no severity, no new projections. A file with anything unexpected is rejected whole and disclosed.
 
 /// <summary>The playbooks loaded from the pack folder, and where each came from (rule id to "hq-pack:file@sha8").</summary>

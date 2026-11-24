@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace ForenSight.Modules.Licensing;
 
-/// <summary>The signed acquirer manifest (docs/gateways/licensing.md §7 Q8 / folded Gateway #7 M1):
+/// <summary>The signed acquirer manifest (docs/decisions/licensing.md §7 Q8 / folded Gateway #7 M1):
 /// pins the SHA-256 of every acquirer binary — the embedded AVML builds, plus ForenSight's own Windows
 /// ForenRam builds carried on the sidecar. Signed with the RELEASE Ed25519 key (§17.0(a)), not the
 /// licence key.</summary>
@@ -20,7 +20,7 @@ internal partial class AcquirerManifestJsonContext : JsonSerializerContext
 }
 
 /// <summary>
-/// Enforced integrity verification of the vendored memory-acquirer binaries (docs/gateways/licensing.md
+/// Enforced integrity verification of the vendored memory-acquirer binaries (docs/decisions/licensing.md
 /// §7 Q8 — this is where the Gateway #7 M1 "hash logged only" deferral becomes a REFUSE-TO-EXEC).
 /// Before an acquirer is chmod'd/spawned, its extracted-file SHA-256 must match a pinned digest in an
 /// Ed25519-signed manifest verified against the embedded RELEASE public key (§17.0(a)). A swapped

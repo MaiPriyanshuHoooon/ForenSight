@@ -20,7 +20,7 @@ internal readonly record struct YaraHit(string RuleName, string FilePath, IReadO
 internal readonly record struct YaraScanResult(IReadOnlyList<YaraHit> Hits, IReadOnlySet<string> ScannedPaths);
 
 /// <summary>
-/// YARA content-matching tier (docs/gateways/keyword-hash.md §4A, approval rider #1) — invokes the
+/// YARA content-matching tier (docs/decisions/keyword-hash.md §4A, approval rider #1) — invokes the
 /// bundled per-OS yara-x CLI via <see cref="ProcessRunner"/> (argument-array only, never shell
 /// string concatenation, §0.2). Runs ONLY on residue: candidates already filtered by the caller to
 /// those that were neither known-good-suppressed nor known-bad-matched (§4A "hash-first,

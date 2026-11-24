@@ -9,7 +9,7 @@ using ZstdSharp;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-3b (docs/gateways/filesystem-system-artifacts.md §1.3, table row "3b"):
+/// Gateway #15 phase-3b (docs/decisions/filesystem-system-artifacts.md §1.3, table row "3b"):
 /// Linux Lab Artifacts — journald (uncompressed-object path), syslog/messages, audit.log.
 ///
 ///  - <see cref="JournaldParser.Parse"/>: the hand-rolled binary journal object-graph parser,
@@ -513,7 +513,7 @@ public sealed class LinuxArtifactsLabTests
         // net around the call site is real by confirming Collect() completes without OS-gate
         // interference (module-level smoke check — real multi-file disk I/O isn't exercised here
         // since /var/log/journal's root is hardcoded, not redirectable, in this collector; see the
-        // gate-round-1 notes in docs/gateways/filesystem-system-artifacts.md §7).
+        // gate-round-1 notes in docs/decisions/filesystem-system-artifacts.md §7).
         var ctx = new CollectionContext
         {
             TargetPath = "/",

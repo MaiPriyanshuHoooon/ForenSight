@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Self-checks for Gateway #7 Per-OS RAM Acquisition (docs/gateways/ram-acquisition.md, Option C)
+/// Self-checks for Gateway #7 Per-OS RAM Acquisition (docs/decisions/ram-acquisition.md, Option C)
 /// at the module-dispatch level: the §6 Q6 opt-in gate, runtime OS gating, the honest
 /// "acquirer not provisioned" degrade on Windows/Linux (the real state of every host right now —
 /// no AVML/WinPmem binary is checked into this repo), and the macOS honest-unsupported physical
@@ -248,7 +248,7 @@ public sealed class RamAcquisitionModuleTests
         // DisplayName itself takes no parameter (ICollectorModule contract) and reads the
         // process-wide HostOsDetector.Current, which is fixed for the life of this test run — so
         // the pure ResolveDisplayName(HostOs) is the only way to exercise the Windows/Linux/Unknown
-        // branches on a single (macOS) dev host, per docs/gateways/ram-acquisition.md §6 Q3.
+        // branches on a single (macOS) dev host, per docs/decisions/ram-acquisition.md §6 Q3.
         Assert.Equal(expected, RamAcquisitionModule.ResolveDisplayName(os));
     }
 

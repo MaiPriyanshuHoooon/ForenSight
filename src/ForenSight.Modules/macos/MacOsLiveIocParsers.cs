@@ -12,7 +12,7 @@ internal readonly record struct SocketRow(string Proto, string LocalAddress, str
 internal readonly record struct ArpRow(string Ip, string? Mac, string Interface);
 
 /// <summary>
-/// PURE parsers for macOS live-response command output (docs/gateways/live-ioc.md §6 Q6:
+/// PURE parsers for macOS live-response command output (docs/decisions/live-ioc.md §6 Q6:
 /// native-first, arg-array `lsof`/`netstat`/`ps`/`arp` CLI as the locked v1 mechanism — this is
 /// the dev host, so these are validated against REAL captured output, not fabricated fixtures).
 /// Every parser tolerates truncated/garbage/header lines by yielding nothing for that line, never

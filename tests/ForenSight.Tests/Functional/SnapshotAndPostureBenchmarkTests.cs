@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Synthetic benchmark for the post-collection cost docs/gateways/correlation-engine.md §5 names: the store read-back
+/// Synthetic benchmark for the post-collection cost docs/decisions/correlation-engine.md §5 names: the store read-back
 /// (<see cref="EphemeralFactStore.All"/>) . Small by default (Category=Benchmark so CI excludes it);
 /// FORENSIGHT_BENCH_FACTS=830000 reproduces the macOS Lab volume. Run under Server GC (DOTNET_gcServer=1) to match the CLI.
 /// </summary>

@@ -6,8 +6,8 @@ using ForenSight.Modules.MacOS;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// macOS APFS deleted-file recovery (docs/gateways/deleted-file-recovery.md §6, plus the FileVault
-/// amendment in docs/gateways/deleted-file-recovery-filevault-amendment.md). Raw tier: reads the raw
+/// macOS APFS deleted-file recovery (docs/decisions/deleted-file-recovery.md §6, plus the FileVault
+/// amendment in docs/decisions/deleted-file-recovery-filevault-amendment.md). Raw tier: reads the raw
 /// device, walks container → container-omap → volume superblock → FS-tree, diffs snapshot-vs-live.
 /// FileVault-encrypted volumes read as ciphertext here — disclosed, not faked. Opt-in mount tier
 /// (amendment §10, Option C): only when the raw tier finds nothing, mounts a local Time Machine
@@ -117,7 +117,7 @@ internal static class MacDeletedCollector
             return facts;
         }
 
-        // QuickLook thumbnail-cache feature spec (docs/gateways/deleted-file-recovery-quicklook-
+        // QuickLook thumbnail-cache feature spec (docs/decisions/deleted-file-recovery-quicklook-
         // thumbnails.md §15.4 point 2): the snapshot-vs-live DIFF below is redundant once the raw
         // tier already found deletions (LOCKED ordering, unchanged — diff still never runs twice for
         // the same reason). But the QuickLook cache reaches back in time BEFORE the snapshot itself,
@@ -1153,7 +1153,7 @@ internal static class MacDeletedCollector
                 $"discipline. Residue on kill: a SIGKILL or power loss before cleanup leaves this mount on the " +
                 $"target — operator recovery: run 'umount {mountDir}' (or 'diskutil unmount force {mountDir}').");
 
-            // QuickLook first (docs/gateways/deleted-file-recovery-quicklook-thumbnails.md §15.4 point
+            // QuickLook first (docs/decisions/deleted-file-recovery-quicklook-thumbnails.md §15.4 point
             // 1 — this collector is a CONSUMER of this mount, never mounts anything itself): cheap
             // (a bounded SQLite query per local account), run before the diff walk below so it always
             // gets a chance even if the walk's own time budget runs out.

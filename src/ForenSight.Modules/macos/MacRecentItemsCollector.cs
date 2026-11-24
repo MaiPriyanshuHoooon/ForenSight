@@ -5,7 +5,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Recent/MRU sub-collector for Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2 row "Recent / MRU"): per-app Shared File
+/// (docs/decisions/filesystem-system-artifacts.md §1.2 row "Recent / MRU"): per-app Shared File
 /// List (<c>*.sfl2</c>/<c>*.sfl3</c>/<c>*.sfl4</c>) — file/host access history.
 ///
 /// Reduced/deferred scope, both disclosed rather than silently skipped:

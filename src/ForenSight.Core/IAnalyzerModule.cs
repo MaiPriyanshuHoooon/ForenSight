@@ -1,7 +1,7 @@
 namespace ForenSight.Core;
 
 /// <summary>
-/// Run-scoped inputs and sinks handed to an analyzer (docs/gateways/keyword-hash.md §0/§5 #1).
+/// Run-scoped inputs and sinks handed to an analyzer (docs/decisions/keyword-hash.md §0/§5 #1).
 /// Analyzers are OS-agnostic and have ZERO target access by construction — unlike
 /// <see cref="CollectionContext"/>, there is deliberately no <c>TargetPath</c> here. The only
 /// inputs are facts already sitting in the ephemeral store, and local sidecar list/hashset/rule
@@ -23,7 +23,7 @@ public sealed class AnalysisContext
 
     /// <summary>Side-effect disclosure sink — loaded sidecar file names + SHA-256 + currency
     /// stamps, YARA child PIDs, absent-binary/rules skips, and known-good suppression counts all
-    /// go here (docs/gateways/keyword-hash.md §0.2/§4A/§4B).</summary>
+    /// go here (docs/decisions/keyword-hash.md §0.2/§4A/§4B).</summary>
     public required FootprintLog Footprint { get; init; }
 
     /// <summary>Base directory to resolve sidecar `keywords/`, `keywords-regex/`, `hashsets/`,
@@ -63,7 +63,7 @@ public sealed class AnalysisContext
 /// An analyzer: consumes already-collected <see cref="Fact"/>s from the ephemeral store and
 /// emits scored finding facts. Analyzers NEVER touch the target system directly (that is a
 /// collector's job) and are the only layer permitted to set <see cref="Fact.Severity"/>
-/// (Planning.md §6, docs/gateways/keyword-hash.md §0/§5 #1).
+/// (Planning.md §6, docs/decisions/keyword-hash.md §0/§5 #1).
 /// </summary>
 public interface IAnalyzerModule
 {

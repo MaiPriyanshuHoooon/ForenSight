@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace ForenSight.Core;
 
 /// <summary>The host operating system the tool is running on.</summary>
-// Serializes as its string name (report-data-contract.md: HostOs is "Windows"|"MacOS"|
+// Serializes as its string name (12-data-formats.md: HostOs is "Windows"|"MacOS"|
 // "Linux"|"Unknown", the frontend only ever parses the string form), matching how
 // FactClassification/FootprintKind already carry this converter.
 [JsonConverter(typeof(JsonStringEnumConverter<HostOs>))]

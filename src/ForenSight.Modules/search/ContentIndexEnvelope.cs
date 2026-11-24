@@ -6,7 +6,7 @@ using ForenSight.Modules.Licensing;
 
 namespace ForenSight.Modules.Search;
 
-/// <summary>How the content-index AES-256 key is derived (docs/gateways/content-search-index.md §6 Q7).</summary>
+/// <summary>How the content-index AES-256 key is derived (docs/decisions/content-search-index.md §6 Q7).</summary>
 internal enum IndexKeyClass : byte
 {
     /// <summary>Operator passphrase via Argon2id (the portable default — a reviewer on any machine can open it).</summary>
@@ -33,7 +33,7 @@ internal sealed record EnvelopeOpenResult(byte[]? Plaintext, IReadOnlyList<strin
 }
 
 /// <summary>
-/// The AES-256-GCM envelope sealing a finished FTS5 <c>.db</c> at rest (docs/gateways/content-search-index.md
+/// The AES-256-GCM envelope sealing a finished FTS5 <c>.db</c> at rest (docs/decisions/content-search-index.md
 /// §6 Q7/Q9 — envelope, NOT a SQLCipher/native-provider swap). Reuses the Gateway #8 <see cref="LicenseCrypto"/>
 /// primitives (AES-256-GCM Seal/Open, HKDF); the ONE thing Gateway #8 didn't need is a passphrase KDF, so
 /// Argon2id comes from the already-vendored BouncyCastle. No new dependency.

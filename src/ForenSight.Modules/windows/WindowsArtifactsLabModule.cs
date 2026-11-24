@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows Lab Artifacts — Gateway #15 phase-1c (docs/gateways/filesystem-system-artifacts.md
+/// Windows Lab Artifacts — Gateway #15 phase-1c (docs/decisions/filesystem-system-artifacts.md
 /// §1.1/§6.5/§6.6), APPROVED 2026-07-30. A SEPARATE registry-visible module from
 /// <see cref="WindowsArtifactsModule"/> (Live tier), mirroring the established Live-vs-Lab split
 /// precedent (<c>crossplatform.carving</c> split out from <c>crossplatform.deletedfiles</c>'s
@@ -17,9 +17,9 @@ namespace ForenSight.Modules.Windows;
 ///  - <see cref="UsnJrnlCollector"/> — $Extend\$UsnJrnl:$J change-journal entries (create/delete/
 ///    rename/close-with-data-change), including for files that no longer exist.
 ///
-/// EVTX was deliberately NOT included in phase-1c (explicit user decision, docs/gateways/
+/// EVTX was deliberately NOT included in phase-1c (explicit user decision, docs/decisions/
 /// filesystem-system-artifacts.md §7 table row "1c") — RESOLVED 2026-08-21 by Gateway #20
-/// (docs/gateways/windows-event-logs.md), which scoped and built a hand-rolled bounded EVTX/BinXML
+/// (docs/decisions/windows-event-logs.md), which scoped and built a hand-rolled bounded EVTX/BinXML
 /// parser as its own separately-gated module pair: <see cref="WindowsEventLogsModule"/> (Live, 8
 /// curated channels) and <see cref="WindowsEventLogsLabModule"/> (Lab, every channel/every record) —
 /// not folded into this class.
@@ -29,7 +29,7 @@ namespace ForenSight.Modules.Windows;
 /// Live Triage pass). Windows-only; runtime-gated (§4), never throws, returns empty on any other
 /// host or when Lab Mode is off.
 ///
-/// W8 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md)
+/// W8 (Gateway #15 amendment, docs/decisions/filesystem-system-artifacts-page-hibernation-amendment.md)
 /// adds a THIRD, separately opt-in sub-collector:
 ///
 ///  - <see cref="PageHibernationExportCollector"/> — raw byte-for-byte export of pagefile.sys/
@@ -37,7 +37,7 @@ namespace ForenSight.Modules.Windows;
 ///    <see cref="CollectionContext.RecoverMemorySwapFilesOptIn"/> (<c>--recover-memory-swap-files</c>)
 ///    — never runs from Lab Mode alone, unlike the two timeline parsers above.
 ///
-/// W6 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-vss-amendment.md) adds a
+/// W6 (Gateway #15 amendment, docs/decisions/filesystem-system-artifacts-vss-amendment.md) adds a
 /// FOURTH sub-collector, Lab-Mode-gated alongside the first two (no separate opt-in, unlike W8):
 ///
 ///  - <see cref="VssEnumerationCollector"/> — Volume Shadow Copy CATALOG enumeration only (Option B):

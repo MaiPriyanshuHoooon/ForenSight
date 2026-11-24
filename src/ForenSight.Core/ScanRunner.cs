@@ -208,7 +208,7 @@ public static class ScanRunner
         // CLI --hide-unknown-deleted: drop deleted-file rows no tier could resolve an original folder
         // for, rather than reporting them. OFF by default (they are kept and disclosed as before).
         bool hideUnknownLocationDeleted = false,
-        // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
+        // Gateway #15 amendment W8 (docs/decisions/filesystem-system-artifacts-page-hibernation-
         // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
         // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
         bool recoverMemorySwapFiles = false,
@@ -273,7 +273,7 @@ public static class ScanRunner
         // in this repo tells the operator to type exactly that ("-t C:").
         target = RootBareDriveSpec(target);
 
-        // Q7 FAIL-CLOSED (docs/gateways/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
+        // Q7 FAIL-CLOSED (docs/decisions/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
         // it is a refusal. A field caller that forgets the argument must run NOTHING, never everything
         // unlicensed. The in-process legacy test harness opts out EXPLICITLY with the greppable
         // UnenforcedLicenseGate.Instance sentinel; there is no silent default that runs modules.
@@ -404,7 +404,7 @@ public static class ScanRunner
                 $"('{AppContext.BaseDirectory}'), so the nearest enclosing 'sidecar' folder was used. " +
                 "Use --sidecar to name one.");
 
-        // Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2 item 2): a caller MAY hand in its
+        // Gateway #17 (docs/decisions/gui-live-scan-facts-grid.md §5.2 item 2): a caller MAY hand in its
         // own store so the store outlives this call and can be polled mid-scan (the GUI's live facts
         // grid). That caller then owns disposal. No store supplied (every CLI path) = the original
         // behaviour verbatim: constructed here, disposed here, wiped at the end of this method.
@@ -673,7 +673,7 @@ public static class ScanRunner
                     .EnrichFrom(allFacts),
             };
 
-            // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
+            // Gateway #16 (docs/decisions/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
             // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
             // and BEFORE facts.json is serialized, so the thumbs/ file reference rides the normal Fields
             // dictionary into it; the capped base64 copy is added to report.html's facts only, after
@@ -764,7 +764,7 @@ public static class ScanRunner
                 ? indexSnapshot
                 : indexSnapshot.Where(f => !(f.ModuleId == "crossplatform.carving" && f.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal)
                                              && f.Fields.TryGetValue("relative_path", out var rp) && rp is not null && removedBodies.Contains(rp))).ToList();
-            // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
+            // Gateway #10 content-index export (docs/decisions/content-search-index.md §6). Runs BEFORE
             // footprint.json/report.html are written so its footprint disclosures (index path, size, its
             // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
             // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
@@ -996,7 +996,7 @@ public static class ScanRunner
         }
     }
 
-    /// <summary>Collectors allowed at once when nothing says otherwise (docs/manual/08-architecture.md §8.7a).</summary>
+    /// <summary>Collectors allowed at once when nothing says otherwise (docs/manual/13-architecture.md §13.7a).</summary>
     public const int DefaultParallelModules = 4;
 
     /// <summary>Runs the media probe once. No probe, or a throwing one, is an undetectable media type.</summary>
@@ -1067,7 +1067,7 @@ public static class ScanRunner
         return facts.OrderBy(f => rank.TryGetValue(f.ModuleId, out var r) ? r : moduleOrder.Count).ToList();
     }
 
-    /// <summary>The collection phase (docs/manual/08-architecture.md §8.7a). VolatileFirst modules run first and
+    /// <summary>The collection phase (docs/manual/13-architecture.md §13.7a). VolatileFirst modules run first and
     /// alone at every cap; then up to <paramref name="cap"/> modules at once in registry order, never two
     /// VolumeScan or two BulkOutput holders together. Cap 1 is otherwise the legacy one-at-a-time loop.
     /// ModulesRun always comes back in registry order, whatever order modules finished in.</summary>
@@ -1082,7 +1082,7 @@ public static class ScanRunner
         var running = new Dictionary<Task<ModuleRun>, int>();
         const ModuleLoad exclusive = ModuleLoad.VolumeScan | ModuleLoad.BulkOutput;
 
-        // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not the launch
+        // Q8 REDUNDANT re-verification at module dispatch (docs/decisions/licensing.md §7 Q8): not the launch
         // site, a SECOND crypto check — the gate re-derives the entitlement key from the licence + live
         // fingerprint and re-runs the AES-256-GCM decryption for THIS module id. There is no cached
         // "isEntitled" boolean to patch; a jump that skips the launch gate still hits this per-module crypto

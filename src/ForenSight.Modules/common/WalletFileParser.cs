@@ -6,7 +6,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// A3 — Crypto-wallet deep parse, Wallet Contents half (docs/gateways/file-category.md §5, Lab-
+/// A3 — Crypto-wallet deep parse, Wallet Contents half (docs/decisions/file-category.md §5, Lab-
 /// Mode only). Driven off the paths the File Category walk already found under "Crypto Wallet
 /// Files" — never re-walks the disk. ALLOWLIST discipline: every emitted field is named
 /// explicitly below; nothing resembling a seed phrase, xprv/tprv, private key, or vault

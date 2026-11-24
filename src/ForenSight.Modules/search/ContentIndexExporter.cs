@@ -7,7 +7,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Search;
 
 /// <summary>
-/// Gateway #10 (docs/gateways/content-search-index.md §6, Option A) content-index EXPORTER — the write
+/// Gateway #10 (docs/decisions/content-search-index.md §6, Option A) content-index EXPORTER — the write
 /// side. Builds an FTS5 index over ALL string-bearing facts (Q2), stamps it with the currency metadata
 /// (Q8), seals it in an AES-256-GCM envelope (Q7), and writes ONE portable <c>content-index.fts.db</c>
 /// (Q1) to the <c>--output</c> root beside <c>report.html</c> — the single permitted persistent-write

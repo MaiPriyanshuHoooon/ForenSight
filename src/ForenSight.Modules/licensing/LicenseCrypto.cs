@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// The symmetric primitives for the crypto-load-bearing entitlement scheme (docs/gateways/licensing.md
+/// The symmetric primitives for the crypto-load-bearing entitlement scheme (docs/decisions/licensing.md
 /// §7 Q8). All from <see cref="System.Security.Cryptography"/> (net8 ships AES-256-GCM + HKDF-SHA256) —
 /// nothing hand-rolled. Ed25519 is the ONE primitive net8 lacks; that lives in <see cref="Ed25519Signing"/>.
 ///
@@ -24,7 +24,7 @@ internal static class LicenseCrypto
 
     /// <summary>
     /// Derive the AES-256 key for the Gateway #10 content-index envelope's optional licence-bound mode
-    /// (docs/gateways/content-search-index.md §6 Q7). SAME HKDF inputs as <see cref="DeriveKek"/> — the
+    /// (docs/decisions/content-search-index.md §6 Q7). SAME HKDF inputs as <see cref="DeriveKek"/> — the
     /// live controller-serial <paramref name="fingerprint"/> as IKM and the licence's 32 secret bytes as
     /// salt — but a DISTINCT <c>info</c> label so this key is cryptographically separated from the
     /// entitlement KEK (never the same key for two purposes). Reproducible on re-open only on the SAME

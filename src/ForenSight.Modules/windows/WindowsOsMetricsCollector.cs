@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Windows sub-collector for the OS Artifacts / Operating System Metrics module (Gateway #1,
-/// docs/gateways/os-artifacts-metrics.md §4 Option C + §5): persistent host state is read from the
+/// docs/decisions/os-artifacts-metrics.md §4 Option C + §5): persistent host state is read from the
 /// on-disk SOFTWARE/SYSTEM/NTUSER.DAT hives through <see cref="WindowsHiveAccess"/> (raw-volume
 /// first, disclosed standard-API fallback — no live registry, no VSS, no atime touch), and the ONE
 /// artifact with no on-disk source (cleartext saved Wi-Fi keys, DPAPI-sealed) goes through an

@@ -4,7 +4,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Shared browser-DB acquisition, locked by docs/gateways/browser-artifacts.md §5 decisions
+/// Shared browser-DB acquisition, locked by docs/decisions/browser-artifacts.md §5 decisions
 /// #1–#3: the on-target path is NEVER opened read-write, under any branch.
 ///
 /// - Every store is byte-copied THROUGH the handle that was vetted as a regular file into a

@@ -1,7 +1,7 @@
 namespace ForenSight.Core;
 
 /// <summary>One sub-artifact whose facts did not all fit the report's volume budget. Rendered as a
-/// banner above that table, and written to the footprint log. See report-data-contract.md.
+/// banner above that table, and written to the footprint log. See 12-data-formats.md.
 /// <paramref name="PerSource"/> is set only when the table draws on several sources (e.g. three
 /// browsers) — "carried of total" alone cannot show that one source was cut far harder than another,
 /// which is exactly how 10,000 Safari rows once vanished without the banner saying so.</summary>

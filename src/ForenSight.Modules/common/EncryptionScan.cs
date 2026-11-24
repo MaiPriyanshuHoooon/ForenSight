@@ -7,7 +7,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Cross-platform primitives for the Encryption/FDE detection collector
-/// (docs/gateways/encryption-fde.md §9.1, Option C). Pure, unit-testable pieces (signature
+/// (docs/decisions/encryption-fde.md §9.1, Option C). Pure, unit-testable pieces (signature
 /// detection over a byte buffer, Shannon entropy over a sample, process-name matching, sidecar
 /// dictionary/threshold loading) kept out of the per-OS orchestration in
 /// <see cref="ForenSight.Modules.Crossplatform.EncryptionDetectionModule"/> so the parsing/math can
@@ -19,7 +19,7 @@ internal static class EncryptionScan
 {
     /// <summary>Pure Shannon entropy (∑ −p·log₂p over the 256-value byte histogram) of a sample,
     /// in bits/byte on [0, 8]. An empty sample is 0. Microseconds per KB, no dependency
-    /// (docs/gateways/encryption-fde.md §2). The container heuristic flags &gt; 7.7/8.</summary>
+    /// (docs/decisions/encryption-fde.md §2). The container heuristic flags &gt; 7.7/8.</summary>
     public static double ShannonEntropy(ReadOnlySpan<byte> data)
     {
         if (data.Length == 0)
@@ -70,7 +70,7 @@ internal readonly record struct VolumeSignature(string Name, bool IsFde)
 }
 
 /// <summary>
-/// Raw partition first-sector FDE-signature reader (docs/gateways/encryption-fde.md §0.2 rows 2/6).
+/// Raw partition first-sector FDE-signature reader (docs/decisions/encryption-fde.md §0.2 rows 2/6).
 /// Gateway #1's raw-volume reader does NOT exist in this codebase yet,
 /// so this implements the minimal bounded primitive the gateway needs: open the block device
 /// read-only, read the first 512 bytes, compare fixed magics. Unelevated / device-unresolvable /
@@ -252,7 +252,7 @@ internal static class VolumeSignatureReader
 
 /// <summary>
 /// Live running-process enumeration against a field-editable encryptor-signature dictionary
-/// (docs/gateways/encryption-fde.md §0.2 row 7, §5 #6). The dictionary is a USB sidecar file
+/// (docs/decisions/encryption-fde.md §0.2 row 7, §5 #6). The dictionary is a USB sidecar file
 /// (<c>encryption/encryptor-processes.txt</c>) merged over a small built-in default set, loaded
 /// from tool media — never the target, never the network; its name + SHA-256 goes to the footprint
 /// log. Emits neutral facts (process present) — running ≠ severity; the analyzer scores it.
@@ -314,7 +314,7 @@ internal static class EncryptorProcessScan
     /// <summary>Result of <see cref="LoadMergedDictionary"/> — the merged built-in+sidecar name
     /// set plus enough about the load to let a caller disclose it however its own context type
     /// requires (this method itself takes no <see cref="CollectionContext"/>/<see cref="AnalysisContext"/>
-    /// so both a collector AND an analyzer can call it — docs/gateways/live-ioc.md task instruction
+    /// so both a collector AND an analyzer can call it — docs/decisions/live-ioc.md task instruction
     /// "reuse Gateway #5's encryptor-process dictionary for the process-signature match").</summary>
     internal readonly record struct EncryptorDictionaryLoad(
         IReadOnlySet<string> Names, string? FilePath, int AddedFromFile, bool Truncated, bool ExceededCap);
@@ -363,7 +363,7 @@ internal static class EncryptorProcessScan
     }
 }
 
-/// <summary>Container-heuristic thresholds (docs/gateways/encryption-fde.md §9.2 / §5 #4),
+/// <summary>Container-heuristic thresholds (docs/decisions/encryption-fde.md §9.2 / §5 #4),
 /// overridable via a sidecar <c>encryption/thresholds.txt</c> (<c>key=value</c> lines).</summary>
 internal readonly record struct EncryptionThresholds(double MinEntropy, long MinSizeBytes)
 {

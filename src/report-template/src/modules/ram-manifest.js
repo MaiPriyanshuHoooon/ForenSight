@@ -1,6 +1,6 @@
 import { fmtN } from "./dom.js";
 
-/** Gateway #7 (docs/gateways/ram-acquisition.md) §6 Q5 — the RAM Capture
+/** Gateway #7 (docs/decisions/ram-acquisition.md) §6 Q5 — the RAM Capture
  * Manifest is a single structured record (fixed fields), not a bag of many
  * facts sharing a schema, so it gets a dedicated detail card here instead of
  * facts-table.js's generic column-table renderer. Wired in main.js's

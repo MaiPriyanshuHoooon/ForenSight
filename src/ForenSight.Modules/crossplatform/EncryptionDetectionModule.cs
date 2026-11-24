@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Encryption &amp; FDE Detection — Gateway Review #5 (docs/gateways/encryption-fde.md), USER-APPROVED
+/// Encryption &amp; FDE Detection — Gateway Review #5 (docs/decisions/encryption-fde.md), USER-APPROVED
 /// 2026-07-19, Option C. HIGH-RISK, individually gated module. This collector implements the §9.1
 /// pre-scan environment check (fires BEFORE deep traversal) and the §9.3 opt-in BitLocker
 /// recovery-key read; the §9.2 file-triage stage rides the File Category walk (see

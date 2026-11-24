@@ -6,7 +6,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// <see cref="EphemeralFactStore.AddRange"/> wraps inserts in an explicit transaction, and Gateway #17
-/// (docs/gateways/gui-live-scan-facts-grid.md §5.2) has the GUI polling the SAME single connection
+/// (docs/decisions/gui-live-scan-facts-grid.md §5.2) has the GUI polling the SAME single connection
 /// from a DispatcherTimer thread while a scan writes. The transaction is therefore committed in
 /// chunks with the gate released between them; these tests hold down that a poll can still get in,
 /// and that batching stores exactly the rows a per-fact Add would have.

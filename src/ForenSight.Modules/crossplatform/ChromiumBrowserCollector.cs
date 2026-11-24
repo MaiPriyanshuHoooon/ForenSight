@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Chromium-family sub-collector for Browser Artifacts (docs/gateways/browser-artifacts.md,
+/// Chromium-family sub-collector for Browser Artifacts (docs/decisions/browser-artifacts.md,
 /// approval rider: Chrome, Edge, Brave, Opera, Opera GX, Vivaldi — same on-disk format,
 /// different profile roots per §4). Genuinely cross-platform: the acquisition and parsing code
 /// is identical on every OS (Microsoft.Data.Sqlite + System.Text.Json), only the profile-root
@@ -86,7 +86,7 @@ internal static class ChromiumBrowserCollector
     /// <summary>
     /// Every (browser, profileDir, cacheDir) this collector would visit, across every resolved
     /// home — the ONE discovery loop, reused by A3's Browser Wallet Extensions stage
-    /// (docs/gateways/file-category.md §5) instead of a second copy that could drift. A
+    /// (docs/decisions/file-category.md §5) instead of a second copy that could drift. A
     /// permission-denied profile root is skipped and disclosed here, not silently dropped.
     /// </summary>
     public static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverAllProfiles(

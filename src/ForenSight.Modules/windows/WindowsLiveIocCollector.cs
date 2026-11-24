@@ -6,7 +6,7 @@ using Microsoft.Win32;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows sub-collector for Live System Artifacts &amp; IoC Radar (docs/gateways/live-ioc.md,
+/// Windows sub-collector for Live System Artifacts &amp; IoC Radar (docs/decisions/live-ioc.md,
 /// Gateway #6, Option C). §6 Q6/Q7 LOCKED: IPHLPAPI P/Invoke for the socket→PID join (the whole
 /// reason this module can't be pure-BCL, §0) and Toolhelp32 for the process snapshot — REAL native
 /// code, but this OS is FIXTURE-TESTED only (the dev host is macOS; see

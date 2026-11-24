@@ -7,7 +7,7 @@ using ForenSight.Modules.Crossplatform;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// A3 — Crypto-wallet deep parse, Browser Wallet Extensions half (docs/gateways/file-category.md
+/// A3 — Crypto-wallet deep parse, Browser Wallet Extensions half (docs/decisions/file-category.md
 /// §5, Lab-Mode only). Resolves Chromium profile dirs via <see cref="BrowserHomes"/> +
 /// <see cref="ChromiumBrowserCollector.DiscoverAllProfiles"/> (reused, not duplicated), then reads
 /// each known wallet extension's chrome.storage.local LevelDB store with <see cref="LevelDb"/>.
@@ -138,7 +138,7 @@ internal static class BrowserWalletExtensions
         });
 
     // Structural JSON scan (+ escape-tolerant regex backstop) over recovered LevelDB record
-    // VALUES — see docs/gateways/file-category.md §5 for the real MetaMask vault/data shapes
+    // VALUES — see docs/decisions/file-category.md §5 for the real MetaMask vault/data shapes
     // this exists to catch (escaped-string vault, single top-level "data" key).
     private sealed class WalletValueScan(string moduleId, FootprintLog footprint)
     {

@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Gui;
 
 /// <summary>
-/// Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2) live-scan facts grid: the severity
+/// Gateway #17 (docs/decisions/gui-live-scan-facts-grid.md §5.2) live-scan facts grid: the severity
 /// badge classes/label and the "Key fields" column are driven by these converters directly off the
 /// raw <c>Fact.Severity</c>/<c>Fact.Fields</c> values the DataGrid binds. Pure logic, no Avalonia
 /// runtime/Application needed to exercise IValueConverter.Convert — same "reference ForenSight.Gui

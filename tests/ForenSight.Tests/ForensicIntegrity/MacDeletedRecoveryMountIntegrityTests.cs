@@ -6,7 +6,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
 /// Planning.md §19 forensic-integrity assertions for the Gateway #11 amendment's opt-in APFS
-/// FileVault snapshot mount-and-diff tier (docs/gateways/deleted-file-recovery-filevault-
+/// FileVault snapshot mount-and-diff tier (docs/decisions/deleted-file-recovery-filevault-
 /// amendment.md §10), exercised IN-PROCESS against <see cref="MacDeletedCollector.MountOneSnapshotAndDiffAsync"/>
 /// directly — not via a CLI subprocess like this suite's other fixtures. Reaching this tier
 /// through the public <c>CollectAsync</c> entry point needs root (the elevation gate at the top

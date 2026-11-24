@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// macOS APFS deleted-file recovery (docs/gateways/deleted-file-recovery.md §6, the snapshot tier).
+/// macOS APFS deleted-file recovery (docs/decisions/deleted-file-recovery.md §6, the snapshot tier).
 /// Pure-parser tests against synthetic APFS structures — the tested core, since raw-reading the live
 /// encrypted APFS system disk on the dev host isn't safe/possible (same posture as the $MFT and ext4
 /// tiers). Offsets pinned to Apple's apfs layout. Covers the container superblock, volume superblock
@@ -461,7 +461,7 @@ public sealed class MacDeletedRecoveryTests
     }
 
     /// <summary>
-    /// THE headline evidence-integrity regression test (docs/gateways/deleted-file-recovery-
+    /// THE headline evidence-integrity regression test (docs/decisions/deleted-file-recovery-
     /// filevault-amendment.md's approved fix): the OLD implementation materialized the entire live
     /// tree into a <c>HashSet</c> via <c>Directory.EnumerateFileSystemEntries(..., AllDirectories)</c>,
     /// whose default <c>IgnoreInaccessible = true</c> silently SKIPS an unenumerable subtree rather

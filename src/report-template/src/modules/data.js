@@ -1,5 +1,5 @@
 // Normalizes the injected report payload — a shell island plus one facts island per module
-// (docs/report-data-contract.md) — into the groupings the UI renders. No
+// (docs/manual/12-data-formats.md) — into the groupings the UI renders. No
 // scoring/judgment happens here — same collector/analyzer separation the
 // backend follows (Planning.md §2.4): this is purely a reshape for display.
 
@@ -17,7 +17,7 @@ const DATA_ELEMENT_ID = "forensight-data";
 // base64, so atob below throws and we fall through to the preview state.
 
 /** Reads + parses the SHELL island. ASYNC: islands are gzip+base64 (see
- * docs/report-data-contract.md) and DecompressionStream is a streaming API.
+ * docs/manual/12-data-formats.md) and DecompressionStream is a streaming API.
  * Resolves to null if the token was never replaced (this is a raw template
  * preview) or the content doesn't decode/parse — callers must render the
  * "no data injected" state in that case, never a broken page.

@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Shared "raw-first, disclosed-standard-API-fallback" file/hive read for the Gateway #15 phase-1a
-/// sub-collectors (docs/gateways/filesystem-system-artifacts.md §6.2, the locked contract
+/// sub-collectors (docs/decisions/filesystem-system-artifacts.md §6.2, the locked contract
 /// <see cref="WindowsRawVolumeReader"/> already implements). Every one of Prefetch/Amcache/
 /// Shimcache/USBSTOR/Run-keys needs the exact same shape — try the raw route, and if it returns
 /// null (never a skip signal on its own) take the standard file API, disclosing failure either
@@ -187,7 +187,7 @@ internal static class WindowsHiveAccess
     }
 
     /// <summary>
-    /// S1 hardening (security-audit gate, docs/gateways/filesystem-system-artifacts.md §7): Prefetch/
+    /// S1 hardening (security-audit gate, docs/decisions/filesystem-system-artifacts.md §7): Prefetch/
     /// LNK+JumpLists/Scheduled-Tasks/Run-keys all build their DIRECTORY LISTING from THIS PROCESS's
     /// own special folders (<see cref="Environment.GetFolderPath"/>), never from
     /// <see cref="CollectionContext.TargetPath"/> — unlike the eventual file READ

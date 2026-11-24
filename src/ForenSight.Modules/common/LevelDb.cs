@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// A3 — Crypto-wallet deep parse, Browser Wallet Extensions half (docs/gateways/file-category.md
+/// A3 — Crypto-wallet deep parse, Browser Wallet Extensions half (docs/decisions/file-category.md
 /// §5, Lab-Mode only). Minimal READ-ONLY LevelDB reader (.log WAL + .ldb/.sst tables) — never
 /// opens the target read-write, never creates the LOCK file. Bounded everywhere; fails closed
 /// per file/block, never throws out of a caller's stage.

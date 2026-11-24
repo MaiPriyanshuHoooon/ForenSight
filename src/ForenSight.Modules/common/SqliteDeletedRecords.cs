@@ -74,7 +74,7 @@ internal sealed record SqliteRecoveredCell(
 /// Decodes SQLite table-leaf (page type 0x0d) b-tree pages into raw candidate records, sourced
 /// from a browser SQLite store's rollback journal, WAL, and main-DB free space (freelist leaf
 /// pages, per-page freeblock chains, and the cell-pointer/cell-content gap) — the three page-image
-/// sources locked by docs/gateways/browser-artifacts.md §5 #8 (deleted-record recovery, Lab-Mode
+/// sources locked by docs/decisions/browser-artifacts.md §5 #8 (deleted-record recovery, Lab-Mode
 /// only). Every length/offset read is bounds-checked against the page buffer; a cell whose payload
 /// spills to an overflow page is skipped and counted, never guessed at (out of scope, §-locked).
 ///

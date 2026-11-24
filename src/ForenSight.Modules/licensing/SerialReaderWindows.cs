@@ -7,7 +7,7 @@ using ForenSight.Modules.Windows;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// Windows controller-serial reader (docs/gateways/licensing.md §7 Q1). RUNTIME-OS-GATED: on any
+/// Windows controller-serial reader (docs/decisions/licensing.md §7 Q1). RUNTIME-OS-GATED: on any
 /// non-Windows host it returns <see cref="SerialReadResult.Unreadable"/> immediately, never spawning
 /// (§4). On Windows it resolves the volume the TOOL BINARY sits on, maps that volume to its physical
 /// disk, and reads THAT disk's <c>Win32_DiskDrive.SerialNumber</c> via a PowerShell CIM query — an

@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Optional offline MAC-prefix (OUI) → manufacturer lookup for the Live/IoC passive ARP-cache
-/// surface (docs/gateways/live-ioc.md §0.2 row 3 / §6 Q2): "OUI→manufacturer via an OPTIONAL
+/// surface (docs/decisions/live-ioc.md §0.2 row 3 / §6 Q2): "OUI→manufacturer via an OPTIONAL
 /// sidecar file (e.g. &lt;sidecar&gt;/oui/oui.csv, absent → manufacturer omitted, disclosed; never a
 /// network lookup)". Same USB-sidecar model/disclosure convention as
 /// <c>ForenSight.Modules.Analyzers.SidecarPaths</c> — a missing table degrades to "manufacturer

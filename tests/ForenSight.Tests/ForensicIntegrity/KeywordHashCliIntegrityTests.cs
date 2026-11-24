@@ -102,7 +102,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
         Assert.DoesNotContain(entries, e => e.GetProperty("Detail").GetString()!.Contains($"'{_f.MismatchPath}'") && e.GetProperty("Detail").GetString()!.Contains("to check it against the known-bad list"));
 
         // Chain-of-custody: the loaded known-bad hashset's own name + SHA-256 is disclosed too
-        // (docs/gateways/keyword-hash.md §5 #3 reproducibility requirement).
+        // (docs/decisions/keyword-hash.md §5 #3 reproducibility requirement).
         Assert.Contains(entries, e => e.GetProperty("Detail").GetString()!.Contains("loaded known-bad hashset 'malware.txt'"));
     }
 

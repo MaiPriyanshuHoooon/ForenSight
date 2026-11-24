@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux Package History sub-collector for Gateway #15 phase-3a
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Package history"): <c>dpkg.log</c> +
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "Package history"): <c>dpkg.log</c> +
 /// <c>apt/history.log</c> (Debian/Ubuntu), <c>dnf.log</c>/<c>yum.log</c> (RHEL/Fedora family) — all
 /// plain text, bounded line dumps like every other text-log sub-artifact in this suite — plus the
 /// modern RPM database's <c>rpmdb.sqlite</c> (Fedora 33+/RHEL 9+ default backend).

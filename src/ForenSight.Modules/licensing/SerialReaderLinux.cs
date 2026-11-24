@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// Linux controller-serial reader (docs/gateways/licensing.md §7 Q1). RUNTIME-OS-GATED: off-Linux it
+/// Linux controller-serial reader (docs/decisions/licensing.md §7 Q1). RUNTIME-OS-GATED: off-Linux it
 /// returns <see cref="SerialReadResult.Unreadable"/> without touching sysfs (§4). On Linux it resolves
 /// the block device backing the tool volume from <c>/proc/mounts</c> (longest-prefix mount), reduces it
 /// to the whole disk, and reads the udev-exposed serial from <c>/sys/block/&lt;disk&gt;/device/serial</c>

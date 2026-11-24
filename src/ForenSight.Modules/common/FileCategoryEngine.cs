@@ -5,7 +5,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// The File Category Scanner walk engine (docs/gateways/file-category.md §4 Option C, §5 —
+/// The File Category Scanner walk engine (docs/decisions/file-category.md §4 Option C, §5 —
 /// LOCKED decisions). Resolves catalog rules to concrete directory roots (never a hardcoded
 /// absolute path — <see cref="BrowserHomes"/> home discovery + a handful of fixed OS-level
 /// system locations), collapses every rule sharing an exact (directory, recursion, entry-kind)
@@ -36,7 +36,7 @@ internal static class FileCategoryEngine
         bool OnRemovableMedia,
         string? SourceVolume);
 
-    // Encryption/FDE §9.2 (docs/gateways/encryption-fde.md §4 Option C): the residue = files this
+    // Encryption/FDE §9.2 (docs/decisions/encryption-fde.md §4 Option C): the residue = files this
     // walk enumerated but that matched NO category rule. When the encryption file-triage stage is
     // enabled the caller passes a sink here; WalkOne drops unclassified FILE paths into it so the
     // entropy/archive-bit heuristic can ride this single walk instead of a second traversal. A null
@@ -64,7 +64,7 @@ internal static class FileCategoryEngine
 
         RecordDisclosure(moduleId, context);
 
-        // Reused verbatim from Browser Artifacts (docs/gateways/browser-artifacts.md §4/§5 #7) —
+        // Reused verbatim from Browser Artifacts (docs/decisions/browser-artifacts.md §4/§5 #7) —
         // same elevation-split home discovery, same footprint entry, not reinvented here.
         var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
 

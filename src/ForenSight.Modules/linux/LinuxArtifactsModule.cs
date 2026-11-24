@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Linux Live Artifacts — Gateway #15 phase-3a (docs/gateways/filesystem-system-artifacts.md §1.3,
+/// Linux Live Artifacts — Gateway #15 phase-3a (docs/decisions/filesystem-system-artifacts.md §1.3,
 /// APPROVED Option B, 2026-07-30). One registry-visible parent module fanning out to six Live-tier
 /// sub-collectors, mirroring <c>WindowsArtifactsModule</c>/<c>MacArtifactsModule</c>'s exact
 /// parent/<c>RunTier</c> fault-isolation shape:

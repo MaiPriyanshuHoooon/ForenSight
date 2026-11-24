@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #19 (docs/gateways/triage-noise-reduction.md). The invariant every test here defends is
+/// Gateway #19 (docs/decisions/triage-noise-reduction.md). The invariant every test here defends is
 /// the one the gateway was written around: **noise reduction must never lose evidence.** The
 /// classifier only ever tags, and the report budget can only ever drop facts nothing flagged.
 /// </summary>
@@ -272,7 +272,7 @@ public sealed class NoiseAndBudgetTests
     public void Document_and_non_document_hits_in_one_sub_artifact_are_capped_and_reported_separately()
     {
         // The measured shape: 13,219 document hits (found inside an extracted file), 129 found
-        // elsewhere — same numbers docs/report-data-contract's bug report cites, cap 5,000.
+        // elsewhere — same numbers docs/manual/12-data-formats.md's bug report cites, cap 5,000.
         var facts = new List<Fact>();
         for (var i = 0; i < 13219; i++) facts.Add(AnalyzerHit("PII Hit", $"doc-{i}", documentHit: true));
         for (var i = 0; i < 129; i++) facts.Add(AnalyzerHit("PII Hit", $"rest-{i}", documentHit: false));

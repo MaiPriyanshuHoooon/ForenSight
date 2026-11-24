@@ -54,7 +54,7 @@ public sealed class ModuleRegistryTests
         Assert.Throws<ArgumentException>(() => registry.Register(new OsMetricsModule()));
     }
 
-    // ---- Q6 licence tier gate (docs/gateways/licensing.md §7): the registry is the single ----
+    // ---- Q6 licence tier gate (docs/decisions/licensing.md §7): the registry is the single ----
     // authority ForHost(os, entitlement) is asked to consult — never a second ad-hoc gate.
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class ModuleRegistryTests
     [Fact]
     public void ForHost_with_a_null_entitlement_fails_closed_never_silently_unfiltered()
     {
-        // M2 fail-closed (docs/gateways/licensing.md §7): a forgotten entitlement must NOT mean "no
+        // M2 fail-closed (docs/decisions/licensing.md §7): a forgotten entitlement must NOT mean "no
         // enforcement" — it throws, so no caller is one missing argument away from exposing everything.
         var registry = new ModuleRegistry().Register(new OsMetricsModule());
         Assert.Throws<ArgumentNullException>(() => registry.ForHost(HostOs.Windows, entitlement: null!));

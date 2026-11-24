@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// macOS §8.2 logical volatile-state collector (docs/gateways/ram-acquisition.md §6 Q3, LOCKED) —
+/// macOS §8.2 logical volatile-state collector (docs/decisions/ram-acquisition.md §6 Q3, LOCKED) —
 /// the RAM module's macOS DELIVERABLE, because a full physical RAM bitstream is not achievable on
 /// Apple Silicon under SIP/Secure Boot (the industry-wide ceiling: Volexity Surge, Cellebrite
 /// Digital Collector also fall back to logical state here). This is NOT a physical image; the module

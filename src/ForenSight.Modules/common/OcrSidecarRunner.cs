@@ -7,7 +7,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Tier-2 native OCR (docs/gateways/doc-ocr-content-extraction.md §6 Q3/Q4/Q5, LOCKED): a bundled
+/// Tier-2 native OCR (docs/decisions/doc-ocr-content-extraction.md §6 Q3/Q4/Q5, LOCKED): a bundled
 /// per-OS <c>tesseract</c> CLI on the USB sidecar, invoked via argument-array <see cref="ProcessRunner"/>
 /// (never P/Invoke — Option B's in-process libtesseract/pdfium was REJECTED on hostile-file
 /// process-isolation grounds, the same reasoning Gateway #4 §4A used to pick the YARA CLI over

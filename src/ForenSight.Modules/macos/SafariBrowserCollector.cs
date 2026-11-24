@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// Safari sub-collector for Browser Artifacts (docs/gateways/browser-artifacts.md §5 #6,
+/// Safari sub-collector for Browser Artifacts (docs/decisions/browser-artifacts.md §5 #6,
 /// macOS-only, TCC/Full Disk Access gated). History.db (SQLite, same acquisition mechanism as
 /// every other browser store), Downloads.plist/Bookmarks.plist/TopSites.plist (binary plist,
 /// parsed in-process via <see cref="BinaryPlist"/> — no `plutil` shell-out per §5 #6),

@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
-/// Bloom filter front for the mapped-sorted-index hashset tier (docs/gateways/keyword-hash.md
+/// Bloom filter front for the mapped-sorted-index hashset tier (docs/decisions/keyword-hash.md
 /// §4 Option C / §5 #7): "an in-memory Bloom/prefix filter in front so misses (the overwhelming
 /// majority) never touch the mapping." Keys here are ALREADY cryptographic hashes (MD5/SHA256),
 /// which are uniformly distributed by construction — so instead of computing extra hash

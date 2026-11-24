@@ -5,7 +5,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Live Artifacts — Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2, APPROVED Option B, 2026-07-30). One
+/// (docs/decisions/filesystem-system-artifacts.md §1.2, APPROVED Option B, 2026-07-30). One
 /// registry-visible parent module fanning out to six Live-tier sub-collectors, mirroring
 /// <c>WindowsArtifactsModule</c>'s exact parent/<c>RunTier</c> fault-isolation shape:
 ///

@@ -5,7 +5,7 @@ using Prefetch;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Prefetch sub-collector for Gateway #15 phase-1a (docs/gateways/filesystem-system-artifacts.md
+/// Prefetch sub-collector for Gateway #15 phase-1a (docs/decisions/filesystem-system-artifacts.md
 /// §6.5): <c>C:\Windows\Prefetch\*.pf</c> — executable run count, last-run times (up to 8), and
 /// referenced files. Parsing is delegated entirely to Eric Zimmerman's <c>Prefetch</c> 2026.5.2
 /// (MIT) per §6.3 — no hand-rolled .pf parser.

@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux Auth/Logons sub-collector for Gateway #15 phase-3a
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Auth / logons"):
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "Auth / logons"):
 /// <c>wtmp</c>/<c>btmp</c>/<c>utmp</c> (fixed-layout glibc <c>struct utmp</c> binary records),
 /// <c>lastlog</c> (fixed-size binary-per-UID record), and <c>auth.log</c>/<c>secure</c>
 /// (Debian-family vs. RHEL-family plain-text login+sudo logs — both checked, distro varies).

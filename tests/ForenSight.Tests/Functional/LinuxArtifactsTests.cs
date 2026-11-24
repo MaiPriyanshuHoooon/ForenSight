@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-3a (docs/gateways/filesystem-system-artifacts.md §1.3): Linux Live Artifacts —
+/// Gateway #15 phase-3a (docs/decisions/filesystem-system-artifacts.md §1.3): Linux Live Artifacts —
 /// Auth/Logons, Shell History, Persistence, SSH, Package History, Recent/Mount. All money-path
 /// parsing logic here is pure (no I/O) or takes an already-open connection, so every test below runs
 /// against synthetic fixtures (hand-built wtmp/lastlog/RPM-header binary records, synthetic text

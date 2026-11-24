@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Persistent Full-Text Content Search Index (Gateway #10, docs/gateways/content-search-index.md §6,
+/// Persistent Full-Text Content Search Index (Gateway #10, docs/decisions/content-search-index.md §6,
 /// Option A — SQLite FTS5). Covers the genuinely-new plumbing: the AES-256-GCM envelope round-trip +
 /// tamper/wrong-key refusal (Q7/Q8), the build→seal→re-open→query end-to-end over synthetic facts (Q2
 /// facet, Q4 tokenizer, Q5 BM25/snippet/provenance/NEVER-full-body), the parameterised-MATCH invalid-

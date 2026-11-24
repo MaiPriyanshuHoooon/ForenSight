@@ -15,7 +15,7 @@ internal readonly record struct IpNetRow(string Ip, string? Mac, uint Type);
 /// <summary>
 /// PURE parsers for the raw byte buffers IPHLPAPI's `GetExtendedTcpTable`/`GetExtendedUdpTable`/
 /// `GetIpNetTable` fill in, and for `schtasks /query /fo CSV /v` text output
-/// (docs/gateways/live-ioc.md §6 Q6: Windows = IPHLPAPI P/Invoke — "fixture-tested real code
+/// (docs/decisions/live-ioc.md §6 Q6: Windows = IPHLPAPI P/Invoke — "fixture-tested real code
 /// behind runtime OS gates", NOT hardware-verified on this macOS dev box). Struct layouts are the
 /// documented MIB_TCPROW_OWNER_PID / MIB_UDPROW_OWNER_PID / MIB_IPNETROW shapes (iphlpapi.h);
 /// keeping the byte-offset math here, separate from the P/Invoke call site in

@@ -7,7 +7,7 @@ using ForenSight.Modules.Windows;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// OS Artifacts / Operating System Metrics — Gateway Review #1 (docs/gateways/os-artifacts-metrics.md),
+/// OS Artifacts / Operating System Metrics — Gateway Review #1 (docs/decisions/os-artifacts-metrics.md),
 /// approved 2026-07-15, Option C (hybrid artifact-typed routing). One registry-visible parent module
 /// that fans out internally to per-OS sub-collectors (§5); the registry/CLI/GUI only ever see this
 /// single id. See the per-OS collector files for the routing of each sub-artifact.

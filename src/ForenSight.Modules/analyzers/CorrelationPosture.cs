@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Analyzers;
 
-// docs/gateways/correlation-engine.md §4c: COR-POSTURE-01 (machine-wide concealment count) and the unscored Off-host Evidence facts.
+// docs/decisions/correlation-engine.md §4c: COR-POSTURE-01 (machine-wide concealment count) and the unscored Off-host Evidence facts.
 
 /// <summary>One scored concealment signal: its label, weight, the record count and the first records that name it.</summary>
 internal sealed record PostureSignal(string Key, string Label, int Weight, int Count, string Sample, int[] Cited, bool HasHigh);

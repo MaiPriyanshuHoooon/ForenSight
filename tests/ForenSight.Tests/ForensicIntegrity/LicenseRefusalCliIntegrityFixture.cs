@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
-/// The load-bearing Q7 assertion (docs/gateways/licensing.md §7, LOCKED strict): a bad licence must
+/// The load-bearing Q7 assertion (docs/decisions/licensing.md §7, LOCKED strict): a bad licence must
 /// result in ZERO modules running, proven the same way every other integrity property in this suite
 /// is proven — a REAL out-of-process `triage scan`, not an in-process call into the gate. Two failure
 /// modes exercised here (a representative sample of the ladder LicensingTests.cs already proves

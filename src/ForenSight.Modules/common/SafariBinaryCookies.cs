@@ -3,7 +3,7 @@ using System.Text;
 
 namespace ForenSight.Modules.Common;
 
-/// <summary>One cookie's METADATA only — never the value (docs/gateways/browser-artifacts.md §5 #4).</summary>
+/// <summary>One cookie's METADATA only — never the value (docs/decisions/browser-artifacts.md §5 #4).</summary>
 internal sealed record SafariCookieRecord(
     string? Url,
     string? Name,

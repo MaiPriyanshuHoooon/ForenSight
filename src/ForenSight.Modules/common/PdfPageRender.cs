@@ -10,7 +10,7 @@ using UglyToad.PdfPig.Content;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Gateway #16 §A.1 Option A (docs/gateways/critical-hits-thumbnails.md): previews the PDF page a hit sits on.
+/// Gateway #16 §A.1 Option A (docs/decisions/critical-hits-thumbnails.md): previews the PDF page a hit sits on.
 /// PdfPig (in-process, managed, Apache-2.0) finds the page and the matched letters' boxes; the page itself is
 /// rasterised by ForenSight's own NativeAOT <c>pdf-render</c> helper over pdfium (BSD-3/Apache-2), spawned as a
 /// SEPARATE PROCESS with an argument array (Gateway #9 process isolation: pdfium never loads in-process).

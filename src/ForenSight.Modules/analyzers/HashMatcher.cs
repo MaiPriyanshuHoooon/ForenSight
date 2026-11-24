@@ -7,13 +7,13 @@ internal enum HashMatchOutcome { NoMatch, Suppressed, KnownBad }
 internal readonly record struct HashMatchResult(HashMatchOutcome Outcome, string? SetName, Severity? Severity, bool Seize = false);
 
 /// <summary>
-/// The resolved cross-algorithm hash verdict for one fact (fix A2, docs/gateways/keyword-hash.md
+/// The resolved cross-algorithm hash verdict for one fact (fix A2, docs/decisions/keyword-hash.md
 /// §5 #12). <see cref="Conflict"/> true means sha256 and md5 disagreed (one known-good, the other
 /// known-bad) — <see cref="Outcome"/> is then always <see cref="HashMatchOutcome.KnownBad"/> and
 /// <see cref="SetName"/> is null (deliberately: neither single set "owns" a conflicting verdict),
 /// with <see cref="Note"/> carrying the human-readable "conflicting hashset verdicts (...)"
 /// explanation. Shared by every analyzer that matches a fact's md5/sha256 fields against the
-/// loaded hashsets (<c>KeywordHashAnalyzerModule</c>, <c>LiveIocAnalyzer</c> — docs/gateways/
+/// loaded hashsets (<c>KeywordHashAnalyzerModule</c>, <c>LiveIocAnalyzer</c> — docs/decisions/
 /// live-ioc.md task instruction "reuse the existing hashset loader/store machinery").
 /// </summary>
 internal readonly record struct HashVerdict(
@@ -26,7 +26,7 @@ internal readonly record struct HashVerdict(
     bool Seize = false);
 
 /// <summary>
-/// Hash-first tiering (docs/gateways/keyword-hash.md §4A/§5 #8): known-good suppression checked
+/// Hash-first tiering (docs/decisions/keyword-hash.md §4A/§5 #8): known-good suppression checked
 /// BEFORE known-bad can fire (FTK KFF Ignore-then-Alert discipline, gateway §4 "known-good
 /// checked first"). Owns one <see cref="IHashSetStore"/> per loaded hashset (tiered per-set by
 /// <see cref="HashSetStoreFactory"/>) and never touches the target — its only input is the
@@ -145,7 +145,7 @@ internal sealed class HashMatcher : IDisposable
     }
 
     /// <summary>
-    /// A2 (locked precedence, docs/gateways/keyword-hash.md §5): both algorithms present on a
+    /// A2 (locked precedence, docs/decisions/keyword-hash.md §5): both algorithms present on a
     /// fact are ALWAYS evaluated — never short-circuit on the first hit. When exactly one
     /// algorithm has a verdict, that verdict wins. When both have a verdict and AGREE, SHA256
     /// takes precedence (the stronger, less collision-prone algorithm) for which named set gets

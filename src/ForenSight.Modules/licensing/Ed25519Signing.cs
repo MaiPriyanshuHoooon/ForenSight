@@ -4,7 +4,7 @@ using Org.BouncyCastle.Crypto.Signers;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// Ed25519 detached-signature verify/sign (docs/gateways/licensing.md §7 Q2 — the minisign/signify
+/// Ed25519 detached-signature verify/sign (docs/decisions/licensing.md §7 Q2 — the minisign/signify
 /// offline pattern). net8's <see cref="System.Security.Cryptography"/> has no Ed25519, so this wraps
 /// BouncyCastle (pure-managed, NativeAOT-friendly — no libsodium native dependency to break the
 /// single-file publish). We do NOT hand-roll the curve (locked prohibition).

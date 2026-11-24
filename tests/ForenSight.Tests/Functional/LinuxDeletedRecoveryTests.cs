@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Linux ext4 deleted-file recovery (docs/gateways/deleted-file-recovery.md §6, the jbd2-journal tier).
+/// Linux ext4 deleted-file recovery (docs/decisions/deleted-file-recovery.md §6, the jbd2-journal tier).
 /// Exercises the pure byte-parsers against synthetic ext4/jbd2 structures — the tested core, since no
 /// ext4 volume exists on the macOS/Windows dev hosts (same posture as the NTFS $MFT tier). Covers the
 /// superblock, the deleted inode + extent decode, directory-entry name recovery, the big-endian jbd2

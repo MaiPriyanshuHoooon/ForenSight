@@ -6,7 +6,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// Hand-rolled parser for a Spotlight <c>store.db</c>/<c>.store.db</c> metadata index — Gateway #22
-/// (docs/gateways/spotlight-store.md). Every offset/constant below was measured against TWO real
+/// (docs/decisions/spotlight-store.md). Every offset/constant below was measured against TWO real
 /// stores on this dev host (macOS 26.2) on 2026-08-23 — NOT taken from a published writeup: the
 /// per-user CoreSpotlight store (root-free, 1,429,504 bytes) and the real volume Spotlight store
 /// under <c>.Spotlight-V100/Store-V2/</c> (root-only; verified via an 8MB prefix fixture). Several

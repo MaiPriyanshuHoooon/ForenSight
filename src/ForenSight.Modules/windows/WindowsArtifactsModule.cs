@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows Live Artifacts — Gateway #15 phase-1a (docs/gateways/filesystem-system-artifacts.md
+/// Windows Live Artifacts — Gateway #15 phase-1a (docs/decisions/filesystem-system-artifacts.md
 /// §6.5, table row "1a"), APPROVED 2026-07-30. One registry-visible parent module fanning out to
 /// four Live-tier sub-collectors, mirroring <c>DeletedFileRecoveryModule</c>'s parent/RunTier
 /// shape exactly:
@@ -14,7 +14,7 @@ namespace ForenSight.Modules.Windows;
 ///  - USB Device History moved to crossplatform.osmetrics (OS Artifacts) so it lives in one module on every OS.
 ///  - <see cref="RunKeysCollector"/> — SOFTWARE + every NTUSER.DAT's Run/RunOnce.
 ///
-/// Phase-1b (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1b") adds two more:
+/// Phase-1b (docs/decisions/filesystem-system-artifacts.md §6.5, table row "1b") adds two more:
 ///
 ///  - <see cref="LnkJumpListCollector"/> — Recent\*.lnk + AutomaticDestinations/CustomDestinations
 ///    JumpLists (hand-rolled bounded LNK parser + OpenMcdf for the JumpList CFB container).
@@ -27,7 +27,7 @@ namespace ForenSight.Modules.Windows;
 ///  - <see cref="ShellBagsCollector"/> — NTUSER.DAT/UsrClass.dat BagMRU folder-open history
 ///    (<see cref="ShellItemParser"/> decodes the raw ITEMIDLIST shell items).
 ///
-/// W8 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md)
+/// W8 (Gateway #15 amendment, docs/decisions/filesystem-system-artifacts-page-hibernation-amendment.md)
 /// adds one more:
 ///
 ///  - <see cref="PageHibernationFilesCollector"/> — presence/size/MACB (no content) for

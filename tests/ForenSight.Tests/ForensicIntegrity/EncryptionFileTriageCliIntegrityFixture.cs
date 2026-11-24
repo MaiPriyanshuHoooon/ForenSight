@@ -8,7 +8,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// Runs `triage scan --module crossplatform.filecategory` out-of-process TWICE against the SAME
 /// synthetic HOME tree — once with <c>--encryption-file-triage</c> OFF (the default), once ON —
 /// to prove the load-bearing opt-in guarantee of the Encryption/FDE §9.2 file-triage stage
-/// (docs/gateways/encryption-fde.md §4 Option C, §5 #4):
+/// (docs/decisions/encryption-fde.md §4 Option C, §5 #4):
 ///
 ///  (a) OFF -&gt; the residue sink handed to <c>FileCategoryEngine.ScanAsync</c> stays null, so the
 ///      walk's existing behaviour is byte-identical to a plain File Category scan: zero
@@ -101,7 +101,7 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
         Directory.CreateDirectory(OutputDirOn);
 
         // "VirtualBox VMs" — home-relative, recursive, regex \.(vmdk|vhd|vhdx|vdi|qcow2|ova)$,
-        // signature "vmDisk" (docs/gateways/encryption-fde.md's reused File Category rule).
+        // signature "vmDisk" (docs/decisions/encryption-fde.md's reused File Category rule).
         var vmDir = Path.Combine(HomeDir, "VirtualBox VMs");
         Directory.CreateDirectory(vmDir);
 

@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// Linux Shell History sub-collector for Gateway #15 phase-3a
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Shell history"): <c>.bash_history</c>,
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "Shell history"): <c>.bash_history</c>,
 /// <c>.zsh_history</c>, <c>.python_history</c>.
 ///
 /// The file FORMATS are byte-identical to macOS (zsh's optional EXTENDED_HISTORY

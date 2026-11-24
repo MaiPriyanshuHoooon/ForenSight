@@ -9,7 +9,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Self-checks for Gateway #5 Encryption/FDE Detection (docs/gateways/encryption-fde.md, Option C).
+/// Self-checks for Gateway #5 Encryption/FDE Detection (docs/decisions/encryption-fde.md, Option C).
 /// Synthetic fixtures only — recorded command output, synthetic sector bytes, generated files.
 /// The Windows/Linux FDE-query paths are validated against RECORDED tool output (never a fabricated
 /// real Windows/Linux run — dev host is macOS); the entropy/signature/severity math is validated

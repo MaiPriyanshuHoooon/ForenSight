@@ -9,7 +9,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Unallocated-Space Carving module wrapper (Gateway #12, docs/gateways/unallocated-carving.md
+/// Unallocated-Space Carving module wrapper (Gateway #12, docs/decisions/unallocated-carving.md
 /// Option D). <see cref="SignatureCarverTests"/> exercises the pure engine; this suite covers the
 /// module boundary that engine sits behind — the two gates that keep carving off the default fast
 /// path (Lab Mode + explicit opt-in), and the forensic-integrity invariants Planning.md §19 requires

@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Linux Lab Artifacts — Gateway #15 phase-3b (docs/gateways/filesystem-system-artifacts.md §1.3,
+/// Linux Lab Artifacts — Gateway #15 phase-3b (docs/decisions/filesystem-system-artifacts.md §1.3,
 /// APPROVED Option B). A SEPARATE registry-visible module from <see cref="LinuxArtifactsModule"/>
 /// (Live tier), mirroring the established Live-vs-Lab split precedent used twice already in this
 /// suite (<c>windows.artifacts.lab</c> split from <c>windows.artifacts</c>, phase-1c;

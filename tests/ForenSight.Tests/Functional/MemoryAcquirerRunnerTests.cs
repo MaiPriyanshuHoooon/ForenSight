@@ -8,7 +8,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Exercises <see cref="MemoryAcquirerRunner"/>'s embed-extract-run-purge machinery directly
-/// (docs/gateways/ram-acquisition.md §4 Option C + §6.1) against a SYNTHETIC vendored-acquirer
+/// (docs/decisions/ram-acquisition.md §4 Option C + §6.1) against a SYNTHETIC vendored-acquirer
 /// stand-in — a tiny shell script that emits a fixed byte string to stdout — because no real
 /// AVML/WinPmem binary is checked into this repo (§17 lab-side USB provisioning, out of this
 /// build's scope). This is the only way to exercise the "acquirer present" code path at all:
@@ -148,7 +148,7 @@ public sealed class MemoryAcquirerRunnerTests
 
         // Whether the gate refused pre-flight or the acquirer ran and failed, the try/finally
         // purge must leave --output with NOTHING orphaned — no extracted binary, no scratch dir,
-        // and (per docs/gateways/ram-acquisition.md §6 Q3/§4 "never a fake/zero-byte image") no
+        // and (per docs/decisions/ram-acquisition.md §6 Q3/§4 "never a fake/zero-byte image") no
         // partial image file either.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
@@ -157,7 +157,7 @@ public sealed class MemoryAcquirerRunnerTests
     public async Task Present_acquirer_that_exits_zero_but_writes_a_zero_byte_image_degrades_never_a_bogus_success()
     {
         // The exit-0-but-empty-file case (e.g. a mis-wired output arg) is a distinct failure mode
-        // from a non-zero exit — MemoryAcquirerRunner's 0-byte safety net (docs/gateways/
+        // from a non-zero exit — MemoryAcquirerRunner's 0-byte safety net (docs/decisions/
         // ram-acquisition.md §4/§6 "never a fake/zero-byte image") must still degrade, not report a
         // hashed "success" over an empty file.
         using var output = new TempDirectory();

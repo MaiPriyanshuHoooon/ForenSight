@@ -2,11 +2,11 @@ using System.Security.Cryptography;
 
 namespace ForenSight.Modules.Common;
 
-/// <summary>Integrity result of hashing a persisted memory image (docs/gateways/ram-acquisition.md §6 Q4).</summary>
+/// <summary>Integrity result of hashing a persisted memory image (docs/decisions/ram-acquisition.md §6 Q4).</summary>
 internal readonly record struct ImageHashResult(long ByteCount, string Sha256Hex, string Md5Hex);
 
 /// <summary>
-/// Single-pass SHA-256 + MD5 over the PERSISTED memory image file (docs/gateways/ram-acquisition.md
+/// Single-pass SHA-256 + MD5 over the PERSISTED memory image file (docs/decisions/ram-acquisition.md
 /// §6 Q4, LOCKED — resolves review deferral-D). The acquirer (AVML on Linux/macOS, ForenRam on Windows) writes the
 /// image file itself to the off-target destination, so we hash the exact bytes that landed on the
 /// evidence drive: one sequential read, two live <see cref="IncrementalHash"/> digests, no re-read of

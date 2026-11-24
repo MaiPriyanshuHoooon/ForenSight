@@ -11,7 +11,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// netstat/mount/security calls against the actual machine, never real case data — the module
 /// queries the OS about itself, not a target evidence volume).
 ///
-/// Proves, in ONE pair of real CLI runs (docs/gateways/encryption-fde.md §5 #1/#7/§6 Q2):
+/// Proves, in ONE pair of real CLI runs (docs/decisions/encryption-fde.md §5 #1/#7/§6 Q2):
 ///  - crossplatform.encryption never reads <c>--target</c> at all (its facts come from OS-state
 ///    queries, raw-device attempts, and the live process list) — the synthetic target directory
 ///    is completely untouched, in both runs.

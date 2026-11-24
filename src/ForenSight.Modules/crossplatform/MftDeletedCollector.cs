@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
 /// Windows NTFS <c>$MFT</c> deleted-entry recovery — the raw-read tier of Deleted-File Recovery
-/// (docs/gateways/deleted-file-recovery.md §4 Option B, the KAPE+MFTECmd triage scope). Reads the
+/// (docs/decisions/deleted-file-recovery.md §4 Option B, the KAPE+MFTECmd triage scope). Reads the
 /// raw volume (<c>\\.\C:</c>), parses FILE records whose in-use flag is CLEAR, and emits FACTS:
 /// filename, MACB timestamps ($STANDARD_INFORMATION), size, resident $DATA content inline, and the
 /// non-resident data-run cluster list (content recoverable while the clusters aren't yet overwritten

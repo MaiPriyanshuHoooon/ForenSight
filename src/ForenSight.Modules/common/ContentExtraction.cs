@@ -7,7 +7,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Tier-1 managed document/text extractors (docs/gateways/doc-ocr-content-extraction.md §6 LOCKED
+/// Tier-1 managed document/text extractors (docs/decisions/doc-ocr-content-extraction.md §6 LOCKED
 /// Q1/Q7/Q10) — bytes-to-text ONLY, no scoring (the collector/analyzer split, §0.1). Every parser
 /// here is pure managed .NET, no native binaries (the one native tier, OCR, lives in
 /// <see cref="OcrSidecarRunner"/> and is reached only for image files or a PDF whose managed text
@@ -248,7 +248,7 @@ internal static class ContentExtraction
             facts = Single(Degraded(moduleId, path, format, containerPath, depth, description));
         }
 
-        // Gateway #10 staleness ROOT-FIX (docs/gateways/content-search-index.md §6 Q8): stamp the source file's SHA-256 on THIS path's
+        // Gateway #10 staleness ROOT-FIX (docs/decisions/content-search-index.md §6 Q8): stamp the source file's SHA-256 on THIS path's
         // fact(s) as the content-search baseline. The digest comes from the scan-wide ContentIdentity, so a file the pre-pass or OCR
         // already hashed is not read again. Attachment facts carry a different path and are stamped by their own recursive call.
         var sourceDocSha256 = await ContentIdentity.For(context).Sha256Async(path, ct);

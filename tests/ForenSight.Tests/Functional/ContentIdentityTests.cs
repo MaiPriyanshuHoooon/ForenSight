@@ -6,7 +6,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Global content identity (docs/manual/08-architecture.md §8.7a): hash once, extract one file per content, link copies by SHA-256.</summary>
+/// <summary>Global content identity (docs/manual/13-architecture.md §13.7a): hash once, extract one file per content, link copies by SHA-256.</summary>
 [Collection("RealWindowsVolume")]
 public sealed class ContentIdentityTests
 {

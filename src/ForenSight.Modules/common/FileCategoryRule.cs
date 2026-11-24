@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 /// Root=Removable rules, since a removable volume's contents aren't tied to the host).</summary>
 internal enum RuleOs { Any, Windows, MacOS, Linux }
 
-/// <summary>Where a rule's directory root resolves from (docs/gateways/file-category.md §4
+/// <summary>Where a rule's directory root resolves from (docs/decisions/file-category.md §4
 /// "rootAnchor" concept, expressed as a kind + relative path rather than a raw SpecialFolder
 /// enum — .NET's SpecialFolder mapping on macOS follows XDG conventions, not ~/Library, so a
 /// home-relative path built the same way ChromiumBrowserCollector/BrowserHomes already do is
@@ -23,7 +23,7 @@ internal enum RuleRoot
 internal enum RuleEntryKind { File, Directory }
 
 /// <summary>
-/// One catalog rule: a category → app/location mapping (docs/gateways/file-category.md §4/§5).
+/// One catalog rule: a category → app/location mapping (docs/decisions/file-category.md §4/§5).
 /// <see cref="FileMask"/> null means the rule IS a dir-presence check on the resolved directory
 /// itself (MatchType "path"); non-null means the resolved directory is a PARENT to enumerate,
 /// matching entries by name against the compiled glob/regex.

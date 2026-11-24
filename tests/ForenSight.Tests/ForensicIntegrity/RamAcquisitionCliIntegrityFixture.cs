@@ -22,7 +22,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// checked into this repo (§17 lab-side provisioning, out of this build's scope) and this dev
 /// host cannot run a real Windows/Linux acquirer anyway.
 ///
-/// Proves, in one pair of real CLI runs (docs/gateways/ram-acquisition.md §6 Q6/Q3/§4):
+/// Proves, in one pair of real CLI runs (docs/decisions/ram-acquisition.md §6 Q6/Q3/§4):
 ///  - crossplatform.ramacquisition never touches --target (size/atime/mtime/ctime untouched) in
 ///    BOTH runs.
 ///  - no writes/log files/stray images/extracted-acquirer-binaries anywhere outside the declared

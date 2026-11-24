@@ -138,7 +138,7 @@ public sealed class ScanSession
     /// <summary>Operator-chosen reference-data folder from Settings (<c>sidecarBaseDirectory</c>). Null = the default resolution.</summary>
     public string? SidecarPath { get; set; }
 
-    /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
+    /// <summary>Opt-in §8 RAM capture (docs/decisions/ram-acquisition.md §6 Q6) — the GUI mirror of
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
     public bool CaptureRam { get; set; }
 

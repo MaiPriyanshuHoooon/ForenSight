@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// syslog/messages sub-collector for Gateway #15 phase-3b
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "journald / syslog"): plain-text
+/// (docs/decisions/filesystem-system-artifacts.md §1.3 row "journald / syslog"): plain-text
 /// RFC3164 (classic BSD syslog, e.g. rsyslog's default <c>/var/log/syslog</c>/<c>messages</c>
 /// output) and RFC5424 line formats. Comparable difficulty to phase-3a's <c>auth.log</c> parsing —
 /// bounded line-at-a-time text, no binary structure at all. Covers non-systemd distros and any

@@ -9,7 +9,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// File Category Scanner (docs/gateways/file-category.md): catalog parsing, the Stage-2
+/// File Category Scanner (docs/decisions/file-category.md): catalog parsing, the Stage-2
 /// magic-number confirm on synthetic headers, and the parent module's runtime-OS-gating
 /// contract (§4). <see cref="FileCategoryEngine"/>'s root resolution ultimately bottoms out
 /// in <see cref="BrowserHomes"/>, which resolves the REAL current-user home with no injection
@@ -177,7 +177,7 @@ public sealed class FileCategoryModuleTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"regex match took {sw.Elapsed} — timeout not applied.");
     }
 
-    // ---- Stage-2 magic-number confirm (docs/gateways/file-category.md §5 #1) --------------
+    // ---- Stage-2 magic-number confirm (docs/decisions/file-category.md §5 #1) --------------
     [Fact]
     public void FileSignatures_confirms_a_genuine_sqlite_header_and_rejects_a_renamed_text_file()
     {
@@ -295,7 +295,7 @@ public sealed class FileCategoryModuleTests
         Assert.All(facts, f => Assert.Equal("crossplatform.filecategory", f.ModuleId));
     }
 
-    // ---- per-OS catalog gating (docs/gateways/file-category.md §5 #9 "per-OS catalog sections
+    // ---- per-OS catalog gating (docs/decisions/file-category.md §5 #9 "per-OS catalog sections
     // return empty + yield cleanly on the wrong OS") — FileCategoryEngine.MatchesHost is the
     // exact filter ScanAsync applies before ANY root is resolved/walked (engine line 42), so
     // exercising it directly via reflection is a fast, deterministic proof that a Windows-only
@@ -347,7 +347,7 @@ public sealed class FileCategoryModuleTests
         return method.Invoke(null, new object[] { ruleOs, hostOs });
     }
 
-    // ---- Lab-Mode external catalog override (docs/gateways/file-category.md §5 #3) — a bad or
+    // ---- Lab-Mode external catalog override (docs/decisions/file-category.md §5 #3) — a bad or
     // missing override must degrade to embedded-only, never crash, never partially merge, and
     // must never even be consulted outside Lab Mode. The env var is scoped to this test class
     // only (no other suite reads FORENSIGHT_FILECATEGORY_CATALOG_OVERRIDE) and every test
@@ -455,7 +455,7 @@ public sealed class FileCategoryModuleTests
         finally { Environment.SetEnvironmentVariable(OverrideEnvVar, previous); }
     }
 
-    // ---- Stage-2 signature confirm — bounds + failure modes (docs/gateways/file-category.md
+    // ---- Stage-2 signature confirm — bounds + failure modes (docs/decisions/file-category.md
     // §5 #1: "bounded 32-byte reads", never a full-file read) ---------------------------------
     [Fact]
     public void FileSignatures_returns_false_not_null_for_a_zero_byte_or_truncated_header_file()

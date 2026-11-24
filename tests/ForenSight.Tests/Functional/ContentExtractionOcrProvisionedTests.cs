@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// The "OCR IS provisioned" branch of Gateway #9's honesty requirement (docs/gateways/
+/// The "OCR IS provisioned" branch of Gateway #9's honesty requirement (docs/decisions/
 /// doc-ocr-content-extraction.md §6 Q9): "If a real tesseract IS present, the fact carries the
 /// probabilistic caveat." <see cref="ContentExtractionModuleTests.Image_ocr_degrades_honestly_when_tesseract_sidecar_is_absent"/>
 /// already covers the absent-sidecar degrade; this file covers the other half, for real, on any

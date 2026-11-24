@@ -4,7 +4,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// macOS TCC sub-collector for Gateway #15 phase-2a (docs/gateways/filesystem-system-artifacts.md
+/// macOS TCC sub-collector for Gateway #15 phase-2a (docs/decisions/filesystem-system-artifacts.md
 /// §1.2 row "TCC"): the per-user and system-wide <c>TCC.db</c> privacy-grant databases — which
 /// app got camera/microphone/full-disk-access/etc, and when. Real SQLite databases, schema
 /// verified on this dev host (table <c>access</c>: service/client/auth_value/last_modified —

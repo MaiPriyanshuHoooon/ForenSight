@@ -4,7 +4,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Deleted-File Recovery — Gateway Review #11 (docs/gateways/deleted-file-recovery.md), APPROVED
+/// Deleted-File Recovery — Gateway Review #11 (docs/decisions/deleted-file-recovery.md), APPROVED
 /// 2026-07-27, Option B (Recycle Bin/Trash parser + NTFS $MFT deleted-entry recovery; unallocated-
 /// space carving deferred to Gateway #12). One registry-visible parent module fanning out to two
 /// sub-collectors — mirrors BrowserArtifactsModule's parent/sub-collector shape:
@@ -17,7 +17,7 @@ namespace ForenSight.Modules.Crossplatform;
 /// COLLECTOR-type: emits FACTS only (no scoring/severity — the analyzer layer owns that, §6). Both
 /// sub-collectors are internally OS-gated and called unconditionally here, same as OsMetricsModule's
 /// per-OS routing. Linux also gets <see cref="BtrfsDeletedCollector"/> and <see cref="XfsDeletedCollector"/> (XFS log + AGI unlinked list,
-/// amends §6 alongside the ext4 jbd2 tier — docs/gateways/deleted-file-recovery-xfs-btrfs-amendment.md).
+/// amends §6 alongside the ext4 jbd2 tier — docs/decisions/deleted-file-recovery-xfs-btrfs-amendment.md).
 /// </summary>
 public sealed class DeletedFileRecoveryModule : ICollectorModule
 {

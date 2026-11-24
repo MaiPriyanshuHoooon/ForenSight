@@ -4,7 +4,7 @@ using OpenMcdf;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// LNK + JumpList sub-collector for Gateway #15 phase-1b (docs/gateways/filesystem-system-artifacts.md
+/// LNK + JumpList sub-collector for Gateway #15 phase-1b (docs/decisions/filesystem-system-artifacts.md
 /// §6.5, table row "1b"): <c>%APPDATA%\Microsoft\Windows\Recent\*.lnk</c> plus the two JumpList
 /// container families under <c>Recent\AutomaticDestinations</c> (OLE2/CFB containers) and
 /// <c>Recent\CustomDestinations</c> (concatenated shell-link records, no container format). Forensic
@@ -249,7 +249,7 @@ internal static class LnkJumpListCollector
     }
 
     /// <summary>
-    /// S3 hardening (security-audit gate, docs/gateways/filesystem-system-artifacts.md §7): both
+    /// S3 hardening (security-audit gate, docs/decisions/filesystem-system-artifacts.md §7): both
     /// NU1902 advisories on OpenMcdf 2.3.0 (GHSA-jxpf-xq2m-q525, GHSA-5qwm-7pvp-w988) are the same bug
     /// class — a cyclic LeftSiblingID/RightSiblingID in the CFB directory red-black tree causes an
     /// INFINITE LOOP during traversal, and critically, NO EXCEPTION IS THROWN, so the try/catch this

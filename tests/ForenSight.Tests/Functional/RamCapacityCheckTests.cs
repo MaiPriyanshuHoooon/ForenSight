@@ -5,7 +5,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Table-driven checks for the pure §6 Q5 pre-flight capacity decision
-/// (docs/gateways/ram-acquisition.md, LOCKED): raw/uncompressed is the evidentiary default;
+/// (docs/decisions/ram-acquisition.md, LOCKED): raw/uncompressed is the evidentiary default;
 /// auto-enable compression (disclosed) when raw won't fit but a compressed estimate would;
 /// hard-refuse before any driver/module load when even compressed won't fit. No I/O in
 /// <see cref="RamCapacityCheck.Decide"/> itself, so every boundary is exactly reproducible.

@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
 /// Linux btrfs deleted-file recovery — third filesystem tier of the Gateway #11 amendment
-/// (docs/gateways/deleted-file-recovery-xfs-btrfs-amendment.md), alongside the ext4/jbd2 and XFS-log
+/// (docs/decisions/deleted-file-recovery-xfs-btrfs-amendment.md), alongside the ext4/jbd2 and XFS-log
 /// tiers. btrfs is copy-on-write: superseded metadata is never overwritten in place, so old tree
 /// generations physically survive on disk until their space is reclaimed. Two routes exploit this:
 ///

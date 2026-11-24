@@ -4,7 +4,7 @@ using ForenSight.Core;
 
 namespace ForenSight.Modules.Licensing;
 
-/// <summary>Neutral result of one per-OS controller-serial read (docs/gateways/licensing.md §7 Q1/Q5).</summary>
+/// <summary>Neutral result of one per-OS controller-serial read (docs/decisions/licensing.md §7 Q1/Q5).</summary>
 /// <param name="Serial">The raw storage-media controller serial, or null if unreadable. NEVER stored or
 /// compared in plaintext beyond hashing — only <see cref="DeviceFingerprint.Compute"/> leaves this file.</param>
 /// <param name="Source">Human-readable provenance for the footprint log (e.g. "macOS system_profiler SPNVMeDataType, bsd_name disk0").</param>
@@ -19,7 +19,7 @@ internal sealed record SerialReadResult(string? Serial, string Source, string? N
 }
 
 /// <summary>
-/// The USB-bound device fingerprint (docs/gateways/licensing.md §7 Q1, LOCKED): read the storage-media
+/// The USB-bound device fingerprint (docs/decisions/licensing.md §7 Q1, LOCKED): read the storage-media
 /// CONTROLLER serial of the volume the tool binary runs from (survives a filesystem clone, unlike a
 /// volume UUID), then <c>SHA-256(serial ‖ salt)</c>. Read-only device query; no plaintext serial is
 /// ever persisted or signed — only the fingerprint (§15.3). Per-OS reader selected at RUNTIME (§4): on
@@ -27,7 +27,7 @@ internal sealed record SerialReadResult(string? Serial, string Source, string? N
 /// </summary>
 internal static class DeviceFingerprint
 {
-    // §17 HOMEWORK: this DEV salt is a build/packaging constant (docs/gateways/licensing.md §7 Q1 /
+    // §17 HOMEWORK: this DEV salt is a build/packaging constant (docs/decisions/licensing.md §7 Q1 /
     // Planning.md §17). The real salt is generated + kept with the lab signing station and swapped in at
     // packaging; changing it re-keys every fingerprint (so it must match the salt used when licences were
     // issued). Committed here only so dev/test builds produce a stable fingerprint. NOT a secret that

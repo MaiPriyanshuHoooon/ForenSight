@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #8 USB-bound offline licensing (docs/gateways/licensing.md §7). Exercises the crypto-
+/// Gateway #8 USB-bound offline licensing (docs/decisions/licensing.md §7). Exercises the crypto-
 /// load-bearing gate end to end with an EPHEMERAL dev anchor + injected serial reader (no committed
 /// private key, no spawning): a valid licence unlocks; missing / tampered / wrong-serial / expired /
 /// wrong-key all HARD-FAIL (Q7); the tier gate resolves the right module set (Q6); the Q8 per-dispatch

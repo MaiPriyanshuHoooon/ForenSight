@@ -3,7 +3,7 @@ using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Analyzers;
 
-// docs/gateways/correlation-engine.md §3.2-3.5: the engine is generic, everything it knows about a
+// docs/decisions/correlation-engine.md §3.2-3.5: the engine is generic, everything it knows about a
 // source or a story is DATA in this file. A new sub-artifact is one Projection row; a new playbook is
 // one Playbook row. Nothing here reads a fact -- the engine does.
 
@@ -1214,7 +1214,7 @@ internal static class CorrelationTable
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Docker Container", container);
         Add(new[] { "linux.containers", "linux.containers.lab" }, "Podman Container", container);
 
-        // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/schema/common-fields.md), so one row serves both platforms.
+        // -- Phones (Gateways #26/#27). Field names are the shared vocabulary (docs/manual/12-data-formats.md), so one row serves both platforms.
         string[] Ph = { "mobile.android", "mobile.ios" };
         var counterpart = Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart", "whatsapp_id"), K(JoinKind.Payee, Norm.PayeeSelf, "counterpart"));   // the payee slot carries the number itself so a payment message can name it
         Projection Body(string tag, Func<Fact, bool> when, params Key[] key) => new(ActKind.Communicated, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(new[] { K(JoinKind.Name, Norm.Counterpart, "counterpart") }.Concat(key).ToArray()),

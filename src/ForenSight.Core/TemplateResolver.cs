@@ -25,7 +25,7 @@ public sealed record TemplateResolution(bool Ok, string? ErrorMessage, ScanTempl
 public sealed record TemplateExpansion(IReadOnlyList<ICollectorModule> Runnable, IReadOnlyList<string> SkippedIds);
 
 /// <summary>
-/// Gateway #18 (docs/gateways/scan-templates.md §6.1, Option B) — small, auditable, pure data-in/
+/// Gateway #18 (docs/decisions/scan-templates.md §6.1, Option B) — small, auditable, pure data-in/
 /// data-out (§5's own framing). Takes a <c>--template &lt;id-or-path&gt;</c> value + the sidecar
 /// base dir + the embedded default catalog's JSON text, and resolves ONE <see cref="ScanTemplate"/>
 /// or a clear failure. Never touches the target system; never grants module access itself — see

@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// macOS controller-serial reader (docs/gateways/licensing.md §7 Q1). Resolves the whole disk backing
+/// macOS controller-serial reader (docs/decisions/licensing.md §7 Q1). Resolves the whole disk backing
 /// the tool binary's volume (via <c>df</c>), then reads THAT disk's hardware serial out of the IO
 /// Registry. All spawns are absolute-path arg-arrays (§0.2), read-only.
 ///

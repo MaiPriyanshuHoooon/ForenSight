@@ -29,7 +29,7 @@ public sealed record NoiseRuleSet(
     [property: JsonPropertyName("rules")] List<NoiseRule> Rules);
 
 /// <summary>
-/// Gateway #19 (docs/gateways/triage-noise-reduction.md) noise CLASSIFIER.
+/// Gateway #19 (docs/decisions/triage-noise-reduction.md) noise CLASSIFIER.
 ///
 /// The single most important thing about this type: **it never removes a fact.** It adds two fields
 /// — <c>noise_class</c> and <c>noise_reason</c> — to facts that match a high-churn path rule or fall

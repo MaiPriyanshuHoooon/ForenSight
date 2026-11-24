@@ -11,7 +11,7 @@ internal readonly record struct C2IpRule(IPNetwork? Cidr, IPAddress? ExactIp, in
 
 /// <summary>
 /// The Live IoC severity layer — the analyzer half of Gateway Review #6
-/// (docs/gateways/live-ioc.md, USER-APPROVED 2026-07-19, Option C, Q1–Q7 locked in its §6).
+/// (docs/decisions/live-ioc.md, USER-APPROVED 2026-07-19, Option C, Q1–Q7 locked in its §6).
 /// Runs entirely over facts <c>crossplatform.liveioc</c> already collected (never touches the
 /// target — §0.1 collector/analyzer split). Reuses the Gateway #4 hash-matching engine
 /// (<see cref="HashMatcher"/>) against the SAME <c>hashsets/known-bad</c>/<c>known-good</c>

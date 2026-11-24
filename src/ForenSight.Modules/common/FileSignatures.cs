@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Stage-2 magic-number confirm (docs/gateways/file-category.md §4 Option C, §5 #1) — a tiny
+/// Stage-2 magic-number confirm (docs/decisions/file-category.md §4 Option C, §5 #1) — a tiny
 /// HAND-curated subset of headers for the file types this catalog actually flags, not a
 /// libmagic-scale classifier (gateway §2: "a few dozen signatures vs. a multi-thousand-entry DB
 /// we do not need"). Only ever invoked on the small set of Stage-1 name/path candidates whose

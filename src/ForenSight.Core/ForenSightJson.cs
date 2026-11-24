@@ -17,7 +17,7 @@ namespace ForenSight.Core;
 // Gateway #18 scan templates (TemplateResolver loads the embedded/USB/literal-path catalogs).
 [JsonSerializable(typeof(ScanTemplate))]
 [JsonSerializable(typeof(ScanTemplateCatalog))]
-// Root object injected into the HTML report's data island (report-data-contract.md).
+// Root object injected into the HTML report's data island (12-data-formats.md).
 // Pulls in ScanMetadata, ModuleRun and the HostOs string converter transitively.
 [JsonSerializable(typeof(FactTruncation))]
 [JsonSerializable(typeof(List<FactTruncation>))]

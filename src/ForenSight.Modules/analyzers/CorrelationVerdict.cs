@@ -5,7 +5,7 @@ using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
 
-// One deterministic Triage Assessment fact (docs/gateways/triage-verdict.md). Classed indicators, capped lens scores, a hard-reason tier gate. Display score never decides the tier alone.
+// One deterministic Triage Assessment fact (docs/decisions/triage-verdict.md). Classed indicators, capped lens scores, a hard-reason tier gate. Display score never decides the tier alone.
 
 /// <summary>The Triage Assessment fact, the records it cites (fact index to the indicator ids that cite it), the coverage status and the footprint line.</summary>
 internal sealed record VerdictResult(Fact Fact, IReadOnlyDictionary<int, SortedSet<string>> Cited, string Status, string FootprintLine);

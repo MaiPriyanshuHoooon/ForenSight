@@ -5,7 +5,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Scan-wide content identity (docs/manual/08-architecture.md §8.7a): every file's SHA-256 is computed ONCE per scan and
+/// Scan-wide content identity (docs/manual/13-architecture.md §13.7a): every file's SHA-256 is computed ONCE per scan and
 /// shared by Content Extraction, OCR, File Hash and the analyzers, so a byte-identical copy is recognised and not
 /// re-read. SHA-256 only, through <see cref="ReadOnlyOpen"/> (O_NOATIME on Linux). Held in <c>context.ScanMemo</c>.
 /// </summary>

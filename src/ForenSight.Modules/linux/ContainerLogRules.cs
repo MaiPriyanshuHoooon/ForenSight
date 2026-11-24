@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Linux;
 
 /// <summary>
 /// The collection rules for container stdout/stderr (Gateway #21 amendment, operator decision
-/// 2026-09-02 — <c>docs/gateways/linux-container-log-volume-amendment.md</c>). This **formally
+/// 2026-09-02 — <c>docs/decisions/linux-container-log-volume-amendment.md</c>). This **formally
 /// reverses Gateway #21 §7 Q1's "Lab = full logs"**: an unbounded container log read is no longer the
 /// default in either tier.
 ///

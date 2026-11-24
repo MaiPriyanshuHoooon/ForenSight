@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Gateway #18 (docs/gateways/scan-templates.md §6.1 point 2): reads the embedded default scan-
+/// Gateway #18 (docs/decisions/scan-templates.md §6.1 point 2): reads the embedded default scan-
 /// template catalog's raw JSON text. This is the ONE seam bridging ForenSight.Core's
 /// <c>TemplateResolver</c> (pure data-in/data-out — it never touches an assembly's embedded
 /// resources itself) to the embedded catalog, which must live in ForenSight.Modules per this

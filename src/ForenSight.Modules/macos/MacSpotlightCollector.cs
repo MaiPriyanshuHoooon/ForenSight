@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// Spotlight store sub-collector for Gateway #22 (docs/gateways/spotlight-store.md): reads the
+/// Spotlight store sub-collector for Gateway #22 (docs/decisions/spotlight-store.md): reads the
 /// per-volume metadata index at <c>&lt;volume&gt;/.Spotlight-V100/Store-V2/&lt;uuid&gt;/</c> and
 /// emits one fact per decoded record that carries at least one property — including
 /// <c>_kMDItemFileName</c>, <c>kMDItemWhereFroms</c> (download provenance), and records whose file

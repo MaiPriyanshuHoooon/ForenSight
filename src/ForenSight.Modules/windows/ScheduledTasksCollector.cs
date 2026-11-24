@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Scheduled Tasks sub-collector for Gateway #15 phase-1b (docs/gateways/filesystem-system-artifacts.md
+/// Scheduled Tasks sub-collector for Gateway #15 phase-1b (docs/decisions/filesystem-system-artifacts.md
 /// §6.5, table row "1b"): <c>%WINDIR%\System32\Tasks\*</c> (and <c>SysWOW64\Tasks</c> if present) —
 /// plain Task Scheduler 1.x/2.0 XML files. This one needs no external parser: it's XML, so
 /// <c>System.Xml.Linq</c> (stdlib) is the tool, not a §6.3 vetted-library concern.

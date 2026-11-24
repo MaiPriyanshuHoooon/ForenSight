@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #15 phase-2a (docs/gateways/filesystem-system-artifacts.md §1.2): macOS Live Artifacts —
+/// Gateway #15 phase-2a (docs/decisions/filesystem-system-artifacts.md §1.2): macOS Live Artifacts —
 /// Persistence, Execution/Usage, TCC, Recent/MRU, Shell History, Install/Gatekeeper. All money-path
 /// parsing logic here is pure (no I/O) or takes an already-open connection, so every test below runs
 /// against synthetic fixtures (crafted plist bytes, synthetic history text, an in-memory SQLite DB

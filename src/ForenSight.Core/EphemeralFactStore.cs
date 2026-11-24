@@ -20,7 +20,7 @@ public sealed record FactGroupCount(string ModuleId, string SubArtifact, long Co
 /// The connection is kept open for the store's lifetime: a "Data Source=:memory:" database
 /// exists only while at least one connection is open, so disposing the store destroys it.
 ///
-/// Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2) makes this store readable WHILE a
+/// Gateway #17 (docs/decisions/gui-live-scan-facts-grid.md §5.2) makes this store readable WHILE a
 /// scan is still writing to it: the GUI polls <see cref="All"/>/<see cref="Filter"/> on a
 /// DispatcherTimer thread while ScanRunner's loop is calling <see cref="Add"/>. A single
 /// ADO.NET connection is not thread-safe (an open SqliteDataReader interleaved with an INSERT on the
@@ -99,7 +99,7 @@ public sealed class EphemeralFactStore : IDisposable
     /// transaction per <see cref="InsertBatchSize"/> rows, instead of a fresh command and an implicit
     /// per-row commit — the same rows, an order of magnitude cheaper at 683k facts. Chunked rather
     /// than one transaction for the whole batch so the live-scan poll is never starved (see the gate
-    /// note above and docs/gateways/gui-live-scan-facts-grid.md §5.2).
+    /// note above and docs/decisions/gui-live-scan-facts-grid.md §5.2).
     /// </summary>
     public void AddRange(IEnumerable<Fact> facts)
     {
@@ -318,7 +318,7 @@ public sealed class EphemeralFactStore : IDisposable
         return new FileInfo(path).Length;
     }
 
-    /// <summary>case.sqlite's one-row <c>evidence_source</c> table: what this scan read (docs/schema/common-fields.md).</summary>
+    /// <summary>case.sqlite's one-row <c>evidence_source</c> table: what this scan read (docs/manual/12-data-formats.md).</summary>
     private void WriteEvidenceSource(EvidenceSource source)
     {
         lock (_gate)

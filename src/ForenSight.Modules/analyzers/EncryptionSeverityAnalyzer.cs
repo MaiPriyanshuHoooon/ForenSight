@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
-/// The Encryption/FDE severity layer (docs/gateways/encryption-fde.md §0.1, §5 #1/#5). Reuses the
+/// The Encryption/FDE severity layer (docs/decisions/encryption-fde.md §0.1, §5 #1/#5). Reuses the
 /// Gateway #4 analyzer/severity mechanism: a deterministic state→severity LOOKUP over the neutral
 /// facts the encryption collector (<c>crossplatform.encryption</c>) and the File Category §9.2
 /// file-triage (<c>crossplatform.filecategory</c>) emit — collectors never score (§0.1), this maps.

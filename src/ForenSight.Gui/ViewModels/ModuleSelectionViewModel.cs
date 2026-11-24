@@ -427,7 +427,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         RefreshGrouping();
     }
 
-    /// <summary>Opt-in for §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror
+    /// <summary>Opt-in for §8 RAM capture (docs/decisions/ram-acquisition.md §6 Q6) — the GUI mirror
     /// of the CLI <c>--capture-ram</c> flag. OFF by default; NEVER part of the default fast pass.
     /// Loads a kernel driver/module on Windows/Linux (fully disclosed) and writes the image only to
     /// the output destination; macOS has no physical image (Apple Silicon) and collects logical

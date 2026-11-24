@@ -7,7 +7,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS sub-collector for the OS Artifacts / Operating System Metrics module
-/// (docs/gateways/os-artifacts-metrics.md §5 locked decision #4: CLI shell-out for v1 —
+/// (docs/decisions/os-artifacts-metrics.md §5 locked decision #4: CLI shell-out for v1 —
 /// `system_profiler`/`scutil`/`dscl`/`networksetup`/`security`, all via argument arrays,
 /// each child recorded to the footprint log; native IOKit/SystemConfiguration reads are
 /// a deferred low-footprint optimization, not v1 scope).

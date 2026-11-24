@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// The PUBLIC entry point to the licensing module (docs/gateways/licensing.md §7). The crypto, serial
+/// The PUBLIC entry point to the licensing module (docs/decisions/licensing.md §7). The crypto, serial
 /// readers, and DTOs stay <c>internal</c>; the CLI and the GUI drive the licence system exclusively
 /// through this facade, so there is one licence code path shared by both (Planning.md §19), never a
 /// divergent GUI reimplementation.
@@ -37,7 +37,7 @@ public static class LicenseService
         string? licensePath, FootprintLog footprint, CancellationToken ct, string? scanTargetPath = null) =>
         await LicenseGate.CreateAsync(licensePath, footprint, anchor: null, ct, serialReader: null, scanTargetPath);
 
-    /// <summary>Gateway #10 (docs/gateways/content-search-index.md §6 Q7) licence-bound index key.
+    /// <summary>Gateway #10 (docs/decisions/content-search-index.md §6 Q7) licence-bound index key.
     /// Verifies the licence at <paramref name="licensePath"/> (signature + device binding + expiry +
     /// entitlement decrypt) and, ONLY if valid, returns the 32-byte AES key for the content-index
     /// envelope's stricter licence-bound mode. Returns a null key + the failure <see cref="LicenseDecision"/>

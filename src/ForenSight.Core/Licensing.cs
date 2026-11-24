@@ -1,7 +1,7 @@
 namespace ForenSight.Core;
 
 /// <summary>
-/// Outcome class of a launch-time licence evaluation (docs/gateways/licensing.md §7). Anything
+/// Outcome class of a launch-time licence evaluation (docs/decisions/licensing.md §7). Anything
 /// other than <see cref="Valid"/> is a TOTAL rejection under Q7 (user-confirmed strict): no
 /// degraded free tier, no module runs. The distinct values exist only so the report/CLI can tell
 /// the operator WHY it refused — they are all equally fatal to the run.
@@ -84,7 +84,7 @@ public sealed record LicenseDecision(
 }
 
 /// <summary>
-/// The launch-time licence gate (docs/gateways/licensing.md §7). Implemented in ForenSight.Modules
+/// The launch-time licence gate (docs/decisions/licensing.md §7). Implemented in ForenSight.Modules
 /// (crypto + per-OS serial read); Core holds only this seam so <see cref="ScanRunner"/> and the CLI
 /// can enforce Q7 without Core depending on the crypto library.
 ///
@@ -106,7 +106,7 @@ public interface ILicenseGate
 }
 
 /// <summary>
-/// The EXPLICIT, deliberately-named "no licence enforcement" sentinel (docs/gateways/licensing.md §7
+/// The EXPLICIT, deliberately-named "no licence enforcement" sentinel (docs/decisions/licensing.md §7
 /// M2 fail-closed fix). It exists ONLY so the in-process legacy test harness can run the shared
 /// <see cref="ScanRunner"/>/<see cref="ModuleRegistry"/> core without a real licence, by passing this
 /// value ON PURPOSE. The field code path NEVER constructs it: <see cref="ScanRunner"/> and

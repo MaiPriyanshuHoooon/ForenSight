@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
 /// Step-2 checksum validators for the PII engine's two-step rule (Planning.md §10.1,
-/// docs/gateways/keyword-hash.md §4 "PII engine -> Medium, promoted to High only after Step-2
+/// docs/decisions/keyword-hash.md §4 "PII engine -> Medium, promoted to High only after Step-2
 /// checksum validation passes"). Each validator is a pure function over an already-regex-matched,
 /// untrusted string — no target/network access, bounded work, never throws on malformed input.
 /// </summary>

@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// auditd sub-collector for Gateway #15 phase-3b (docs/gateways/filesystem-system-artifacts.md
+/// auditd sub-collector for Gateway #15 phase-3b (docs/decisions/filesystem-system-artifacts.md
 /// §1.3 row "Audit"): <c>/var/log/audit/audit.log</c>. Plain text,
 /// <c>type=TYPE msg=audit(unixtime.msec:serial): key1=val1 key2="val 2" ...</c> line format — not a
 /// binary format at all, comparable difficulty to phase-3a's auth.log parsing.

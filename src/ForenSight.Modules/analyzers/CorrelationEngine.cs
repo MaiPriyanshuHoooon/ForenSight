@@ -98,7 +98,7 @@ internal sealed class EventList : IEnumerable<ActEvent>
 }
 
 /// <summary>
-/// The correlation stage (docs/gateways/correlation-engine.md). <see cref="Observe"/> is order-free and touches each fact once;
+/// The correlation stage (docs/decisions/correlation-engine.md). <see cref="Observe"/> is order-free and touches each fact once;
 /// <see cref="Finish"/> runs once and sorts deterministically, so a shuffled input gives byte-identical findings.
 /// Layers: L1 named playbooks, L2 generic chains, L3 several signals on one item, L4 machine-relative context, L5 nothing dropped.
 /// Reads only facts already in memory: no target access, no network, no files.

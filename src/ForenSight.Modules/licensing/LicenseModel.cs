@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// The signed licence claim set (docs/gateways/licensing.md §7 Q6). Carries the entitlement claims
+/// The signed licence claim set (docs/decisions/licensing.md §7 Q6). Carries the entitlement claims
 /// PLUS the two Q8 crypto inputs: <see cref="KeyMaterialB64"/> (the 32 secret bytes that salt the KEK)
 /// and <see cref="WrappedContentKeyB64"/> (the entitlement content key, AES-GCM-wrapped under the KEK
 /// derived from key material + the live fingerprint). No plaintext serial ever appears — only the

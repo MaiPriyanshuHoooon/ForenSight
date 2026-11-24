@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 /// Decoder for Mozilla's "mozLz40" container (Firefox <c>sessionstore.jsonlz4</c> and other
 /// <c>*.jsonlz4</c> files): an 8-byte magic <c>"mozLz40\0"</c>, a 4-byte little-endian
 /// uncompressed size, then exactly one raw LZ4 **block** (not the framed/streaming format).
-/// Implemented in-process per docs/gateways/browser-artifacts.md §"Firefox" — no new NuGet
+/// Implemented in-process per docs/decisions/browser-artifacts.md §"Firefox" — no new NuGet
 /// dependency for one small, well-documented block format.
 ///
 /// The input is untrusted target data (§0.2): every offset is bounds-checked before use and a

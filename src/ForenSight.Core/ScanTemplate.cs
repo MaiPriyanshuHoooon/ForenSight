@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace ForenSight.Core;
 
 /// <summary>
-/// Gateway #18 (docs/gateways/scan-templates.md §6.1, Option B): a named, curated preset that
+/// Gateway #18 (docs/decisions/scan-templates.md §6.1, Option B): a named, curated preset that
 /// expands to the SAME -m/--lab/opt-in-flag inputs the scan CLI command already accepts. A
 /// template is a REQUEST — <see cref="TemplateResolver"/> never bypasses
 /// <see cref="ModuleRegistry.ForHost(HostOs?, IModuleEntitlement)"/>; it only produces a

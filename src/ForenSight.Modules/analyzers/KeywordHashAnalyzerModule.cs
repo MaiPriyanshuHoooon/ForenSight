@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
 /// Keyword Hits + Hash Matching — the first analyzer module (Gateway Review #4,
-/// docs/gateways/keyword-hash.md, approved 2026-07-18, Option C + YARA/pre-packaged-DB rider).
+/// docs/decisions/keyword-hash.md, approved 2026-07-18, Option C + YARA/pre-packaged-DB rider).
 /// Streaming: findings emit as each fact is processed, with live hit counters via
 /// <see cref="ProgressBroadcaster"/> (§5 #2) — this method still returns one batched list because
 /// nothing downstream (<see cref="ForenSight.Core.ScanRunner"/>) yet has a per-finding callback
@@ -439,7 +439,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var userFile = fieldMatches[factIndex].Length > 0 && UserFilePaths.IsUserFile(fact, docNoise);   // one path test per fact, only when it has hits
                 var outsideHome = userFile && !fact.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && UserFilePaths.IsOutsideHome(SourcePath(fact));   // labelled, never called a user document
 
-                // distinct whole-word terms of each list across this record's fields: 3+ lifts the rating (docs/HIT-SEVERITY-RULES.md R-L3)
+                // distinct whole-word terms of each list across this record's fields: 3+ lifts the rating (docs/manual/11-findings-and-severity.md R-L3)
                 var hasMatches = fieldMatches[factIndex].Length > 0;
                 var coTerms = hasMatches ? new int[keywordLists.Count] : Array.Empty<int>();
                 for (var l = 0; l < coTerms.Length; l++)

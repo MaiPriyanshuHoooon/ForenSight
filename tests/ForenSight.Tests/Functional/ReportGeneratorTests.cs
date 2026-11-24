@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Report injection contract (docs/report-data-contract.md): the built template's one
+/// Report injection contract (docs/manual/12-data-formats.md): the built template's one
 /// placeholder token is fully replaced, the data island holds valid JSON, and an
 /// attacker-controlled fact value cannot break out of the &lt;script&gt; island because the
 /// default System.Text.Json encoder escapes '&lt;'.
@@ -244,7 +244,7 @@ public sealed class ReportGeneratorTests
     }
 
     /// <summary>
-    /// Product policy (locked, docs/gateways/doc-ocr-content-extraction.md §6 Q7/Q9 superseded):
+    /// Product policy (locked, docs/decisions/doc-ocr-content-extraction.md §6 Q7/Q9 superseded):
     /// the on-screen report renders EVERY field in cleartext — no masking mechanism exists in
     /// facts-table.js anymore (removed: the old sensitiveValueNode reveal-toggle + its
     /// SENSITIVE_KEY_PATTERN gate on the table cell AND the click-to-expand detail row). Masking

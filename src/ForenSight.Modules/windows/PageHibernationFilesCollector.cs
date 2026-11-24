@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Live-tier metadata sub-collector for Gateway #15 amendment W8 (docs/gateways/
+/// Live-tier metadata sub-collector for Gateway #15 amendment W8 (docs/decisions/
 /// filesystem-system-artifacts-page-hibernation-amendment.md §8.1/§8.2, Option B): presence/size/
 /// $STANDARD_INFORMATION create-modify MACB for <c>pagefile.sys</c>, <c>hiberfil.sys</c> and
 /// <c>swapfile.sys</c>. NO CONTENT IS READ (§Q2) — every field comes from

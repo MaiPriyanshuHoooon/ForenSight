@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Document + OCR Content Extraction (Gateway #9, docs/gateways/doc-ocr-content-extraction.md).
+/// Document + OCR Content Extraction (Gateway #9, docs/decisions/doc-ocr-content-extraction.md).
 /// Covers: the Lab-Mode + explicit-opt-in double gate (§6 hard constraint — Live Triage must be a
 /// byte-identical no-op), the Tier-1 managed extractors actually parsing real synthetic
 /// PDF/DOCX/RTF/text/EML artifacts, bounded-depth EML attachment recursion, the Q8 hostile-input

@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Gateway #20 (docs/gateways/windows-event-logs.md §5.3) curated Live-tier channel list, plus the
+/// Gateway #20 (docs/decisions/windows-event-logs.md §5.3) curated Live-tier channel list, plus the
 /// filename encoding shared by both <c>windows.eventlogs</c> (Live, this list only) and
 /// <c>windows.eventlogs.lab</c> (Lab, every <c>*.evtx</c> file actually present — no hardcoded list,
 /// see <c>WindowsEventLogsLabModule</c>'s doc comment for why enumerating the directory beats a

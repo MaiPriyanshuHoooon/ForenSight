@@ -5,7 +5,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Linux SSH sub-collector for Gateway #15 phase-3a (docs/gateways/filesystem-system-artifacts.md
+/// Linux SSH sub-collector for Gateway #15 phase-3a (docs/decisions/filesystem-system-artifacts.md
 /// §1.3 row "SSH"): <c>~/.ssh/authorized_keys</c>, <c>~/.ssh/known_hosts</c>, <c>~/.ssh/id_*</c>.
 ///
 /// Deliberately restrained per the task brief: private key files under <c>id_*</c> (without a

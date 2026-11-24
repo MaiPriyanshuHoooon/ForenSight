@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Mobile.Android;
 
 /// <summary>
 /// Turns the Collector app's NDJSON stream (android-collector/PROTOCOL.md) into facts in the shared
-/// vocabulary (docs/schema/common-fields.md). Pure: no adb, no I/O — so every mapping is unit-tested
+/// vocabulary (docs/manual/12-data-formats.md). Pure: no adb, no I/O — so every mapping is unit-tested
 /// against synthetic lines. Decodes Android's integers into words (§4A): an SMS <c>type</c> of 2 is
 /// "outgoing", a call <c>type</c> of 3 is "missed".
 ///
@@ -24,7 +24,7 @@ internal sealed class AgentStreamParser
     /// <summary>The stream protocol this host speaks (android-collector/PROTOCOL.md).</summary>
     public const int Protocol = 2;
 
-    /// <param name="source">Provenance stamped on every fact (common-fields rule 5).</param>
+    /// <param name="source">Provenance stamped on every fact (docs/manual/12-data-formats.md 12.2, rule 5).</param>
     public AgentStreamParser(string moduleId, string nonce, string source = Source)
     {
         _moduleId = moduleId;
@@ -163,7 +163,7 @@ internal sealed class AgentStreamParser
         return maker + " " + model;
     }
 
-    /// <summary>Telephony.TextBasedSmsColumns.MESSAGE_TYPE_* → common-fields direction.</summary>
+    /// <summary>Telephony.TextBasedSmsColumns.MESSAGE_TYPE_* → common field direction (docs/manual/12-data-formats.md 12.2).</summary>
     public static string SmsDirection(long? type) => type switch
     {
         1 => "incoming",
@@ -254,7 +254,7 @@ internal sealed class AgentStreamParser
         });
     }
 
-    /// <summary>CallLog.Calls.*_TYPE → common-fields direction.</summary>
+    /// <summary>CallLog.Calls.*_TYPE → common field direction (docs/manual/12-data-formats.md 12.2).</summary>
     public static string CallDirection(long? type) => type switch
     {
         1 => "incoming",

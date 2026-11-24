@@ -5,7 +5,7 @@ using ForenSight.Gui.Models;
 namespace ForenSight.Gui.Converters;
 
 /// <summary>
-/// Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2 item 4) live-scan facts grid binds raw
+/// Gateway #17 (docs/decisions/gui-live-scan-facts-grid.md §5.2 item 4) live-scan facts grid binds raw
 /// <see cref="Fact"/> rows directly (the locked shape — no GUI-only wrapper type), so unlike
 /// <c>SearchHitItem</c>'s pre-computed <c>IsSeverityLow</c>-style properties, the severity badge classes
 /// and label are driven straight off <c>Fact.Severity</c> via these converters. Reuses

@@ -75,7 +75,7 @@ public sealed class NoUnselectedVolumeTests
         "UnlockedFileReader.cs",     // free space of the destination
         "PathLocality.cs",           // DriveType of a path an artifact names; nothing is read
         "LnkJumpListCollector.cs",   // same: network-drive test of a shortcut target
-        // EXEMPT by operator decision 2026-11-13 (docs/gateways/file-category.md amendment): fixed-path, OS-kept records, never a tree walk.
+        // EXEMPT by operator decision 2026-11-13 (docs/decisions/file-category.md amendment): fixed-path, OS-kept records, never a tree walk.
         "FsEventsCollector.cs",      // .fseventsd of mounted volumes
         "MacSpotlightCollector.cs",  // .Spotlight-V100 of mounted volumes
         "EncryptionScan.cs",         // first-sector encryption state of attached drives (device metadata)

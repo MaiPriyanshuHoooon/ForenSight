@@ -12,7 +12,7 @@ internal readonly record struct ProcArpRow(string Ip, string? Mac, string Device
 internal readonly record struct ProcStatRow(int Pid, int Ppid, long StartTimeTicks);
 
 /// <summary>
-/// PURE parsers for Linux `/proc` text formats (docs/gateways/live-ioc.md §6 Q6: Linux = pure
+/// PURE parsers for Linux `/proc` text formats (docs/decisions/live-ioc.md §6 Q6: Linux = pure
 /// `/proc` reads, "fixture-tested real code behind runtime OS gates" — the dev host is macOS, so
 /// these are validated against RECORDED real `/proc` output shapes, never a fabricated live run).
 /// Kept separate from <see cref="LinuxLiveIocCollector"/>'s file-enumeration/orchestration so the

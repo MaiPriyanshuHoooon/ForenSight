@@ -6,7 +6,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// <summary>
 /// Runs `triage scan --module crossplatform.filecategory` ONCE, out-of-process, against a
 /// fully synthetic HOME directory laid out to match real catalog rules
-/// (docs/gateways/file-category.md's embedded file-categories.json) — never real case data.
+/// (docs/decisions/file-category.md's embedded file-categories.json) — never real case data.
 ///
 /// <see cref="FileCategoryEngine"/>'s Home-rooted rules resolve via
 /// <c>Environment.GetFolderPath(SpecialFolder.UserProfile)</c> (through

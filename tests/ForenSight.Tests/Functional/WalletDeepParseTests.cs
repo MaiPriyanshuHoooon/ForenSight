@@ -10,7 +10,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// A3 — Crypto-wallet deep parse (Gateway #3
-/// docs/gateways/file-category.md §5 "deep structural parse", already approved). Covers the
+/// docs/decisions/file-category.md §5 "deep structural parse", already approved). Covers the
 /// LevelDb hand-rolled reader (against REAL Chrome LevelDB bytes on this host — see the
 /// RealHost region), the wallet-file dispatcher (synthetic fixtures — Bitcoin Core has no real
 /// wallet.dat on this dev host), and the allowlist discipline that no secret material is ever

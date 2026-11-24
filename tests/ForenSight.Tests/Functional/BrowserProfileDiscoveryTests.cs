@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Profile discovery (docs/gateways/browser-artifacts.md §4/§5 #7): given a fake home
+/// Profile discovery (docs/decisions/browser-artifacts.md §4/§5 #7): given a fake home
 /// directory laid out like a real Chrome/Opera/Firefox install, every real profile is found
 /// and nothing else is. <see cref="ChromiumBrowserCollector"/>'s DiscoverRoots/
 /// DiscoverProfileDirs and <see cref="FirefoxBrowserCollector"/>'s FirefoxRoot/

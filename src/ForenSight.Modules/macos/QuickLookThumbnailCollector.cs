@@ -8,7 +8,7 @@ using ForenSight.Modules.Crossplatform;
 namespace ForenSight.Modules.MacOS;
 
 /// <summary>
-/// Gateway #11 feature spec (docs/gateways/deleted-file-recovery-quicklook-thumbnails.md), §15
+/// Gateway #11 feature spec (docs/decisions/deleted-file-recovery-quicklook-thumbnails.md), §15
 /// (REAL-HARDWARE FINDINGS) authoritative over the earlier §0-§14 body. Parses the macOS QuickLook
 /// thumbnail cache (<c>index.sqlite</c> joined to <c>thumbnails.data</c>) — proof a file was
 /// previewed, even long after the file itself is gone.

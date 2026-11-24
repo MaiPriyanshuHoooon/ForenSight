@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Metadata-only guarantee (docs/gateways/browser-artifacts.md §5 #4): cookie values and
+/// Metadata-only guarantee (docs/decisions/browser-artifacts.md §5 #4): cookie values and
 /// saved-login passwords are collected as presence/host/name/timestamp metadata only, NEVER
 /// the encrypted value/password bytes themselves. Builds a synthetic Cookies/Login Data DB
 /// with the value/password columns actually populated (mirroring the real Chrome/Firefox

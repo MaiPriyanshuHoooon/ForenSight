@@ -4,7 +4,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Search;
 
 /// <summary>
-/// The on-disk shape of a Gateway #10 content-search index (docs/gateways/content-search-index.md §6,
+/// The on-disk shape of a Gateway #10 content-search index (docs/decisions/content-search-index.md §6,
 /// Option A — SQLite FTS5). Shared verbatim by the builder (<see cref="ContentIndexExporter"/>) and the
 /// re-open query core (<see cref="ContentIndexSearch"/>) so the write and read sides can never drift.
 ///
@@ -104,7 +104,7 @@ internal static class ContentIndexModel
         f.Fields.GetValueOrDefault("same_content_as") is { Length: > 0 } leader && f.Fields.GetValueOrDefault("source_doc_sha256") is { Length: > 0 } sha ? (leader, sha) : null;
 
     /// <summary>Self-check the FTS5 extension is actually compiled into the linked <c>e_sqlite3</c>
-    /// (docs/gateways/content-search-index.md §2 — it ships in <c>bundle_e_sqlite3</c>). Creates a
+    /// (docs/decisions/content-search-index.md §2 — it ships in <c>bundle_e_sqlite3</c>). Creates a
     /// throwaway in-memory FTS5 table + runs one MATCH. Throws a clear message if FTS5 is missing rather
     /// than failing cryptically deep in a build. Cheap enough to run once before any real build.</summary>
     public static void AssertFts5Available()

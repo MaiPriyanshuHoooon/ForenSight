@@ -1,5 +1,5 @@
 {
-  "_comment": "Gateway #18 (docs/gateways/scan-templates.md \u00a76.1, LOCKED default catalog). Each template expands to the SAME -m/--lab/opt-in-flag inputs the scan CLI command already accepts, resolved by ForenSight.Core.TemplateResolver. moduleIds are requests only \u2014 ModuleRegistry.ForHost(os, entitlement) remains the sole authority on what actually runs; an id that isn't entitled/supported on this host is skipped and disclosed, never a hard failure.",
+  "_comment": "Gateway #18 (docs/decisions/scan-templates.md \u00a76.1, LOCKED default catalog). Each template expands to the SAME -m/--lab/opt-in-flag inputs the scan CLI command already accepts, resolved by ForenSight.Core.TemplateResolver. moduleIds are requests only \u2014 ModuleRegistry.ForHost(os, entitlement) remains the sole authority on what actually runs; an id that isn't entitled/supported on this host is skipped and disclosed, never a hard failure.",
   "templates": [
     {
       "id": "quick-triage",

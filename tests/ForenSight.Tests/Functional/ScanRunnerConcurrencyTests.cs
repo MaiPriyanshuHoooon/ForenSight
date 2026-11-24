@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>docs/manual/08-architecture.md §8.7a — the parallel collector scheduler. Concurrency is proven
+/// <summary>docs/manual/13-architecture.md §13.7a — the parallel collector scheduler. Concurrency is proven
 /// with TaskCompletionSource barriers, never with timing; every wait is bounded.</summary>
 public sealed class ScanRunnerConcurrencyTests
 {

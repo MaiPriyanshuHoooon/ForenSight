@@ -17,7 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <!-- Gateway #16 (docs/gateways/critical-hits-thumbnails.md §4.7): the Critical Hits thumbnail
+    <!-- Gateway #16 (docs/decisions/critical-hits-thumbnails.md §4.7): the Critical Hits thumbnail
          pass (ThumbnailStage.cs) decodes + downscales flagged image files — i.e. it feeds an image
          codec raw seized-media bytes, so the version pin is a security decision, not housekeeping.
 

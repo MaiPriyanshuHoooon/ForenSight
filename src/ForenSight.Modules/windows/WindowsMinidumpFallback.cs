@@ -8,7 +8,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// Windows §8.3 selective-process minidump fallback (docs/gateways/ram-acquisition.md §4 Option C):
+/// Windows §8.3 selective-process minidump fallback (docs/decisions/ram-acquisition.md §4 Option C):
 /// the labeled *degraded consolation* when FULL physical RAM capture fails — WinPmem's driver blocked
 /// by HVCI/VBS/Secured-core, or a non-zero exit. This is NOT a full RAM image; it dumps a small
 /// curated set of high-value processes (lsass + common browsers) via <c>dbghelp!MiniDumpWriteDump</c>,

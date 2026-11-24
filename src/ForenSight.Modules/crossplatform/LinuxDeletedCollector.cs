@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
 /// Linux ext4 deleted-file recovery — the Linux metadata tier of Deleted-File Recovery
-/// (docs/gateways/deleted-file-recovery.md §6 Amendment, Option B; the extundelete/ext4magic
+/// (docs/decisions/deleted-file-recovery.md §6 Amendment, Option B; the extundelete/ext4magic
 /// technique reimplemented in managed C#). ext4 zeroes a deleted inode's extent tree in the LIVE
 /// inode, so live-inode undelete fails — but the <b>jbd2 journal</b> retains recent copies of the
 /// inode-table blocks, so parsing the journal recovers deleted files' inode number, size, MACB

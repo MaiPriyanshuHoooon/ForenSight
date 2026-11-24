@@ -18,12 +18,12 @@ internal enum PiiKind
 }
 
 /// <summary>One PII hit. <see cref="ChecksumValid"/> drives the Step-2 Medium->High promotion
-/// (Planning.md §10.1, docs/gateways/keyword-hash.md §4) — emails/phones have no checksum step
+/// (Planning.md §10.1, docs/decisions/keyword-hash.md §4) — emails/phones have no checksum step
 /// and always report false (stay Medium).</summary>
 internal readonly record struct PiiHit(PiiKind Kind, string MatchedValue, int Offset, bool ChecksumValid, bool PartialRun = false);
 
 /// <summary>
-/// Built-in regex/PII engine (Planning.md §10.1, docs/gateways/keyword-hash.md §4 "PII engine").
+/// Built-in regex/PII engine (Planning.md §10.1, docs/decisions/keyword-hash.md §4 "PII engine").
 /// Every pattern is <see cref="RegexOptions.Compiled"/>, anchored with strict `\b` boundaries,
 /// and carries a hard <see cref="Regex.MatchTimeout"/> — a timeout is treated as "no match", the
 /// same ReDoS containment already established for File Category's <c>CompilePattern</c> (M2).

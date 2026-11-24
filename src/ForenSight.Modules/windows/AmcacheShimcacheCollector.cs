@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Amcache + Shimcache — the two program/file-execution-evidence sub-collectors of Gateway #15
-/// phase-1a (docs/gateways/filesystem-system-artifacts.md §6.5). Grouped in one file because both
+/// phase-1a (docs/decisions/filesystem-system-artifacts.md §6.5). Grouped in one file because both
 /// are "what ran" evidence, but they are two independently fault-isolated RunTier entries in
 /// <see cref="WindowsArtifactsModule"/> — a corrupt Amcache.hve must not take Shimcache down.
 ///

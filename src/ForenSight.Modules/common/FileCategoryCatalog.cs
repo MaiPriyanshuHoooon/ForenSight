@@ -4,7 +4,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Loads the File Category Scanner catalog (docs/gateways/file-category.md §5 #3): an embedded
+/// Loads the File Category Scanner catalog (docs/decisions/file-category.md §5 #3): an embedded
 /// JSON resource compiled into the single-file binary for Live Triage, with an optional Lab-Mode
 /// external override merged in on top. Parsed via <see cref="JsonDocument"/> (the same
 /// reflection-free, NativeAOT-safe idiom every other arbitrary-JSON reader in this codebase uses

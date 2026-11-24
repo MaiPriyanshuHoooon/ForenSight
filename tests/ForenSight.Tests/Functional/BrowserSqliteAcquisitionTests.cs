@@ -8,7 +8,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// The single most important test suite in this module (docs/gateways/browser-artifacts.md
+/// The single most important test suite in this module (docs/decisions/browser-artifacts.md
 /// §5 #1-#3): the on-target browser DB path must NEVER be opened read-write, under any
 /// branch, and a live WAL-mode DB must still yield its un-checkpointed rows via an in-memory
 /// (scratch-scoped) copy rather than silently missing them. Both are asserted against REAL
@@ -159,7 +159,7 @@ public sealed class BrowserSqliteAcquisitionTests
         // OpenAsync legitimately returns a non-null connection here. The graceful-degradation
         // guarantee (never crash the module on a corrupt store) lives one layer up, at the
         // point every real Read* method queries the connection — exercised here via the exact
-        // SubArtifactRunner seam every collector routes through (docs/gateways/browser-artifacts.md
+        // SubArtifactRunner seam every collector routes through (docs/decisions/browser-artifacts.md
         // §4 graceful degradation).
         using var target = new TempDirectory();
         using var scratch = new TempDirectory();

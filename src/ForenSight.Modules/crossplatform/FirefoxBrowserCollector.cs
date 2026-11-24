@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Firefox sub-collector for Browser Artifacts (docs/gateways/browser-artifacts.md §"Firefox").
+/// Firefox sub-collector for Browser Artifacts (docs/decisions/browser-artifacts.md §"Firefox").
 /// profiles.ini discovery → places.sqlite (history/downloads/bookmarks), cookies.sqlite
 /// (metadata), formhistory.sqlite (metadata), extensions.json, sessionstore.jsonlz4 (Mozilla
 /// LZ4 — decoded in-process via <see cref="MozLz4"/>, no new NuGet dependency). Cross-platform

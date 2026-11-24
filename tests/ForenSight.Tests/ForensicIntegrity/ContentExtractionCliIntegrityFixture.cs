@@ -5,7 +5,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
 /// Runs `triage scan --module crossplatform.contentextraction` out-of-process TWICE against the
-/// SAME synthetic evidence corpus (docs/gateways/doc-ocr-content-extraction.md §0.2/§6) — once
+/// SAME synthetic evidence corpus (docs/decisions/doc-ocr-content-extraction.md §0.2/§6) — once
 /// with neither <c>--lab</c> nor <c>--content-extraction</c> (the default), once with BOTH — to
 /// prove the load-bearing double-gate guarantee this whole module hangs off:
 ///

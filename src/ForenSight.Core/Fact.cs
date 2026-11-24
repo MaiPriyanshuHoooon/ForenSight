@@ -25,14 +25,14 @@ public enum FactClassification
 /// Fixed set — never add a fifth tier ad hoc (UI.md §1).
 ///
 /// <see cref="CriticalFde"/> and <see cref="CriticalIoc"/> are two distinct FINDING CLASSES on the
-/// SAME (fourth) Critical UI tier — not a fifth tier (docs/gateways/encryption-fde.md §6 Q4,
-/// docs/gateways/live-ioc.md §6 Q3, UI.md §1): both render with the Critical color, but stay
+/// SAME (fourth) Critical UI tier — not a fifth tier (docs/decisions/encryption-fde.md §6 Q4,
+/// docs/decisions/live-ioc.md §6 Q3, UI.md §1): both render with the Critical color, but stay
 /// separable in the report/charts. <see cref="CriticalFde"/> is emitted only by the Encryption/FDE
 /// severity layer for active full-disk encryption / a running encryptor on-scene
-/// (docs/gateways/encryption-fde.md §5 #5); <see cref="CriticalIoc"/> is emitted only by the Live
+/// (docs/decisions/encryption-fde.md §5 #5); <see cref="CriticalIoc"/> is emitted only by the Live
 /// IoC severity layer for a LIVE, ESTABLISHED indicator match — a known-bad process image hash that
 /// is CURRENTLY RUNNING, or a socket connection to a known-bad C2 endpoint whose state is
-/// ESTABLISHED (docs/gateways/live-ioc.md §6 Q3). A dormant/on-disk-only indicator match stays High,
+/// ESTABLISHED (docs/decisions/live-ioc.md §6 Q3). A dormant/on-disk-only indicator match stays High,
 /// never CriticalIoc. No other analyzer may emit either.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
@@ -49,8 +49,8 @@ public enum Severity
 /// One structured fact emitted by a collector or analyzer. Carries the named sub-artifact it
 /// came from (e.g. "USB History"), its §6.1 classification, and free-form key/value fields.
 /// Collectors never score — <paramref name="Severity"/> stays null for every collector-emitted
-/// fact. The first analyzer (docs/gateways/keyword-hash.md) is what actually sets it, only ever
-/// alongside <see cref="FactClassification.ThreatAnomaly"/> (docs/report-data-contract.md
+/// fact. The first analyzer (docs/decisions/keyword-hash.md) is what actually sets it, only ever
+/// alongside <see cref="FactClassification.ThreatAnomaly"/> (docs/manual/12-data-formats.md
 /// "Known schema gap" note — this is that follow-up).
 /// </summary>
 /// <param name="ModuleId">Id of the collector/analyzer that produced this (e.g. "crossplatform.osmetrics").</param>

@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Windows Event Logs, Lab tier (DisplayName "Event Lab" — see the naming note below) — Gateway #20
-/// (docs/gateways/windows-event-logs.md), Option C, APPROVED 2026-08-21. EVERY <c>*.evtx</c> file
+/// (docs/decisions/windows-event-logs.md), Option C, APPROVED 2026-08-21. EVERY <c>*.evtx</c> file
 /// actually present under
 /// <c>System32\winevt\Logs</c> (not a hardcoded 213-channel list — the exact channel set differs
 /// across Windows builds/roles, so enumerating the directory is what "all channels" actually means on
@@ -13,7 +13,7 @@ namespace ForenSight.Modules.Windows;
 /// established Live/Lab split precedent for this module family (<c>windows.artifacts</c> /
 /// <c>windows.artifacts.lab</c>).
 ///
-/// This resolves the phase-1c EVTX deferral in docs/gateways/filesystem-system-artifacts.md §7 (table
+/// This resolves the phase-1c EVTX deferral in docs/decisions/filesystem-system-artifacts.md §7 (table
 /// row "1c") and the matching <c>ponytail:</c> comment in <see cref="WindowsArtifactsLabModule"/> —
 /// both now point here.
 ///

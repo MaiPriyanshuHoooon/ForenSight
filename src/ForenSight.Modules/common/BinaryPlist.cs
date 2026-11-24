@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Common;
 /// <summary>
 /// Minimal reader for Apple's binary property list format (<c>bplist00</c>) — used by Safari's
 /// <c>Downloads.plist</c>, <c>Bookmarks.plist</c>, <c>TopSites.plist</c>. Implemented in-process
-/// per docs/gateways/browser-artifacts.md §5 #6 ("Safari file parsing is in-process... no
+/// per docs/decisions/browser-artifacts.md §5 #6 ("Safari file parsing is in-process... no
 /// shell-out") — a `plutil` shell-out is explicitly not the chosen path.
 ///
 /// Covers the subset bplist actually uses in these files: null/bool, integers, reals, dates,

@@ -4,7 +4,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Linux XFS deleted-file recovery — amends the Gateway #11 Linux tier (docs/gateways/
+/// Linux XFS deleted-file recovery — amends the Gateway #11 Linux tier (docs/decisions/
 /// deleted-file-recovery-xfs-btrfs-amendment.md) to cover XFS, the default on RHEL/CentOS/Rocky/Alma.
 /// XFS's analogue of ext4's jbd2 journal is the XFS log (internal by default, at superblock
 /// <c>sb_logstart</c>): transactions that touch an inode journal a full image of its inode CORE, so a

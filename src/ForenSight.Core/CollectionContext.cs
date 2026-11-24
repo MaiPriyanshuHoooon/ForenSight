@@ -105,7 +105,7 @@ public sealed record CollectionContext
     /// prefilter derived from loaded known-bad hashsets); it is never a target path.</summary>
     public string SidecarBaseDirectory { get; init; } = AppContext.BaseDirectory;
 
-    /// <summary>Opt-in for the Encryption/FDE §9.2 file-triage stage (docs/gateways/encryption-fde.md
+    /// <summary>Opt-in for the Encryption/FDE §9.2 file-triage stage (docs/decisions/encryption-fde.md
     /// §4 Option C): when true, the File Category walk additionally reads the EFS/attribute bit,
     /// archive encryption bit, and Shannon-entropy of its unclassified large residue. OFF by
     /// default so File Category's behaviour (and its no-atime posture) is byte-identical unless the
@@ -113,7 +113,7 @@ public sealed record CollectionContext
     public bool EncryptionFileTriageEnabled { get; init; }
 
     /// <summary>Opt-in for the Encryption/FDE §9.3 BitLocker recovery-key read (Windows-only,
-    /// docs/gateways/encryption-fde.md §5 #7 / §6 Q2): reads a REAL secret the OS already holds
+    /// docs/decisions/encryption-fde.md §5 #7 / §6 Q2): reads a REAL secret the OS already holds
     /// (never cracks). OFF by default → protector presence/type only. Elevation is a runtime
     /// requirement disclosed in the report, not enforced here (CLI <c>--bitlocker-recovery-key</c>).</summary>
     public bool BitLockerRecoveryKeyOptIn { get; init; }
@@ -136,19 +136,19 @@ public sealed record CollectionContext
     /// table discloses that hostnames were deliberately not sought (CLI <c>--reverse-dns</c>).</summary>
     public bool ReverseDnsOptIn { get; init; }
 
-    /// <summary>Opt-in for the Live/IoC External IP lookup (net-1; amends docs/gateways/
+    /// <summary>Opt-in for the Live/IoC External IP lookup (net-1; amends docs/decisions/
     /// os-artifacts-metrics.md §5 decision #2 from attempt-by-default to opt-in). OFF by default —
     /// it is the only outbound request the tool makes, and on a seized machine it is an egress the
     /// operator never authorised and cannot recall. When false the probe emits nothing and discloses
     /// that the external IP was deliberately not sought (CLI <c>--external-ip</c>).</summary>
     public bool ExternalIpOptIn { get; init; }
 
-    /// <summary>Opt-in for the Live/IoC §0.2 desktop screenshot (docs/gateways/live-ioc.md §6 Q5).
+    /// <summary>Opt-in for the Live/IoC §0.2 desktop screenshot (docs/decisions/live-ioc.md §6 Q5).
     /// OFF by default. macOS is the only v1-implemented capture path (`screencapture`, output-folder
     /// only); Windows/Linux accept the flag but disclose it as inert in v1 (CLI <c>--screenshot</c>).</summary>
     public bool ScreenshotOptIn { get; init; }
 
-    /// <summary>Opt-in for the §8 RAM Acquisition module (docs/gateways/ram-acquisition.md §6 Q6).
+    /// <summary>Opt-in for the §8 RAM Acquisition module (docs/decisions/ram-acquisition.md §6 Q6).
     /// OFF by default — RAM capture NEVER runs in the default fast pass: it is slow (multi-GB), loads
     /// a kernel driver/module on Windows/Linux, and needs a capacity-checked external destination.
     /// When false the module returns empty; when true it captures a physical image (Windows/Linux,
@@ -157,7 +157,7 @@ public sealed record CollectionContext
     /// honest footprint disclosure governs it (CLI <c>--capture-ram</c>).</summary>
     public bool CaptureRamOptIn { get; init; }
 
-    /// <summary>Opt-in for the §9 Document + OCR Content Extraction module (docs/gateways/
+    /// <summary>Opt-in for the §9 Document + OCR Content Extraction module (docs/decisions/
     /// doc-ocr-content-extraction.md §6, LOCKED). OFF by default — even in Lab Mode, this module is
     /// a no-op unless explicitly enabled: it opens every supported document/image body under
     /// <see cref="TargetPath"/> and, for OCR, shells out to a sidecar CLI (CLI <c>--content-extraction</c>).</summary>
@@ -166,7 +166,7 @@ public sealed record CollectionContext
     /// <summary>OCR inside Content Extraction (CLI <c>--no-ocr</c> turns it off). Default true; off skips images and scanned PDF pages and never spawns the OCR sidecar.</summary>
     public bool OcrEnabled { get; init; } = true;
 
-    /// <summary>Opt-in for the §12 Unallocated-Space Carving module (docs/gateways/unallocated-carving.md
+    /// <summary>Opt-in for the §12 Unallocated-Space Carving module (docs/decisions/unallocated-carving.md
     /// Option D). OFF by default and Lab-Mode-ONLY: signature carving is slow, false-positive-heavy, and
     /// filename-free, so it never runs in the default fast pass — only under BOTH <see cref="LabMode"/> and
     /// this flag (CLI <c>--carve-unallocated</c>, free space only, or <c>--carve-whole-disk</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
@@ -180,12 +180,12 @@ public sealed record CollectionContext
     public bool CarveWholeDisk { get; init; }
 
     /// <summary>Opt-in for the Gateway #11 amendment's APFS FileVault snapshot mount-and-diff
-    /// (docs/gateways/deleted-file-recovery-filevault-amendment.md §10). OFF by default, NOT folded
+    /// (docs/decisions/deleted-file-recovery-filevault-amendment.md §10). OFF by default, NOT folded
     /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>
     public bool RecoverFileVaultSnapshotsOptIn { get; init; }
 
     /// <summary>Opt-in for the Gateway #15 amendment W8 raw export of pagefile.sys/hiberfil.sys/
-    /// swapfile.sys (docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md §8.1).
+    /// swapfile.sys (docs/decisions/filesystem-system-artifacts-page-hibernation-amendment.md §8.1).
     /// OFF by default, NOT folded into <see cref="LabMode"/> alone — mirrors
     /// <see cref="RecoverFileVaultSnapshotsOptIn"/> (CLI <c>--recover-memory-swap-files</c>), needs
     /// BOTH <see cref="LabMode"/> and this flag: a genuinely large, evidentially sensitive export of
@@ -203,7 +203,7 @@ public sealed record CollectionContext
     /// hermetic instead.</summary>
     public string? HomeDirectoryOverride { get; init; }
 
-    /// <summary>Opt-in for Lab-Mode uncapped hashing (docs/gateways/keyword-hash.md §5 #6). OFF by
+    /// <summary>Opt-in for Lab-Mode uncapped hashing (docs/decisions/keyword-hash.md §5 #6). OFF by
     /// default: Live Triage caps a promoted hash read at 500MB so one huge file cannot stall an
     /// on-scene pass. When true the cap is lifted and every candidate is hashed whatever its size
     /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>

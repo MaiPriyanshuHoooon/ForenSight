@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Wires the §15 licence gate INTO <see cref="ScanRunner"/> itself (docs/gateways/licensing.md §7
+/// Wires the §15 licence gate INTO <see cref="ScanRunner"/> itself (docs/decisions/licensing.md §7
 /// Q7/Q8) — <see cref="LicensingTests"/> covers <see cref="LicenseGate.CreateAsync"/> in isolation,
 /// this file proves the two guarantees ScanRunner is supposed to add on top: (1) an invalid gate is
 /// a hard stop BEFORE anything is written under --output (Q7 defence-in-depth, second site to the

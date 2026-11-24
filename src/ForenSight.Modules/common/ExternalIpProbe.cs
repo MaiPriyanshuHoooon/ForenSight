@@ -5,9 +5,9 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Shared "attempt-if-online-else-skip" external-IP lookup (docs/gateways/os-artifacts-metrics.md
+/// Shared "attempt-if-online-else-skip" external-IP lookup (docs/decisions/os-artifacts-metrics.md
 /// §5 locked decision #2). Originally lived only inside <c>MacOsMetricsCollector</c>; extracted here
-/// so the Live/IoC collector (docs/gateways/live-ioc.md §0.2 row 3) reuses the SAME egress
+/// so the Live/IoC collector (docs/decisions/live-ioc.md §0.2 row 3) reuses the SAME egress
 /// mechanism/footprint wording instead of a second implementation (Ponytail: reuse before
 /// rewriting). Never blocks a scan — offline or a failed request both degrade to zero facts.
 /// </summary>

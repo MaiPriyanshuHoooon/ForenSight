@@ -8,7 +8,7 @@ using MFT.Other;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// $MFT super-timeline sub-collector for Gateway #15 phase-1c (docs/gateways/
+/// $MFT super-timeline sub-collector for Gateway #15 phase-1c (docs/decisions/
 /// filesystem-system-artifacts.md §1.1/§6.5): walks EVERY allocated FILE record (not just the
 /// path-resolvable subset <see cref="WindowsRawVolumeReader"/>'s own path index keeps) and emits
 /// one Fact per record carrying its <c>$STANDARD_INFORMATION</c> MACB times AND its

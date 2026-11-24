@@ -5,7 +5,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Checks for <see cref="MacOsVolatileStateParsers"/> — the §8.2 logical volatile-state pure
-/// parsers (docs/gateways/ram-acquisition.md §6 Q3). Fixtures here are SYNTHETIC strings built to
+/// parsers (docs/decisions/ram-acquisition.md §6 Q3). Fixtures here are SYNTHETIC strings built to
 /// the documented `vm_stat`/`memory_pressure -Q`/`sysctl vm.swapusage`/`system_profiler
 /// SPHardwareDataType`/`vmmap --summary`/`ps -axo pid=,rss=,comm=` output shapes — never real case
 /// data. (<see cref="RamAcquisitionModuleTests"/> separately exercises these same parsers against

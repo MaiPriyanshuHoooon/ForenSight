@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Fixture tests for the per-OS controller-serial PARSERS (docs/gateways/licensing.md §7 Q1). The
+/// Fixture tests for the per-OS controller-serial PARSERS (docs/decisions/licensing.md §7 Q1). The
 /// Windows/Linux readers cannot run on this macOS host, so their pure parsers are exercised against
 /// realistic fixture strings (the honest "fixture-tested, §17-hardware-verified" posture); the macOS
 /// parsers back the one runtime-verifiable path.

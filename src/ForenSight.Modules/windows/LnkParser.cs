@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Hand-rolled parser for the Windows Shell Link (<c>.lnk</c>) binary format — Gateway #15 phase-1b
-/// (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1b"). No EZ <c>Lnk</c>/<c>JumpList</c>
+/// (docs/decisions/filesystem-system-artifacts.md §6.5, table row "1b"). No EZ <c>Lnk</c>/<c>JumpList</c>
 /// library is in the offline mirror (checked <c>/Users/priyanshu/nuget-offline</c>: only <c>MFT</c>,
 /// <c>Prefetch</c>, <c>Registry</c> are present) — per §6.3's fallback clause, this ships a BOUNDED,
 /// defensive parser covering only:

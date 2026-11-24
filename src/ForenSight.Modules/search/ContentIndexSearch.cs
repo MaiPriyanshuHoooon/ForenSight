@@ -24,7 +24,7 @@ public sealed record SearchResponse(
 }
 
 /// <summary>
-/// Gateway #10 (docs/gateways/content-search-index.md §6 Q11) content-index RE-OPEN + QUERY core — the
+/// Gateway #10 (docs/decisions/content-search-index.md §6 Q11) content-index RE-OPEN + QUERY core — the
 /// "open a saved index and search it with NO scan running" application mode. Decrypts the sealed .db to
 /// off-target ephemeral scratch, verifies integrity BEFORE trusting it (Q8), opens it READ-ONLY, and
 /// answers parameterised BM25/snippet MATCH queries scoped by module facet (Q2). Wipes the scratch on

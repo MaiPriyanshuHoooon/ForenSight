@@ -5,7 +5,7 @@ namespace ForenSight.Tests;
 
 /// <summary>
 /// Reads report.html's data islands the way the front-end does: base64 -> gzip -> UTF-8 JSON
-/// (docs/report-data-contract.md §"The injection token").
+/// (docs/manual/12-data-formats.md §"The injection token").
 ///
 /// Exists because the island became gzip+base64: a test that greps report.html's RAW text for a
 /// value now finds nothing whatever the payload says, which turns a leak assertion

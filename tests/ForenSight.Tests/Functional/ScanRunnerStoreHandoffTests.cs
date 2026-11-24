@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2 item 2): <see cref="ScanRunner.RunAsync"/>
+/// Gateway #17 (docs/decisions/gui-live-scan-facts-grid.md §5.2 item 2): <see cref="ScanRunner.RunAsync"/>
 /// accepts an optional caller-supplied <see cref="EphemeralFactStore"/> so the store outlives one call
 /// and the GUI can poll it on a timer while the scan is still running.
 ///

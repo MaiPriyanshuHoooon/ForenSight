@@ -12,7 +12,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// come from live process/socket/ARP/persistence/registry-adjacent state, never from
 /// <c>--target</c>, so the synthetic target directory exists purely to prove that claim.
 ///
-/// Proves, in one pair of real CLI runs (docs/gateways/live-ioc.md §0.2/§6):
+/// Proves, in one pair of real CLI runs (docs/decisions/live-ioc.md §0.2/§6):
 ///  - crossplatform.liveioc never reads --target — the synthetic target directory (and its one
 ///    marker file) is untouched (size/atime/mtime/ctime) in BOTH runs.
 ///  - no writes/log files anywhere outside the declared --output directory, on either run.

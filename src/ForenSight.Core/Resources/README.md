@@ -4,7 +4,7 @@
 (Vite + `vite-plugin-singlefile`). It is embedded into `ForenSight.Core` (see the
 `<EmbeddedResource>` entry in `ForenSight.Core.csproj`) and injected at scan time by
 `ReportGenerator`, which replaces the one `__FORENSIGHT_DATA_JSON__` token with the
-serialized scan payload (see `docs/report-data-contract.md`).
+serialized scan payload (see `docs/manual/12-data-formats.md`).
 
 The `.NET` build does **not** depend on npm. When the report front-end changes,
 regenerate this file **manually**:

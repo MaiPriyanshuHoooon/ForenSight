@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
 /// Per-OS RAM Acquisition / Physical Memory Capture — Gateway Review #7
-/// (docs/gateways/ram-acquisition.md), USER-APPROVED 2026-07-24, Option C (vendored-acquirer
+/// (docs/decisions/ram-acquisition.md), USER-APPROVED 2026-07-24, Option C (vendored-acquirer
 /// orchestration), Q1–Q8 LOCKED. HIGH-RISK, individually gated. COLLECTOR-type, CAPTURE-ONLY (Q7):
 /// it emits a binary artifact (the memory image, on external media) plus NEUTRAL manifest facts —
 /// no verdict, no scoring, no dump parsing (all deferred to Lab / a future §8-analysis gateway).

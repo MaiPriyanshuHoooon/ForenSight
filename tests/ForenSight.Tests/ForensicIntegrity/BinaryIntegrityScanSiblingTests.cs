@@ -8,7 +8,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// The Gateway #4 "sibling never touched" precedent (see e.g.
 /// <c>KeywordHashCliIntegrityTests.Hashset_mode_never_opens_the_size_mismatched_sibling_zero_atime_mtime_ctime_mutation</c>),
 /// applied to <see cref="BinaryIntegrityScan"/> — the Live IoC Binary Integrity Mapping surface
-/// (docs/gateways/live-ioc.md §0.2). That surface reads a BOUNDED candidate set (process images +
+/// (docs/decisions/live-ioc.md §0.2). That surface reads a BOUNDED candidate set (process images +
 /// persistence targets — §4 Option C "never a disk walk"), so the equivalent forensic-integrity
 /// claim here isn't "size-prefiltered out" but "not in the candidate list at all": a file sitting
 /// right next to a real candidate, in the exact same directory, that this run never named as a

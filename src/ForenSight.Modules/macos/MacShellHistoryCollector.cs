@@ -6,7 +6,7 @@ namespace ForenSight.Modules.MacOS;
 
 /// <summary>
 /// macOS Shell History sub-collector for Gateway #15 phase-2a
-/// (docs/gateways/filesystem-system-artifacts.md §1.2 row "Shell history"): operator command
+/// (docs/decisions/filesystem-system-artifacts.md §1.2 row "Shell history"): operator command
 /// history from <c>.zsh_history</c>, <c>.bash_history</c>, <c>.python_history</c>.
 ///
 /// <c>.zsh_history</c> supports two on-disk shapes depending on whether the shell has

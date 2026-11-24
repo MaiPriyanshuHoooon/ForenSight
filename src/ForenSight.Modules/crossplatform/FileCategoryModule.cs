@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// File Category Scanner — Gateway Review #3 (docs/gateways/file-category.md), approved
+/// File Category Scanner — Gateway Review #3 (docs/decisions/file-category.md), approved
 /// 2026-07-17, Option C (embedded JSON catalog + Lab-Mode external override, single-pass
 /// targeted parallel walk, magic-number confirm on name/path candidates only). One
 /// registry-visible parent module whose facts are partitioned into per-category sub-artifacts
@@ -37,7 +37,7 @@ public sealed class FileCategoryModule : ICollectorModule
 
         using var atimeFallbacks = ReadOnlyOpen.BeginFallbackScope(context.Footprint, Id);
 
-        // Encryption/FDE §9.2 file-triage (docs/gateways/encryption-fde.md §4 Option C): only when
+        // Encryption/FDE §9.2 file-triage (docs/decisions/encryption-fde.md §4 Option C): only when
         // the operator opted in do we ask the walk to also collect its unclassified residue — the
         // sink stays null otherwise, so the walk is byte-identical to a plain File Category scan.
         var residueSink = context.EncryptionFileTriageEnabled
@@ -50,7 +50,7 @@ public sealed class FileCategoryModule : ICollectorModule
 
         var categoryMatches = facts.Where(f => f.Fields.ContainsKey("category")).ToList();
 
-        // ---- opt-in collection-time hashing (docs/gateways/keyword-hash.md §0.1/§3 MAG24, §5 #6) ----
+        // ---- opt-in collection-time hashing (docs/decisions/keyword-hash.md §0.1/§3 MAG24, §5 #6) ----
         // OFF by default: this stays a zero-read no-op unless the operator actually loaded a
         // known-bad sidecar hashset, so without one this module's behavior (and its no-file-body-
         // read / no-atime posture) is byte-for-byte unchanged. Hashing is layered here in the

@@ -6,7 +6,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Unallocated-Space Signature Carving — Gateway Review #12 (docs/gateways/unallocated-carving.md),
+/// Unallocated-Space Signature Carving — Gateway Review #12 (docs/decisions/unallocated-carving.md),
 /// APPROVED Option D. The FS-agnostic deep-recovery tier: recovers file BODIES that have no surviving
 /// metadata (emptied trash, formatted volume, overwritten $MFT/journal) by scanning raw bytes for file
 /// signatures. Complements the metadata tiers (Gateway #11) — carving has no filenames/timestamps but

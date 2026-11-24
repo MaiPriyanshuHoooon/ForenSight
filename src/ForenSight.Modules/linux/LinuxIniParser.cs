@@ -1,7 +1,7 @@
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Minimal INI-style parser shared by systemd unit files (docs/gateways/filesystem-system-artifacts.md
+/// Minimal INI-style parser shared by systemd unit files (docs/decisions/filesystem-system-artifacts.md
 /// §1.3 "Persistence" row — <c>*.service</c> is plain INI, not XML/binary) and XDG autostart
 /// <c>*.desktop</c> files (the same INI shape per the freedesktop.org Desktop Entry Specification).
 /// Stdlib string parsing only — no PackageReference, this format is not worth a dependency.

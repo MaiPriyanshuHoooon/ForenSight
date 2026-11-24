@@ -6,7 +6,7 @@ using static ForenSight.Tests.Functional.CorrelationKit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>COR-POSTURE-01 and the Off-host Evidence facts (docs/gateways/correlation-engine.md §4c).</summary>
+/// <summary>COR-POSTURE-01 and the Off-host Evidence facts (docs/decisions/correlation-engine.md §4c).</summary>
 public sealed class CorrelationPostureTests
 {
     private const string Cat = "crossplatform.filecategory", Enc = "crossplatform.encryption";

@@ -5,7 +5,7 @@ using ForenSight.Modules.MacOS;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Browser Artifacts — Gateway Review #2 (docs/gateways/browser-artifacts.md), approved
+/// Browser Artifacts — Gateway Review #2 (docs/decisions/browser-artifacts.md), approved
 /// 2026-07-17, Option C (hybrid per-OS access tier + artifact-typed routing), approval rider
 /// adding Opera/Opera GX/Vivaldi to the Chromium family. One registry-visible parent module
 /// fanning out to per-browser sub-collectors (Chromium family + Firefox run on every OS; Safari

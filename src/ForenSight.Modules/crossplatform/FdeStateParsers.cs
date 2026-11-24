@@ -14,7 +14,7 @@ internal readonly record struct ApfsVolumeState(string Name, bool FileVault, boo
 internal readonly record struct LuksDeviceState(string Device, string FsType);
 
 /// <summary>
-/// PURE parsers for the per-OS FDE-state command output (docs/gateways/encryption-fde.md §9.1).
+/// PURE parsers for the per-OS FDE-state command output (docs/decisions/encryption-fde.md §9.1).
 /// Deliberately separated from <see cref="EncryptionDetectionModule"/>'s spawn/orchestration so the
 /// parsing can be unit-tested against RECORDED synthetic command output — the Windows/Linux paths
 /// are built to spec and validated against fixtures (dev host is macOS; never fabricate a real-
