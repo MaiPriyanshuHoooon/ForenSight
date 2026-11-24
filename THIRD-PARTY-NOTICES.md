@@ -340,6 +340,8 @@ forenram_x64    7829c96678492d7f43a7828c4047abecef3010eca847029cf4411e26038d854b
 forenram_arm64  d24f2badffbc5463038981db067bb0bf3fcc1f3f4850c05d15c935d11e620f7e
 ```
 
+AVML is a Rust program and its statically linked crates carry their own licences, not yet enumerated (§9 item 17). AVML's two ELF files are also embedded as resources in the ForenSight executable (`ForenSight.Modules.csproj`, `Resources\avml`, `Resources\avml-aarch64`), so they reach the customer inside the executable as well as on the sidecar.
+
 The MIT licence attaches to the *binary* as much as to the source: a redistributed MIT binary must be
 accompanied by the copyright notice and permission notice. AVML's copy of that notice is not currently
 in the bundle.
@@ -570,19 +572,20 @@ does not ship in a Release bundle.
 | SkiaSharp | 2.88.9 | MIT (wrapper); Skia BSD-3-Clause and a long list of further components | `LICENSE.txt` + **`THIRD-PARTY-NOTICES.txt`** inside the package — that notice file **must be reproduced in the bundle** |
 | SkiaSharp.NativeAssets.{Linux,macOS,Win32,WebAssembly} | 2.88.9 | as above | `LICENSE.txt` + `THIRD-PARTY-NOTICES.txt` inside each package |
 | SQLitePCLRaw.bundle_e_sqlite3 | 2.1.6 | **Apache-2.0**; the bundled **SQLite** engine itself is **public domain** | `.nuspec`, SPDX `Apache-2.0` |
-| SQLitePCLRaw.core / .lib.e_sqlite3 / .provider.e_sqlite3 | 2.1.6 | Apache-2.0 | `.nuspec`, SPDX `Apache-2.0` |
+| SQLitePCLRaw.core / .lib.e_sqlite3 / .provider.e_sqlite3 | 2.1.6 | Apache-2.0 (the native `e_sqlite3` library inside `.lib.e_sqlite3` is SQLite, public domain) | `.nuspec`, SPDX `Apache-2.0` |
+| HarfBuzzSharp.NativeAssets.Linux / .Win32 / .macOS (listed individually; see the grouped row above) | 8.3.1.1 | MIT + third-party notices | `.nuspec`, SPDX `MIT` |
+| SkiaSharp.NativeAssets.Linux / .Win32 / .macOS (listed individually; see the grouped row above) | 2.88.9 | MIT (Skia BSD-3-Clause and others, per the package `THIRD-PARTY-NOTICES.txt`) | `.nuspec`, SPDX `MIT` |
 | System.Configuration.ConfigurationManager | 6.0.0 | MIT | `.nuspec`, SPDX |
 | System.Drawing.Common | 6.0.0 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
 | System.IO.Pipelines | 8.0.0 | MIT | `.nuspec`, SPDX |
 | System.Memory | 4.5.3 / 4.5.5 | MIT | `LICENSE.TXT` inside the package (`licenseUrl` → dotnet/corefx LICENSE.TXT) |
-| System.Reflection.Metadata | 1.6.0 | MIT | `.nuspec`, SPDX |
 | System.Runtime.CompilerServices.Unsafe | 5.0.0 | MIT | `.nuspec`, SPDX |
 | System.Security.AccessControl | 6.0.0 | MIT | `.nuspec`, SPDX |
 | System.Security.Cryptography.Pkcs | 8.0.1 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
 | System.Security.Cryptography.ProtectedData | 6.0.0 | MIT | `.nuspec`, SPDX |
 | System.Security.Cryptography.Xml | 6.0.1 | MIT | `.nuspec`, SPDX |
 | System.Security.Permissions | 6.0.0 | MIT | `.nuspec`, SPDX |
-| System.Text.Encoding.CodePages | 5.0.0 / 9.0.0 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
+| System.Text.Encoding.CodePages | 5.0.0 (Core) / 9.0.0 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
 | System.Windows.Extensions | 6.0.0 | MIT | `.nuspec`, SPDX |
 | Tmds.DBus.Protocol | 0.21.3 | MIT | `.nuspec`, SPDX |
 | UTF.Unknown | 2.5.1 | **MPL-1.1** — see §2.4 | `.nuspec` `licenseUrl` → upstream `license/MPL-1.1.txt` |
@@ -723,16 +726,37 @@ already performed OCR without it — and as of 2026-09-24 both Linux RIDs do the
 second instance of §2.1 on macOS x64**), `libnghttp2.14`, `libomp` (LLVM OpenMP, Apache-2.0 WITH
 LLVM-exception), `libpsl.5`, `libssh2.1`, `libxml2.16`, `libz.1`.
 
+> **Re-confirmed present 2026-11-24:** `sidecar/ocr/macos-x64/lib/liblzo2.2.dylib` exists and `libarchive.13.dylib` loads it (`otool -L`); `tesseract` loads `libarchive` and `libcurl` directly. Provenance is still unrecorded.
+>
 > **`liblzo2.2.dylib` must be checked before release.** LZO is dual-licensed: GPL-2.0-or-later for free
 > use, or a paid commercial licence from oberhumer.com. It reaches the bundle through `libarchive`.
 > If it is the GPL build — which a Homebrew-provisioned copy will be — macOS x64 has the same problem
 > as §2.1 and the same two resolutions.
+
+**`sidecar/ocr/windows-x64/` — 30 DLLs plus `tesseract.exe`.** Added 2026-11-24 (this closure was missing).
+Fetched from conda-forge by `tools/bundle-tesseract-windows.py`. Licences are those of the named upstream projects
+and are **UNVERIFIED** against licence files (none ship); versions beyond `libcurl` 8.22.0 and `leptonica` 1.87.0 are
+not recorded.
+
+| File(s) | Upstream project | Licence (upstream) | Class |
+|---|---|---|---|
+| `tesseract.exe`, `tesseract55.dll`, `leptonica-1.87.0.dll` | Tesseract, Leptonica | Apache-2.0, BSD-2-Clause | permissive |
+| `tiff.dll`, `jpeg8.dll`, `libpng16.dll`, `libwebp.dll`, `libwebpmux.dll`, `libsharpyuv`-family, `gif-7.dll`, `openjp2.dll`, `Lerc.dll`, `deflate.dll`, `zlib.dll`, `zstd.dll`, `liblzma.dll`, `libbz2.dll`, `lz4.dll` | libtiff, libjpeg-turbo, libpng, libwebp, giflib, OpenJPEG, LERC, libdeflate, zlib, Zstandard, xz, bzip2, LZ4 | permissive (libtiff BSD-like; libjpeg-turbo IJG/BSD-3/zlib; Zstandard elect BSD-3; xz 0BSD or public domain; LZ4 library BSD-2-Clause) | permissive |
+| `archive.dll`, `libcurl.dll`, `libssh2.dll`, `libcrypto-3-x64.dll`, `libxml2.dll`, `psl-5.dll`, `icuuc78.dll`, `icudt78.dll` | libarchive, curl, libssh2, OpenSSL 3, libxml2, libpsl, ICU | BSD-2-Clause, curl licence (MIT-style), BSD-3-Clause, Apache-2.0, MIT, MIT, Unicode-3.0 | permissive |
+| **`iconv.dll`, `charset.dll`** | **GNU libiconv / libcharset** (the shipped `iconv.dll` exports `_libiconv_version`) | **LGPL-2.1-or-later** | **weak copyleft** |
+| `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Microsoft Visual C++ runtime | Microsoft redistributable terms (§2.5) | proprietary redistributable |
+
+`iconv.dll` and `charset.dll` are dynamically loaded by `archive.dll` and `libxml2.dll` inside the separate
+`tesseract.exe` process, and are replaceable files in the same folder. The LGPL-2.1 text and a source offer (or
+the source) must accompany them. See `docs/OPEN-SOURCE-COMPLIANCE.md` §4.
 
 ### 5.3 YARA-X
 
 | Component | Version | Licence | Verification |
 |---|---|---|---|
 | `yara-x-cli` — shipped as `sidecar/yara/yara-macOS-arm64`, `yara-macOS-x86_64`, `yara-linux-x86_64`, `yara-linux-aarch64`, `yara.exe` | **1.19.0** (**VERIFIED** — `yara-macOS-arm64 --version` run against the shipped binary) | **BSD-3-Clause** (VirusTotal / Google) | Licence **UNVERIFIED** — no licence text ships with the binaries. §9 |
+
+`yara-x-cli` is a Rust program; its statically linked crates carry their own licences (typically MIT, Apache-2.0, BSD, Unicode), none of which is listed here. Generate the list with `cargo about` or `cargo license` against the 1.19.0 tag and record it (`docs/OPEN-SOURCE-COMPLIANCE.md` §6). **UNVERIFIED.**
 
 The five binaries were provisioned at different times (June, August and September 2026 by file
 mtime) and their versions have **not** all been confirmed to be 1.19.0. Only `yara-macOS-arm64` could
@@ -787,9 +811,10 @@ placed and their licence files read.
 
 | Component | Path on the medium | Licence (as reported) | Notes |
 |---|---|---|---|
-| Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Android SDK licence terms — **redistribution must be checked before shipping** | Started as a child process, unmodified. |
-| libimobiledevice tools (`idevice_id`, `ideviceinfo`, `ideviceinstaller`, `idevicebackup2`, `idevicecrashreport`) and their libraries | `sidecar/mobile/libimobiledevice/<rid>/` | LGPL-2.1 | Shipped unchanged as separate programs, with their source offer. |
-| ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`) | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
+| Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Apache-2.0 source (AOSP), but the Platform-Tools download is under the Android SDK Terms and Conditions — **redistribution must be checked before shipping** | Started as a child process, unmodified. |
+| libimobiledevice tools (`idevice_id`, `ideviceinfo`, `idevicebackup2`, `idevicecrashreport`) and their libraries (libplist, libusbmuxd, libimobiledevice-glue) | `sidecar/mobile/libimobiledevice/<rid>/` | LGPL-2.1 (libimobiledevice, libplist, libusbmuxd, libimobiledevice-glue: confirm each at the pinned release) | Shipped unchanged as separate programs, with their licence texts and source offer. |
+| `ideviceinstaller` 1.2.0 | `sidecar/mobile/libimobiledevice/<rid>/` | **GPL-2.0** (separate repository; stated in `docs/gateways/ios-phone-triage.md` §3, not LGPL) | Unmodified separate program, spawned only; GPL-2.0 licence text and source offer required if it ships. |
+| ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`). Contains the Kotlin standard library (Apache-2.0, JetBrains and contributors) compiled into `classes.dex` by the Kotlin Gradle plugin; no other dependency (`app/build.gradle.kts`). Apache-2.0 attribution for it must reach the customer. | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
 
 **Ported algorithm (not shipped code):** `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` is a C#
 port of the backup-decryption method implemented by **iphone_backup_decrypt** (jsharkey13, **MIT**),
@@ -812,6 +837,11 @@ are no CDN references anywhere in the shipped product.
 | **@kurkle/color** (transitive dependency of Chart.js, ships) | **0.3.4** | **MIT** | Copyright (c) 2018-2024 Jukka Kurkela | Licence text read from `node_modules/@kurkle/color/LICENSE.md` — **VERIFIED** |
 | **Tailwind CSS** (compiled output only; the tool itself is build-time) | **4.3.2** | **MIT** | Tailwind Labs Inc. | `package-lock.json` `license` field — **VERIFIED** |
 | **Inter** — `inter-{400,500,600,700}.woff2` (latin) | **5.3.0** (`@fontsource/inter`) | **SIL OFL-1.1** | Copyright 2016 The Inter Project Authors | Files and licence text **VERIFIED** (`src/fonts/Inter-LICENSE.txt`, reproduced in §2.8.1) |
+| **force-graph** and its dependency tree (graph visualisation; imported by `src/next/screens/*.js`, confirmed present in the built `template.html`) — `force-graph` 1.51.4, `d3-force-3d` 3.0.6, `kapsule` 1.16.3, `accessor-fn` 1.5.3, `canvas-color-tracker` 1.3.2, `float-tooltip` 1.7.5, `index-array-by` 1.4.2, `d3-binarytree` 1.0.2, `d3-octree` 1.1.0 | as listed | **MIT** | Copyright (c) 2017–2022 Vasco Asturiano | `package-lock.json` `license` field; LICENSE files read from `node_modules` — **VERIFIED**. Added 2026-11-24; previously missing from this document |
+| `d3-array` 3.2.4, `d3-color` 3.1.0, `d3-dispatch` 3.0.1, `d3-drag` 3.0.0, `d3-format` 3.1.2, `d3-interpolate` 3.0.1, `d3-quadtree` 3.0.1, `d3-scale` 4.0.2, `d3-scale-chromatic` 3.1.0, `d3-selection` 3.0.0, `d3-time` 3.1.0, `d3-time-format` 4.1.0, `d3-timer` 3.0.1, `d3-transition` 3.0.1, `d3-zoom` 3.0.0, `internmap` 2.0.3 | as listed | **ISC** | Copyright 2010–2026 Mike Bostock (internmap: 2021) | `package-lock.json`; LICENSE files read from `node_modules` — **VERIFIED**. `d3-scale-chromatic` also carries ColorBrewer (Apache-2.0) palettes in its LICENSE file; reproduce that file |
+| `d3-ease` 3.0.1 | 3.0.1 | **BSD-3-Clause** | Copyright 2010–2021 Mike Bostock; portions Robert Penner, 2001 | LICENSE read from `node_modules` — **VERIFIED**; the BSD-3 notice must be reproduced |
+| `@tweenjs/tween.js` 25.0.0, `preact` 10.29.8, `lodash-es` 4.18.1, `tinycolor2` 1.6.0 | as listed | **MIT** | Tween.js authors (2010–2012); Jason Miller (2015–present); OpenJS Foundation and contributors; Brian Grinstead | LICENSE files read from `node_modules` — **VERIFIED** |
+| `bezier-js` 6.1.4 | 6.1.4 | **MIT (declared)** | not recorded | `package-lock.json` declares MIT but the installed package ships **no LICENSE file** — **UNVERIFIED**; read the upstream repository licence and copyright line |
 | `src/report-template/src/assets/forensight-mark.png` | — | First-party ForenSight artwork | — | — |
 
 The desktop GUI embeds **Inter 4.1** instead (OFL-1.1, licence text shipped beside the TTFs); see §2.8.
@@ -820,6 +850,12 @@ The desktop GUI embeds **Inter 4.1** instead (OFL-1.1, licence text shipped besi
 `src/report-template/src/main.js` imports from `"chart.js"` and
 `src/modules/charts.js` imports `TreemapController, TreemapElement` from `"chartjs-chart-treemap"`,
 and the built `template.html` contains the treemap code.
+
+---
+
+Build-time npm packages (Vite, Rolldown, Tailwind oxide, PostCSS, `lightningcss` MPL-2.0, `detect-libc` Apache-2.0, and
+the rest of the lockfile's `dev` entries) do not reach the report. `lightningcss` (MPL-2.0) runs only inside the
+build and none of its code is in `template.html`. See `docs/OPEN-SOURCE-COMPLIANCE.md` §3.4.
 
 ---
 
