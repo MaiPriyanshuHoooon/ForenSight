@@ -32,7 +32,7 @@ What this does:
   5. Verifies the result by running it from a temp copy with an EMPTY environment, which is the
      only check that actually proves it stands alone.
 
-Linux/Windows are NOT handled here — see docs/manual/15-bundling-tesseract.md.
+Linux/Windows are NOT handled here — see docs/manual/18-bundling-tesseract.md.
 """
 
 import argparse, hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, tempfile
@@ -220,7 +220,7 @@ def main():
     args = p.parse_args()
 
     if sys.platform != "darwin":
-        sys.exit("This script is macOS-only. See docs/manual/15-bundling-tesseract.md for Windows/Linux.")
+        sys.exit("This script is macOS-only. See docs/manual/18-bundling-tesseract.md for Windows/Linux.")
 
     host_arch = "arm64" if platform.machine() == "arm64" else "x64"
     arch = args.arch or host_arch

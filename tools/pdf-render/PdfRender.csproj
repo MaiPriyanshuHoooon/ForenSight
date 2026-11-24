@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Option A PDF page render helper (docs/gateways/critical-hits-thumbnails.md §A.1). Not in ForenSight.sln: built per RID with `dotnet publish -r <rid> -c Release`. -->
+  <!-- Option A PDF page render helper (docs/decisions/critical-hits-thumbnails.md §A.1). Not in ForenSight.sln: built per RID with `dotnet publish -r <rid> -c Release`. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

@@ -45,11 +45,11 @@
     <!-- Denylist first: it names the exact failure, so the operator gets the more specific message. -->
     <Error Condition="'%(_ForenSightAnchorHash.FileHash)' == '%(_ForenSightAnchorHash.DevSha256)' AND '%(_ForenSightAnchorHash.DenylistExempt)' != 'true'"
            Code="FSG8001"
-           Text="RELEASE GUARD (denylist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) is still the committed DEV placeholder (sha256 %(_ForenSightAnchorHash.DevSha256)). Its private half is in the repo, so this build would ship a forgeable trust anchor. Regenerate the anchor set on the offline signing station (docs/manual/17-trust-anchor-ceremony.md), replace the files in src/ForenSight.Modules/Resources/, and fill in BOTH pin sets in Directory.Build.targets. Publish -c Debug to bypass for a local smoke test." />
+           Text="RELEASE GUARD (denylist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) is still the committed DEV placeholder (sha256 %(_ForenSightAnchorHash.DevSha256)). Its private half is in the repo, so this build would ship a forgeable trust anchor. Regenerate the anchor set on the offline signing station (docs/manual/20-trust-anchor-ceremony.md), replace the files in src/ForenSight.Modules/Resources/, and fill in BOTH pin sets in Directory.Build.targets. Publish -c Debug to bypass for a local smoke test." />
     <!-- Allowlist: the question that actually matters — is this THE production anchor? Empty pin = no. -->
     <Error Condition="'%(_ForenSightAnchorHash.FileHash)' != '%(_ForenSightAnchorHash.ReleaseSha256)'"
            Code="FSG8001"
-           Text="RELEASE GUARD (allowlist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) hashes to %(_ForenSightAnchorHash.FileHash), which is not the pinned production anchor '%(_ForenSightAnchorHash.ReleaseSha256)'. An EMPTY pin means the trust-anchor ceremony has not been run — there is no release build until it has (docs/manual/17-trust-anchor-ceremony.md, steps 2 and 5 fill these pins in). Publish -c Debug to bypass for a local smoke test." />
+           Text="RELEASE GUARD (allowlist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) hashes to %(_ForenSightAnchorHash.FileHash), which is not the pinned production anchor '%(_ForenSightAnchorHash.ReleaseSha256)'. An EMPTY pin means the trust-anchor ceremony has not been run — there is no release build until it has (docs/manual/20-trust-anchor-ceremony.md, steps 2 and 5 fill these pins in). Publish -c Debug to bypass for a local smoke test." />
   </Target>
 
 </Project>

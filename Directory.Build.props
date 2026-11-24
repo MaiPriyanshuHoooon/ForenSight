@@ -5,7 +5,7 @@
        assembly at runtime, and it lands in the evidence report's "Tool version" row. It used to be a
        string literal in ScanRunner, so every report ever produced claimed 1.0.0 regardless of build.
        A report that cannot name the build that made it is a Daubert problem, not a cosmetic one
-       (docs/manual/14-release-packaging.md).
+       (docs/manual/17-release-packaging.md).
 
        Bump <Version> here and nowhere else. CI overrides it with -p:Version=<tag> when publishing a
        tagged release, so the shipped binary carries the tag rather than whatever is committed. -->

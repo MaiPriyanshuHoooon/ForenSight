@@ -8,7 +8,7 @@
 #
 # DEV/BUILD TIME ONLY — the one network fetch is here, never at scan time. NativeAOT cannot cross OS, so run
 # each rid on its own OS (osx-x64 builds on an arm64 Mac). The helper runs on-scene only after the operator
-# pins both files in the signed acquirer manifest (docs/gateways/critical-hits-thumbnails.md §A.1 ceremony).
+# pins both files in the signed acquirer manifest (docs/decisions/critical-hits-thumbnails.md §A.1 ceremony).
 set -euo pipefail
 
 # Pinned release: tag here, SHA-256 of each archive per rid below (GitHub release asset digests, re-verified on download).

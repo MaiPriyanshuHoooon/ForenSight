@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # P5 (W2) correlation seed: adds the LINKABLE SEQUENCES the W2 Linux playbooks need, on top of
-# seed-linux.sh + seed-linux-extra.sh. Evidence targets and jq checks: docs/gateways/correlation-engine.md §4a.7.
+# seed-linux.sh + seed-linux-extra.sh. Evidence targets and jq checks: docs/decisions/correlation-engine.md §4a.7.
 # Every object is created before anything is deleted (inode-reuse trap). Snapshot the VM first, roll back after.
 # Do NOT reboot between this script and the sweep: /tmp is tmpfs and the detached processes must stay up.
 set -o pipefail

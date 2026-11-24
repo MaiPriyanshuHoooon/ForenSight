@@ -98,7 +98,7 @@ second mapping of RAM pages the memory manager already tracks.**
 | Hand-built MDL + `MmMapLockedPagesSpecifyCache` | Bugcheck the same way. Setting `MDL_PAGES_LOCKED` by hand makes `MmUnmapLockedPages` drop PFN references that were never taken. |
 | **`MmCopyMemory` + `MM_COPY_MEMORY_PHYSICAL`** | **Correct.** The documented API for this exact job — maps internally with the memory manager's own accounting and returns a status for a bad address instead of bugchecking. Also the smallest code. |
 
-`docs/gateways/ram-acquisition.md:66` already said WinPmem moved off `MmMapIoSpace` for robustness.
+`docs/decisions/ram-acquisition.md:66` already said WinPmem moved off `MmMapIoSpace` for robustness.
 That line was the answer before the first bugcheck.
 
 **A single-chunk read cannot distinguish these.** Any future change to the read path needs the 200-cycle
@@ -190,7 +190,7 @@ Both agents reviewed `fdbbf04..5ec73b8`. Findings and status.
 - [ ] `setup-testcert.ps1` mints an **exportable** CA into LocalMachine `Root` + `TrustedPublisher` with
       no testsigning guard and no removal instructions.
 - [ ] `forenram_drv.sys` is not recorded (path + SHA-256) in the footprint the way the extracted exe is.
-- [x] **Gateway #7 amendment 4 APPROVED** 2026-08-28 — — `docs/gateways/ram-acquisition-forenram-amendment.md`.
+- [x] **Gateway #7 amendment 4 APPROVED** 2026-08-28 — — `docs/decisions/ram-acquisition-forenram-amendment.md`.
 
 
 ## x64 verification — CLOSED 2026-09-13

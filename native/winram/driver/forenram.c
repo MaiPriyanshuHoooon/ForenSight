@@ -248,7 +248,7 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         //     MmUnmapLockedPages releases PFN references that were never taken. Died in the same way.
         // WinPmem's "PTE remapping" is a fourth approach that edits a PTE directly and bypasses the
         // memory manager entirely; it is architecture-specific and undocumented, and MmCopyMemory
-        // makes it unnecessary (docs/gateways/ram-acquisition.md:66).
+        // makes it unnecessary (docs/decisions/ram-acquisition.md:66).
         MM_COPY_ADDRESS source;
         source.PhysicalAddress.QuadPart = (LONGLONG)req.Base;
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The L4 trust-anchor ceremony, automated. docs/manual/17-trust-anchor-ceremony.md is the authority;
+# The L4 trust-anchor ceremony, automated. docs/manual/20-trust-anchor-ceremony.md is the authority;
 # this script is that document made executable so it can run on an air-gapped machine with no Claude.
 #
 #   ./run-ceremony.sh --preflight     RUN THIS FIRST, WHILE STILL ONLINE. Changes nothing.
@@ -471,7 +471,7 @@ echo "        diskutil eject /Volumes/exFAT"
 echo "  4. Write the backup passphrase somewhere that is NOT with either copy."
 echo
 ylw "  Your existing dev licences are now DEAD, including the test stick's."
-ylw "  Re-issue them from the production key: see docs/manual/17-trust-anchor-ceremony.md §17.6."
+ylw "  Re-issue them from the production key: see docs/manual/20-trust-anchor-ceremony.md § 20.6."
 echo
 bold "  THE WORKING COPY ON THIS LAPTOP (your decision, 2026-09-24)"
 echo "  $ANCHORS keeps the PLAINTEXT seeds so you can issue licences without the SSD."

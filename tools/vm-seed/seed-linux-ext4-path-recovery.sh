@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Seeds KNOWN nested paths on the REAL ext4 root filesystem for the deleted-file PATH reconstruction
-# tier (docs/gateways/deleted-file-recovery.md §6, amend #11). Modelled on seed-linux-containers.sh:
+# tier (docs/decisions/deleted-file-recovery.md §6, amend #11). Modelled on seed-linux-containers.sh:
 # single-purpose, prints exact ground truth, safe to re-run.
 #
 # Unlike seed-linux-fs-recovery.sh (a loop-backed XFS volume), this seeds the mount the collector
