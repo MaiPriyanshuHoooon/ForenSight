@@ -78,26 +78,7 @@ If a module could score, neither property would hold.
 
 ## 3.4 Severity
 
-Four tiers, fixed. Never add a fifth.
-
-| Tier | Meaning |
-|---|---|
-| **Low** | Contextual |
-| **Medium** | Notable: a keyword match, an unverified personal-data pattern |
-| **High** | Confirmed: a checksum-validated identifier, a known-bad hash match, a YARA match |
-| **Critical** | Immediate operator attention |
-
-Critical carries **two finding classes on the same tier**. They render in the same colour
-but stay separable in the report and its charts:
-
-| Class | Emitted by | For |
-|---|---|---|
-| `CriticalFde` | `analyzers.encryption` | Active FDE, or a running encryptor, on-scene |
-| `CriticalIoc` | `analyzers.liveioc` | A live indicator match: a known-bad image running, or an ESTABLISHED socket to a known-bad endpoint |
-
-The Medium→High promotion is always a **checksum**, never a heuristic: Luhn for cards, Base58Check
-and bech32 for Bitcoin, EIP-55 for Ethereum. A pattern match alone is Medium. The report keeps
-"matches the shape of a card number" apart from "passes the card-number checksum".
+Four tiers, fixed: Low, Medium, High and Critical. Critical carries two separable finding classes, `CriticalFde` and `CriticalIoc`. How each tier is assigned, including the confidence and sensitivity rules for keyword, pattern and personal-data hits, is in [11 — Findings and severity](11-findings-and-severity.md).
 
 ---
 

@@ -56,20 +56,7 @@ Two points decide whether an empty result means anything:
 
 ## 6.2 Severity
 
-| Tier | Meaning |
-|---|---|
-| Low | Contextual |
-| Medium | Notable: a keyword match, an unverified personal-data pattern |
-| High | Confirmed: checksum-validated identifier, known-bad hash match, YARA match |
-| Critical | Immediate attention |
-
-Critical carries two separable classes on the same tier: **Critical-FDE** (encryption) and **Critical-IoC** (live indicator).
-They share a colour and stay distinguishable in the tables and charts.
-
-**Medium versus High depends on a checksum, not on a heuristic.** A 16-digit run that has the shape of a card
-number is Medium. The same run passing Luhn and carrying a real issuer prefix is High. Bitcoin addresses
-are promoted on Base58Check or bech32, and Ethereum addresses on EIP-55 mixed-case. An all-lowercase Ethereum
-address carries no checksum information and stays Medium. This reflects what is known about the address.
+Severity has four fixed tiers, shown identically in badges, chart segments and table flags: Low, Medium, High and Critical. Critical carries two classes, **Critical-FDE** (encryption) and **Critical-IoC** (live indicator), which share a colour and stay distinguishable in the tables and charts. Each personal-data and keyword hit also records the checks it passed (`confidence`) and the reason for its tier (`severity_basis`). The rules are in [11 — Findings and severity](11-findings-and-severity.md).
 
 ---
 

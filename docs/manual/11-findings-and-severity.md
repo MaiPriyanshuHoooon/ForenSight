@@ -1,10 +1,46 @@
-# Hit severity rules (two axes: confidence x sensitivity)
+# 11 — Findings and severity
 
-Operator request 2026-11-12. Code: `src/ForenSight.Modules/analyzers/HitRater.cs`. Tests: `tests/ForenSight.Tests/Functional/HitSeverityRulesTests.cs` (one assertion per row below). Replay harness: `HitSeverityReplayTests.cs` (opt-in env, see section 7).
+A **finding** is an artifact or correlated finding that an analyser scored with a severity. This chapter states how the tiers are assigned: the four tiers (11.1), how correlated findings are rated (11.2), and the two-axis rating of keyword, pattern and personal-data hits (11.3 to 11.9). Collectors never score; only analysers do (see chapter 3, section 3.3).
+
+## 11.1 The four tiers
+
+Four tiers, fixed. Never add a fifth.
+
+| Tier | Meaning |
+|---|---|
+| **Low** | Contextual |
+| **Medium** | Notable: a keyword match, a personal-data pattern that is plausible but not strongly validated |
+| **High** | Confirmed: a strongly validated identifier, a known-bad hash match, a YARA match |
+| **Critical** | Immediate operator attention |
+
+Critical carries **two finding classes on the same tier**. They render in the same colour but stay separable in the report and its charts:
+
+| Class | Emitted by | For |
+|---|---|---|
+| `CriticalFde` (Critical-FDE) | `analyzers.encryption` | Active full-disk encryption, or a running encryptor, on-scene |
+| `CriticalIoc` (Critical-IoC) | `analyzers.liveioc` | A live indicator match: a known-bad image running, or an ESTABLISHED socket to a known-bad endpoint |
+
+A pattern match alone is never High. Whether a personal-data or keyword hit reaches High depends on two things together: how many independent checks it passed (a checksum, an issuer range, a label word nearby) and how sensitive the kind of value is. A card-shaped number that fails Luhn is Low. One that passes Luhn, has a real issuer prefix and length, and sits beside a label word in a user's own file is High. Bitcoin addresses are validated on Base58Check or bech32 and Ethereum addresses on EIP-55 mixed case; an all-lowercase Ethereum address carries no checksum information and is Weak. No PII or list hit is ever Critical. The full tables are in 11.3 to 11.7.
+
+## 11.2 Correlated findings
+
+A correlated finding joins artifacts from different sources that name the same file, account, device or address, and shows them as numbered steps. Its severity follows the strength of its links:
+
+- **Medium by default.**
+- **High** when any step is already High or above, or when every link between steps is an exact identity (same file, same hash).
+- A link that is only the same account close in time (side by side) never raises a finding above Medium.
+- A finding is never Critical. The concealment-signals finding (`COR-POSTURE-01`) is capped at High.
+- Every rule appears in the Correlation Coverage record whether or not it fired, as evaluated with a match, evaluated with no match, or not evaluable.
+
+The Triage Assessment (SEIZE, REVIEW ON SCENE, LOW PRIORITY) does not read hit severity; it scores distinct indicators from its own predicates (see 11.8). Rule design is recorded in `docs/decisions/correlation-engine.md` and `docs/decisions/triage-verdict.md`.
+
+## 11.3 Hit severity: two axes (confidence x sensitivity)
+
+Operator request 2026-11-12. Code: `src/ForenSight.Modules/analyzers/HitRater.cs`. Tests: `tests/ForenSight.Tests/Functional/HitSeverityRulesTests.cs` (one assertion per row below). Replay harness: `HitSeverityReplayTests.cs` (opt-in env, see section 11.9).
 
 A hit's severity answers two questions. **How sure are we the pattern is real?** (confidence, from the checks it passed) and **how bad is it if it is real?** (inherent sensitivity). Collectors still emit `Severity = null`; only analyzers rate. Every hit records `confidence` (the checks it passed, e.g. `confirmed: Luhn + IIN + length + context`) and `severity_basis` (`<sensitivity> · <confidence> · user document | not in a user file`). Four tiers only; Critical stays reserved for `CriticalFde` / `CriticalIoc`, so no PII or list hit is ever Critical.
 
-## 1. Confidence: points to grade
+### Confidence: points to grade
 
 Each hit scores points from independent checks. A failed hard check (a veto) makes it **Weak** regardless of points.
 
@@ -17,7 +53,7 @@ Each hit scores points from independent checks. A failed hard check (a veto) mak
 
 Strength of a check: a checksum with a false-positive rate near 1 in 10 (Luhn, Verhoeff, Solana on-curve, BIP-39 on 12-15 words) is 1 point alone. A strong one (Base58Check, bech32, EIP-55 mixed case, mod-97 plus country shape, mod-36 plus embedded PAN) is 2. Corroboration is a label or context word next to the value (whole-word match, the match itself excluded), a credential-store file name, or for national IDs also identity-document words (name, DOB, father, address, issued...).
 
-### Per-kind checks
+#### Per-kind checks
 
 | Kind | Vetoes (Weak) | Points |
 |---|---|---|
@@ -55,7 +91,7 @@ Strength of a check: a checksum with a false-positive rate near 1 in 10 (Luhn, V
 | Regex (operator list) | none | pattern matched: 1. Label before the value (no, number, id, licence, plate...): +1 |
 | Credential regex (`password=`, `secret=`, `token=`) | placeholder, variable or code reference (`getpass()`), prose value, under 6 chars, a URL query parameter (`?pwd=`) | key=value assignment: 1. Password-like value (2+ character classes, 12+ chars or random): +1. Config file or line-start context: +1 |
 
-## 2. Inherent sensitivity and the tier table
+## 11.4 Inherent sensitivity and the tier table
 
 Secrets above financial identifiers above national IDs above contact details above technical identifiers. Table for a hit in a **user's own file** (rows sensitivity, columns grade):
 
@@ -69,7 +105,7 @@ Secrets above financial identifiers above national IDs above contact details abo
 
 Caps: JWT, GSTIN, EIN, VAT and TIN never exceed Medium (short-lived token, public registry ids). Technical never exceeds Medium and an IP never exceeds Low in practice. Contact never exceeds Medium.
 
-## 3. Where the hit sits
+## 11.5 Where the hit sits
 
 - **User's own file** (`UserFilePaths.IsUserFile`, phone content, or a typed search term): the table as written.
 - **Not in a user file** (browser store, app data, system or vendor file): one tier down, floor Low.
@@ -77,11 +113,11 @@ Caps: JWT, GSTIN, EIN, VAT and TIN never exceed Medium (short-lived token, publi
 - **One value, many places:** a value seen in several files, records or fields is one hit per (value, kind, list, module, sub-artifact). Each occurrence is rated on its own (its own user-file flag); the strongest sets the headline (severity, then confidence, then a user file over a non-user one), and every place stays on it (`alsoFoundAt`, `records`, `occurrences`, `scoredAt`).
 - **Case-linked** findings are decided elsewhere and unchanged: watchlist, hash set, YARA, operator `.high` list floors. This layer only records `confidence` and `severity_basis` on them.
 
-## 4. Operator lists (keyword and regex)
+## 11.6 Operator lists (keyword and regex)
 
 The list's own severity is the sensitivity ceiling. Confidence steps it down by `max(0, 2 - grade)` tiers (a High list at Plausible is Medium, at Weak is Low), then the location rule applies. The one step up: a whole-word keyword hit in a user file with 3 or more distinct terms of that list in the same file goes up one tier, never above High (`CoOccurrenceTier`). Credential regexes use the Secret row, capped at the list severity. A `.low` list stays Low.
 
-## 5. Case-linked and structural findings (severity unchanged, reason recorded)
+## 11.7 Case-linked and structural findings (severity unchanged, reason recorded)
 
 | Finding | Tier | `confidence` |
 |---|---|---|
@@ -98,13 +134,13 @@ The list's own severity is the sensitivity ceiling. Confidence steps it down by 
 
 These analyzers already tier by evidence (confirmed state High or Critical, heuristic Medium, `signals >= 2`), so the rule here is "a heuristic never exceeds Medium". The stamp is added in `AnalysisPostPass` (`HitRater.Stamp`) and never changes a severity.
 
-## 6. What this cannot do, and how the verdict stays safe
+## 11.8 What this cannot do, and how the verdict stays safe
 
 - The triage verdict does not read PII or keyword severity. It scores distinct indicators from its own predicates (`CorrelationVerdict`: `fin-number` needs `checksumValid` and a user document, `keyword` needs typed or user-file text), capped per lens. Raising or lowering a hit's severity cannot change the score. `CriticalIoc` (read directly) is untouched.
 - Correlation reads severity in two places: `HighPlus` (a High constituent keeps a finding High) and `Sig.Analyzer` (a Medium-or-above hit becomes a signal). More High hits can raise a correlated finding's tier (measured below) but never its count or the verdict.
 - Ceilings, stated not hidden: the TLD and calling-code sets are hand-listed subsets; a fictional number outside the checked ranges still passes as Plausible; context words are English plus the existing transliterations; checksum confidence says well-formed, not that the value belongs to the suspect.
 
-## 7. Replay (re-analysis without re-collecting)
+## 11.9 Replay (re-analysis without re-collecting)
 
 `HitSeverityReplayTests` re-rates the saved PII, keyword and regex hits of a `facts.json` from their stored fields (value, context snippet, path) with the current rules, then replays `AnalysisPostPass` on both versions and prints the distribution and verdict. Env: `FS_HITRATE_FACTS`, `FS_HITRATE_OUT`, `FS_HITRATE_OS` (`MacOS` or `Windows`), optional `FS_HITRATE_KIND`. It uses the 160-char saved snippet as context, so a label word more than 80 characters from a value is invisible to it; a live re-scan sees the whole field.
 
@@ -123,7 +159,7 @@ These analyzers already tier by evidence (confirmed state High or Critical, heur
 | Linux VM (`p5/vmout/FINAL`) | PII | 1 / 504 / 321 | 450 / 252 / 124 | SEIZE 62 / SEIZE 62 |
 | 2026-11-10 mac ladder2 | PII | 5701 / 133 / 6 | 5169 / 615 / 56 | REVIEW 40 / REVIEW 40 |
 
-Calibration holds: the seeded Windows VM reads SEIZE and the real laptop reads LOW PRIORITY, both unchanged (the verdict does not read hit severity, section 6).
+Calibration holds: the seeded Windows VM reads SEIZE and the real laptop reads LOW PRIORITY, both unchanged (the verdict does not read hit severity, section 11.8).
 
 Correlation tiers (Low / Medium / High): Windows VM 1/23/8 to 1/20/11 (3 findings gain High); Linux VM 1/18/3 to 1/12/9 (6 cloud-sync "flagged file" findings gain High, all on seeded files with confirmed financial hits); mac 2026-11-05 1/49/0 to 1/13/0 and p5 mac 1/48/1 to 1/11/1 (Medium findings fall away because the Medium hits that fed them dropped to Low, no High change); laptop unchanged at 1/0/0. No finding count or verdict moved up.
 
