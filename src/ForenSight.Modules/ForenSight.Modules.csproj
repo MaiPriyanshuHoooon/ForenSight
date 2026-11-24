@@ -66,9 +66,9 @@
        (docs/decisions/ram-acquisition-windows-acquirer-amendment.md) found the winpmem.exe formerly
        embedded here shipped a Binalyze-LLC-signed, cert-expired kernel driver under an "Apache-2.0"
        claim we could not substantiate, and that Windows blocks it from loading regardless. Per
-       amendment 3, the Windows acquirer is Magnet DumpIt, provisioned by the operator onto the USB
-       sidecar under their own acceptance of Magnet's EULA — ForenSight redistributes no Windows
-       memory acquirer and no third-party kernel driver. Do not add one back here without verified
+       amendment 3 the Windows acquirer was Magnet DumpIt; it is now the first-party forenram
+       acquirer, provisioned onto the USB sidecar (sidecar/acquirers/) — ForenSight embeds no Windows
+       memory acquirer and redistributes no third-party kernel driver. Do not add one back here without verified
        provenance AND verified redistribution terms. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\avml" />
