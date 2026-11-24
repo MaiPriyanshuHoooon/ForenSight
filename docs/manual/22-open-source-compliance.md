@@ -324,7 +324,7 @@ projects to imply they endorse ForenSight (BSD-3, PDFium, d3-ease).
 |---|---|---|---|
 | 1 | `.github/workflows/release.yml` ("Stage package", lines 243 to 247) copies only the three READMEs. **`THIRD-PARTY-NOTICES.md` and a `licenses/` folder are not staged**, although `docs/manual/17-release-packaging.md` §8 lists the notices file in the package layout | High | **Fixed** (`3e69cc9d`): release.yml stages `THIRD-PARTY-NOTICES.md` and `third-party-licenses/` into every bundle (and into `ForenSight.app/Contents/Resources/` on macOS); `tools/verify-bundle.sh` fails without them. Checked locally by dry run; first real run is the next release tag |
 | 2 | There is no `licenses/` directory and no LICENSE or EULA file at the repository root | High | **Licence folder fixed** (`89f241b1`): `third-party-licenses/` holds 171 files with an index. **Still open:** no product EULA or LICENSE file. That is a legal document for counsel to write |
-| 3 | `liblzo2.2.dylib` (GPL-2.0-or-later) ships in the macOS x64 OCR closure | High (macOS x64 only) | **Built, not yet swapped in** (`939ffaa5`): the bundler now builds x64 from 13 pinned Homebrew Intel bottles, giving 15 dylibs with no lzo, curl, krb5, openssl, icu or iconv (checked with `otool -L`). The swap is pending a Rosetta run and an OCR test |
+| 3 | `liblzo2.2.dylib` (GPL-2.0-or-later) ships in the macOS x64 OCR closure | High (macOS x64 only) | **Fixed** (`939ffaa5`): x64 now built from 13 pinned Homebrew Intel bottles, giving 15 dylibs with no lzo, curl, krb5, openssl, icu or iconv (checked with `otool -L`). Verified 2026-11-24 under Rosetta from an empty environment, and a rendered test image OCRs exactly. Swapped into the sidecar |
 | 4 | Windows OCR closure includes GNU libiconv (`iconv.dll`, `charset.dll`, LGPL-2.1+), previously undocumented | Medium | **Notices and LGPL text shipped** in `third-party-licenses/`; the closure is unchanged. Written source offer still needs counsel's wording |
 | 5 | The notices file was missing the force-graph and d3 npm tree (about 30 packages, MIT, ISC and BSD-3) | Medium | **Fixed in `3224631f`** |
 | 6 | `ideviceinstaller` was listed as LGPL-2.1; it is GPL-2.0 | Low (not yet shipped) | **Fixed in `3224631f`** |
@@ -336,11 +336,11 @@ projects to imply they endorse ForenSight (BSD-3, PDFium, d3-ease).
 | 12 | Kotlin stdlib inside the Collector APK has no notice | Low | **Fixed**: Kotlin 1.9.24 Apache-2.0 licence and NOTICE recorded and shipped |
 | 13 | AVML MIT notice not shipped, although the binaries are embedded in the executable and on the sidecar | Low to Medium | **Fixed**: AVML MIT text shipped |
 | 14 | Tesseract, Leptonica, tessdata, PDFium FreeType credit, YARA-Forge licence texts not shipped | Medium | **Fixed** for Tesseract, Leptonica and OCR library texts. YARA-Forge DRL-1.1 and the CC data-set texts are still not shipped |
-| 15 | Versions unverified: tesseract on `osx-x64` and `win-x64`, yara-x on four of five builds, NSRL RDS release | Low (licensing), Medium (evidentiary) | **Narrowed**: macOS x64 tesseract is 5.5.3 (from the pinned bottle, not run yet); yara-x 1.19.0 was run on macOS arm64 only, and the other builds embed the same crate set. Windows tesseract and the NSRL release are still unrecorded |
+| 15 | Versions unverified: tesseract on `osx-x64` and `win-x64`, yara-x on four of five builds, NSRL RDS release | Low (licensing), Medium (evidentiary) | **Narrowed**: macOS x64 tesseract is 5.5.3 (confirmed by `--version` under Rosetta); yara-x 1.19.0 was run on macOS arm64 only, and the other builds embed the same crate set. Windows tesseract and the NSRL release are still unrecorded |
 | 16 | `ForenSight.Modules.csproj` comment says the Windows acquirer is Magnet DumpIt provisioned by the operator; `sidecar/acquirers/` and the notices file say it is first-party `forenram` | Low (documentation drift) | **Fixed**: the csproj comment now names forenram |
 | 17 | BIP-39 wordlist and IANA TLD list terms not recorded | Low | Confirm at the source and record |
 
-Still open before the first customer bundle: gap 2 (product EULA), gap 3 (Rosetta verify and swap of the x64 OCR closure) and gap 11 (VC++ redistribution decision). Android Platform-Tools (adb): its SDK terms restrict redistribution, though clause 3.5 leaves open-source components to their own licences. Counsel to confirm before adb ships, and its `NOTICE.txt` must ship with it.
+Still open before the first customer bundle: gap 2 (product EULA) and gap 11 (VC++ redistribution decision). Android Platform-Tools (adb): its SDK terms restrict redistribution, though clause 3.5 leaves open-source components to their own licences. Counsel to confirm before adb ships, and its `NOTICE.txt` must ship with it.
 
 ---
 
@@ -348,7 +348,6 @@ Still open before the first customer bundle: gap 2 (product EULA), gap 3 (Rosett
 
 | Item | Needs |
 |---|---|
-| macOS x64 OCR closure and `liblzo2` | Engineering rebuild, then counsel confirm |
 | LGPL and GPL source offer (libiconv, later libimobiledevice and `ideviceinstaller`) | Counsel to approve the wording of `WRITTEN-SOURCE-OFFER.txt`; engineering to host the matching source or pin exact upstream tarballs with SHA-256 |
 | Detection Rule License 1.1 | Counsel |
 | Microsoft redistributable and Android SDK terms | Company records of Visual Studio licence; read the SDK terms for Platform-Tools |

@@ -168,12 +168,15 @@ python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr --arch x64   # the I
 
 **One Mac covers both architectures.** Homebrew installs only the host's arch — an Apple Silicon
 Mac has no Intel tesseract to copy, and standing up a parallel `/usr/local` Homebrew for one
-binary is multi-gigabyte busywork. So asking for the arch you are *not* on fetches a prebuilt
-**conda-forge `osx-64`** closure (the same resolver the Windows bundler uses, shared in
-`tools/condaforge.py`) and relocates it with the identical Mach-O logic. **Rosetta 2 then runs the
-verify step for real** — `arch -x86_64` against a relocated copy with an empty environment — so the
-cross-built bundle gets a true execution test, not a structural one. Verified on macOS 15 / arm64
-producing `macos-x64` tesseract 5.5.3, `Mach-O 64-bit executable x86_64`, 62.8 MB, 36 dylibs.
+binary is multi-gigabyte busywork. So `--arch x64` downloads 13 **pinned Homebrew Intel bottles**
+(tesseract, leptonica, libarchive and their image and compression libraries — the same formulae as
+the arm64 closure) from ghcr.io, checks each manifest and blob digest, and relocates them with the
+identical Mach-O logic. Homebrew no longer lists Intel bottles for current versions, which is why
+the versions are pinned. **Rosetta 2 then runs the verify step for real** — `arch -x86_64` against a
+relocated copy with an empty environment — so the cross-built bundle gets a true execution test,
+not a structural one; install it once with `softwareupdate --install-rosetta --agree-to-license`.
+Verified 2026-11-24 on Apple Silicon: `macos-x64` tesseract 5.5.3, leptonica 1.87.0, 15 dylibs, no
+GPL or LGPL library in the closure (`otool -L`), and a rendered test image read back exactly.
 
 A Homebrew binary hardcodes absolute paths like
 `/opt/homebrew/opt/leptonica/lib/libleptonica.6.dylib` into its Mach-O header, so a bare copy dies
@@ -188,8 +191,8 @@ with "Library not loaded" on any machine without Homebrew. The script:
 5. **runs the result from a temp copy with an empty environment**, which is the only check that
    actually proves it stands alone.
 
-Result: `ocr/macos-<arch>/tesseract` plus `ocr/macos-<arch>/lib/` (~15 dylibs from Homebrew on
-arm64; ~36 from the conda-forge closure on x64, which links a fuller libarchive/libcurl). Expect
+Result: `ocr/macos-<arch>/tesseract` plus `ocr/macos-<arch>/lib/` (15 dylibs from Homebrew on
+both arm64 and x64). Expect
 `VERIFIED: runs from a copied path with an empty environment`. Anything else means do not ship it.
 
 ### 3.3 Linux (arm64 and x86_64 — bundle each separately)
