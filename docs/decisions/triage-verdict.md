@@ -1,6 +1,6 @@
 # Gateway Review — Laptop Triage Verdict + Insight Layer (amendment to `correlation-engine.md`)
 
-> **Type:** Planning.md §0.1 Gateway Review, written as an amendment to `docs/gateways/correlation-engine.md`.
+> **Type:** Planning.md §0.1 Gateway Review, written as an amendment to `docs/decisions/correlation-engine.md`.
 > **Status: ✅ APPROVED by Priyanshu, 2026-11-05, Option C with the recommendations below.** See §10 for his rulings on the open questions.
 > **What it amends:**
 > - `correlation-engine.md` §3.6 ("No numeric score") and §3.7 (the label "Investigative lead · not an evaluative opinion"), for ONE new fact only.
@@ -414,7 +414,7 @@ The plan's draft "nothing notable" is replaced: a LOW machine may still list Tor
 - **Coverage.** `Correlation Coverage.rules` gains `TRIAGE-VERDICT-01` with status `evaluated, <tier> <score>`.
 - **Footprint line:** `Triage verdict: <tier>, score <n>/100, lenses <…>, points table sha256 <…>`.
 - **Determinism.** Indicators are evaluated in table order, citations are ordered by text then index (the posture precedent), and the JSON is written with `Utf8JsonWriter` in fixed key order. The byte-identical `facts.json` claim holds.
-- **`docs/report-data-contract.md`** gains a `Triage Verdict` bullet under "Correlation sub-artifacts". There is no new payload section.
+- **`docs/manual/12-data-formats.md`** gains a `Triage Verdict` bullet under "Correlation sub-artifacts". There is no new payload section.
 
 ### 6.10 Where it renders: one fact, three surfaces
 

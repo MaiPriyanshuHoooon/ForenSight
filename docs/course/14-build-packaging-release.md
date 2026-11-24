@@ -178,7 +178,7 @@ catches a forgotten file.
 
 ### Six RIDs, on native hardware
 
-The first packaging checklist (`docs/manual/14-release-packaging.md` §1) listed four RIDs. By v0.9.3,
+The first packaging checklist (`docs/manual/17-release-packaging.md` §1) listed four RIDs. By v0.9.3,
 `win-arm64` and `linux-arm64` had been added, "built and tested on native ARM runners" (handoff
 2026-09-26 §9). The project's own VMs are ARM64 (a Windows 11 ARM VM and an Ubuntu ARM VM on an
 Apple-silicon Mac), and there is no x64 Windows or Linux hardware in the loop
@@ -542,7 +542,7 @@ missing piece is the signing.
 7. **`upload-artifact` loses the exec bit**. The workflow archives inside the building job.
 8. **A timing race that only one runner saw** (`3a08807`) moved the `v0.9.5` tag. Earlier, a GIF test that timed itself with a stopwatch was changed to count frames, and every other wall-clock bound was measured at ≥5× headroom on win-x64. Lesson: CI runners are slower and noisier than your laptop, so a test must wait for events, not for durations.
 9. **A seven-fold `$MFT` index rebuild hung the Windows suite** on a runner's large `C:` but not on the small VM. The handoff's line to remember: *"A seized developer workstation looks like the runner, not the VM."*
-10. **Stale docs.** `docs/manual/14-release-packaging.md` §1 lists four RIDs and §5 a denylist-only guard. Both are out of date against the workflow. Treat the workflow and `Directory.Build.targets` as the source of truth.
+10. **Stale docs.** `docs/manual/17-release-packaging.md` §1 lists four RIDs and §5 a denylist-only guard. Both are out of date against the workflow. Treat the workflow and `Directory.Build.targets` as the source of truth.
 
 ---
 

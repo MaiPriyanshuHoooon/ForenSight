@@ -18,7 +18,7 @@ repository — with production anchors only you hold. Until this is done:
   GitHub Release.
 - Every licence you could issue is signed with a key anyone who clones the repo already has.
 
-Day-to-day issuance is `docs/manual/16-signing-station.md`. This document is the one-time ceremony
+Day-to-day issuance is `docs/manual/19-signing-station.md`. This document is the one-time ceremony
 that must happen before any of it is real.
 
 ---
@@ -272,7 +272,7 @@ file is ignored from the moment it exists rather than after you notice.
 
 ## 20.5 After the ceremony
 
-- Every licence is issued with `triage license issue` per `docs/manual/16-signing-station.md`.
+- Every licence is issued with `triage license issue` per `docs/manual/19-signing-station.md`.
 - You are a customer of your own scheme now: your dev machines and the test stick get licences the
   same way anyone else does. There is no developer bypass, and adding one would defeat the exercise.
 - Acquirer changes use `resign-acquirers`, **never** `keygen-dev` — the latter mints a new keypair

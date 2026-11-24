@@ -628,7 +628,7 @@ hand-rolling EVTX's binary-XML chunk format from scratch was judged too large/ri
 implicitly alongside the other two. It is a separate, future, separately-gated decision (marked
 `ponytail:` in `WindowsArtifactsLabModule`).
 
-**RESOLVED 2026-08-21 — Gateway #20 (`docs/gateways/windows-event-logs.md`).** Built as its OWN
+**RESOLVED 2026-08-21 — Gateway #20 (`docs/decisions/windows-event-logs.md`).** Built as its OWN
 module pair, deliberately NOT folded into `windows.artifacts.lab`/`windows.artifacts`:
 `windows.eventlogs` (Live, 8 curated channels) and `windows.eventlogs.lab` (Lab, every channel
 present, every record). Option C — a hand-rolled, bounded EVTX/BinXML parser (`EvtxParser.cs`) fed

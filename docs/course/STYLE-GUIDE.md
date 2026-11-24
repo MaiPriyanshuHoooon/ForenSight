@@ -15,7 +15,7 @@ Explain every technical term the first time it appears.
    fenced blocks) where a picture helps. Go deep: the advanced sections should be genuinely advanced.
 5. **In ForenSight: the practical story** — what problem we actually hit, what we measured, what we
    decided and why. Use REAL numbers from the repo's docs (handoffs, *-VM-PROGRESS.md,
-   CROSS-OS-PARITY-CHECKLIST.md, PLAN-*.md, gateways/). Quote them; don't invent.
+   CROSS-OS-PARITY-CHECKLIST.md, PLAN-*.md, decisions/). Quote them; don't invent.
 6. **In the code** — real excerpts from this repo with `path/to/File.cs:line` references. Explain the
    code line by line where it matters. Keep excerpts short (5-40 lines). Verify every path/line exists.
 7. **Terms** — a table: Term | Plain-English meaning | Where it shows up in ForenSight.

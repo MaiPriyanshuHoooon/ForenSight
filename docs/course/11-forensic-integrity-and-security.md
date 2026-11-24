@@ -80,7 +80,7 @@ accepted. A forensic tool's output comes into court through an expert, so the to
 questions. That is why ForenSight treats the following as product features, not engineering hygiene:
 
 - A **test suite** that asserts integrity properties ("tested").
-- A **stated-limitations** section in the manual (`docs/manual/12-forensic-soundness.md` §12.5),
+- A **stated-limitations** section in the manual (`docs/manual/14-forensic-soundness.md` §12.5),
   which is the honest form of "known error rate".
 - **Reproducibility**: tool version, sidecar hashes and child-process argument arrays in
   `footprint.json`, so a third party can re-run the same rules.
@@ -517,7 +517,7 @@ Line by line:
 - `WorkingDirectory` can be pinned so a child's relative-path writes (a RAM acquirer's output) land
   off-target.
 - The spawn is recorded to the footprint **with its full argument list and PID**. That's how
-  `docs/manual/12-forensic-soundness.md` §12.4 can promise "every child process, with its argument
+  `docs/manual/14-forensic-soundness.md` §12.4 can promise "every child process, with its argument
   array".
 
 The grep test for this rule is simple: no `"/bin/sh"`, no `"cmd.exe /c"`, no `Arguments =` string
@@ -697,7 +697,7 @@ Design points:
 `src/ForenSight.Core/ScanRunner.cs:182-196`:
 
 ```csharp
-// Q7 FAIL-CLOSED (docs/gateways/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
+// Q7 FAIL-CLOSED (docs/decisions/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
 // it is a refusal. A field caller that forgets the argument must run NOTHING, never everything
 // unlicensed. The in-process legacy test harness opts out EXPLICITLY with the greppable
 // UnenforcedLicenseGate.Instance sentinel; there is no silent default that runs modules.
@@ -934,7 +934,7 @@ on every run. ForenSight ships the native library as a sibling file on the USB i
 
 | Term | Plain-English meaning | Where it shows up in ForenSight |
 |---|---|---|
-| Forensically sound | Collected in a way that doesn't change the evidence, or that explains every change it made | The four guarantees, `docs/manual/12-forensic-soundness.md` |
+| Forensically sound | Collected in a way that doesn't change the evidence, or that explains every change it made | The four guarantees, `docs/manual/14-forensic-soundness.md` |
 | ACPO principles | UK police guidance: don't change data, be competent to explain, keep an audit trail, the officer in charge is responsible | §12.8 alignment table |
 | Daubert standard | US test for admitting expert evidence: tested, peer-reviewed, known error rate, standards, acceptance | Why stated limitations and a test suite are product features |
 | MACB | Modified, Accessed, Changed (metadata), Born: the four file timestamps | Every file-system fact |

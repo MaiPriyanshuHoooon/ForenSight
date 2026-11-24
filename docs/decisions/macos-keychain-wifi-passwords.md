@@ -7,7 +7,7 @@
 
 ## 0. Why this needs its own review
 
-`docs/gateways/os-artifacts-metrics.md` §5 approved reading Wi-Fi passwords *via the `security` CLI*.
+`docs/decisions/os-artifacts-metrics.md` §5 approved reading Wi-Fi passwords *via the `security` CLI*.
 This proposes something materially different: **decrypting a credential store's file format directly.**
 That is a new capability class, not a tweak to an approved one, so Planning.md §0.1 applies.
 

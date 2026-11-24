@@ -292,7 +292,7 @@ product, not the source.**
 
 ### 2.4 How big reports actually got
 
-The numbers here come from `docs/PLAN-REPORT-SCALE.md`, `docs/report-data-contract.md` and the
+The numbers here come from `docs/PLAN-REPORT-SCALE.md`, `docs/manual/12-data-formats.md` and the
 doc comments in `ReportBudget.cs` and `ReportGenerator.cs`.
 
 **Incident rpt-7 (Windows VM, 2026-08-16).** A full-system scan produced **203,411 facts** and a
@@ -388,7 +388,7 @@ a scan that collected **345,803**.
 
 Printing everything failed on two fronts. A real 4,045-fact report printed as **1,324 dark pages**
 (the reason the print palette inverts to light), and a full Linux sweep of ~58,000 facts
-(`report-data-contract.md` cites 57,989; the `print-modes.js` comment cites 57,566 from a different
+(`12-data-formats.md` cites 57,989; the `print-modes.js` comment cites 57,566 from a different
 run) would be around **1,700 pages**. Nobody reads that, and it rendered so slowly the first
 attempt was abandoned. `print-modes.js` therefore offers:
 
@@ -752,7 +752,7 @@ has no blur) would guard many "the product is dead but the build is green" bugs 
    per-source disclosure.
 6. **Eager DOM building froze the tab** at 42k+ facts (`main.js:78-86`). Fixed with lazy views plus
    a `beforeprint` flush.
-7. **Documentation drift.** `report-data-contract.md` still says the frontend "masks any field named
+7. **Documentation drift.** `12-data-formats.md` still says the frontend "masks any field named
    `password` behind a reveal control". The code and a test
    (`Embedded_template_masks_credentials_only_in_exports_never_on_screen`) say the screen masks
    nothing and only exports mask. `PLAN-REPORT-SCALE.md` still says "NOT APPROVED" though A and B

@@ -1,6 +1,6 @@
 # ForenSight: Feature List Evidence Appendix
 
-Internal. Backs every reference in `docs/FEATURE-LIST.md`. Not for customer distribution.
+Internal. Backs every reference in `docs/manual/09-feature-list.md`. Not for customer distribution.
 
 Each entry gives the code location(s) that implement the line (`file:line`, as of the commit this file was added in) and the real-host verification record. Code references are to the working tree. The per-VM progress logs named below (`docs/WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`, `MACOS-VM-PROGRESS.md`, `MOBILE-DEVICE-PROGRESS.md`) were removed from the working tree by a documentation clean-up and remain in git history at commit `e16eae81` (`git show e16eae81:docs/<name>`).
 
@@ -24,7 +24,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 ### B3
 - Claim: - **Heavy operations need their own switch.** Document extraction, carving, the searchable index export, RAM capture, the BitLocker recovery key, the FileVault snapshot mount and the memory and swap file export are each a separate, explicit option. Choosing La...
 - Code: `src/ForenSight.Cli/Program.cs:177 (--capture-ram)`; `Program.cs:181 (--content-extraction)`; `Program.cs:240 (--carve-unallocated)`; `Program.cs:252 (--recover-filevault-snapshots)`; `Program.cs:256 (--recover-memory-swap-files)`; `Program.cs:144 (--bitlocker-recovery-key)`; `Program.cs:291 (--export-index)`
-- Real-host record: Option text states each is off by default. docs/FEATURES-LAB-MODE.md double-gating table.
+- Real-host record: Option text states each is off by default. docs/manual/10-module-reference.md double-gating table.
 
 ### B4
 - Claim: - **Command-line tool.** Commands: `scan`, `list-modules`, `devices`, `filter`, `search`, `license` (`status`, `request`) and `update` (`apply`, `rollback`, `status`). Every scan option is available from the command line. 
@@ -68,7 +68,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### B12
 - Claim: - **Parallel scanning.** Modules run concurrently (`--parallel-modules`, default 4; one at a time on a spinning disk) and inner work is spread over worker threads (`--workers`). Both are recorded in the report. 
-- Code: `src/ForenSight.Cli/Program.cs:260,264`; `docs/manual/08-architecture.md` §8.7a
+- Code: `src/ForenSight.Cli/Program.cs:260,264`; `docs/manual/13-architecture.md` §13.7a
 - Real-host record: Timing logged on Windows laptop 2026-10-18 (scan 300.6 s).
 
 ### B13
@@ -293,7 +293,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 ### E12
 - Claim: - **Hash Collected Files (`--hash-collected`, opt-in).** After collection, records MD5 and SHA-256 of every regular file the results name. Off by default because it adds reading time and, on Windows and macOS, can move access times. A file without a digest is ...
 - Code: `src/ForenSight.Modules/common/NamedFileHasher.cs:15`; `src/ForenSight.Core/HashExport.cs:15`; `src/ForenSight.Cli/Program.cs:278`; `src/ForenSight.Core/ScanRunner.cs:149 (SHA256SUMS)`
-- Real-host record: New feature (docs/manual/08-architecture.md §8.7a); no real-host log entry. Flagged.
+- Real-host record: New feature (docs/manual/13-architecture.md §13.7a); no real-host log entry. Flagged.
 
 ### E13
 - Claim: - **Mismatched file types.** A program or container carrying a harmless extension is flagged. 
@@ -558,7 +558,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### M3
 - Claim: - **Hit grouping.** One value found in many places is one hit that lists every place. 
-- Code: `docs/manual/08-architecture.md` §8.7a; `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:1216`
+- Code: `docs/manual/13-architecture.md` §13.7a; `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:1216`
 - Real-host record: Design doc; no separate real-host entry. Flagged.
 
 ### M4
@@ -602,7 +602,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 ### N3
 - Claim: - **HQ rule packs.** Additional rules can be supplied on the tool medium as data files. 
 - Code: `src/ForenSight.Modules/analyzers/CorrelationPack.cs:9-20 (sidecar/correlation/*.json)`
-- Real-host record: docs/correlation-hq-pack.md; pack loading exercised in P2 sweep? Not confirmed. sidecar/correlation is empty in the repo. Flagged.
+- Real-host record: docs/manual/07-sidecar-provisioning.md; pack loading exercised in P2 sweep? Not confirmed. sidecar/correlation is empty in the repo. Flagged.
 
 ### N4
 - Claim: - **Activity Day.** One row per account per day with activity counts in 15-minute blocks, and a view of hours outside the machine's usual quiet period. 
@@ -682,7 +682,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### P10
 - Claim: - **Severity.** Four fixed tiers: Low, Medium, High, Critical. Critical covers two classes: active full-disk encryption or a running encryptor, and a live indicator (a known-bad program running or a connection to a known-bad address). 
-- Code: `src/ForenSight.Modules/analyzers/HitRater.cs:18`; `src/ForenSight.Modules/analyzers/EncryptionSeverityAnalyzer.cs`; `src/ForenSight.Modules/analyzers/LiveIocAnalyzer.cs`; `docs/HIT-SEVERITY-RULES.md`
+- Code: `src/ForenSight.Modules/analyzers/HitRater.cs:18`; `src/ForenSight.Modules/analyzers/EncryptionSeverityAnalyzer.cs`; `src/ForenSight.Modules/analyzers/LiveIocAnalyzer.cs`; `docs/manual/11-findings-and-severity.md`
 - Real-host record: All sweeps.
 
 
@@ -690,7 +690,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### Q1
 - Claim: - **Read-only collection.** No module creates, modifies or deletes anything on the target. Output goes only to the report folder. 
-- Code: `src/ForenSight.Core/ScanRunner.cs:279-300`; `src/ForenSight.Core/RunIdentity.cs:24`; `docs/manual/12-forensic-soundness.md`
+- Code: `src/ForenSight.Core/ScanRunner.cs:279-300`; `src/ForenSight.Core/RunIdentity.cs:24`; `docs/manual/14-forensic-soundness.md`
 - Real-host record: Windows VM (ARM64) + physical Windows laptop: docs/WINDOWS-VM-PROGRESS.md (NTFS change-journal census 16 Aug: no writes outside output) / Ubuntu ARM64 VM: docs/LINUX-VM-PROGRESS.md (rootfs census CLEAN)
 
 ### Q2

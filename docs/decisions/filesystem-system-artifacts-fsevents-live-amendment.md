@@ -1,6 +1,6 @@
 # Gateway #15 — AMENDMENT: Bounded FSEvents Tier in Live Triage
 
-> **Status:** 🟡 **DRAFT — awaiting approval.** Amends `docs/gateways/filesystem-system-artifacts.md`
+> **Status:** 🟡 **DRAFT — awaiting approval.** Amends `docs/decisions/filesystem-system-artifacts.md`
 > §1.2 (macOS artifact catalog) and §6 (locked decisions, specifically Q4's Live/Lab split and Q6's
 > licence-tier placement). Does **not** re-litigate the top-level call — the user has already decided
 > a bounded FSEvents pass belongs in Live Triage, with the full directory parse staying Lab/FULL. This
@@ -15,7 +15,7 @@
 
 ## 0. The motivating chain (recap, not re-argued)
 
-1. Gateway #11's FileVault amendment (`docs/gateways/deleted-file-recovery-filevault-amendment.md`)
+1. Gateway #11's FileVault amendment (`docs/decisions/deleted-file-recovery-filevault-amendment.md`)
    gives `MacDeletedCollector` a mount-and-diff recovery path against local APFS snapshots — but
    snapshots only exist if Time Machine is configured, are retained **~24h by default**, and are
    purged under disk-space pressure (§4.1 of that amendment, its own citation of `tmutil`'s documented
@@ -280,8 +280,8 @@ persistence/TCC/shell-history instead of inside Deleted Files.
 - Depends on the separately-tracked fix to `FsEventsCollector`'s `/System/Volumes/Data/.fseventsd`
   resolution landing first (noted at the top of this document) — this amendment's bounded collector
   should call the same fixed resolution helper, not a second copy.
-- Once approved: `docs/gateways/filesystem-system-artifacts.md` §1.2/§6 and
-  `docs/gateways/outrider-parity.md` should be updated to reflect the new STANDARD-tier bounded row —
+- Once approved: `docs/decisions/filesystem-system-artifacts.md` §1.2/§6 and
+  `docs/decisions/outrider-parity.md` should be updated to reflect the new STANDARD-tier bounded row —
   deferred until after approval and build, per this project's existing pattern of updating the parity
   checklist only once a module actually ships.
 

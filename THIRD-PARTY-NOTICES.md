@@ -346,7 +346,7 @@ The MIT licence attaches to the *binary* as much as to the source: a redistribut
 accompanied by the copyright notice and permission notice. AVML's copy of that notice is not currently
 in the bundle.
 
-**Note on WinPmem and DumpIt.** Earlier gateway documents (`docs/gateways/ram-acquisition.md`,
+**Note on WinPmem and DumpIt.** Earlier gateway documents (`docs/decisions/ram-acquisition.md`,
 `ram-acquisition-dumpit-amendment.md`) evaluated WinPmem (Apache-2.0) and a DumpIt-class acquirer.
 Neither ships. Windows RAM acquisition is `forenram`. No licence obligation arises from them, and they
 are named here only so a reader of those documents does not look for them in this one.
@@ -498,7 +498,7 @@ those licences.** §11 specifies the directory that must be built.
 |---|---|---|---|
 | .NET runtime and base class libraries (`Microsoft.NETCore.App`, `Microsoft.AspNetCore` not used) | **.NET 8** — `<TargetFramework>net8.0</TargetFramework>` in all four shipping projects | **MIT** (the .NET platform is MIT-licensed by the .NET Foundation / Microsoft) | Version **VERIFIED** from the project files. Licence **UNVERIFIED** against the runtime pack actually embedded by the publish — see §9. |
 
-The runtime is redistributed because `docs/manual/14-release-packaging.md` §6 publishes
+The runtime is redistributed because `docs/manual/17-release-packaging.md` §6 publishes
 `--self-contained /p:PublishSingleFile=true`. The runtime pack ships a `LICENSE.TXT` and a
 `THIRD-PARTY-NOTICES.TXT`; both must be carried into the bundle (the latter covers the non-Microsoft
 code inside the runtime — zlib, Brotli, ICU data, and others).
@@ -748,7 +748,7 @@ not recorded.
 
 `iconv.dll` and `charset.dll` are dynamically loaded by `archive.dll` and `libxml2.dll` inside the separate
 `tesseract.exe` process, and are replaceable files in the same folder. The LGPL-2.1 text and a source offer (or
-the source) must accompany them. See `docs/OPEN-SOURCE-COMPLIANCE.md` §4.
+the source) must accompany them. See `docs/manual/22-open-source-compliance.md` §4.
 
 ### 5.3 YARA-X
 
@@ -756,7 +756,7 @@ the source) must accompany them. See `docs/OPEN-SOURCE-COMPLIANCE.md` §4.
 |---|---|---|---|
 | `yara-x-cli` — shipped as `sidecar/yara/yara-macOS-arm64`, `yara-macOS-x86_64`, `yara-linux-x86_64`, `yara-linux-aarch64`, `yara.exe` | **1.19.0** (**VERIFIED** — `yara-macOS-arm64 --version` run against the shipped binary) | **BSD-3-Clause** (VirusTotal / Google) | Licence **UNVERIFIED** — no licence text ships with the binaries. §9 |
 
-`yara-x-cli` is a Rust program; its statically linked crates carry their own licences (typically MIT, Apache-2.0, BSD, Unicode), none of which is listed here. Generate the list with `cargo about` or `cargo license` against the 1.19.0 tag and record it (`docs/OPEN-SOURCE-COMPLIANCE.md` §6). **UNVERIFIED.**
+`yara-x-cli` is a Rust program; its statically linked crates carry their own licences (typically MIT, Apache-2.0, BSD, Unicode), none of which is listed here. Generate the list with `cargo about` or `cargo license` against the 1.19.0 tag and record it (`docs/manual/22-open-source-compliance.md` §6). **UNVERIFIED.**
 
 The five binaries were provisioned at different times (June, August and September 2026 by file
 mtime) and their versions have **not** all been confirmed to be 1.19.0. Only `yara-macOS-arm64` could
@@ -813,7 +813,7 @@ placed and their licence files read.
 |---|---|---|---|
 | Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Apache-2.0 source (AOSP), but the Platform-Tools download is under the Android SDK Terms and Conditions — **redistribution must be checked before shipping** | Started as a child process, unmodified. |
 | libimobiledevice tools (`idevice_id`, `ideviceinfo`, `idevicebackup2`, `idevicecrashreport`) and their libraries (libplist, libusbmuxd, libimobiledevice-glue) | `sidecar/mobile/libimobiledevice/<rid>/` | LGPL-2.1 (libimobiledevice, libplist, libusbmuxd, libimobiledevice-glue: confirm each at the pinned release) | Shipped unchanged as separate programs, with their licence texts and source offer. |
-| `ideviceinstaller` 1.2.0 | `sidecar/mobile/libimobiledevice/<rid>/` | **GPL-2.0** (separate repository; stated in `docs/gateways/ios-phone-triage.md` §3, not LGPL) | Unmodified separate program, spawned only; GPL-2.0 licence text and source offer required if it ships. |
+| `ideviceinstaller` 1.2.0 | `sidecar/mobile/libimobiledevice/<rid>/` | **GPL-2.0** (separate repository; stated in `docs/decisions/ios-phone-triage.md` §3, not LGPL) | Unmodified separate program, spawned only; GPL-2.0 licence text and source offer required if it ships. |
 | ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`). Contains the Kotlin standard library (Apache-2.0, JetBrains and contributors) compiled into `classes.dex` by the Kotlin Gradle plugin; no other dependency (`app/build.gradle.kts`). Apache-2.0 attribution for it must reach the customer. | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
 
 **Ported algorithm (not shipped code):** `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` is a C#
@@ -855,7 +855,7 @@ and the built `template.html` contains the treemap code.
 
 Build-time npm packages (Vite, Rolldown, Tailwind oxide, PostCSS, `lightningcss` MPL-2.0, `detect-libc` Apache-2.0, and
 the rest of the lockfile's `dev` entries) do not reach the report. `lightningcss` (MPL-2.0) runs only inside the
-build and none of its code is in `template.html`. See `docs/OPEN-SOURCE-COMPLIANCE.md` §3.4.
+build and none of its code is in `template.html`. See `docs/manual/22-open-source-compliance.md` §3.4.
 
 ---
 
@@ -905,7 +905,7 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 | 3 | **Detection Rule License 1.1** (§2.6) | Whether DRL-1.1's restriction on selling rules is compatible with ForenSight's pricing and packaging | Legal reading of the DRL-1.1 text against the commercial model |
 | 4 | **abuse.ch MalwareBazaar ToS** (§2.9) | Whether commercial redistribution of a derived SHA-256 list is permitted, and what attribution is required | Read `https://bazaar.abuse.ch/faq/#tos` and record the clause relied on |
 | 5 | **IEEE OUI registry terms** (§2.9) | IEEE RA's stated terms for redistributing `oui.csv` in a commercial product | Read the IEEE RA terms page and record them |
-| 6 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/14-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
+| 6 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/17-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
 | 7 | **BIP-39 English wordlist** (§2.9) | Licence of `src/ForenSight.Modules/Resources/bip39-english.txt` | Establish the licence of the `bitcoin/bips` wordlist and record it, or regenerate the list from a source with clear terms |
 | 8 | **Inter version** (§2.8) | Which release of Inter the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource/inter` package version used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
 | 10 | **.NET 8 runtime pack licence and notices** (§3) | The licence and `THIRD-PARTY-NOTICES.TXT` of the runtime pack the publish actually embeds | Read `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` from the `Microsoft.NETCore.App.Runtime.<rid>` pack for the exact SDK used, and copy both into the bundle |
@@ -919,7 +919,7 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 | 18 | **Every library in §5.2** | No licence texts ship with any OCR shared library. The licences named there are upstream-project licences, not licences read from the shipped artefacts | Provision each closure together with its licence files — the Debian/Homebrew copyright files for the exact package versions used are the practical source — and place them in the bundle. **Substantially reduced 2026-09-24**: the §2.1 rebuild cut the two Linux closures from 53 and 52 libraries to 17, so this item now covers 17 permissive licences per Linux RID instead of a mixed-copyleft set. It is **not closed** — the texts still do not ship |
 | 19 | **`native/winram/` third-party content** (§2.7) | Whether the first-party driver and loader incorporate any third-party code (sample driver code, headers, an embedded crypto routine) | Review `native/winram/driver/`, `loader/` and `include/` for third-party origin and record anything found here |
 | 20 | **`libb2` on macOS arm64** (§5.2) | BLAKE2 is variously CC0-1.0, OpenSSL and Apache-2.0 licensed | Determine which applies to the shipped build |
-| 21 | **JBIG-KIT removal is a disclosed capability ceiling** (§2.1) | Nothing about the licence position; this records a product ceiling that must reach the operator-facing docs, not only this file | Add "JBIG-encoded TIFF is not decodable by the Linux OCR sidecar" to the OCR module's disclosed ceilings in `docs/FEATURES-LAB-MODE.md`, so the ceiling is stated where an investigator reads it |
+| 21 | **JBIG-KIT removal is a disclosed capability ceiling** (§2.1) | Nothing about the licence position; this records a product ceiling that must reach the operator-facing docs, not only this file | Add "JBIG-encoded TIFF is not decodable by the Linux OCR sidecar" to the OCR module's disclosed ceilings in `docs/manual/10-module-reference.md`, so the ceiling is stated where an investigator reads it |
 
 ---
 

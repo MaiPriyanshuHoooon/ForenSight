@@ -28,7 +28,7 @@
 > consumer of the snapshot-mount tier) and **§16** (creating a snapshot was proposed and DECLINED).
 > Read §15 and §16 before the body; where they conflict, they win. This is a **feature inside the already-approved Gateway #11
 > (Deleted-File Recovery)**, sitting beside the FileVault-snapshot amendment
-> (`docs/gateways/deleted-file-recovery-filevault-amendment.md`) — **not its own gateway**. No full gateway
+> (`docs/decisions/deleted-file-recovery-filevault-amendment.md`) — **not its own gateway**. No full gateway
 > ceremony, no stop-phrase; this is the focused pre-build spec Planning.md §0.1 still wants before any code.
 > Referenced in `docs/DEFERRED-FEATURE-MATRIX.md` ("🔴 QuickLook thumbnails", 🔥 Critical priority).
 >
@@ -307,8 +307,8 @@ the existing in-memory-to-JSON pipeline verbatim. Live Triage never touches `thu
 
 ## 11. Report integration — Critical Hits pairing
 
-Gateway #16 (`docs/gateways/critical-hits-thumbnails.md`) is **drafted, not yet approved/built**
-(confirmed via `docs/gateways/outrider-parity.md` line 12 — "gateway drafted — awaiting approval,
+Gateway #16 (`docs/decisions/critical-hits-thumbnails.md`) is **drafted, not yet approved/built**
+(confirmed via `docs/decisions/outrider-parity.md` line 12 — "gateway drafted — awaiting approval,
 2026-07-31, Q1–Q5 open"). That gateway's `ThumbnailStage` pipeline (post-analyzer, pre-report-write,
 scoped to `Severity ∈ {High, CriticalFde, CriticalIoc}` facts with a resolvable image path) is the
 natural home for rendering these facts once both land, but there is no dependency requiring Gateway #16

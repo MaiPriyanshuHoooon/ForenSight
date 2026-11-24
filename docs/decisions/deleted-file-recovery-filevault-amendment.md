@@ -1,6 +1,6 @@
 # Gateway #11 — AMENDMENT: FileVault Deleted-File Recovery (via mounted/unlocked FS)
 
-> **Status:** ✅ **APPROVED 2026-08-05 — Option C, Q1–Q7 LOCKED.** Amends `docs/gateways/deleted-file-recovery.md` §6 (the
+> **Status:** ✅ **APPROVED 2026-08-05 — Option C, Q1–Q7 LOCKED.** Amends `docs/decisions/deleted-file-recovery.md` §6 (the
 > macOS APFS tier). Targets the single remaining 🔥 Critical row in `docs/DEFERRED-FEATURE-MATRIX.md`
 > ("FileVault deleted files") plus its tightly-coupled 🟠 High prerequisite ("Folder → device resolve").
 >

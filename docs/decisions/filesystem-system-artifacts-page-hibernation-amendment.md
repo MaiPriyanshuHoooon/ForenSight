@@ -5,7 +5,7 @@
 > analysis below is the required §0.1 governance record, followed by the locked decision and the
 > concrete build plan.
 >
-> Amends `docs/gateways/filesystem-system-artifacts.md` §1.1 (Windows artifact catalog) and §6/§7.
+> Amends `docs/decisions/filesystem-system-artifacts.md` §1.1 (Windows artifact catalog) and §6/§7.
 > Written as its own file, separate from the W6 (Volume Shadow Copies) amendment — different formats
 > (Xpress-Huffman vs. NTFS on-disk structures), different industry analogs, different real-host
 > reconciliation commands (`powercfg`/`fsutil` vs. `vssadmin`), and — the one relationship that DOES
@@ -155,7 +155,7 @@ exporting — was considered and rejected for this round:
   established pattern is strictly less work than building and hardening a new in-place regex sweep
   over attacker-controlled multi-GB binary content — which is also its own genuine security-hardening
   surface (regex timeouts, line-length caps — CLAUDE.md §2c already flags this exact class of bug
-  as something this project has hit before, `docs/gateways/filesystem-system-artifacts.md` S5).
+  as something this project has hit before, `docs/decisions/filesystem-system-artifacts.md` S5).
 - Export is also what every tier-one/reference tool actually does (§1) — KAPE copies, FTK Imager
   copies, Volatility expects a file handed to it. There is no in-place-sweep precedent to follow.
 
@@ -298,8 +298,8 @@ No modifications to the recommended option. Proceed directly to the build plan b
 | `src/ForenSight.Core/CollectionContext.cs` | **MODIFY.** Add `public bool RecoverMemorySwapFilesOptIn { get; init; }` with a doc comment mirroring `RecoverFileVaultSnapshotsOptIn`'s style. |
 | `src/ForenSight.Cli/Program.cs` | **MODIFY.** Add `--recover-memory-swap-files` following the exact `recoverFileVaultSnapshotsOption` pattern (line ~328), wired the same way into the built `CollectionContext`. |
 | `tests/ForenSight.Tests/.../WindowsArtifactsPageHibernationTests.cs` | **NEW.** See §8.4. |
-| `docs/gateways/filesystem-system-artifacts.md` | **MODIFY.** §1.1 catalog table gains rows for all three files; §7 build-status table gains a phase entry once built and real-host verified. |
-| `docs/gateways/outrider-parity.md` | **MODIFY.** Fold into the existing "OS filesystem & system artifacts" row's description, same as the VSS amendment. |
+| `docs/decisions/filesystem-system-artifacts.md` | **MODIFY.** §1.1 catalog table gains rows for all three files; §7 build-status table gains a phase entry once built and real-host verified. |
+| `docs/decisions/outrider-parity.md` | **MODIFY.** Fold into the existing "OS filesystem & system artifacts" row's description, same as the VSS amendment. |
 | `docs/PRIORITY-BUILD.md` | **MODIFY.** W8 row gate column → point at this file; mark done once real-host verified. |
 
 ### 8.2 Fact schema

@@ -20,7 +20,7 @@ After this chapter you can:
   by itself.
 - Explain the licence gate and Live-vs-Lab split well enough to predict which modules a given run executes.
 - Find any part of the system in the repository without searching: Core, Modules, Cli, Gui,
-  report-template, tests, `docs/gateways`, `sidecar`.
+  report-template, tests, `docs/decisions`, `sidecar`.
 - Tell the story of the build in eight dated phases, and say what each one taught.
 - Choose a reading path through the rest of this course that fits what you want to learn.
 
@@ -139,7 +139,7 @@ an opposing expert.
 
 ### 1.5 The licence gate
 
-Before any module runs, a licence must verify. The design is in `docs/gateways/licensing.md`, Gateway #8,
+Before any module runs, a licence must verify. The design is in `docs/decisions/licensing.md`, Gateway #8,
 and [Chapter 13](13-licensing-and-cryptography.md) covers it in depth. In short, the licence is a file
 signed with **Ed25519**, a modern public-key signature scheme, and verified against a public key embedded
 in the binary. It is bound to a salted SHA-256 fingerprint of the USB drive's controller serial number,
@@ -204,8 +204,8 @@ was actually run.
 | `src/ForenSight.Gui` | Avalonia shell, MVVM view-models, the six screens | `ViewModels/MainWindowViewModel.cs`, `ViewModels/LiveScanViewModel.cs` |
 | `src/report-template` | Vite + Tailwind + Chart.js front end, built into one `template.html` | `src/main.js`, `vite.config.js` |
 | `tests/ForenSight.Tests` | xUnit: `Functional/`, `ForensicIntegrity/`, `Gui/` | `ForensicIntegrity/OsArtifactsCliIntegrityTests.cs` |
-| `docs/gateways/` | Every Gateway Review, approved, amended and declined | `os-artifacts-metrics.md` (#1, the template for all the rest) |
-| `docs/manual/` | The product manual: install, CLI, GUI, report, architecture, soundness, validation, packaging | `08-architecture.md`, `12-forensic-soundness.md` |
+| `docs/decisions/` | Every Gateway Review, approved, amended and declined | `os-artifacts-metrics.md` (#1, the template for all the rest) |
+| `docs/manual/` | The product manual: install, CLI, GUI, report, architecture, soundness, validation, packaging | `13-architecture.md`, `14-forensic-soundness.md` |
 | `sidecar/` | Operator-supplied inputs shipped on the USB: `keywords/`, `keywords-regex/`, `hashsets/`, `yara/`, `yara-rules/`, `acquirers/`, `ocr/`, `oui/`, `crypto-addresses/` | `manifest.json` |
 | `tools/vm-seed/` | Scripts that seed test VMs with known evidence and run real-host verification | `verify-windows-module.sh`, `verify-linux-module.sh` |
 
@@ -408,7 +408,7 @@ lives in Core, and Core does not reference Modules. That is why the noise classi
 | Composition root | The one place a program wires its parts together | `ModuleRegistration.RegisterDefaults()` |
 | Footprint log | A record of every side effect and every deliberate non-action | `footprint.json`, `FootprintLog` |
 | Live Triage / Lab Mode | Fast on-scene mode vs heavy HQ analysis mode | `--lab`; `*.lab` module ids |
-| Gateway Review | Mandatory research-and-options document approved before a module is coded | `docs/gateways/`, `Planning.md` §0.1 |
+| Gateway Review | Mandatory research-and-options document approved before a module is coded | `docs/decisions/`, `Planning.md` §0.1 |
 | Sidecar | Reference data shipped beside the binary on the USB (hash sets, YARA rules, OCR) | `sidecar/` |
 | Real-Host Verification Gate | Rule that OS collectors must be run on a real machine before "done" | `CLAUDE.md` |
 | Elevated | Running with administrator/root rights | Required; Gateway #1 amendment, 2026-08-16 |
@@ -436,7 +436,7 @@ collectors were written. Retrofitting it took about three weeks of rounds across
 collectors would have been written filtered. Magnet OUTRIDER's own pitch is a small set of high-value
 outputs, which is the same instinct.
 
-**Docs that track code.** The architecture manual (`docs/manual/08-architecture.md` §8.7) still says the
+**Docs that track code.** The architecture manual (`docs/manual/13-architecture.md` §13.7) still says the
 noise stage "adds two fields; drops nothing", but since 2026-09-11 `ScanRunner.DropSystemNoise` removes
 stamped noise *before* `facts.json` is written. When the policy changed, the prose was not updated. See the
 common mistakes below.
@@ -544,7 +544,7 @@ open it. Second, answer the self-check before moving on. If you can't answer a q
    placeholder token (`__FORENSIGHT_DATA_JSON__`) in `ReportGenerator.cs` where it enters the HTML.
 3. **Rebuild the timeline yourself.** Run `git log --reverse --date=short --format='%ad %s' | cut -c1-10 | uniq -c`
    and find the three busiest days. Read their commit titles and name the phase each belongs to.
-4. **Read one gateway.** Open `docs/gateways/os-artifacts-metrics.md`, the first one and the template for the
+4. **Read one gateway.** Open `docs/decisions/os-artifacts-metrics.md`, the first one and the template for the
    rest. Find the five §0.1 steps, the recommended option, and the two amendments made on 2026-08-16.
 5. **Open a real report.** If `vm-results/` holds a scan, open its `report.html` offline and find the Scan
    Integrity view. Compare its facts-file SHA-256 against `shasum -a 256 facts.json`. Only use test data, never evidence.

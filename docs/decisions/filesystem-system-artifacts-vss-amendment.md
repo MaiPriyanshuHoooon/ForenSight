@@ -4,7 +4,7 @@
 > Lab-tier.** Pre-approved by the user ahead of this document; the analysis below is the required
 > §0.1 governance record, followed by the locked decision and the concrete build plan.
 >
-> Amends `docs/gateways/filesystem-system-artifacts.md` §1.1 (Windows artifact catalog) and §6/§7
+> Amends `docs/decisions/filesystem-system-artifacts.md` §1.1 (Windows artifact catalog) and §6/§7
 > (locked decisions / build status). Does **not** reopen `NtfsCollectionScope`'s `System Volume
 > Information` exclusion (step 18, `docs/PLAN-SYSTEM-NOISE-FILTERING.md` §7.7) — §4 below explains
 > exactly why there is no collision.
@@ -258,8 +258,8 @@ No modifications to the recommended option. Proceed directly to the build plan b
 | `src/ForenSight.Modules/windows/VssEnumerationCollector.cs` | **NEW.** I/O collector: resolves `System Volume Information\{catalog-GUID}` on the boot/target volume via `WindowsRawVolumeReader.TryReadFile`, hands bytes to `VssCatalogParser`, maps entries to `Fact`s per §Q4 (including the explicit zero-found fact). Windows-only; empty result set on wrong OS/no elevation/no raw-reader-open, matching every sibling collector's degrade ladder. |
 | `src/ForenSight.Modules/windows/WindowsArtifactsLabModule.cs` | **MODIFY.** Fan `VssEnumerationCollector` into the existing `RunTier` list alongside `MftTimelineCollector`/`UsnJrnlCollector`. No constructor signature change beyond adding the new collector instance. |
 | `tests/ForenSight.Tests/.../WindowsArtifactsVssTests.cs` | **NEW.** See §7.4. |
-| `docs/gateways/filesystem-system-artifacts.md` | **MODIFY.** §1.1 catalog table gains a "Volume Shadow Copies" row (Lab); §7 build-status table gains a phase entry once built and real-host verified. |
-| `docs/gateways/outrider-parity.md` | **MODIFY.** No new row needed — VSS is a sub-artifact of the existing "OS filesystem & system artifacts" parity row; update that row's description to name VSS once shipped, matching how `$UsnJrnl`/ShellBags additions were folded into the same row rather than creating new ones. |
+| `docs/decisions/filesystem-system-artifacts.md` | **MODIFY.** §1.1 catalog table gains a "Volume Shadow Copies" row (Lab); §7 build-status table gains a phase entry once built and real-host verified. |
+| `docs/decisions/outrider-parity.md` | **MODIFY.** No new row needed — VSS is a sub-artifact of the existing "OS filesystem & system artifacts" parity row; update that row's description to name VSS once shipped, matching how `$UsnJrnl`/ShellBags additions were folded into the same row rather than creating new ones. |
 | `docs/PRIORITY-BUILD.md` | **MODIFY.** W6 row gate column → point at this file; mark done once real-host verified. |
 
 No `CollectionContext` change, no CLI flag, no `ModuleRegistration.cs` change (module ids are
@@ -316,7 +316,7 @@ entry_bytes` may be kept internally for defense-in-depth debugging but is not a 
 3. **Run the real collector via the CLI** (`triage scan --lab ...`) against the VM and compare its
    `Volume Shadow Copies` fact count and per-entry creation timestamps/originating volume against
    step 2's `vssadmin` output. Counts must reconcile exactly, matching the discipline `windows.
-   eventlogs`/`$UsnJrnl` were held to (`docs/gateways/windows-event-logs.md` §7, the parent gateway's
+   eventlogs`/`$UsnJrnl` were held to (`docs/decisions/windows-event-logs.md` §7, the parent gateway's
    own W2 fix).
 4. **Prove the "zero found" case is not a bug indistinguishable from real absence** — the Real-Host
    Verification Gate's own explicit warning (CLAUDE.md). If step 2 confirms shadow copies exist but

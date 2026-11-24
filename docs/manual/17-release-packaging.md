@@ -59,7 +59,7 @@ This is the item you asked about, and it is the most commonly missed one — a s
 `ocr/tesseract` silently produces **zero text from every image and every scanned PDF**. On a real
 scan of one user's home that was 487 images, including both sides of an Aadhaar card.
 
-**Full instructions: `docs/manual/15-bundling-tesseract.md`.** The short version:
+**Full instructions: `docs/manual/18-bundling-tesseract.md`.** The short version:
 
 The tool resolves exactly two paths, built with `Path.Combine` so they are correct on every OS
 (`src/ForenSight.Modules/common/OcrSidecarRunner.cs`):
@@ -83,7 +83,7 @@ python3 tools/provision-sidecar.py --out ./bundle-<rid>/ --only ocr --ocr-langs 
 
 A copied binary is not automatically self-contained — it may still load shared libraries from the
 build machine. The provisioner runs the copy and reports whether it stands on its own; §3 of
-`15-bundling-tesseract.md` covers gathering the dependent libraries per platform. **Do not trust a
+`18-bundling-tesseract.md` covers gathering the dependent libraries per platform. **Do not trust a
 copy you have not run from the packaged folder on a clean machine.**
 
 ### Languages
@@ -125,7 +125,7 @@ The repository ships **development** trust anchors whose private halves are in t
 build must not carry them.
 
 1. On the offline signing station, regenerate the real anchor set
-   (`Planning.md §17` / `docs/gateways/licensing.md §7 Q9`).
+   (`Planning.md §17` / `docs/decisions/licensing.md §7 Q9`).
 2. Replace the files in `src/ForenSight.Modules/Resources/`.
 3. **Update the `DevSha256` pins in `Directory.Build.targets`.**
 
@@ -139,7 +139,7 @@ be green before you publish.
 
 `sidecar/pdf-render/` gives PDF hits a page preview (Gateway #16 §A.1). Until its digests are in the
 signed `forensight-acquirers.manifest` it never executes, and every PDF hit stays a snippet card. That is
-safe, but it is a missing feature. Run the ceremony in `docs/gateways/critical-hits-thumbnails.md` §A.1.2
+safe, but it is a missing feature. Run the ceremony in `docs/decisions/critical-hits-thumbnails.md` §A.1.2
 after the four slots are built. It re-signs the manifest (production **and** dev) and changes two
 `Directory.Build.targets` pins: the manifest's `DevSha256`/`ReleaseSha256` and the `.sig`'s. Rebuilding
 the helper changes its digest, so re-run the ceremony and ship the exact bytes that were signed.

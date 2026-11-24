@@ -69,7 +69,7 @@ licence payload bytes ──► Sign ──► signature (64 B) ──► Verify
 
 The whole licensing scheme rests on one asymmetry. **The field only verifies; only the station
 signs.** You can ship the public key to every customer, print it on a billboard or commit it to git,
-and nobody can forge a licence with it. Everything in `docs/manual/16-signing-station.md` exists to
+and nobody can forge a licence with it. Everything in `docs/manual/19-signing-station.md` exists to
 protect the other half.
 
 ### 3. Elliptic curves and Ed25519, from the ground up
@@ -104,7 +104,7 @@ unrelated ones. **No random number generator is needed at signing time, and a ba
 the key.** For a signing station that runs rarely and air-gapped, that is a real advantage.
 
 **Why Ed25519 over RSA-4096.** `Planning.md` §15.1 allowed either. The gateway
-(`docs/gateways/licensing.md` §2) chose Ed25519. Its public keys are 32 bytes (an RSA-4096 key is
+(`docs/decisions/licensing.md` §2) chose Ed25519. Its public keys are 32 bytes (an RSA-4096 key is
 512), its signatures are 64 bytes, and it verifies fast. It also has none of RSA's padding
 foot-guns, such as PKCS#1 v1.5 versus PSS, or Bleichenbacher-style oracles. And it matches the
 proven offline pattern of **minisign / OpenBSD signify**: hold a public key, verify a detached
@@ -205,7 +205,7 @@ with a script (`run-ceremony.sh`), but it follows the same principles:
 - Record what was done.
 - Make the mistakes that cannot be undone *hard to make*.
 
-Some things are **irreversible** (`docs/manual/17-trust-anchor-ceremony.md` §17.1):
+Some things are **irreversible** (`docs/manual/20-trust-anchor-ceremony.md` §17.1):
 
 1. **Lose the private seed**, and no existing customer can ever be renewed. A new key produces licences that the field's binaries reject.
 2. **Change the salt**, and every fingerprint changes. Every licence in the field stops matching at once.
@@ -226,7 +226,7 @@ cost of paying. Specifically:
 - The serial is read through OS APIs. An attacker who knows a *legitimate* bound serial could fake it, for example with a USB bridge that reports a chosen serial, or by hooking the API.
 
 So the product states its limits verbatim, in the gate itself (see "In the code") and in
-`docs/manual/09-licensing.md` §9.9. It is **never** marketed as tamper-proof. For a forensic tool
+`docs/manual/16-licensing.md` §9.9. It is **never** marketed as tamper-proof. For a forensic tool
 that is more than modesty. An expert witness who overstated their own tool's security under
 cross-examination would damage the case.
 
@@ -236,7 +236,7 @@ cross-examination would damage the case.
 
 ### The gateway (2026-07-25)
 
-Licensing was a high-risk module with its own Gateway Review (#8, `docs/gateways/licensing.md`). The
+Licensing was a high-risk module with its own Gateway Review (#8, `docs/decisions/licensing.md`). The
 reference point was Magnet OUTRIDER, which moved from a physical dongle to a "bring your own device"
 model in which the licence binds to the USB the tool runs from. **Option B** was approved, with nine
 locked decisions (§7). Q1 is the controller-serial fingerprint. Q2 is Ed25519, with the key only on
@@ -683,7 +683,7 @@ may ever allowlist a dev anchor.
 | Salt | Non-secret extra input that makes a hash specific to this product | `DeviceFingerprint` packaging constant |
 | Controller serial | The hardware serial reported by the storage device's firmware | per-OS `SerialReader*.cs` |
 | Trust anchor | What the verifier trusts without proof: embedded public keys + sealed table | `Modules/Resources/*.bin` |
-| Key ceremony | One-time scripted procedure to generate and back up root keys | `docs/manual/17-trust-anchor-ceremony.md`, `run-ceremony.sh` |
+| Key ceremony | One-time scripted procedure to generate and back up root keys | `docs/manual/20-trust-anchor-ceremony.md`, `run-ceremony.sh` |
 | Fail closed | On any doubt, refuse, never run | CLI + `ScanRunner` gate |
 | Sentinel | A named special value; here, the only way to opt out of enforcement | `UnenforcedLicenseGate.Instance` |
 | High-water mark | The latest time ever seen, stored to detect a clock moved backwards | `.forensight-hwm` |
@@ -740,7 +740,7 @@ its limits.
 5. **A permissions denial reported as "Malformed"** (`d3bc13a`). A wrong status sends the operator to re-issue a licence that is fine.
 6. **The high-water mark could be written to evidence** by `license status` (H1). It was caught by the security audit. The write is now scan-only and refuses under the target.
 7. **Line endings.** `forensight-acquirers.manifest` is a *text* file that is signed. On the Windows CI runner, git's `autocrlf` would have added `\r` and broken Ed25519 verification. That was found in the v0.9.1 CI triage (handoff 2026-09-26 §8, item 4) and pinned `-text` in `.gitattributes`. **Signed files must be byte-exact; treat them as binary.**
-8. **Docs drift.** `docs/manual/09-licensing.md` §9.1 still says the executable "hashes itself at launch", and `docs/manual/14-release-packaging.md` §5 still describes a denylist-only guard. Both were superseded by gateway Q3 and `4df6e33`. Lesson: when a security decision changes, grep the manual for the old claim.
+8. **Docs drift.** `docs/manual/16-licensing.md` §9.1 still says the executable "hashes itself at launch", and `docs/manual/17-release-packaging.md` §5 still describes a denylist-only guard. Both were superseded by gateway Q3 and `4df6e33`. Lesson: when a security decision changes, grep the manual for the old claim.
 
 ---
 

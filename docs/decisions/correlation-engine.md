@@ -140,7 +140,7 @@ Sources:
 
 **Registry gap.** `sub-artifact-briefs.json` is missing Account Changes, Log Tampering, RDP Sessions and Task Events (`EventLogsCollector.cs:886-907`). That is an existing Global-Standards defect, and those are exactly the account-abuse and covering-tracks sources.
 
-**The hard boundary: declined Gateway #23** (`docs/gateways/browser-network-correlation.md`). A link made from time proximity "dresses a coincidence as a graded finding". This design differs because **every link is an identifier both records name**. Time only narrows a window between already-linked records; it never creates a link.
+**The hard boundary: declined Gateway #23** (`docs/decisions/browser-network-correlation.md`). A link made from time proximity "dresses a coincidence as a graded finding". This design differs because **every link is an identifier both records name**. Time only narrows a window between already-linked records; it never creates a link.
 
 ---
 
@@ -346,7 +346,7 @@ These were researched from:
 
 That is **31 named playbooks**: 17 in W1 and 14 in W2, on top of the generic layers below. Each row gets an "Other explanations to rule out" line and a false-positive guard, in the style of the dropper and account-abuse rows. A new row is ~20 lines of table data, not new engine code.
 
-#### 3.4b-phone Phone playbooks (2026-10-29, `docs/mobile/PHONE-PLAYBOOKS-DESIGN.md`)
+#### 3.4b-phone Phone playbooks (2026-10-29; the design note it cited is no longer in the repository)
 
 Table rows plus four small engine additions: a `Code`/`Url`/`Payee` join slot (one `Token` per event), body normalisers in `common/PhoneKeys.cs`, a `Rate` hook for rules that decide their own severity, and Finish-time guards (`Saved`, `OwnNumber`, `MakerPackage` traits from Contacts and Device, which stay not-an-act). On a phone-only scan the computer rules read "not applicable to a phone".
 
@@ -486,11 +486,11 @@ Delegation per standing workflow: dev agent → test-engineer → code-reviewer 
 
 | Phase | Work | Files | Agent |
 |---|---|---|---|
-| **P0** | Write this review as the gateway doc, including a "differs from #23" section | `docs/gateways/correlation-engine.md` | main session |
+| **P0** | Write this review as the gateway doc, including a "differs from #23" section | `docs/decisions/correlation-engine.md` | main session |
 | **P1** | Engine core + Account abuse + **generic layers 2–5** (generic chains, several-signals, machine-relative anomalies, unlinked list) + Coverage fact + Activity Day facts. The generic layers come first because they are the defence against "only hand-written findings" | **New:** `src/ForenSight.Modules/analyzers/CorrelationTable.cs` (projections, catalogue refs, playbooks as C# data, like `BehaviourRules.cs`); `analyzers/CorrelationEngine.cs` (Observe/Finish, matcher, safety net, activity, output); `common/JoinKeys.cs`. **Modify:** `analyzers/AnalysisPostPass.cs` (correlation runs last); `Core/ScanRunner.cs:1599`; `Core/ReportBudget.cs:359`; `sub-artifact-briefs.json` (+4 missing, +3 new: Correlated Finding, Activity Day, Correlation Coverage) | analyzer-dev (+ core-backend for the two Core predicates) |
 | **P2** | The rest of **W1** (§3.4b): the other 4 demo findings + 12 more Windows playbooks + VM scenarios for each | `CorrelationTable.cs` rows; `tools/vm-seed/seed-windows.ps1` | analyzer-dev |
 | **P3** | 1M-fact benchmark with planted chains | `tests/ForenSight.Tests/…/CorrelationBenchmarkTests.cs`, modelled on `KeywordHashThroughputBenchmarkTests.BuildFacts` (`:28`); `[Trait("Category","Benchmark")]` | test-engineer |
-| **P4** | Report Correlation page, ported from demo v3: findings list, Flow, Graph (vendored force-graph 1.51.4), Storyline, calendar + heatmap, Programs, Endpoints; record drawer → Filter Search by `finding_refs`; module label in `data.js` | `src/report-template/src/modules/correlation*.js`; `docs/report-data-contract.md`; rebuild + copy `template.html` | report-frontend |
+| **P4** | Report Correlation page, ported from demo v3: findings list, Flow, Graph (vendored force-graph 1.51.4), Storyline, calendar + heatmap, Programs, Endpoints; record drawer → Filter Search by `finding_refs`; module label in `data.js` | `src/report-template/src/modules/correlation*.js`; `docs/manual/12-data-formats.md`; rebuild + copy `template.html` | report-frontend |
 | P4b | What changed recently (C# summary fact + view) | engine + view | analyzer-dev, report-frontend |
 | **P5** | **W2** (§3.4b): macOS and Linux projections + their 14 playbooks (download-and-run from the shell, SSH key planted, jump to root, past Gatekeeper, crypto wallet, P2P, cloud-sync, archive staging, hidden VM, …) + real-host runs on the Linux VM and the Mac | `CorrelationTable.cs` | analyzer-dev |
 | P7 | HQ rule pack: extra playbooks from `sidecar/correlation/`, SHA-256-disclosed like keyword and YARA files | engine loader + `SidecarPaths` | analyzer-dev |
@@ -926,7 +926,7 @@ empty the set, and change the tripwire assertion from `Equal(29, …)` to `Empty
 Reason: the empty set is the *proof* that W2 is done and the mechanism that catches a future macOS/Linux
 sub-artifact added without a projection (it would land in `Unknown`, not silently). Removing the enum
 value would delete that tripwire and the coverage-fact wording (`subartifacts_deferred_w2`,
-`deferred_w2_facts_seen`, consumed by the report per `report-data-contract.md`); leaving it at 0 is a
+`deferred_w2_facts_seen`, consumed by the report per `12-data-formats.md`); leaving it at 0 is a
 one-line change and keeps the report contract stable. Add a new test that pins `Deferred` empty so a
 re-deferral is a visible, deliberate edit.
 
@@ -1022,7 +1022,7 @@ P7 is in the approved plan (§3.5, §4). This section fixes the file format, whi
   - A pack finding carries `rule_source = "hq-pack:<file>@<sha256-prefix>"` and shows that in the report.
   - The Coverage fact lists pack rules like built-ins.
 - **Off switch:** whatever disables built-in playbooks also disables packs.
-- **Shipped content:** the build ships no pack. `docs/correlation-hq-pack.md` documents the schema (`sidecar/` is gitignored; operators drop packs into `sidecar/correlation/`) with one commented example. A test fixture pack proves load, fire, reject and disclose.
+- **Shipped content:** the build ships no pack. `docs/manual/07-sidecar-provisioning.md` documents the schema (`sidecar/` is gitignored; operators drop packs into `sidecar/correlation/`) with one commented example. A test fixture pack proves load, fire, reject and disclose.
 - **Verification:** unit tests (valid pack fires on synthetic facts, each rejection path, cap breaches, hostile regex, determinism). Then a pack re-expressing one built-in W1 playbook must give identical findings to the built-in on a real capture replay.
 
 ## §4c Machine Posture folded into correlation; Machine Summary conclusions (Priyanshu, 2026-10-24)
@@ -1055,7 +1055,7 @@ Removal checklist:
 - `CorrelationTable` signal-source list (`:715`, `:1039`) replaced by the new rule.
 - `TorrentResumeCollector` gets its own constant.
 - `sub-artifact-briefs.json` (+ Off-host Evidence, − Machine Posture).
-- `docs/gateways/machine-posture.md` marked superseded by this section.
+- `docs/decisions/machine-posture.md` marked superseded by this section.
 - Docs listed by `grep -rl "Machine Posture" docs`.
 
 ## 7. In plain English (what I understood, what I researched, how it will work)
@@ -1112,4 +1112,4 @@ Whatever still links to nothing is listed under "Unlinked signals", so nothing f
 
 > "Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch."
 
-**Amendment 2026-11-20 (wording pass, no behaviour change).** Rule names, step names, other explanations, notes, status prose and footprint lines were rewritten to the writing standard (`docs/WRITING-STANDARD.md`). Rule IDs, join keys and the parsed status substrings are unchanged. New step field `link_label` and finding field `triage_group_label` carry plain-language forms of `join_key` and `triage_group`. The label is now "Investigative lead, not a conclusion". `DeferredW2` now reads "waiting for a projection". The HQ rule pack rejection line reads "was rejected" (was "REJECTED").
+**Amendment 2026-11-20 (wording pass, no behaviour change).** Rule names, step names, other explanations, notes, status prose and footprint lines were rewritten to the writing standard (`docs/manual/23-writing-and-design-standard.md`). Rule IDs, join keys and the parsed status substrings are unchanged. New step field `link_label` and finding field `triage_group_label` carry plain-language forms of `join_key` and `triage_group`. The label is now "Investigative lead, not a conclusion". `DeferredW2` now reads "waiting for a projection". The HQ rule pack rejection line reads "was rejected" (was "REJECTED").

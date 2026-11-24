@@ -684,7 +684,7 @@ Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `e
 | `read_utc` | When it was read, where the platform records it. |
 | `chat_name` | A group conversation's name (iMessage group), kept apart from `counterpart_name`. |
 | `subscription_id` | The phone's subscription id for the SIM that carried it (Android); not a slot number. |
-| `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. The hash-set analyzer checks each part (see `report-data-contract.md`, phone plain checks). |
+| `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. The hash-set analyzer checks each part (see `12-data-formats.md`, phone plain checks). |
 | `sent_by_sender_utc` | Incoming only: when the sender's phone sent it (SMS `date_sent`), next to the received time in `timestamp_utc`. |
 | `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
 | `chat_type` | WhatsApp: `one-to-one` · `group` · `broadcast list` · `status` · `channel` (or `other (chat type N)`). |

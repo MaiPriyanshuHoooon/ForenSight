@@ -184,7 +184,7 @@ per tool version. ISO/IEC 17025 lab accreditation requires validated methods. Th
 about testing and error rates. Two properties of forensic validation differ from ordinary QA:
 
 - **Negative controls matter as much as positives.** A tool that reports everything as a credit card
-  is 100% sensitive and useless. `docs/manual/13-validation-and-testing.md` §13.5 pairs every
+  is 100% sensitive and useless. `docs/manual/15-validation-and-testing.md` §13.5 pairs every
   capability with things it must *not* report.
 - **Ground truth must be independent.** "The tool found 397 prefetch files" means nothing until you
   count the `.pf` files on disk another way.
@@ -213,7 +213,7 @@ collector, fully green suite both times. The tripwire in §3.5 exists because of
 
 ### 2.2 The Real-Host Verification Gate
 
-`CLAUDE.md` and `docs/manual/13-validation-and-testing.md` §13.2 make it a rule. Before any
+`CLAUDE.md` and `docs/manual/15-validation-and-testing.md` §13.2 make it a rule. Before any
 OS-specific collector is reported as done:
 
 1. **Run it on the real host** via the CLI (elevated if needed) and paste the actual output.
@@ -267,7 +267,7 @@ A sample of bugs that every automated gate passed and a real machine caught:
   catch-and-degrade turned that into a silent "read failed". Fixed in `141ee16`, pinned by the
   alignment-enforcing stream in §3.4.
 
-And from validating against the reference corpus (`docs/manual/13-validation-and-testing.md` §13.7),
+And from validating against the reference corpus (`docs/manual/15-validation-and-testing.md` §13.7),
 on a build whose full suite was green:
 
 - **Byte counters reported as phone numbers**: `8589934592` (8 GiB) in five differently named fields.

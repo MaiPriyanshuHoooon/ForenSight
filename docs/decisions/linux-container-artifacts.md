@@ -106,7 +106,7 @@ container's persisted writable layer.
 
 **What that means for the priority argument, in three parts:**
 
-1. **The parity checklist cannot justify this row.** Every other row in `docs/gateways/outrider-parity.md`
+1. **The parity checklist cannot justify this row.** Every other row in `docs/decisions/outrider-parity.md`
    is anchored to a feature OUTRIDER ships. This one is not. Building it is a decision to exceed the
    anchor, not to reach it, and it should be approved on that basis explicitly rather than by
    inheriting the checklist's momentum.
@@ -670,7 +670,7 @@ presence is recorded by `stat()` only, never opened (§5.3).
 
 **This formally overrides §7 Q1's "Lab = full logs".** Unbounded container log reads are no longer the
 default in either tier. Full analysis and options in
-`docs/gateways/linux-container-log-volume-amendment.md`; the operator selected **Option B and extended
+`docs/decisions/linux-container-log-volume-amendment.md`; the operator selected **Option B and extended
 it with a security-indicator allowlist**. Implemented in `ForenSight.Modules.Linux.ContainerLogRules`.
 
 ### 8.1 What was measured

@@ -231,7 +231,7 @@ This section is engineering's reading. It is conservative and not legal advice.
    `PdfPageRender.cs`. PDFium itself is BSD-3-Clause, so no copyleft is involved in either case.
 4. **No sidecar program is a NuGet reference or a `ProjectReference`.** The only reference list is in the `.csproj`
    files reviewed in §3.1.
-5. **Process isolation is a stated architecture rule**, recorded in `docs/gateways/ios-phone-triage.md` §8
+5. **Process isolation is a stated architecture rule**, recorded in `docs/decisions/ios-phone-triage.md` §8
    ("Never link them into ForenSight (P/Invoke or static link)") and in `THIRD-PARTY-NOTICES.md` §1.
 
 Conclusion: the GPL/LGPL programs on the sidecar are **separate works**. Their licences apply to them, not to
@@ -322,7 +322,7 @@ projects to imply they endorse ForenSight (BSD-3, PDFium, d3-ease).
 
 | # | Gap | Severity | Action |
 |---|---|---|---|
-| 1 | `.github/workflows/release.yml` ("Stage package", lines 243 to 247) copies only the three READMEs. **`THIRD-PARTY-NOTICES.md` and a `licenses/` folder are not staged**, although `docs/manual/14-release-packaging.md` §8 lists the notices file in the package layout | High | Copy the notices file and `licenses/` into every package; add a CI check that fails without them |
+| 1 | `.github/workflows/release.yml` ("Stage package", lines 243 to 247) copies only the three READMEs. **`THIRD-PARTY-NOTICES.md` and a `licenses/` folder are not staged**, although `docs/manual/17-release-packaging.md` §8 lists the notices file in the package layout | High | Copy the notices file and `licenses/` into every package; add a CI check that fails without them |
 | 2 | There is no `licenses/` directory and no LICENSE or EULA file at the repository root | High | Build `licenses/` per `THIRD-PARTY-NOTICES.md` §10 and write the product EULA |
 | 3 | `liblzo2.2.dylib` (GPL-2.0-or-later) ships in the macOS x64 OCR closure | High (macOS x64 only) | Rebuild closure without libarchive/libcurl, or ship GPL text and source offer. Counsel |
 | 4 | Windows OCR closure includes GNU libiconv (`iconv.dll`, `charset.dll`, LGPL-2.1+), previously undocumented | Medium | Ship LGPL-2.1 text and source offer; record versions from conda-forge metadata. **Notices updated** |
@@ -337,7 +337,7 @@ projects to imply they endorse ForenSight (BSD-3, PDFium, d3-ease).
 | 13 | AVML MIT notice not shipped, although the binaries are embedded in the executable and on the sidecar | Low to Medium | Add the licence text and copyright line |
 | 14 | Tesseract, Leptonica, tessdata, PDFium FreeType credit, YARA-Forge licence texts not shipped | Medium | Build into `licenses/` |
 | 15 | Versions unverified: tesseract on `osx-x64` and `win-x64`, yara-x on four of five builds, NSRL RDS release | Low (licensing), Medium (evidentiary) | Run `--version` per platform; record in notices |
-| 16 | `ForenSight.Modules.csproj` comment says the Windows acquirer is Magnet DumpIt provisioned by the operator; `sidecar/acquirers/` and the notices file say it is first-party `forenram` | Low (documentation drift) | Align the comment and `docs/gateways` amendments. A comment fix is outside this task |
+| 16 | `ForenSight.Modules.csproj` comment says the Windows acquirer is Magnet DumpIt provisioned by the operator; `sidecar/acquirers/` and the notices file say it is first-party `forenram` | Low (documentation drift) | Align the comment and `docs/decisions` amendments. A comment fix is outside this task |
 | 17 | BIP-39 wordlist and IANA TLD list terms not recorded | Low | Confirm at the source and record |
 
 Gaps 1, 2, 3, 8, 9, 10 and 11 are the ones to close before the first customer bundle.
@@ -394,7 +394,7 @@ release notes.
    lines as `THIRD-PARTY-NOTICES.md` §10 specifies.
 9. **Ship it.** Make the staging step in `.github/workflows/release.yml` copy `THIRD-PARTY-NOTICES.md`, `licenses/`
    and `WRITTEN-SOURCE-OFFER.txt` into every package, and add a step that fails the build when any is missing. The
-   customer bundle layout in `docs/manual/14-release-packaging.md` §8 already shows the notices file at the root.
+   customer bundle layout in `docs/manual/17-release-packaging.md` §8 already shows the notices file at the root.
 10. **LGPL and GPL source offer.** For each LGPL or GPL binary actually shipped, keep the exact source tarball (or
     its pinned URL and SHA-256) for at least three years after the last distribution, and ship `WRITTEN-SOURCE-OFFER.txt`
     naming the component, version and a contact address. Keep the library replaceable (a separate file, never in a

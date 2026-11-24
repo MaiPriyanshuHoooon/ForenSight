@@ -56,7 +56,7 @@ non-decodable row to a plain badge-only row, never a broken `<img>` or a thrown 
 `docs/DEFERRED-FEATURES.md` (confirmed real, "owner = future report-frontend round"): the report's
 severity chart and `facts-table.js`'s classification badge both read `Fact.Classification`
 (`SystemContextMetric`/`ThreatAnomaly`), **not** `Fact.Severity` — so `CriticalFde`/`CriticalIoc`/
-`High`/`Medium` all currently render as a generic High/Low binary. `docs/report-data-contract.md` §Facts
+`High`/`Medium` all currently render as a generic High/Low binary. `docs/manual/12-data-formats.md` §Facts
 still documents this as an open "known schema gap" from before `Severity` existed on `Fact` — that doc
 is now stale (`Severity` shipped with Gateways #4–#6) and needs a follow-up pass regardless.
 
@@ -134,7 +134,7 @@ possible *later*, separately-gated "full media gallery" feature, not this one.
    generic High/Low, defeating the feature's entire purpose.
 3. **Single-file, offline-first HTML — thumbnails MUST be base64 data URIs embedded in the injected JSON
    blob.** No separate image files can be referenced from `template.html` (UI.md §0/§10, the existing
-   `report-data-contract.md` injection-token contract). This means a new optional field on the `Facts[]`
+   `12-data-formats.md` injection-token contract). This means a new optional field on the `Facts[]`
    JSON shape (e.g. `ThumbnailBase64: string | null`), populated only for the qualifying subset in §0.1 —
    not a blanket addition to every fact.
 4. **Timing — thumbnail generation is a post-analyzer, pre-write pipeline stage, not a collector or a
@@ -257,7 +257,7 @@ deferred as a possible separate future gateway, not folded into this one.
 1. **Option B adopted** as recommended §5/§6.
 2. **A1 bundled into this gateway** as its first deliverable (user confirmed) — fix the severity
    badge/chart to read `Fact.Severity` instead of `Classification`, refresh the stale
-   `report-data-contract.md` note, before/alongside building the Critical Hits view itself.
+   `12-data-formats.md` note, before/alongside building the Critical Hits view itself.
 3. **Thumbnail size/format:** ≤200px longest edge, re-encoded JPEG (PNG if source has alpha), as proposed.
 4. **Source-size cap before decode:** adopt the proposed ceiling as drafted at plan time — a concrete
    byte number gets fixed in the C# architecture plan, not re-litigated here.
@@ -301,7 +301,7 @@ Build sequencing: this is queued **first** of the three 2026-07-31 gateways (#16
 ## Amendment 2026-11-12 — Medium+ scope, uncapped thumbs/ folder, 500 inline (operator decision)
 
 An extension of this approved module, so no new gateway. Built in `ThumbnailStage.cs`,
-`ReportBudget.InlineThumbnails` and `ScanRunner.cs`; contract in `docs/report-data-contract.md`.
+`ReportBudget.InlineThumbnails` and `ScanRunner.cs`; contract in `docs/manual/12-data-formats.md`.
 
 1. **Scope:** every hit scored **Medium, High or Critical** (was High/Critical). A Medium hit is only
    opened when its file has an image extension; High/Critical keep the any-extension probe (a renamed

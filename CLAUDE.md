@@ -23,8 +23,10 @@ this file or the code, this file and the code win.
 | `src/ForenSight.Gui` | Avalonia shell |
 | `src/report-template` | Vite + Tailwind + Chart.js, built to one inlined `template.html` |
 | `tests/ForenSight.Tests` | xUnit: functional plus the forensic-integrity suite |
-| `docs/manual/` | Installation, CLI reference, GUI guide, report guide, architecture, forensic soundness, validation, release packaging, signing |
-| `docs/gateways/` | Every Gateway Review, approved and declined: the decision record |
+| `docs/manual/` | The manual: installation through the writing standard, in reading order (see `docs/README.md`) |
+| `docs/internal/` | The feature-list evidence appendix (legal backing, not for customers) |
+| `docs/presentation/` | Demo and technical Q&A, the product guide and the phone-triage PDFs |
+| `docs/decisions/` | Every Gateway Review, approved and declined: the decision record |
 | `docs/course/` | The teaching course (cites working notes since removed; they remain in git history) |
 | `docs/dist/` | Shipped READMEs, packaged by the release workflow |
 | `sidecar/` | Operator-supplied inputs: keywords, hashsets, YARA, acquirers, OCR, OUI |
@@ -32,14 +34,14 @@ this file or the code, this file and the code win.
 
 ### Reference docs
 
-- `docs/WRITING-STANDARD.md`: the writing standard for every user-facing string.
-- `docs/REPORT-REDESIGN-PRINCIPLES.md`: how report screens are structured.
-- `docs/HIT-SEVERITY-RULES.md`: the two-axis hit rating (code: `HitRater.cs`).
-- `docs/report-data-contract.md`: the JSON shape the report front-end consumes.
-- `docs/schema/common-fields.md`: one field vocabulary for laptop and phone facts.
-- `docs/FEATURE-LIST.md`: the customer-facing feature list (backed claim-by-claim by `docs/FEATURE-LIST-EVIDENCE.md`).
-- `docs/FEATURES-LIVE-TRIAGE.md`, `docs/FEATURES-LAB-MODE.md`: what each module reads and its disclosed ceilings.
-- `docs/manual/08-architecture.md`: architecture, scan pipeline and cross-cutting mechanisms (parallel scheduling, content identity, hit aggregation, collected-file hashing).
+`docs/README.md` is the single index to every document, grouped by reader.
+
+- `docs/manual/23-writing-and-design-standard.md`: the writing standard for every user-facing string (23.1 to 23.8) and how report screens are structured (23.9).
+- `docs/manual/11-findings-and-severity.md`: the severity tiers and the two-axis hit rating (code: `HitRater.cs`).
+- `docs/manual/12-data-formats.md`: the JSON shape the report front-end consumes (12.1) and one field vocabulary for laptop and phone artifacts (12.2).
+- `docs/manual/09-feature-list.md`: the customer-facing feature list (backed claim-by-claim by `docs/internal/FEATURE-LIST-EVIDENCE.md`).
+- `docs/manual/10-module-reference.md`: what each module reads, its Live and Lab tiers and its disclosed ceilings.
+- `docs/manual/13-architecture.md`: architecture, scan pipeline and cross-cutting mechanisms (parallel scheduling, content identity, hit aggregation, collected-file hashing).
 
 ### Commands
 
@@ -70,10 +72,10 @@ misses one is a defect even if its tests pass.
 | Performance | Stream, don't buffer. Read each store once. No per-row re-reads or child-process spawns in a loop. | manual 8.7a |
 | Noise reduction | Apply the Forensic Relevance Standard below, per sub-artifact. | below |
 | "About this artifact" brief | Every sub-artifact name needs an entry (`summary` / `shows` / `matters`, plain language) in `src/report-template/src/modules/sub-artifact-briefs.json`. Then rebuild `template.html`. | that file |
-| Correlation projection | Every sub-artifact is either projected in `CorrelationTable.cs` or listed there as not-an-act with a reason. A tripwire test fails on any brief key that is neither. | `docs/gateways/correlation-engine.md` |
+| Correlation projection | Every sub-artifact is either projected in `CorrelationTable.cs` or listed there as not-an-act with a reason. A tripwire test fails on any brief key that is neither. | `docs/decisions/correlation-engine.md` |
 | Content identity | A module that reads, extracts, OCRs or YARA-scans file bodies takes the digest from `ContentIdentity` (`common/ContentIdentity.cs`, SHA-256 once per scan, `ReadOnlyOpen`) and reads one file per content. Live Triage never hashes the walk. | manual 8.7a |
 | Collected-file paths | Every sub-artifact is either resolved in `common/FactFilePaths.cs` or listed under `NoLiveFile` with a reason, so `--hash-collected` can hash it. A tripwire test enforces it. | manual 8.7a |
-| Wording | Every user-facing string follows `docs/WRITING-STANDARD.md`: neutral third person, British/Indian spelling (write "artifact", never "artefact"), glossary terms, Title Case labels. Machine-read footprint prefixes stay byte-identical. | `docs/WRITING-STANDARD.md` |
+| Wording | Every user-facing string follows `docs/manual/23-writing-and-design-standard.md`: neutral third person, British/Indian spelling (write "artifact", never "artefact"), glossary terms, Title Case labels. Machine-read footprint prefixes stay byte-identical. | `docs/manual/23-writing-and-design-standard.md` |
 | Real-host verification | The gate below. | below |
 
 ## The Gateway Rule
@@ -81,7 +83,7 @@ misses one is a defect even if its tests pass.
 A genuinely **new artifact family** still needs an approved Gateway Review before any code (`Planning.md`
 section 0.1): analyse tier-one tools (Magnet OUTRIDER, KAPE, Velociraptor), the open-source baseline,
 Magnet OUTRIDER specifically, then propose 2 to 3 options with one recommendation and stop for approval.
-Check `docs/gateways/` first: every review lives there, including declined ones. A module whose gateway is
+Check `docs/decisions/` first: every review lives there, including declined ones. A module whose gateway is
 approved does not need re-approval to be fixed or extended.
 
 ## The Forensic Relevance Standard
@@ -250,7 +252,7 @@ Target System -> Collectors -> Ephemeral in-memory store -> Analyzers -> Report 
 ## Design rules (UI.md)
 
 - Severity has four fixed tiers (Low, Medium, High, Critical) with fixed colours used identically everywhere; never add a fifth. Critical carries two separable classes, `CriticalFde` (active full-disk encryption or a running encryptor) and `CriticalIoc` (a live indicator), shown in the same colour but distinguishable.
-- Hit severity is two axes (`docs/HIT-SEVERITY-RULES.md`): confidence picks Weak/Plausible/Validated/Confirmed, inherent sensitivity picks the tier; Critical is never used for hits.
+- Hit severity is two axes (`docs/manual/11-findings-and-severity.md`): confidence picks Weak/Plausible/Validated/Confirmed, inherent sensitivity picks the tier; Critical is never used for hits.
 - `backdrop-filter`/blur is for static chrome only. Any surface that live-updates during a scan uses a solid-ish fill.
 - Progress UI stays genuinely indeterminate: no artificial delays, no hardcoded percentages.
 - One typeface for text and values: SF Pro on macOS, bundled Inter on Windows/Linux; no monospace; align digits with `tabular-nums`.

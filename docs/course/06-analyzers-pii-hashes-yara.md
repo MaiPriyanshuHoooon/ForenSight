@@ -814,4 +814,4 @@ choices are the checksum-only promotion rule and the per-rule measured reasons i
 - [MalwareBazaar export](https://bazaar.abuse.ch/export/) — where the known-bad list comes from.
 - [Kirsch & Mitzenmacher, "Less Hashing, Same Performance: Building a Better Bloom Filter"](https://www.eecs.harvard.edu/~michaelm/postscripts/esa2006a.pdf) — the double-hashing result `BloomFilter.cs` relies on.
 - [YARA-X documentation](https://virustotal.github.io/yara-x/) — the engine and CLI ForenSight shells out to.
-- In this repo: `docs/PLAN-MALWARE-DETECTION-PIPELINE.md`, `docs/gateways/keyword-hash.md`, `docs/gateways/nsrl-yara-scale-plan.md`.
+- In this repo: `docs/PLAN-MALWARE-DETECTION-PIPELINE.md`, `docs/decisions/keyword-hash.md`, `docs/decisions/nsrl-yara-scale-plan.md`.

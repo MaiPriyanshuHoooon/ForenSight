@@ -12,7 +12,7 @@
 > - C# only for the shipped host code; Kotlin only for the on-phone agent.
 >
 > Background, diagrams and the per-app reality check are in
-> `docs/mobile/ForenSight-Phone-Triage-Architecture.pdf`. UI mockups are in `docs/mobile/mockup-*.png`.
+> `docs/presentation/ForenSight-Phone-Triage-Architecture.pdf`. The UI mockups are no longer in the repository.
 
 ## 1. The gap
 
@@ -92,7 +92,7 @@ ForenSight (C#)                         adb / adbd                  Collector AP
 
 ### Phase 1: basics
 
-The shared field vocabulary is in `docs/schema/common-fields.md`.
+The shared field vocabulary is in `docs/manual/12-data-formats.md`.
 
 | Sub-artifact | Source | Key fields | Correlation projection |
 |---|---|---|---|

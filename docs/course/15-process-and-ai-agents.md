@@ -31,7 +31,7 @@ After this chapter you can:
 
 - [Chapter 0 — Orientation](00-orientation.md) for the project timeline.
 - [Chapter 12 — Testing & verification](12-testing-and-verification.md), especially the Real-Host Verification Gate.
-- It helps to have read one gateway document in `docs/gateways/` end to end (for example `docs/gateways/licensing.md`).
+- It helps to have read one gateway document in `docs/decisions/` end to end (for example `docs/decisions/licensing.md`).
 
 ---
 
@@ -72,7 +72,7 @@ first rule (§0.1, "The Mandatory Gateway Architectural Gate"):
 This is an *architecture decision record* process: the same idea as ADRs or RFCs in large
 engineering organisations, made mandatory. It forces the research to happen before the typing, and
 it gives the human one clear decision point per module. It also produces a durable artifact. There are 41
-review files in `docs/gateways/`, including amendments and **declined** proposals (browser/network
+review files in `docs/decisions/`, including amendments and **declined** proposals (browser/network
 temporal correlation, and snapshot creation for QuickLook thumbnails). Any later session can check
 whether a question has already been settled.
 
@@ -366,7 +366,7 @@ live in `CLAUDE.md`, which every agent reads.
 |---|---|---|
 | Orchestrator | The main session that plans, dispatches, verifies and merges | the Claude Code main chat |
 | Subagent | A separately launched model conversation with its own role and tools | `.claude/agents/*.md` |
-| Gateway Review | A mandatory design review before any code for a module | `Planning.md` §0.1, `docs/gateways/` |
+| Gateway Review | A mandatory design review before any code for a module | `Planning.md` §0.1, `docs/decisions/` |
 | ADR | Architecture decision record: a written decision with options and reasons | what each gateway is |
 | Maker/checker | Whoever builds something is not who approves it | dev agent vs test/review/audit |
 | Worktree | A second working directory on its own branch, sharing one repository | `wip/*`, `worktree-agent-*` |
@@ -465,7 +465,7 @@ format parser. Keep one table of truth for agent roles and models.
 
 ## Hands-on exercises
 
-1. **Read a gateway end to end.** Take `docs/gateways/licensing.md`. Mark each of the five §0.1 steps in it, then list the decisions in §7 that changed the original `Planning.md` §15 requirement.
+1. **Read a gateway end to end.** Take `docs/decisions/licensing.md`. Mark each of the five §0.1 steps in it, then list the decisions in §7 that changed the original `Planning.md` §15 requirement.
 2. **Write a brief.** Choose an open item in `docs/WHATS-LEFT.md` (e.g. lic-1). Write a paste-ready brief for `collector-dev`: scope, files, constraints, pass criteria, and "do not commit". Compare it with handoff 2026-09-27 §4.2.
 3. **Build a stricter double.** Write a `Stream` wrapper that throws if any read happens after `Dispose`, or if `Position` goes backwards. Find one test in the suite it would strengthen.
 4. **Prove a test can fail.** Pick any recent fix commit (e.g. `1e74489`'s `OrderByModule` change). Locally revert just the fix, run its test, watch it fail, then restore it. If it does not fail, you have found a test that cannot fail.

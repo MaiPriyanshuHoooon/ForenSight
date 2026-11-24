@@ -218,7 +218,7 @@ with the hash and record count in the report metadata. Into the fact store each 
   gains something they do not have today: an uncapped, hashed, tool-readable timeline that loads
   directly in Timeline Explorer — the same downstream path MFTECmd feeds.
 - **Con:** the largest diff of the three. Needs a streamed CSV writer, changes to three collectors, a
-  `report-data-contract.md` addition for sidecar-artefact metadata, report UI for "3,214,556 records →
+  `12-data-formats.md` addition for sidecar-artefact metadata, report UI for "3,214,556 records →
   timeline.csv (SHA-256 …)", and the forensic-integrity suite extended to cover the new output files.
   It also changes what `facts.json` contains — a deliberate, disclosed narrowing of the **fact model**,
   not of the **record** — and that distinction has to be stated in the report in plain words, not

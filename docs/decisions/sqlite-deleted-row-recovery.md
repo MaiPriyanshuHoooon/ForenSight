@@ -391,7 +391,7 @@ The SQL is all read-only, on the connection the parser already opened:
 
 The result is **one fact per (database, table)**, not one per gap run (§2c). A gap is a measurement, not an act. The runs are listed inside the fact.
 
-| Field (common-fields.md vocabulary) | Content |
+| Field (12-data-formats.md vocabulary) | Content |
 |---|---|
 | `database`, `app`, `record_type` | `sms.db`, `Messages`, `messages` |
 | `indicator` | `key gap` · `deletion tombstones` |
@@ -427,7 +427,7 @@ The indicators run inside each parser's `Parse` delegate, on its existing connec
 Supporting changes:
 - **Disclosure:** each store's existing count line in the `iPhone backup contents parsed — …` footprint gains `recently deleted N; tombstones N; ids absent N (upper bound)`, so a zero is printed, not omitted.
 - **Correlation:** recently-deleted `Messages` rows keep the existing `Messages` projection. Add `Deleted|deleted_state` to its `Detail`.
-- **Vocabulary:** in `docs/schema/common-fields.md`, add `deleted`, `deleted_utc` and `deleted_state` to `Messages`, and a new `Deletion Indicators — not an act` section with the P.2 fields.
+- **Vocabulary:** in `docs/manual/12-data-formats.md`, add `deleted`, `deleted_utc` and `deleted_state` to `Messages`, and a new `Deletion Indicators — not an act` section with the P.2 fields.
 - **Tests** (`Functional/MobileIosTests.cs`, synthetic backup builder already there):
   - a `sms.db` with `sync_deleted_messages` (3 GUIDs, 1 still live), a `chat_recoverable_message_join` + `recoverable_message_part` pair, and ROWID gaps gives exact counts, plus 1 `Messages` row with `deleted = true`;
   - a `CallHistory` with `Z_MAX` above the highest live `Z_PK` gives `ids_absent_above_highest`.
@@ -580,7 +580,7 @@ Inferred duplicates of each other are collapsed on content.
 | Thesaurus | Add to the existing deleted/recovered group in `src/report-template/src/modules/thesaurus.json` (create it if absent): `recovered`, `carved`, `deleted`, `tombstone`, `recently deleted`, `key gap`, `freelist`, `freeblock`, `unallocated`, `wiped`. |
 | Noise | Add a row per sub-artifact to `docs/MODULE-INTELLIGENCE-PASS.md` (Phones section and the macOS/Linux Lab sections), recording the measured candidate → attributed → emitted counts from P.10. A rule that emits zero on a real host is recorded as zero, not omitted. |
 | Parallel / perf | `LoadFor` is unchanged. There are no inner pools (P.7.4, P.8.5). Perf budget, measured in P.10: **iPhone total recovery ≤ 1.5 s** over the 9 databases (the baseline 0.7 s, plus the page-budget fix); **Mac ≤ 1 s**; **Linux ≤ 0.5 s**. Any Live indicator **≤ 50 ms per store**. A regression against `reports/lab-timing*` is an open item. |
-| Vocabulary | `docs/schema/common-fields.md`: the `Deletion Indicators` section, `(Recovered)` rows ("same fields as the parent artifact plus the six §3.1 recovery fields"), and the `Messages` `deleted*` fields. |
+| Vocabulary | `docs/manual/12-data-formats.md`: the `Deletion Indicators` section, `(Recovered)` rows ("same fields as the parent artifact plus the six §3.1 recovery fields"), and the `Messages` `deleted*` fields. |
 
 Correlation projection for each `(Recovered)` sub-artifact:
 
@@ -595,7 +595,7 @@ Correlation projection for each `(Recovered)` sub-artifact:
 | Privacy Grants | `Persisted` | |
 | Logons | `LoggedOn` | |
 | Containers | the `Podman Container` act | |
-| `Contacts (Recovered)` | not projected | goes in `NotAnAct`, reason Inventory: Contacts is not an act (common-fields.md) |
+| `Contacts (Recovered)` | not projected | goes in `NotAnAct`, reason Inventory: Contacts is not an act (12-data-formats.md) |
 
 Commit: `docs+report: Gateway #28 briefs, correlation, thesaurus, intelligence rows`.
 

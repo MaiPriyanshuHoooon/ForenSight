@@ -120,7 +120,7 @@ Triage answers questions like:
 - Is something about to disappear? (Running encryptors, mounted encrypted volumes, open connections.)
 - What did the user *do*, and when? (Execution artifacts, browser history, recent files.)
 
-Triage does **not** replace full examination. ForenSight's own manual says so (`docs/manual/12-forensic-soundness.md`
+Triage does **not** replace full examination. ForenSight's own manual says so (`docs/manual/14-forensic-soundness.md`
 §12.9). A witness should never say "the tool found everything", because it is a triage tool with documented limits.
 
 ### 1.5 Order of volatility (RFC 3227)
@@ -247,7 +247,7 @@ each. ForenSight's answer at its own scale is threefold:
 - a **forensic-integrity test suite** that asserts no writes, no timestamp changes and no log files;
 - a **Real-Host Verification Gate** that runs each collector on a real machine and reconciles its output
   against native tools;
-- a **stated-limitations table** in every report (`docs/manual/12-forensic-soundness.md` §12.5). As the manual
+- a **stated-limitations table** in every report (`docs/manual/14-forensic-soundness.md` §12.5). As the manual
   puts it: "A tool that does not state its ceilings invites their discovery by opposing counsel."
 
 ---
@@ -297,7 +297,7 @@ quadrantChart
 The gateways converge on one line, first recorded in Gateway #2 and repeated in #23: **"OUTRIDER flags;
 AXIOM reconstructs."** (AXIOM is Magnet's lab-analysis suite.) ForenSight's position is:
 
-1. **OUTRIDER parity on the fast path.** `docs/gateways/outrider-parity.md` tracks every OUTRIDER feature,
+1. **OUTRIDER parity on the fast path.** `docs/decisions/outrider-parity.md` tracks every OUTRIDER feature,
    including fast scan, critical hits with thumbnails, encryption detection, BitLocker key recovery,
    templates, external media, filter search, keyword and hash hits, live artifacts, OS metrics, RAM capture
    and screenshot, to a module and a gateway.
@@ -382,7 +382,7 @@ so no hand-built denylist is needed.
 
 ### 3.5 Things deliberately not collected
 
-Soundness also means restraint. `docs/manual/12-forensic-soundness.md` §12.6 lists data ForenSight refuses to
+Soundness also means restraint. `docs/manual/14-forensic-soundness.md` §12.6 lists data ForenSight refuses to
 take because the evidential value does not justify the risk. It records browser passwords as origin + username only,
 cookie values as host/name/expiry only, SSH private keys as **presence only** (never opened), and wallet key material as
 addresses only. It reads the encryption *bit* of a password-protected archive and never attempts the password. The one
@@ -415,8 +415,8 @@ What makes it work in practice:
 - **Amendments rather than rewrites.** Gateway #1's external-IP decision is struck through and replaced, with
   the date and reason. The history of *why* survives.
 - **Declines are kept.** Gateway #23 (browser/network correlation) and QuickLook snapshot creation are both
-  in `docs/gateways/` marked declined, with their measured findings. `CLAUDE.md` says to "check
-  `docs/gateways/` first", because a proposal may already have been settled.
+  in `docs/decisions/` marked declined, with their measured findings. `CLAUDE.md` says to "check
+  `docs/decisions/` first", because a proposal may already have been settled.
 - **Measured, not asserted.** Gateway #22 (Spotlight) derived the on-disk format *on a real host*. Gateway #23's
   §4 is titled "The Precision Problem — measured, not asserted". The QuickLook spec opens with a banner
   saying two of its three assumptions were **wrong** when tested on real hardware.
@@ -519,7 +519,7 @@ This is forensic soundness in code:
   look" instead of silently implying "nothing there".
 - Cancellation still propagates, so an operator who stops the scan really stops it.
 
-Why "never crash" matters forensically is in `docs/manual/08-architecture.md` §8.7. An unhandled exception
+Why "never crash" matters forensically is in `docs/manual/13-architecture.md` §13.7. An unhandled exception
 would let the OS crash reporter write an `.ips` file *onto the target*, which is a forbidden write.
 
 ### 4.4 Chain of custody: hash what is on disk
@@ -560,14 +560,14 @@ The same class is used by both CLI and GUI.
 | Forensic image | Bit-for-bit copy of a disk, including unallocated space | Not produced; ForenSight reads in place |
 | Write blocker | Hardware that passes reads and drops writes | Replaced by software discipline + disclosure |
 | Order of volatility | Collect the shortest-lived evidence first | RFC 3227; `ModuleLoad.VolatileFirst` |
-| Forensic soundness | Preserving integrity and being able to explain and repeat | `docs/manual/12-forensic-soundness.md` |
+| Forensic soundness | Preserving integrity and being able to explain and repeat | `docs/manual/14-forensic-soundness.md` |
 | ACPO principles | UK's four principles: no change, competence, audit trail, responsibility | Footprint log, disclosures |
 | Chain of custody | Documented history of who held the evidence and how | SHA-256 of `facts.json` after write |
 | atime / mtime / ctime | Access / modify / metadata-change timestamps | `ReadOnlyOpen`, raw reads |
 | `O_NOATIME` | Linux open flag that suppresses atime update | `ReadOnlyOpen.cs` |
 | Evidence of execution | Artifacts proving a program ran | Prefetch, Amcache, UserAssist, auditd |
 | Footprint | Traces the tool itself leaves on the target | `footprint.json` |
-| Gateway Review | Five-step research-and-options gate before coding a module | `docs/gateways/`, `Planning.md` §0.1 |
+| Gateway Review | Five-step research-and-options gate before coding a module | `docs/decisions/`, `Planning.md` §0.1 |
 | ADR | Architecture Decision Record: dated decision + context + consequences | Gateways' "Locked decisions" |
 | CFTT | NIST's forensic tool-testing programme | Model for the integrity suite |
 
@@ -673,7 +673,7 @@ Do these on a VM or your own test machine, **never on evidence**.
 2. **Order of volatility drill.** List what you would collect first on a live Windows laptop with BitLocker
    on and a browser open. Then find in `ScanRunner.cs` how ForenSight schedules RAM capture relative to
    other modules (search for `VolatileFirst`).
-3. **Read a declined gateway.** Read `docs/gateways/browser-network-correlation.md` §0, §3 and §4. Write
+3. **Read a declined gateway.** Read `docs/decisions/browser-network-correlation.md` §0, §3 and §4. Write
    a 5-sentence summary of why it was declined, in the voice of a defence expert.
 4. **Build the footprint mentally.** Run a small CLI scan on a VM (`-m crossplatform.osmetrics`) and read
    `footprint.json`. Classify each entry as unavoidable trace, child process, elevation, deliberate
@@ -693,7 +693,7 @@ Do these on a VM or your own test machine, **never on evidence**.
 - [SWGDE — Best Practices for Computer Forensic Acquisitions](https://www.swgde.org/documents/published-complete-listing/17-f-002-best-practices-for-computer-forensic-acquisitions/). The "minimise change, understand the impact" standard behind live-collection soundness.
 - [Rogers et al. (2006) — Computer Forensics Field Triage Process Model](https://commons.erau.edu/jdfsl/vol1/iss2/2/). The academic origin of on-scene triage; compare its phases with ForenSight's modules.
 - [NIST Computer Forensics Tool Testing Program](https://www.nist.gov/itl/ssd/software-quality-group/computer-forensics-tool-testing-program-cftt). How tools are validated for court, and a model for the integrity suite.
-- [Magnet OUTRIDER](https://www.magnetforensics.com/products/magnet-outrider/). The closest analog; read its feature list alongside `docs/gateways/outrider-parity.md`.
+- [Magnet OUTRIDER](https://www.magnetforensics.com/products/magnet-outrider/). The closest analog; read its feature list alongside `docs/decisions/outrider-parity.md`.
 - [KAPE documentation](https://ericzimmerman.github.io/KapeDocs/). Targets vs modules; the open standard for Windows triage collection.
 - [UAC — Unix-like Artifacts Collector](https://github.com/tclahr/uac). How a shell-based collector respects order of volatility across many Unix platforms.
 - [AVML](https://github.com/microsoft/avml) and [WinPmem](https://winpmem.velocidex.com/). The open-source memory acquirers that shaped Gateway #7.

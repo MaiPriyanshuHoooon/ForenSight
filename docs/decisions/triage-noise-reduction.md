@@ -152,7 +152,7 @@ Three layers, each with a different job:
   structurally impossible for the cap to hide a finding. The severity floor is the part that makes this
   defensible: the only facts that can ever be omitted from the exhibit are ones no analyzer flagged.
 - **Con:** the most work of the three. Needs an analyzer, a rule file, a payload-schema addition
-  (`report-data-contract.md` change), and frontend paging.
+  (`12-data-formats.md` change), and frontend paging.
 - **Note:** it does **not** reduce `facts.json` (168 MB). That is correct — it is the record, not the
   exhibit — but it means "the complete set is in facts.json" must be a link the report actually makes
   usable, not a phrase.

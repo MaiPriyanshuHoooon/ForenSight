@@ -67,7 +67,7 @@ boundaries: who may reference whom, and which interfaces cross them. Shopify is 
 evolving its Rails monolith into components with statically checked boundaries.
 
 For ForenSight the choice is not close. Every microservice benefit is irrelevant: one operator, one machine,
-one run. Every microservice cost is actively harmful. `docs/manual/08-architecture.md` §8.1 says:
+one run. Every microservice cost is actively harmful. `docs/manual/13-architecture.md` §13.1 says:
 
 > The absence of a local API surface is a security property, not a simplification: a forensic tool that
 > opens a listening socket on a seized machine has added an attack surface to the evidence.
@@ -165,14 +165,14 @@ cookie have nothing in common:
 | Generic consumers (search, PII scan, report) | Need reflection or per-type code | Iterate every field of every fact |
 | Serialisation | Per-type contracts | One contract |
 
-ForenSight chose the property bag deliberately. `docs/manual/08-architecture.md` §8.4 names the payoff:
+ForenSight chose the property bag deliberately. `docs/manual/13-architecture.md` §13.4 names the payoff:
 "**Content extraction needed zero analyzer changes** to make document contents searchable — the analyzer was
 already iterating every string field." The report renders any artifact without code changes. Its navigation
 is generated from the `SubArtifact` values in the data.
 
 The cost is real and you will meet it throughout this course. Field names drift between modules (the browser
 module had to be fixed to "file every browser's visit time under one `visit_time_utc` key", 24 August), and a
-typo in a field name is a runtime bug, not a compile error. `docs/report-data-contract.md` exists to hold the
+typo in a field name is a runtime bug, not a compile error. `docs/manual/12-data-formats.md` exists to hold the
 shape the front end relies on.
 
 ### 1.8 Inversion of control with delegates
@@ -198,7 +198,7 @@ The CLI and GUI pass `AnalysisPostPass.Apply` from Modules. Core never names Mod
 A ship's **bulkheads** are watertight walls, so one breach floods one compartment, not the hull. In software the
 term means containing a failure to the smallest unit that can fail. ForenSight processes hostile input (a
 suspect's disk can contain deliberately malformed files), so it has three nested bulkheads
-(`docs/manual/08-architecture.md` §8.7):
+(`docs/manual/13-architecture.md` §13.7):
 
 | Level | Code | Scope of a failure |
 |---|---|---|
@@ -574,7 +574,7 @@ The analyzer phase is a plain sequence, not a dependency graph, at `ScanRunner.c
 
 Each analyzer runs inside its own `try/catch` (lines ~407-424), which is the module-level bulkhead from §1.9.
 
-Then the four orderings that are load-bearing (`docs/manual/08-architecture.md` §8.7, verified against the
+Then the four orderings that are load-bearing (`docs/manual/13-architecture.md` §13.7, verified against the
 code):
 
 | Ordering | Why | Where |
@@ -652,7 +652,7 @@ There is defence in depth here too: even if a caller passed a Lab module into a 
 
 ## 4. The tech stack and the roads not taken
 
-`Planning.md` §12 and §14 settle the stack. `docs/manual/08-architecture.md` §8.9 summarises the rejected
+`Planning.md` §12 and §14 settle the stack. `docs/manual/13-architecture.md` §13.9 summarises the rejected
 options:
 
 | Layer | Chosen | Rejected, and why |

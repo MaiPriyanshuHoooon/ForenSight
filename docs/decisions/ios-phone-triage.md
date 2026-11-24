@@ -11,7 +11,7 @@
 > - C# only: ALEAPP/iLEAPP are used as reference, not shipped.
 >
 > Background, diagrams and the "syslog" explanation are in
-> `docs/mobile/ForenSight-Phone-Triage-Architecture.pdf` §6.
+> `docs/presentation/ForenSight-Phone-Triage-Architecture.pdf` §6.
 
 ## 1. The gap
 
@@ -87,7 +87,7 @@ ForenSight (C#)                    libimobiledevice sidecar            iPhone
 
 ### Phase 2: iPhone basics
 
-Field names are shared with Android (`docs/schema/common-fields.md`).
+Field names are shared with Android (`docs/manual/12-data-formats.md`).
 
 | Sub-artifact | Backup source (domain / path) | Key fields | Correlation projection |
 |---|---|---|---|

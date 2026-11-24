@@ -1,6 +1,6 @@
 # Build Plan — NSRL Known-Good at Scale + YARA Content Tier
 
-> **Type:** Build plan inside an already-approved remit (Gateway #4, `docs/gateways/keyword-hash.md`,
+> **Type:** Build plan inside an already-approved remit (Gateway #4, `docs/decisions/keyword-hash.md`,
 > approved 2026-07-18). No new Gateway Review — §4A ("hash-first, YARA-last") and §5 #7 (tiered
 > hashset store) already cover this. This document answers CAPABILITY-GAPS.md P1 / PRIORITY-BUILD.md
 > X1: how to actually provision, size, and verify NSRL at scale, and how it interacts with the

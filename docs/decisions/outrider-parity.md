@@ -2,7 +2,7 @@
 
 > Owner: `gateway-researcher` agent. Source of truth: Planning.md §18.
 > Status vocabulary: `☐ unstarted` · `gateway drafted — awaiting approval` · `gateway approved` · `in progress` · `built` · `verified`.
-> One row moves to `gateway drafted` only when its §0.1 Gateway Review exists in `docs/gateways/`.
+> One row moves to `gateway drafted` only when its §0.1 Gateway Review exists in `docs/decisions/`.
 
 | Outrider Feature | Our Module | Status | Gateway Doc |
 |---|---|---|---|

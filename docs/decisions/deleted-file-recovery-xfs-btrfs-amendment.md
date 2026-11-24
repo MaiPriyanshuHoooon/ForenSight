@@ -1,7 +1,7 @@
 # Gateway #11 — AMENDMENT: XFS (and, next phase, Btrfs) Deleted-File Recovery
 
 > **Status:** ✅ **APPROVED — Option B, XFS round BUILT and real-host verified.** Amends
-> `docs/gateways/deleted-file-recovery.md` §6 (the Linux tier, previously ext4/jbd2-journal only).
+> `docs/decisions/deleted-file-recovery.md` §6 (the Linux tier, previously ext4/jbd2-journal only).
 > XFS is the default filesystem on RHEL, CentOS, Rocky and Alma — a large share of Linux servers — on
 > which the ext4-only tier recovered nothing. This amendment adds `XfsDeletedCollector`, mirroring the
 > proven ext4/jbd2 shape: raw block-device read → locate the internal log → walk log records → recover
