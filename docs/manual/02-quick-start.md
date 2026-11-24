@@ -118,6 +118,20 @@ the embedded catalog → the value as a literal path to a single-template JSON f
 └── footprint.json     the Scan Activity Log: every side effect
 ```
 
+Each scan writes into `<--output>/<case-number>/`:
+
+| File | What it is |
+|---|---|
+| `report.html` | The exhibit. Self-contained; opens offline in any browser |
+| `facts.json` | **The complete record**, never truncated and never capped. JSON Lines: one artifact per line, so `wc -l` is the artifact count and `grep` or `jq -c` stream it |
+| `footprint.json` | Every side effect the run caused, including capabilities it did not use (the Scan Activity Log) |
+| `carved/` | Carved file bodies, if `--carve-unallocated` or `--carve-whole-disk` |
+| `content-index.fts.db` | Encrypted searchable index, if `--export-index` |
+| `*.png` | Desktop screenshot, if `--screenshot` |
+| Memory image | If `--capture-ram`: written here or to external media, never the target |
+
+`report.html` prints as a **summary** by default; a full-record print of a real scan runs to roughly 1,700 pages. The summary therefore cites the complete record by artifact count and SHA-256, hashed **after** the write from the bytes actually on disk, so a reviewer can verify that the exhibit refers to a file that exists.
+
 Read the Scan Activity Log as well as the report. It states what was skipped and why. A module that
 returned nothing for lack of permission looks the same in the report as one that found nothing.
 The Scan Activity Log separates the two.

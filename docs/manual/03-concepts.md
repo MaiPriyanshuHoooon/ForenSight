@@ -138,3 +138,28 @@ is not merely stamped in the report header.
 - The case number is validated as a **path segment**: no `/ \ : * ? " < > |`, no control characters,
   not `.` or `..`, no trailing dot, not a Windows reserved device name (`CON`, `LPT1`, …). The same
   rule is enforced identically by the CLI and the GUI, from one implementation.
+
+---
+
+## 3.8 What ForenSight is for, and what it is not
+
+**ForenSight** is a cross-platform digital-forensic triage tool for Windows, macOS and Linux. It collects evidence from a target system read-only, correlates and scores it offline, and produces a single self-contained HTML report that opens without a network connection. It ships as a self-contained single-file build per operating system (`win-x64`, `osx-arm64`, `osx-x64`, `linux-x64`); no .NET runtime is installed on the target.
+
+An investigator arrives at a scene with a running computer and a warrant. Within minutes they need to know:
+
+- **Is this disk encrypted, and is it unlocked right now?** That decides whether the machine can be powered off.
+- **What kind of machine is this?** Tor, wallets, torrent clients, VPNs, encryption tools.
+- **Who used it, and what did they do?** Accounts, logons, browser history, executed programs.
+- **Is anything running that should not be?** Processes, connections, persistence.
+
+ForenSight answers those on-scene in **Live Triage** mode, then answers *"what is actually in it"* later in **Lab Mode**: deep document parsing, OCR, carving and full timelines.
+
+ForenSight is not:
+
+- **An imaging tool.** It does not acquire disk images. Use it alongside one.
+- **A full suite.** It is a triage tool: it generates leads for a full examination and does not replace one.
+- **A malware sandbox.** It matches hashes and YARA rules; it does not execute or analyse behaviour.
+- **A decryption tool.** It detects encryption and records its state. It never attempts a password and never decrypts.
+
+The guarantees every module upholds (read-only, no timestamp mutation, offline-first, honest disclosure of side effects) are in [14 — Forensic soundness](14-forensic-soundness.md).
+
