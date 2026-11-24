@@ -183,12 +183,14 @@ These apply to every module, always. Treat violations as bugs.
 
 ### The network rule
 
-A scan must never open a socket, with two approved, disclosed exceptions. `ScanRunner` and every collector, analyzer and report path stay socket-free, and a forensic-integrity test enforces it.
+A scan must never open a socket, with four approved, opt-in, disclosed exceptions. `ScanRunner` and every collector, analyzer and report path stay socket-free, and a forensic-integrity test enforces it.
 
 1. **External IP lookup** (`ExternalIpProbe`, macOS and Linux live triage). One HTTPS GET to a public IP-echo endpoint, only when the operator opts in (`--external-ip`), disclosed in the footprint, zero facts when offline.
 2. **Android Collector adb forward** (`CollectorSession`, Gateway #26). Loopback only: the host connects to `127.0.0.1:<port>`, the local end of `adb forward`. Runs only in a `--device android:<serial>` scan, authenticated with a per-run secret (`android-collector/PROTOCOL.md`).
+3. **Reverse DNS** (`LiveNetworkEnrichment`, `--reverse-dns`). PTR lookups for live remote addresses, capped and time-limited, only when the operator opts in.
+4. **Active network sweep** (`ActiveNetworkSweep`, `--active-network-sweep`). Probes the local subnet (no wider than /24, at most 1,024 addresses) to fill the neighbour table, only when the operator opts in.
 
-At HQ, an explicit operator-clicked "Check for Updates" is allowed, and only that. The updater is a separate code path that never runs during a scan, never runs automatically, and never runs without the operator asking. The offline bundle path stays fully supported. Don't add a further exception without the operator's say-so.
+Updates are applied from offline signed bundles only; there is no online update check in the product. Don't add a further network exception without the operator's say-so.
 
 ## The Real-Host Verification Gate: required for every OS-specific collector
 
@@ -258,8 +260,8 @@ Target System -> Collectors -> Ephemeral in-memory store -> Analyzers -> Report 
 ## Licensing (built; `src/ForenSight.Modules/licensing/`)
 
 USB-bound offline licensing: device fingerprint (storage-media controller serial, salted SHA-256), **Ed25519**
-signature verification against an embedded public key, binary self-integrity (self-hash at launch) and a signed
-acquirer manifest verified before any RAM acquirer runs. Treat a change here as a security change.
+signature verification against an embedded public key, and a signed acquirer manifest verified before any RAM
+acquirer runs. There is no binary self-hash at launch. Treat a change here as a security change.
 
 - **The gate fails closed** at two independent sites: the CLI at launch and `ScanRunner` again before it creates `--output`. No free tier, no silent default. Tests opt out only through the greppable `UnenforcedLicenseGate.Instance` sentinel; don't add a second way out.
 - **Entitlement filtering belongs in the registry** (`ForHost(os, entitlement)`), never as per-fact tier checks in module code. Lab tiers are separate module ids (`windows.artifacts.lab`).
