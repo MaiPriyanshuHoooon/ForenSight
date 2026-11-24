@@ -431,7 +431,7 @@ public sealed class MacArtifactsLabTests
     }
 
     /// <summary>
-    /// Fact-count tripwire (CLAUDE.md's Real-Host Verification Gate, mandatory per
+    /// Fact-count tripwire (CLAUDE.md's Real-Host Verification Gate, mandatory for every OS-specific collector).
     /// This collector has already shipped TWO silent
     /// zero-facts bugs on a real Mac with a fully green synthetic-fixture suite: the hardcoded
     /// "/.fseventsd"-only path (absent since Catalina) and, discovered this round, a fail-closed

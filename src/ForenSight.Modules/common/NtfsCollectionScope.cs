@@ -78,7 +78,7 @@ public sealed class NtfsCollectionScope
         "Windows\\System32\\LogFiles\\WMI",
         "Program Files\\Common Files\\microsoft shared\\ink", // handwriting-recognition payload
 
-        // Step 8 on the 2026-09-05 host. The two
+        // Step 8, measured on the 2026-09-05 host. The two
         // service accounts' own AppData (690 File Activity Timeline rows) is where LocalService and
         // NetworkService keep their state; \ServiceProfiles itself stays in scope below for their
         // NTUSER hives, which ARE a persistence surface. \USOPrivate\UpdateStore (50 journal rows) is

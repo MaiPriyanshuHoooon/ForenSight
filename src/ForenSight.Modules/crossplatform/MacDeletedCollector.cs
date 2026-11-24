@@ -586,8 +586,7 @@ internal static class MacDeletedCollector
 
     /// <summary>Parse the APFS container superblock (nx_superblock_t). Returns null if the magic is wrong.
     /// Reused both by the existing raw-recovery tier (which only needs the first four fields) and by
-    /// AllocationMap.Apfs.cs's free-space traversal (which needs the rest) — one NXSB parser, not two
-    ///.</summary>
+    /// AllocationMap.Apfs.cs's free-space traversal (which needs the rest) — one NXSB parser, not two.</summary>
     internal static ContainerSuperblock? ParseContainerSuperblock(ReadOnlySpan<byte> b)
     {
         if (b.Length < 0x620 || BinaryPrimitives.ReadUInt32LittleEndian(b[0x20..]) != NxsbMagic)

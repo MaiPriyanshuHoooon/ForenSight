@@ -3,8 +3,8 @@ namespace ForenSight.Modules.Common;
 /// <summary>
 /// Read-only, seekable view over a raw device whose reads MUST be block-aligned (a macOS character
 /// device or a Windows raw volume handle both reject an unaligned offset/length outright — measured on
-/// real hosts; the block-size-probe bug this file
-/// once had and its fix). Every read here is widened to block bounds through a scratch buffer and the
+/// real hosts, which also exposed a block-size-probe bug this file once had and has since fixed).
+/// Every read here is widened to block bounds through a scratch buffer and the
 /// wanted slice copied out — the general form of <c>WindowsRawVolumeReader.RunStream.ReadSectorAligned</c>,
 /// which is private and NTFS-run-specific.
 /// </summary>

@@ -75,7 +75,7 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Windows\\assembly\\GAC_MSIL\\x.dll")]
     [InlineData("Windows\\servicing\\Packages\\x.txt")]
     [InlineData("Windows")]                                    // the \Windows directory record itself
-    // Step 8 The event-log and SRUM files themselves are
+    // Step 8: The event-log and SRUM files themselves are
     // read properly by the modules that own them; a metadata row about the OS rewriting its own log
     // is the machine talking to itself. \ServiceProfiles keeps its NTUSER hives (below), but the two
     // service accounts' AppData is state no person can reach.

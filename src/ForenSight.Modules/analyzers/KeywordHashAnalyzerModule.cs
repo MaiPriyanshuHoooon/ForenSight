@@ -1325,8 +1325,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     /// <summary>
     /// One extension/content-mismatch file's YARA verdict — Matched/Scanned-no-match/Not-scanned —
-    /// so its row carries a stated outcome instead of the mismatch sitting unexplained
-    ///. Severity: a spoofed
+    /// so its row carries a stated outcome instead of the mismatch sitting unexplained.
+    /// Severity: a spoofed
     /// executable is already an anomaly by construction (the name lies about the content), so even
     /// an unconfirmed/no-match verdict stays Medium rather than dropping to nothing; a confirmed
     /// YARA rule match promotes to High, matching the plain "YARA Hit" finding's own severity — not

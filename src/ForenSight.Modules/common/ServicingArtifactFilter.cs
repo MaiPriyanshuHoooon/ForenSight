@@ -54,7 +54,7 @@ public static class ServicingArtifactFilter
     private static readonly Regex SxsIdentity = new(
         @"^(amd64|arm64|wow64|x86|msil)(\.(amd64|arm64|wow64|x86|msil))?_[a-z0-9._\-]+_[0-9a-f]{16}_", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Step 18 The tool's own CLI binary, once
+    /// <summary>Step 18: the tool's own CLI binary, once
     /// extracted/executed on a target, leaves USN journal churn on itself: 17 <c>$UsnJrnl</c> rows on
     /// the measured host, always paired 1:1 with <c>createdump.exe</c> (the generic .NET crash-dump
     /// helper). Only this exact name is excluded — <c>createdump.exe</c> stays fully in scope, since it

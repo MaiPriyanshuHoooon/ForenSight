@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Step 18 noise-rules.json half: the same
+/// Step 18, the noise-rules.json half: the same
 /// AppData\Local\Microsoft/Google app-state rule already classified in File Activity Timeline and
 /// NTFS $UsnJrnl (see EventVolumeAndAppStateNoiseTests) extended to NTFS $MFT (Deleted) — it leaked
 /// past UserDeletionScope's own C# rules there (TokenBroker cache, Edge cache/lockfile). And the OS

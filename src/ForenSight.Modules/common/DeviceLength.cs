@@ -6,8 +6,8 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// A raw block device's byte length, when the OS answers neither <see cref="Stream.Length"/> nor
-/// <c>Seek(0, SeekOrigin.End)</c> (real character/block devices on every OS this ships to — measured
-/// gap and fix history). Runtime-OS gated; returns -1 on
+/// <c>Seek(0, SeekOrigin.End)</c> (real character/block devices on every OS this ships to — a measured gap,
+/// since fixed). Runtime-OS gated; returns -1 on
 /// ANY failure (wrong platform, no handle, the ioctl itself failing) rather than throw — "length
 /// unknown" is a legitimate result every caller must already degrade on.
 /// </summary>

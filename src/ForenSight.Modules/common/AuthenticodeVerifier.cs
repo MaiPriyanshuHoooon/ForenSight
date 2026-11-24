@@ -133,8 +133,8 @@ public static class AuthenticodeVerifier
 
     /// <summary>Whether the path sits somewhere an unprivileged user can write. Matched against the
     /// host's own resolved folders rather than hardcoded strings, so it holds on a machine whose
-    /// Windows or profile root is not in the usual place. Internal (not private): step 13 of
-    /// The Scheduled Tasks and services noise rule reuses this exact test for
+    /// Windows or profile root is not in the usual place. Internal (not private): the Scheduled Tasks and services
+    /// noise rule reuses this exact test for
     /// <c>NoiseClassifier.PersistenceServiceNoiseReason</c> rather than inventing a second
     /// user-writable-location check.</summary>
     internal static bool LooksUserWritable(string path)

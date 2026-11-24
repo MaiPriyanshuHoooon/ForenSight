@@ -168,8 +168,8 @@ public static class SystemPathExclusions
 
     /// <summary>True when <paramref name="path"/> contains one of <see cref="BrowserInternalFragments"/>
     /// — a browser's own component/preference plumbing directory or write-sidecar naming. Exposed
-    /// standalone (rather than only via <see cref="IsStockSystemPath"/>) for W-BROWSERINT
-    ///: a rule scoped to INSIDE a specific resolved
+    /// standalone (rather than only via <see cref="IsStockSystemPath"/>) for W-BROWSERINT:
+    /// a rule scoped to INSIDE a specific resolved
     /// Firefox profile root needs just the fragment test, not the OS-prefix/dependency-cache/own-
     /// output checks that come with the full stock-system-path decision.</summary>
     public static bool ContainsBrowserInternalFragment(string? path)

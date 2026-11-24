@@ -701,8 +701,7 @@ public sealed class WindowsArtifactsPhase1cTests
         Assert.Equal(0, pathlessAttrDropped);
     }
 
-    /// <summary>SecurityChange used to sit in the Theory above, because §3 of
-    /// The earlier rule listed it among the reasons a pathless operation must never be
+    /// <summary>SecurityChange used to sit in the Theory above, because the earlier rule listed it among the reasons a pathless operation must never be
     /// dropped for. W-USN-ACL narrows that, and the narrowing is an ORDERING argument rather than a
     /// judgement call:
     ///

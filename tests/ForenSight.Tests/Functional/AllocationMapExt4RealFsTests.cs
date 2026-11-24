@@ -13,7 +13,7 @@ namespace ForenSight.Tests.Functional;
 /// filesystem's OWN tools rather than against our own parser. No mount and no sudo anywhere — every fixture is a loopback IMAGE FILE, read directly.
 ///
 /// Skips cleanly (not a failure) when e2fsprogs isn't on the host — same posture as the APFS
-/// hdiutil-integration tests being macOS-only. Measured numbers from an actual run are recorded in
+/// hdiutil-integration tests being macOS-only. Measured numbers from an actual run are recorded in the doc comments of each test.
 /// </summary>
 public sealed class AllocationMapExt4RealFsTests
 {

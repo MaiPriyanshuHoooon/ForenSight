@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// NTFS $Bitmap (NTFS section). Every fixture is a synthetic
+/// NTFS $Bitmap free-space map. Every fixture is a synthetic
 /// byte array built directly against the on-disk offsets — no real NTFS volume available on this (macOS)
 /// dev host, so a fragmented-MFT real-host image and a `ntfsinfo`-checked count remain for the Windows
 /// VM real-host gate (see the handoff report). The FILE-record/fixup/data-run builders below deliberately

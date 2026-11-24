@@ -653,9 +653,8 @@ internal static class UsnJrnlCollector
         UsnReason.NamedDataOverwrite | UsnReason.NamedDataExtend | UsnReason.NamedDataTruncation |
         UsnReason.StreamChange | UsnReason.EncryptionChange | UsnReason.ReparsePointChange);
 
-    /// <summary>Applies W-PATHLESS-ATTR, W-NCI, W-VENDORROOT and W-APPXPKG
-    /// to consolidated
-    /// operations, in that order, so each row is counted under the first rule that matches it — the
+    /// <summary>Applies W-PATHLESS-ATTR, W-NCI, W-VENDORROOT and W-APPXPKG to
+    /// consolidated operations, in that order, so each row is counted under the first rule that matches it — the
     /// same marginal-count discipline the measured analysis used. All four are a no-op when
     /// <paramref name="filterServicing"/> is false (the <c>--keep-servicing-artifacts</c> opt-out).
     ///

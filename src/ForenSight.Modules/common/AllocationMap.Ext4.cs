@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace ForenSight.Modules.Common;
 
-// ext4 (and ext2/ext3 — the bitmap format is identical) free-space reader (ext4 section).
+// ext4 (and ext2/ext3 — the bitmap format is identical) free-space reader.
 // Deliberately NOT built on LinuxDeletedCollector.ParseSuperblock: that parser refuses any
 // volume without the extents feature (ext2/ext3), which is irrelevant here — the block-bitmap format this file
 // reads is the same on every ext2/3/4 volume. Unit is the CLUSTER (bigalloc-aware): without bigalloc, cluster

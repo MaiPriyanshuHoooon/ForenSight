@@ -213,8 +213,8 @@ public sealed record CollectionContext
     public bool HashCollectedFilesOptIn { get; init; }
 
     /// <summary>
-    /// Which roots the Lab-Mode <c>--hash-all</c> malware sweep may walk
-    ///. EMPTY (the default) means every fixed volume
+    /// Which roots the Lab-Mode <c>--hash-all</c> malware sweep may walk.
+    /// EMPTY (the default) means every fixed volume
     /// on the host — the widest, slowest, most complete answer.
     ///
     /// A root is any directory, not only a volume mount point: <c>/Users</c> and <c>/Applications</c>

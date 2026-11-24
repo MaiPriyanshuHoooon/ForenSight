@@ -13,8 +13,7 @@ public sealed record NoiseRule(
     [property: JsonPropertyName("os")] string? Os,
     [property: JsonPropertyName("glob")] string Glob,
     [property: JsonPropertyName("reason")] string Reason,
-    /// <summary>Scopes the rule to ONE sub-artifact. Needed by step 8 of
-    /// A user's own AppData\Local\{Microsoft,Google,Packages}
+    /// <summary>Scopes the rule to ONE sub-artifact. Needed by step 8: a user's own AppData\Local\{Microsoft,Google,Packages}
     /// is app state in a filesystem-metadata walk, but it is ALSO where the Edge and Chrome profiles,
     /// PSReadLine's console history and the Recent/LNK store live — so an unscoped path rule over it
     /// would hide the browser and shell-history modules' own findings. Null keeps the original
@@ -488,7 +487,7 @@ public static class NoiseClassifier
     private static readonly HashSet<string> PowerShellLifecycleEventIds = new(StringComparer.Ordinal) { "400", "403", "600" };
 
     /// <summary>
-    /// Step 11 half — the duplicate classic channel.
+    /// Step 11, second half — the duplicate classic channel.
     ///
     /// The classic <c>Windows PowerShell</c> log records the SAME activity the modern
     /// <c>Microsoft-Windows-PowerShell/Operational</c> channel records as 4103/4104, in an older and
@@ -517,7 +516,7 @@ public static class NoiseClassifier
     private const string PersistenceSubArtifact = "Persistence (Live Snapshot)";
 
     /// <summary>
-    /// Step 13 from the plan's own draft.
+    /// Step 13, corrected from the plan's own draft.
     ///
     /// The draft proposed hiding every <c>type: Service</c> row where
     /// <c>binary_path_outside_system_dirs == "False"</c> outright — 577 of 581 Service rows on the
@@ -585,7 +584,7 @@ public static class NoiseClassifier
         new(StringComparer.Ordinal) { "Trusted", "NotApplicable" };
 
     /// <summary>
-    /// Step 14 231 of 238 Scheduled Tasks rows on the
+    /// Step 14: 231 of 238 Scheduled Tasks rows on the
     /// measured host sit genuinely inside Task Scheduler's reserved <c>\Microsoft\</c> namespace — the
     /// same "distro-shipped, not user-installed" shape the Linux Installed Applications rewrite solved,
     /// transplanted onto Windows' own task-path convention.
