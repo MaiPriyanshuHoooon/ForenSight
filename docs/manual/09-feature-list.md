@@ -143,7 +143,7 @@ choose. **Elevated** means Administrator (Windows) or root (macOS, Linux).
   elevated. `[D22]`
 - **Package History.** dpkg/apt, dnf/yum and RPM database install, update and removal history. `[D23]`
 - **Recent Files, Accounts and Mount Configuration.** `[D24]`
-- **System Journal, System Log and Audit Log (Lab).** journald (including compressed entries), syslog
+- **System Journal, System Log and Audit Log (Lab).** journald (including LZ4- and Zstandard-compressed entries; XZ-compressed entries are not read), syslog
   and auditd, by default limited to records of a person's or account's actions; `--all-log-records`
   keeps everything. Multi-line audit events are merged into one row. `[D25]`
 - **Containers.** Docker and Podman containers, volumes and registry sign-ins, with selected security
