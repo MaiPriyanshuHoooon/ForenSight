@@ -6,7 +6,7 @@ using ForenSight.Modules.Crossplatform;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// W-BROWSERINT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.4/§2.1/§2.2): inside the Firefox ROAMING
+/// W-BROWSERINT: inside the Firefox ROAMING
 /// profile root that <see cref="FirefoxBrowserCollector"/> itself resolves from profiles.ini, a
 /// SUBDIRECTORY the codebase already names as browser-internal plumbing
 /// (<see cref="SystemPathExclusions.ContainsBrowserInternalFragment"/> — safebrowsing,

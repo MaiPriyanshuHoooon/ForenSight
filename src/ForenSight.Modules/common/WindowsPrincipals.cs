@@ -2,7 +2,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Who a Windows security principal actually is — a person, or an account Windows created for its own
-/// use. docs/PLAN-SYSTEM-NOISE-FILTERING.md §4 "SID / principal filtering", step 3 of its build order.
+/// use.
 ///
 /// Built as CLASSIFY-AND-HIDE (CLAUDE.md §2a), never as a hard exclude: a service installed by an
 /// ATTACKER also runs as SYSTEM, so an OS-created principal's records go behind the report's one-click

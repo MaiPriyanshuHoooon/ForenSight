@@ -494,7 +494,7 @@ internal static class LinuxOsMetricsCollector
         return facts;
     }
 
-    // ---- USB device history: kernel/udisks log carve + sysfs snapshot join (docs/PLAN-USB-DEVICE-HISTORY.md 4.3) ----
+    // ---- USB device history: kernel/udisks log carve + sysfs snapshot join ----
     private const string UsbSub = "USB Device History";
 
     private sealed record SysfsUsb(string Vid, string Pid, string? Serial, string? Product, string? Mfr, string Kind, string Node);

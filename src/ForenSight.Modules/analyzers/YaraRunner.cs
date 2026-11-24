@@ -14,7 +14,7 @@ internal readonly record struct YaraHit(string RuleName, string FilePath, IReadO
 /// completed scan invocation (matched or not) — a path missing from <see cref="ScannedPaths"/> was
 /// never scanned at all (compile failure, wrong-architecture binary, or an invocation that threw
 /// partway through the batch), which is a different fact than "scanned, no rule matched" and the
-/// per-file YARA outcome (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment) needs to
+/// per-file YARA outcome needs to
 /// tell them apart.
 /// </summary>
 internal readonly record struct YaraScanResult(IReadOnlyList<YaraHit> Hits, IReadOnlySet<string> ScannedPaths);

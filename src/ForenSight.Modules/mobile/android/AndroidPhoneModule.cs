@@ -12,7 +12,7 @@ namespace ForenSight.Modules.Mobile.Android;
 /// the per-artifact fallback; every row says which path produced it (<c>source</c>).
 ///
 /// VERIFIED ON HARDWARE on one phone only (<see cref="VerificationNote"/>); CI replays a fake <c>adb</c>. The
-/// Real-Host Verification Gate wants ≥2 makers (docs/MOBILE-DEVICE-PROGRESS.md), so other makers stay unverified.
+/// Real-Host Verification Gate wants ≥2 makers, so other makers stay unverified.
 /// </summary>
 public sealed class AndroidPhoneModule : ICollectorModule
 {

@@ -5,7 +5,7 @@ using ForenSight.Modules.Crossplatform;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// W-FFLOCAL (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.1/§2.2): Firefox's LOCAL profile directory —
+/// W-FFLOCAL: Firefox's LOCAL profile directory —
 /// <c>AppData\Local\Mozilla\Firefox\Profiles\&lt;dir&gt;</c> — is, by Mozilla's own design, the
 /// disposable cache/telemetry store; the Roaming twin at the same leaf name is where user data
 /// (history, bookmarks, logins) actually lives. This resolves, ONCE per scan rather than per

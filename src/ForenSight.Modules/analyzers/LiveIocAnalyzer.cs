@@ -98,7 +98,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     // denylist. ponytail: upgrade to a real well-known-ports allowlist (flag anything NOT in it)
     // if this curated list proves too narrow in practice; the narrow list is the deliberately
     // conservative choice for v1 given the PII-flood false-positive lesson from the prior round
-    // (docs/RESUME-HERE.md) — better to under-flag than to repeat that mistake here.
+    // — better to under-flag than to repeat that mistake here.
     private static readonly HashSet<int> SuspiciousPorts = new()
     {
         21, 23, 1234, 1337, 4444, 5555, 6666, 6667, 6668, 6669, 8888, 9001, 9999, 12345, 31337, 54321,

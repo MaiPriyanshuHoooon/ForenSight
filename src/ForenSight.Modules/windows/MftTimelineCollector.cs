@@ -111,7 +111,7 @@ internal static class MftTimelineCollector
         // with --keep-servicing-artifacts. See ServicingArtifactFilter.
         var tally = new ServicingArtifactFilter.Tally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
-        // docs/ANALYSIS-WINDOWS-NOISE.md §2: three more MEASURED rules, on top of everything above —
+        // Three more MEASURED rules, on top of everything above —
         // W-SIDECAR (name-only, checked alongside the existing name rules), W-VSCODE and W-VENDORROOT
         // (both path-based, checked once a path is resolved). Same opt-out, counted even when zero.
         var sidecarDropped = 0;
@@ -211,7 +211,7 @@ internal static class MftTimelineCollector
         if (servicingDisclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
 
-        // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
+        // Disclosed EVERY run, counts included even when zero
         // (CLAUDE.md §2a: a rule that removes nothing must still be visible as having run).
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: database side files were excluded as system activity ({sidecarDropped:N0}). Database side-file rule suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +

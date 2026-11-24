@@ -3,7 +3,7 @@ using Registry.Abstractions;
 
 namespace ForenSight.Modules.Windows;
 
-// ShellBags sub-collector — W3 (docs/PRIORITY-BUILD.md, amend Gateway #15): NTUSER.DAT
+// ShellBags sub-collector — W3 (amend Gateway #15): NTUSER.DAT
 // "Software\Microsoft\Windows\Shell\BagMRU" and UsrClass.dat
 // "Local Settings\Software\Microsoft\Windows\Shell\BagMRU", both per-user. Each numbered subkey
 // (0,1,2,...) of a BagMRU key nests one level deeper into the folder tree; the VALUE of the same
@@ -12,7 +12,7 @@ namespace ForenSight.Modules.Windows;
 // — including on removable media no longer attached, which is this collector's forensic point.
 // A native registry dump of the verification host found all 33 bag entries in UsrClass.dat with
 // NTUSER's BagMRU empty; both hives are attempted every run since that split is not guaranteed.
-// THIS COLLECTOR has not itself been run on a real host yet — see docs/WINDOWS-VM-PROGRESS.md.
+// THIS COLLECTOR has not itself been run on a real host yet.
 internal static class ShellBagsCollector
 {
     private const string Sub = "ShellBags";

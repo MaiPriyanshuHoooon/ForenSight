@@ -19,7 +19,7 @@ namespace ForenSight.Modules.MacOS;
 /// <c>&lt;date&gt;&lt;tz&gt; &lt;host&gt; &lt;process&gt;[&lt;pid&gt;]: &lt;message&gt;</c>) that can legitimately
 /// grow into the tens of megabytes.
 ///
-/// §10.5 CORRECTION (docs/PLAN-SYSTEM-NOISE-FILTERING.md): this used to read a fixed 5MB byte-TAIL,
+/// §10.5 CORRECTION: this used to read a fixed 5MB byte-TAIL,
 /// then cap by fact count within that tail — both caps selecting on RECENCY alone. Measured on a
 /// real host: of the 5,000 rows that recency-only cap kept, only 10 (0.2%) named an actual
 /// install/remove action; the single most common line (840/5,000, 16.8%) was

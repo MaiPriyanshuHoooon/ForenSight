@@ -71,7 +71,7 @@ internal readonly record struct VolumeSignature(string Name, bool IsFde)
 
 /// <summary>
 /// Raw partition first-sector FDE-signature reader (docs/gateways/encryption-fde.md §0.2 rows 2/6).
-/// Gateway #1's raw-volume reader does NOT exist in this codebase yet (see RESUME-HERE "Deferred"),
+/// Gateway #1's raw-volume reader does NOT exist in this codebase yet,
 /// so this implements the minimal bounded primitive the gateway needs: open the block device
 /// read-only, read the first 512 bytes, compare fixed magics. Unelevated / device-unresolvable /
 /// unreadable → the surface is skipped with a footprint disclosure and the OS-state query layer

@@ -7,7 +7,7 @@ namespace ForenSight.Modules.Common;
 /// The "user-deleted only" posture for the $MFT deleted-record walk, plus the Recycle-Bin <c>$I</c>
 /// metadata reader that makes a recycled record readable (operator decision 2026-09-05).
 ///
-/// WHAT THIS CHANGES, AND THE TRADE IT MAKES. docs/PLAN-SYSTEM-NOISE-FILTERING.md §2 argued against
+/// WHAT THIS CHANGES, AND THE TRADE IT MAKES. The earlier noise plan argued against
 /// scoping this walk to user paths, because the walk exists to find what BYPASSED the recycle bin and
 /// an attacker stages payload in \Windows\Temp. That reasoning optimises for ATTACKER activity. The
 /// operator's goal here is USER activity — "only human intended files, not automated clutter" — which

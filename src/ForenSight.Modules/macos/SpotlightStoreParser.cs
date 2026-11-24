@@ -69,7 +69,7 @@ namespace ForenSight.Modules.MacOS;
 ///     is unresolved; <see cref="TryDecodeValue"/> decodes every value as a scalar, which is
 ///     what's actually proven correct — <c>kMDItemWhereFroms</c> specifically stays UNVERIFIED rather
 ///     than "fixed" on an unconfirmed guess (disclosed by the collector, not silently assumed working).
-///  6b. SUPERSEDED (2026-10-09, docs/PLAN-SYSTEM-NOISE-FILTERING.md §12): bit 0x02 IS a real multi-value marker, but only for numeric and date types; for strings it changes nothing, so the test in #6 (run on a string) could not have shown it. See TryDecodeValue for the full per-type table, now matching Khatri's spotlight_parser and libyal's format notes.
+///  6b. SUPERSEDED (2026-10-09): bit 0x02 IS a real multi-value marker, but only for numeric and date types; for strings it changes nothing, so the test in #6 (run on a string) could not have shown it. See TryDecodeValue for the full per-type table, now matching Khatri's spotlight_parser and libyal's format notes.
 ///  7. The prefix holds FOUR varints, not three, and the SECOND one is NOT the parent. Corrects #4's
 ///     reading of the same bytes. Layout: varint item id + 1 flag byte + varint STORE ORDINAL +
 ///     varint PARENT ITEM ID + varint last-updated. Measured 2026-09-13 against a purpose-built real

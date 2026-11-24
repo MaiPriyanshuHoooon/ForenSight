@@ -20,7 +20,7 @@ namespace ForenSight.Modules.Windows;
 ///    JumpLists (hand-rolled bounded LNK parser + OpenMcdf for the JumpList CFB container).
 ///  - <see cref="ScheduledTasksCollector"/> — System32/SysWOW64\Tasks XML (stdlib System.Xml).
 ///
-/// W3 (docs/PRIORITY-BUILD.md, amend Gateway #15) adds three more:
+/// W3 (amend Gateway #15) adds three more:
 ///
 ///  - <see cref="UserAssistCollector"/> — NTUSER.DAT UserAssist GUI-execution counts (ROT13 names).
 ///  - <see cref="BamCollector"/> — SYSTEM hive bam/dam per-SID last-execution records.

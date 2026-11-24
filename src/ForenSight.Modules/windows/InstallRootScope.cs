@@ -6,7 +6,7 @@ using Registry;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md orchestrator table, §2.1/§2.3): a path under an
+/// W-INSTALLROOT: a path under an
 /// <c>InstallLocation</c> Windows' own Uninstall registry keys record — the per-user analogue of
 /// round one's W-VENDORROOT, an installer's own declared payload root instead of Program Files.
 /// Reads the on-disk SOFTWARE hive (HKLM + WOW6432Node) and every user's NTUSER.DAT (HKCU) directly,

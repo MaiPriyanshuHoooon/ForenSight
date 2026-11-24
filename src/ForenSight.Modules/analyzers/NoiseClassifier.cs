@@ -14,7 +14,7 @@ public sealed record NoiseRule(
     [property: JsonPropertyName("glob")] string Glob,
     [property: JsonPropertyName("reason")] string Reason,
     /// <summary>Scopes the rule to ONE sub-artifact. Needed by step 8 of
-    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §6: a user's own AppData\Local\{Microsoft,Google,Packages}
+    /// A user's own AppData\Local\{Microsoft,Google,Packages}
     /// is app state in a filesystem-metadata walk, but it is ALSO where the Edge and Chrome profiles,
     /// PSReadLine's console history and the Recent/LNK store live — so an unscoped path rule over it
     /// would hide the browser and shell-history modules' own findings. Null keeps the original
@@ -410,8 +410,8 @@ public static class NoiseClassifier
 
     /// <summary>
     /// Why an event's account is OS background rather than a person, or null if it is not.
-    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §4 "SID / principal filtering" and "logon-type scoping",
-    /// both of which that plan requires be built as CLASSIFY, never as an exclude — a service
+    /// SID / principal filtering and logon-type scoping,
+    /// both of which must be built as CLASSIFY, never as an exclude — a service
     /// installed by an ATTACKER also runs as SYSTEM, and a type-3 network logon can be lateral
     /// movement. Everything here stays in facts.json and is one click away in the report.
     ///
@@ -449,7 +449,7 @@ public static class NoiseClassifier
     private const string TimelineSubArtifact = "File Activity Timeline";
 
     /// <summary>
-    /// Step 9 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6: 4,217 of the 10,142 File Activity Timeline
+    /// Step 9: 4,217 of the 10,142 File Activity Timeline
     /// rows on the measured Windows 11 host describe a FOLDER, not a file. A directory's timestamps
     /// move whenever anything inside it changes, so the row restates what its children already say.
     ///
@@ -488,7 +488,7 @@ public static class NoiseClassifier
     private static readonly HashSet<string> PowerShellLifecycleEventIds = new(StringComparer.Ordinal) { "400", "403", "600" };
 
     /// <summary>
-    /// Step 11 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6, second half — the duplicate classic channel.
+    /// Step 11 half — the duplicate classic channel.
     ///
     /// The classic <c>Windows PowerShell</c> log records the SAME activity the modern
     /// <c>Microsoft-Windows-PowerShell/Operational</c> channel records as 4103/4104, in an older and
@@ -517,7 +517,7 @@ public static class NoiseClassifier
     private const string PersistenceSubArtifact = "Persistence (Live Snapshot)";
 
     /// <summary>
-    /// Step 13 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7, CORRECTED from the plan's own draft.
+    /// Step 13 from the plan's own draft.
     ///
     /// The draft proposed hiding every <c>type: Service</c> row where
     /// <c>binary_path_outside_system_dirs == "False"</c> outright — 577 of 581 Service rows on the
@@ -585,7 +585,7 @@ public static class NoiseClassifier
         new(StringComparer.Ordinal) { "Trusted", "NotApplicable" };
 
     /// <summary>
-    /// Step 14 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7. 231 of 238 Scheduled Tasks rows on the
+    /// Step 14 231 of 238 Scheduled Tasks rows on the
     /// measured host sit genuinely inside Task Scheduler's reserved <c>\Microsoft\</c> namespace — the
     /// same "distro-shipped, not user-installed" shape the Linux Installed Applications rewrite solved,
     /// transplanted onto Windows' own task-path convention.

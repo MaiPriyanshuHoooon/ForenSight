@@ -35,7 +35,7 @@ internal static class PiiEngine
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
     private const int MaxHitsPerKindPerText = 50;
 
-    // FIX ROUND (real -m all scan evidence, docs/RESUME-HERE.md): ~23.2k of ~24k PII Hits were
+    // FIX ROUND (real -m all scan evidence): ~23.2k of ~24k PII Hits were
     // pii:Phone with checksumValid=False — bare IP octets from network-connection facts
     // (foreign_address/local_address, e.g. "150.223.108") and digit runs inside browser-history
     // URLs. These field names never carry a phone number or card — gate Phone/Card matching out

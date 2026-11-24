@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// The Windows extension/name noise rules for the three whole-volume NTFS record walks ($MFT
-/// timeline, $MFT deleted-record walk, $UsnJrnl) — docs/PLAN-SYSTEM-NOISE-FILTERING.md §3, step 1
+/// timeline, $MFT deleted-record walk, $UsnJrnl), step 1
 /// of its build order. A sibling of <see cref="ServicingArtifactFilter"/>, applied at the same three
 /// call sites and disclosed through the same tally.
 ///
@@ -30,10 +30,10 @@ namespace ForenSight.Modules.Common;
 ///     .xml 519, .pak 269, .tmp 212, .log1/.log2 181 each.
 ///
 /// SEPARATE FROM THE MALWARE PIPELINE. A .dll hidden here as boring is still hashed and YARA-scanned
-/// in full by docs/PLAN-MALWARE-DETECTION-PIPELINE.md, which keeps its own exclusion list and never
+/// in full by the malware-detection pipeline, which keeps its own exclusion list and never
 /// consults this one.
 ///
-/// docs/ANALYSIS-WINDOWS-NOISE.md (2026-09-13) added three more, measured on a real Windows 11
+/// The 2026-09-13 Windows noise round added three more, measured on a real Windows 11
 /// sweep AFTER everything above already ran: <see cref="IsSidecarFile"/> (W-SIDECAR, shared with
 /// $UsnJrnl), <see cref="IsVsCodeExtensionPath"/> (W-VSCODE) and <see cref="IsUnderVendorPayloadRoot"/>
 /// (W-VENDORROOT). Unlike the rules above, their drop counts are disclosed by their CALLERS every run
@@ -95,7 +95,7 @@ public static class MetadataNoiseRules
     /// <summary>Extensions that are application payload under a vendor/app root and EVIDENCE under a
     /// user document folder. Never suppressed on name alone.
     ///
-    /// Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 added the second row, measured on the
+    /// Step 16 added the second row, measured on the
     /// 2026-09-05 host's Program Files (x86) bucket (.data 123, .sig 13, .sccd 4, .table 4, .pb 3,
     /// .ttf 2, .wav 4 — 153 of 330 rows) as vendor signature-database/config-blob/font/media shapes.
     /// TWO of the plan's nine proposed extensions are DELIBERATELY NOT here, both because this set is
@@ -124,7 +124,7 @@ public static class MetadataNoiseRules
     /// <see cref="ApplicationRoots"/> above (no \Windows: that root is asset-extension-gated only,
     /// since the walks still cover \Windows\Temp/\Windows\INF, which can hold user-relevant drops).
     /// Describes WHERE THE OS ITSELF PUTS VENDOR PAYLOAD, not a name denylist — a statement about the
-    /// object's location by OS convention. docs/ANALYSIS-WINDOWS-NOISE.md §2, MEASURED real-host File
+    /// object's location by OS convention. MEASURED real-host File
     /// Activity Timeline: 30,154 rows (the 6 apparent "Desktop" hits are a Visual Studio folder
     /// literally named Desktop; verified, not a false positive against user content).</summary>
     private static readonly string[] VendorPayloadRoots =
@@ -200,7 +200,7 @@ public static class MetadataNoiseRules
         @"^[a-z]{2,3}(-[a-z0-9]{2,8}){1,3}$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows Update ships the same
+    /// <summary>Step 16: Windows Update ships the same
     /// per-language resource convention <see cref="LanguageTagName"/> matches ('zh-TW') in its BARE,
     /// non-regional form too — 'de', 'fr', 'ja'. Measured on the real host: 325 of 342 unlocated,
     /// extension-less $UsnJrnl names were exactly this shape, a closed set of 13 two-letter codes each
@@ -245,7 +245,7 @@ public static class MetadataNoiseRules
 
     /// <summary>Windows Update component-database cabinets AND their uncompressed sibling:
     /// <c>DesktopTargetCompDB_sk-SK.xml.cab</c>, <c>DesktopBaselessCompDB_FOD_el-GR.CompDB.xml.cab</c>,
-    /// and — step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1 — plain
+    /// and, in step 16, plain
     /// <c>DesktopTargetCompDB_ar-sa.xml</c>: Windows Update ships the SAME component-database payload
     /// as bare .xml too. Measured: 360 of 375 unlocated .xml names in $UsnJrnl on the real host.
     /// Matched on the CompDB token rather than on the extension, because a .cab or .xml a person

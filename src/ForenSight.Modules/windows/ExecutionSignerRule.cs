@@ -5,7 +5,7 @@ using ForenSight.Modules.Common;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// R3-2 (docs/ANALYSIS-WINDOWS-NOISE-R3.md §2) — the signer filter CLAUDE.md §1 has always required
+/// R3-2 — the signer filter CLAUDE.md §1 has always required
 /// on Amcache and Shimcache: *"Amcache/Shimcache (filtered to non-standard/user binaries)"*.
 /// Round two built the Authenticode fields as a measurement prerequisite and deliberately shipped no
 /// rule. This is that rule, built on the measurement.
@@ -14,7 +14,7 @@ namespace ForenSight.Modules.Windows;
 ///
 /// - The SIGNER describes the OBJECT — §1b-legal, the only kind of field a filter may key on. A
 ///   <c>Trusted</c> Authenticode signature is the vendor asserting this is their own unmodified binary.
-/// - The PATH alone must NEVER decide it. docs/ANALYSIS-WINDOWS-NOISE-R2.md settled that for artifacts
+/// - The PATH alone must NEVER decide it. The R2 Windows noise analysis settled that for artifacts
 ///   of EXECUTION: *"Deliberately NOT Program Files — real, launchable software is kept visible."* A
 ///   suspect running stock software is still a thing they did.
 ///

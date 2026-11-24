@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Process-tree normalisation for the Live/IoC process snapshot
-/// (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4 "Process tree &amp; lineage normalisation", step 6).
+/// (step 6).
 ///
 /// A snapshot row carries a pid and a ppid — two numbers that mean nothing until an examiner walks
 /// the table by hand to find the parent, then that parent's parent. The question they are actually

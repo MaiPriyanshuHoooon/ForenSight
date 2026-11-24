@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// APFS container free-space map (Gateway #12 Option D — docs/gateways/unallocated-carving.md names the
-/// space-manager map explicitly; build spec docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.3–§4.7).
+/// space-manager map explicitly).
 ///
 /// Reads the checkpoint descriptor ring for the highest-xid valid container superblock, its checkpoint
 /// map(s) (→ every ephemeral object's current physical location), the space manager's chunk bitmaps AND

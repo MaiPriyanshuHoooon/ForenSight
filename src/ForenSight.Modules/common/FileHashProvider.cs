@@ -20,7 +20,7 @@ namespace ForenSight.Modules.Common;
 internal static class FileHashProvider
 {
     // The per-file cap, in force for EVERY run including Lab Mode --hash-all
-    // (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3 — independently the same number AXIOM Process
+    // (independently the same number AXIOM Process
     // uses). --hash-all used to lift it, which was survivable while the sweep was three bounded
     // directories; now that it covers whole volumes, an uncapped pass would spend hours streaming
     // VM disk images, pagefiles and hibernation files whose hash answers no triage question.
@@ -82,7 +82,7 @@ internal static class FileHashProvider
                 continue;
             }
 
-            // Stages 1-2 of the malware pipeline (docs/PLAN-MALWARE-DETECTION-PIPELINE.md): a
+            // Stages 1-2 of the malware pipeline: a
             // 32-byte header read decides whether this file can be skipped without hashing it.
             // Format-based only — it consults no path list, so nothing is skipped for WHERE it sits.
             var verdict = InertFormatFilter.Classify(path);

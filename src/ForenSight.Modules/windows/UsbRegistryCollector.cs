@@ -4,7 +4,7 @@ using ForenSight.Modules.Licensing;
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
-/// USB Device History (Gateway #15 phase-1a, extended per docs/PLAN-USB-DEVICE-HISTORY.md; no new gateway).
+/// USB Device History (Gateway #15 phase-1a, extended; no new gateway).
 /// ONE row per physical device, correlated by <see cref="UsbDeviceCorrelator"/> from: SYSTEM Enum\USB / USBSTOR /
 /// SCSI / SWD\WPDBUSENUM / STORAGE\Volume + Properties 0064-0067 + MountedDevices, SOFTWARE Portable Devices /
 /// EMDMgmt / VolumeInfoCache, every NTUSER.DAT MountPoints2, Partition/Diagnostic 1006, Kernel-PnP 400/410/420 and

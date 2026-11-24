@@ -4,7 +4,7 @@ using Registry.Abstractions;
 
 namespace ForenSight.Modules.Windows;
 
-// UserAssist sub-collector — W3 (docs/PRIORITY-BUILD.md, amend Gateway #15): NTUSER.DAT
+// UserAssist sub-collector — W3 (amend Gateway #15): NTUSER.DAT
 // Explorer\UserAssist\{GUID}\Count (ROT13 value names, 72-byte Win7+ binary payload, fail-closed on any other length).
 internal static class UserAssistCollector
 {

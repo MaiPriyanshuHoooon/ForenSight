@@ -16,7 +16,7 @@ namespace ForenSight.Modules.Common;
 ///
 /// Round scope: MBR- or GPT-partitioned, or bare, volumes carrying FAT16 / FAT32 / exFAT, ext4
 /// (block-group bitmaps, <c>AllocationMap.Ext4.cs</c>), NTFS (<c>$Bitmap</c>, <c>AllocationMap.Ntfs.cs</c>)
-/// or APFS (space-manager, <c>AllocationMap.Apfs.cs</c>) — see docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.
+/// or APFS (space-manager, <c>AllocationMap.Apfs.cs</c>)
 /// </summary>
 internal static partial class AllocationMap
 {

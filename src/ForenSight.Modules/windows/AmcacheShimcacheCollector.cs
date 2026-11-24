@@ -66,7 +66,7 @@ internal static class AmcacheShimcacheCollector
                         ["size_bytes"] = Get(values, "Size"),
                         ["program_id"] = Get(values, "ProgramId"),
                         ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
-                        // Measurement prerequisite (CLAUDE.md §1, docs/ANALYSIS-WINDOWS-NOISE-R2.md §4):
+                        // Measurement prerequisite (CLAUDE.md §1):
                         // FIELDS ONLY, no filtering this round — a signer rule needs this measured first.
                         ["signature_status"] = sig.Status,
                         ["signature_signer"] = sig.Signer,

@@ -5,7 +5,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Authenticode signature verification for a binary a persistence entry points at
-/// (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, "the highest-value new signal"). Confirmed as standard
+/// ("the highest-value new signal"). Confirmed as standard
 /// practice in X-Ways and EnCase, and the question every tier-one tool asks of a persistence target:
 /// IS THE THING THIS AUTOSTART RUNS SIGNED?
 ///
@@ -134,7 +134,7 @@ public static class AuthenticodeVerifier
     /// <summary>Whether the path sits somewhere an unprivileged user can write. Matched against the
     /// host's own resolved folders rather than hardcoded strings, so it holds on a machine whose
     /// Windows or profile root is not in the usual place. Internal (not private): step 13 of
-    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 reuses this exact test for
+    /// The Scheduled Tasks and services noise rule reuses this exact test for
     /// <c>NoiseClassifier.PersistenceServiceNoiseReason</c> rather than inventing a second
     /// user-writable-location check.</summary>
     internal static bool LooksUserWritable(string path)

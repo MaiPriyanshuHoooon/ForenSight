@@ -5,7 +5,7 @@ using ICSharpCode.SharpZipLib.Zip.Compression;
 
 namespace ForenSight.Modules.Common;
 
-// Container/document validators (chunk 1 of docs/PLAN-CARVING-PRECISION.md §4.1). Accept only on a full parse.
+// Container/document validators (chunk 1). Accept only on a full parse.
 internal static partial class FormatStructure
 {
     private const long MaxExpand = 512L << 20;

@@ -3,7 +3,7 @@ using Registry.Abstractions;
 
 namespace ForenSight.Modules.Windows;
 
-// BAM/DAM sub-collector — W3 (docs/PRIORITY-BUILD.md, amend Gateway #15): SYSTEM hive
+// BAM/DAM sub-collector — W3 (amend Gateway #15): SYSTEM hive
 // Services\bam(|dam)\[State\]UserSettings\{SID}, modern+legacy shapes both probed and disclosed; ControlSet resolved like UsbRegistryCollector.
 internal static class BamCollector
 {

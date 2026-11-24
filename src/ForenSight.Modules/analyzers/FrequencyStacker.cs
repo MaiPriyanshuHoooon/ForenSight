@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
 /// Frequency stacking across this host's execution evidence
-/// (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4 "Frequency stacking / LFO", step 7 — last, and
+/// (step 7 — last, and
 /// deliberately the weakest-claiming of the seven).
 ///
 /// A FLAG, NEVER A FILTER. The plan is explicit about why: classic least-frequency-of-occurrence

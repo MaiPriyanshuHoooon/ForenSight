@@ -735,7 +735,7 @@ internal static class CorrelationTable
             Note: "The link is the target account's name (a value link, not an identity). A record with no target domain, such as a local loopback, does not start the rule.",
             AnchorAccount: true),
 
-        // ---- Phones (docs/mobile/PHONE-PLAYBOOKS-DESIGN.md): records link only through an identifier both name; time only orders them ----
+        // ---- Phones: records link only through an identifier both name; time only orders them ----
         new("COR-PH1-01", "One-Time Code Passed On", Triage.Accounts,
             new[]
             {

@@ -14,7 +14,7 @@ internal enum FormatVerdict
 }
 
 /// <summary>
-/// Stages 1 and 2 of the malware-detection pipeline (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §1–§2).
+/// Stages 1 and 2 of the malware-detection pipeline.
 ///
 /// THIS IS A FORMAT FILTER, NOT A PATH FILTER. It has no path list, no directory rules and no
 /// knowledge of what the system-noise pipeline excluded — deliberately, per plan §0. A file may be

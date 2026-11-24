@@ -51,7 +51,7 @@ public sealed class LiveIocModule : ICollectorModule
         // media rather than this host, every process, socket, ARP entry and persistence item below
         // describes the EXAMINER'S WORKSTATION, and a report headed with a case number and that
         // target path invites exactly the opposite reading. Saying "a running system" is not enough
-        // — it has to say which one (docs/PRIORITY-BUILD.md X2).
+        // — it has to say which one.
         if (IsTargetSeparateMedia(context.TargetPath))
         {
             context.Footprint.Record(FootprintKind.Other, Id,

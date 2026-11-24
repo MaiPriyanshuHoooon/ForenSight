@@ -4,7 +4,7 @@ using System.Text;
 namespace ForenSight.Modules.Windows;
 
 // Hand-rolled bounded parser for one ITEMIDLIST shell item (ShellBags BagMRU entries) — W3
-// (docs/PRIORITY-BUILD.md, amend Gateway #15). Pure function over ReadOnlySpan<byte>, no I/O.
+// (amend Gateway #15). Pure function over ReadOnlySpan<byte>, no I/O.
 // Layout verified against libfwsi's public shell-item format docs; the BEEF0004 extension block
 // offsets specifically are a best-effort decode flagged in Note — see the class doc in
 // ShellBagsCollector.cs for what still needs checking against a real host's shellbags.

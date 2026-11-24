@@ -536,7 +536,7 @@ internal static class EventLogsCollector
     }
 
     /// <summary>
-    /// Step 10 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6 — repetition stacking for Logon Events, the
+    /// Step 10 — repetition stacking for Logon Events, the
     /// same CLAUDE.md §2c rule as UsnJrnlCollector's folder bursts, keyed on repetition instead of a
     /// folder. Measured on the 2026-09-05 Windows 11 host: 3,314 rows describing 517 distinct shapes,
     /// and 2,146 of those rows were TWO shapes repeated ~1,073 times each — the same sshd account
@@ -668,7 +668,7 @@ internal static class EventLogsCollector
     }
 
     /// <summary>
-    /// Step 11 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6 — reassemble PowerShell script blocks. This
+    /// Step 11 — reassemble PowerShell script blocks. This
     /// is an EVIDENCE fix that happens to reduce volume, not a noise rule.
     ///
     /// Windows splits ONE script across up to 50 4104 records, and says so itself in the record:

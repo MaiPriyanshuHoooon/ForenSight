@@ -22,7 +22,7 @@ internal static class HighValueHashTargets
     private const int MaxCandidatesPerRoot = 5000;
     private const int MaxRecursionDepth = 3;
 
-    // Lab Mode --hash-all (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3): hash everything that
+    // Lab Mode --hash-all: hash everything that
     // survives Stages 1-2, wherever it sits, and let KFF/YARA judge. Measured cost on a real
     // 800GB-used target is ~20-35 min on NVMe and up to ~13 hrs on a spinning disk — the deliberate
     // "scan time for stronger facts" trade every tier-1 lab tool makes.

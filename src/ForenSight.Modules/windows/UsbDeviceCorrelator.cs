@@ -28,7 +28,7 @@ internal sealed record UsbBuildResult(List<Fact> Facts, Dictionary<string, int> 
 /// Windows USB Device History correlator: folds Enum\USB, USBSTOR, SCSI, SWD\WPDBUSENUM and STORAGE\Volume nodes
 /// into ONE row per physical device (ContainerID, with ParentIdPrefix / serial fallbacks), then joins MountedDevices,
 /// MountPoints2, Portable Devices / EMDMgmt / VolumeInfoCache, Partition/Diagnostic 1006, Kernel-PnP and setupapi.
-/// Emits the cross-OS schema of docs/PLAN-USB-DEVICE-HISTORY.md §3; severity is never set here.
+/// Emits the cross-OS schema; severity is never set here.
 /// </summary>
 internal static class UsbDeviceCorrelator
 {

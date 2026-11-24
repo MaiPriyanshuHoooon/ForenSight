@@ -3,7 +3,7 @@ using System.IO.Compression;
 
 namespace ForenSight.Modules.Common;
 
-// Image validators (chunk 1 of docs/PLAN-CARVING-PRECISION.md §4.1). Each accepts only on a full parse.
+// Image validators (chunk 1). Each accepts only on a full parse.
 internal static partial class FormatStructure
 {
     // ---- JPEG: baseline / extended-sequential Huffman only ------------------------------------------

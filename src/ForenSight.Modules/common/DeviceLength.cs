@@ -7,7 +7,7 @@ namespace ForenSight.Modules.Common;
 /// <summary>
 /// A raw block device's byte length, when the OS answers neither <see cref="Stream.Length"/> nor
 /// <c>Seek(0, SeekOrigin.End)</c> (real character/block devices on every OS this ships to — measured
-/// gap and fix history in docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.11). Runtime-OS gated; returns -1 on
+/// gap and fix history). Runtime-OS gated; returns -1 on
 /// ANY failure (wrong platform, no handle, the ioctl itself failing) rather than throw — "length
 /// unknown" is a legitimate result every caller must already degrade on.
 /// </summary>
@@ -73,7 +73,7 @@ internal static class DeviceLength
     // ---- macOS: ioctl(fd, DKIOCGETBLOCKSIZE, &u32) then ioctl(fd, DKIOCGETBLOCKCOUNT, &u64) ----------
     // Constants verified by compiling a probe against this host's own <sys/disk.h>, not by eye.
     // ioctl is variadic and darwin-arm64 needs the padded call below to place the arg correctly on the
-    // stack — real crash, real fix, real proof, all recorded in docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.11.
+    // stack — real crash, real fix, real proof.
 
     // internal (not private): lets a test call this directly against a REGULAR file's handle — Probe()
     // itself never reaches here for one, since Stream.Length already answers first.

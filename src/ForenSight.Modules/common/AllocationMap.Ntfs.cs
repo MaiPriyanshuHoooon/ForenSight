@@ -2,7 +2,7 @@ using ForenSight.Modules.Crossplatform;
 
 namespace ForenSight.Modules.Common;
 
-// NTFS $Bitmap reader (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4, NTFS section). Reuses the boot-sector and
+// NTFS $Bitmap reader (NTFS section). Reuses the boot-sector and
 // FILE-record parsers already built (and real-host verified) for deleted-file recovery — NtfsBootSector,
 // MftDeletedCollector.ParseRecord/DecodeDataRuns — rather than a second NTFS reader. $Bitmap is MFT record
 // 6, reached through record 0's OWN $DATA run list ($MFT is frequently fragmented; assuming it is contiguous

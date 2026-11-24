@@ -194,7 +194,7 @@ internal static class UsnJrnlCollector
                     "path. Every record is therefore reported unlocated and none was excluded by collection " +
                     "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
 
-            // docs/ANALYSIS-WINDOWS-NOISE.md §2: three more MEASURED rules on top of everything above.
+            // Three more MEASURED rules on top of everything above.
             // W-SIDECAR is name-only, checked here alongside the existing name rules. W-PATHLESS-ATTR
             // and W-NCI are decided on the CONSOLIDATED operation (its resolved path and its union
             // reason mask / latest file attributes), so they run after Consolidate below. Same opt-out,
@@ -266,8 +266,8 @@ internal static class UsnJrnlCollector
                 "Files directly in the profile root are kept." +
                 (filterServicing ? "" : " Skipped this run: --keep-servicing-artifacts is set."));
 
-            // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
-            // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint in §3 of that doc:
+            // Disclosed EVERY run, counts included even when zero
+            // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint:
             // a pathless row that records a create/delete/rename/overwrite/truncate/security/stream/
             // encryption op is NEVER dropped by this rule — the $UsnJrnl is the only place such an
             // event survives after its MFT record was reused, which is the artifact's highest-value
@@ -621,7 +621,7 @@ internal static class UsnJrnlCollector
     /// <summary>The reason bits that record a create/delete/rename/overwrite/truncate/security/
     /// stream/encryption operation — the ones W-PATHLESS-ATTR must NEVER drop, because a pathless
     /// operation carrying one of these is this artifact's only surviving trace of the act once the
-    /// MFT record describing it has been reused (docs/ANALYSIS-WINDOWS-NOISE.md §3).</summary>
+    /// MFT record describing it has been reused.</summary>
     private const uint OperationSignalReasons = (uint)(
         UsnReason.FileDelete | UsnReason.FileCreate | UsnReason.RenameOldName | UsnReason.RenameNewName |
         UsnReason.DataOverwrite | UsnReason.DataExtend | UsnReason.DataTruncation |
@@ -654,7 +654,7 @@ internal static class UsnJrnlCollector
         UsnReason.StreamChange | UsnReason.EncryptionChange | UsnReason.ReparsePointChange);
 
     /// <summary>Applies W-PATHLESS-ATTR, W-NCI, W-VENDORROOT and W-APPXPKG
-    /// (docs/ANALYSIS-WINDOWS-NOISE.md §2, docs/ANALYSIS-WINDOWS-NOISE-R2.md) to consolidated
+    /// to consolidated
     /// operations, in that order, so each row is counted under the first rule that matches it — the
     /// same marginal-count discipline the measured analysis used. All four are a no-op when
     /// <paramref name="filterServicing"/> is false (the <c>--keep-servicing-artifacts</c> opt-out).
@@ -734,7 +734,7 @@ internal static class UsnJrnlCollector
                 // object deleted elsewhere and are KEPT. Net 3,499 — 29% of the whole artifact. No
                 // human hand-edits permissions on three and a half thousand files.
                 //
-                // THIS NARROWS docs/ANALYSIS-WINDOWS-NOISE.md §3, which listed SecurityChange among
+                // THIS NARROWS the earlier rule that listed SecurityChange among
                 // the reasons a pathless row must never be dropped for. The narrowing rests on an
                 // ordering argument, not a judgement: USN records are appended in USN order and the
                 // journal is trimmed from the OLDEST end, so if an ACL stamp on X survives, any LATER
@@ -774,7 +774,7 @@ internal static class UsnJrnlCollector
     internal const int BurstWindowSeconds = 5;
 
     /// <summary>
-    /// Collapse a directory-churn burst into one row (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 4).
+    /// Collapse a directory-churn burst into one row (step 4).
     /// An installer or an update service touching 456 files in one folder in five seconds is ONE act;
     /// 456 rows bury it and make the machine look busier than the person was.
     ///

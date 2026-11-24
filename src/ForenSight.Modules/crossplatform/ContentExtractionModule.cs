@@ -198,7 +198,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             // Resolved once here, applied per file below, disclosed once after the walk.
             var textless = new TextlessFilter();
             var windowsRules = DocumentContentWindowsRules.CreateIfWindows(context, Id, cancellationToken);
-            // Content identity (docs/PLAN-CONTENT-IDENTITY.md): files sharing a size are SHA-256-hashed once, the first of each content
+            // Content identity (docs/manual/08-architecture.md §8.7a): files sharing a size are SHA-256-hashed once, the first of each content
             // in sweep order is its leader, and a byte-identical repeat becomes a light row instead of a second extraction.
             var identity = ContentIdentity.For(context);
             var workers = context.CapWorkers(Math.Max(1, Environment.ProcessorCount - 1));
@@ -321,7 +321,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                 kept.AddRange(summaries);
                 context.PublishFacts(summaries);
             }
-            // W-VENDORROOT/W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3): this walk's own
+            // W-VENDORROOT/W-INSTALLROOT: this walk's own
             // "path" is an absolute OS path, not the volume-relative form the timeline/journal
             // collectors use, so both are re-applied here rather than assumed already covered.
             windowsRules?.Disclose(context, Id);

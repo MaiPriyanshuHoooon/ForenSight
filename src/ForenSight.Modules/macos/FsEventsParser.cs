@@ -22,7 +22,7 @@ namespace ForenSight.Modules.MacOS;
 ///   Offset 0, 4 bytes: signature — ASCII "1SLD" (DLS1, macOS 10.5–10.12), "2SLD" (DLS2,
 ///                      10.13+) or "3SLD" (DLS3, macOS 13 Ventura+ — confirmed 2026-09-06 by a
 ///                      root probe of three real <c>/System/Volumes/Data/.fseventsd/*</c> files
-///                      on a real Apple Silicon host; see docs/PLAN-SYSTEM-NOISE-FILTERING.md
+///                      on a real Apple Silicon host
 ///                      §10.1). Anything else is FAIL CLOSED — an unrecognized/future page
 ///                      format is not guessed at, same discipline <c>ShimcacheParser</c> already
 ///                      applies to an unrecognized AppCompatCache header.

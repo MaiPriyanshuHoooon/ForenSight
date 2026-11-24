@@ -9,7 +9,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 /// password, a temporary one is recorded in the case folder FIRST, set, and removed after the backup;
 /// when the owner's password is known it is used and nothing on the phone changes.
 ///
-/// Real-Host Verification Gate passed 2026-10-29 on an iPhone 15 Pro, iOS 26.3.1 (docs/MOBILE-DEVICE-PROGRESS.md, run 5,
+/// Real-Host Verification Gate passed 2026-10-29 on an iPhone 15 Pro, iOS 26.3.1 (run 5,
 /// operator-checked against the phone). Other models and iOS versions are not yet verified, and a scan says so.
 /// </summary>
 public sealed class IosPhoneModule : ICollectorModule

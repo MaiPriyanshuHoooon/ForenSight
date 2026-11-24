@@ -38,7 +38,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     // Extensions a YARA residue candidate must have — bounds the tier to the file classes the
     // curated rule set actually targets (executables/scripts/archives/documents), per §4A "a
     // scannable class (bounded by extension/magic + a size cap)". Widened
-    // 2026-09-29 (docs/PLAN-MALWARE-DETECTION-PIPELINE.md amendment) against Velociraptor/KAPE/
+    // 2026-09-29 against Velociraptor/KAPE/
     // THOR/Loki/YARA-Forge/Outrider target coverage across Windows/macOS/Linux/cross-platform —
     // see that doc for the per-extension justification table. This allowlist is now ONE of three
     // ways a file becomes a candidate (see below): extension OR an extension/content-mismatch
@@ -336,7 +336,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo, string? Sha256)>();
             // Extension/content-mismatch files that became YARA candidates — every one of these gets
             // its own "YARA Scan Result" fact after the tier runs, so a spoofed file's row shows a
-            // verdict instead of silence (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment).
+            // verdict instead of silence.
             var mismatchCandidates = new Dictionary<string, string?>();
             // Mismatch files that never became a candidate at all (size cap, no hash algorithm) —
             // still disclosed, with the specific reason, rather than silently dropped.
@@ -1326,7 +1326,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     /// <summary>
     /// One extension/content-mismatch file's YARA verdict — Matched/Scanned-no-match/Not-scanned —
     /// so its row carries a stated outcome instead of the mismatch sitting unexplained
-    /// (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment). Severity: a spoofed
+    ///. Severity: a spoofed
     /// executable is already an anomaly by construction (the name lies about the content), so even
     /// an unconfirmed/no-match verdict stays Medium rather than dropping to nothing; a confirmed
     /// YARA rule match promotes to High, matching the plain "YARA Hit" finding's own severity — not

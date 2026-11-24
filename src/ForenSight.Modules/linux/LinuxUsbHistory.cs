@@ -25,7 +25,7 @@ internal sealed class UsbHistoryDevice
 }
 
 /// <summary>
-/// Linux USB device history (docs/PLAN-USB-DEVICE-HISTORY.md 4.3). Linux keeps no USBSTOR registry, so the
+/// Linux USB device history. Linux keeps no USBSTOR registry, so the
 /// history is carved from the kernel's own USB lines (journald natively, rotated text logs only for the
 /// time range before the journal begins) and the udisks mount lines, then folded into one row per device.
 /// This type is pure (lines in, devices out); the I/O lives in <see cref="ReadLogs"/>.

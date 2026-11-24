@@ -33,7 +33,7 @@ internal static class OcrSidecarRunner
 
     /// <summary>R3-9. The long edge a large image is screened at before it is OCR'd for real.
     /// MEASURED on this host against the real sidecar tesseract 5.5.1, 2026-09-21 (fixtures and
-    /// timings in docs/ANALYSIS-WINDOWS-NOISE-R3.md):
+    /// timings from the R3 Windows noise round):
     ///
     ///   photograph, 5000px long edge  7.07s | 4000px 6.74s | 3000px 6.26s | 2500px 1.49s | 2000px 0.98s
     ///

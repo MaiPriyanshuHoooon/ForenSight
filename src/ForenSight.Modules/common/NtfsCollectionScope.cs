@@ -78,7 +78,7 @@ public sealed class NtfsCollectionScope
         "Windows\\System32\\LogFiles\\WMI",
         "Program Files\\Common Files\\microsoft shared\\ink", // handwriting-recognition payload
 
-        // Step 8 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6, measured on the 2026-09-05 host. The two
+        // Step 8 on the 2026-09-05 host. The two
         // service accounts' own AppData (690 File Activity Timeline rows) is where LocalService and
         // NetworkService keep their state; \ServiceProfiles itself stays in scope below for their
         // NTUSER hives, which ARE a persistence surface. \USOPrivate\UpdateStore (50 journal rows) is
@@ -88,7 +88,7 @@ public sealed class NtfsCollectionScope
         "Windows\\ServiceProfiles\\NetworkService\\AppData",
         "ProgramData\\USOPrivate",
 
-        // Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 — two more top-level trees measured
+        // Step 18 — two more top-level trees measured
         // leaking into Timeline (8 + 4 rows) after everything above. Both are ACL-restricted to
         // SYSTEM, hold no user-reachable surface, and are the SAME class of "filesystem talking to
         // itself" $Extend already covers above — closing a gap in an existing rule, not adding a new
@@ -119,8 +119,7 @@ public sealed class NtfsCollectionScope
         // \System32\winevt (event logs) and \System32\sru (SRUM) are deliberately NOT here. Both are
         // read properly by the modules that own them — windows.eventlogs parses the records, SRUM its
         // own database — and all these three metadata walks add is "the OS rewrote its own log file
-        // again": 183 timeline rows and 73 journal rows on the 2026-09-05 host. Step 8 of
-        // docs/PLAN-SYSTEM-NOISE-FILTERING.md §6.
+        // again": 183 timeline rows and 73 journal rows on the 2026-09-05 host.
         "Windows\\System32\\drivers",           // driver drops, and drivers\etc\hosts tampering
         "Windows\\System32\\LogFiles",
         "Windows\\System32\\spool",             // print spool — printed documents

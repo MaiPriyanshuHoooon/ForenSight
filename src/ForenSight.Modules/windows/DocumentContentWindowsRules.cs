@@ -6,7 +6,7 @@ namespace ForenSight.Modules.Windows;
 
 /// <summary>
 /// Windows-only classify-then-drop rules for <c>crossplatform.contentextraction</c>'s "Document
-/// Content" facts (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3 rows 3-4): the content walk builds its
+/// Content" facts: the content walk builds its
 /// candidate list from an absolute OS path (unlike the timeline/journal collectors, which already
 /// work in volume-relative form), so both W-VENDORROOT and W-INSTALLROOT are re-applied here rather
 /// than assumed to already cover this walk. CLASSIFY-then-drop, not hard-exclude, for both — a

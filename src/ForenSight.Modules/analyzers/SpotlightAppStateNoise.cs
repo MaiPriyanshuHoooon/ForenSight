@@ -3,7 +3,7 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Analyzers;
 
 /// <summary>
-/// S10 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §14 (operator decisions 1 and 2, 2026-11-14): a Spotlight
+/// S10 (operator decisions 1 and 2, 2026-11-14): a Spotlight
 /// row for an app-private file with NO interaction attribute is the indexer describing application
 /// machinery. The gate is LaunchServices' own record that a person acted (open, download, tag, comment,
 /// share, Finder flag, deleted-but-indexed) - an attribute of the OBJECT, never of the writer (§1b).

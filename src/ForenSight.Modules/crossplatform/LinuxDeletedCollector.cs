@@ -30,9 +30,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// posture as the NTFS $MFT tier.
 ///
 /// ponytail scope (v2, disclosed): depth-0 (inline) + one-level extent index trees; standard 256-byte
-/// inodes; jbd2 v2/v3 tags. Directory-block slack carving (Phase 2, docs/PLAN-EXT4-DELETED-RECOVERY.md)
+/// inodes; jbd2 v2/v3 tags. Directory-block slack carving (Phase 2)
 /// lifts the htree ceiling for NAMING only — htree LEAF blocks are ordinary dirent blocks, byte-identical
-/// to a small directory's block. CONFIRMED ON A REAL HOST 2026-09-12 (docs/LINUX-VM-PROGRESS.md): 200 of 200
+/// to a small directory's block. CONFIRMED ON A REAL HOST 2026-09-12: 200 of 200
 /// files deleted from an htree-promoted directory recovered their exact filename, 0 wrong names, and 0 of
 /// 400 live controls in the same directory were named as deleted, so the scan reads htree LEAF blocks
 /// without fabricating a name out of an INDEX block's (hash, block) pairs (plan §3.4). PATHS for those same

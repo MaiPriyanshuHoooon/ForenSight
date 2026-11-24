@@ -78,7 +78,7 @@ public sealed class CarvingModule : ICollectorModule
         var (stream, length, elevatedRaw, opened, lengthSource) = await OpenTargetAsync(Id, context, cancellationToken);
         if (stream is null)
         {
-            // A15 (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.1): a MOUNTED APFS volume node (/dev/rdiskNsM)
+            // A15: a MOUNTED APFS volume node (/dev/rdiskNsM)
             // refuses a raw open with EPERM EVEN AS ROOT — verified on real hardware, but only while
             // ALREADY elevated. When we are not, we genuinely don't know yet whether elevation alone would
             // have fixed it, so "re-run elevated" stays the primary advice; the container-device note is

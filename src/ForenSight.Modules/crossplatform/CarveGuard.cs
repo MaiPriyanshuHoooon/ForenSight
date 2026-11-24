@@ -9,7 +9,7 @@ using ForenSight.Modules.Windows;
 namespace ForenSight.Modules.Crossplatform;
 
 /// <summary>
-/// Self-carve guard (docs/PLAN-CARVING-PRECISION.md rule 1). Carved bodies are written to --output; if --output sits
+/// Self-carve guard. Carved bodies are written to --output; if --output sits
 /// on the device being carved, the writes overwrite the very free space being recovered and the next sweep re-finds
 /// the tool's own output (30% of a measured Linux carve). Devices are compared, never paths, and the guard FAILS
 /// CLOSED: an output device that cannot be resolved refuses the run. Runs before any directory is created.

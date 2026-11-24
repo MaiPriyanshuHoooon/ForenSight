@@ -2,7 +2,7 @@ namespace ForenSight.Modules.Common;
 
 /// <summary>
 /// Cluster-stride signature carving engine (Gateway #12, docs/gateways/unallocated-carving.md; redesigned per
-/// docs/PLAN-CARVING-PRECISION.md Option B). Streaming, seek-based, OS-agnostic: probes for known file
+/// Option B). Streaming, seek-based, OS-agnostic: probes for known file
 /// signatures ONLY at cluster starts (512-byte sector steps when no allocation map exists), and reports a
 /// candidate only when its format's own structure validator accepts the whole object. There is no length
 /// guessing: a format without a full validator is not carved.

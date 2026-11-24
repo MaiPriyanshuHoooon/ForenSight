@@ -8,7 +8,7 @@ using ForenSight.Modules.Analyzers;
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Hash Collected Files (docs/PLAN-NAMED-FILE-HASHING.md): after system activity is excluded, reads each regular file the final results name and each artifact
+/// Hash Collected Files (docs/manual/08-architecture.md §8.7a): after system activity is excluded, reads each regular file the final results name and each artifact
 /// store a module parsed, once, and stamps MD5 and SHA-256. The only code that opens target files for this pass. Never follows a link, never opens a pipe,
 /// socket or device, never reads a cloud-only placeholder, never leaves the selected volume, never reads this scan's own output or tool medium.
 /// </summary>

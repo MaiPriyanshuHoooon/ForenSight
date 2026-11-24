@@ -42,7 +42,7 @@ namespace ForenSight.Modules.MacOS;
 /// (<see cref="MaxFilesPerDirectory"/>) — real <c>.fseventsd</c> directories hold at most a few
 /// hundred retained log files before macOS itself rotates/deletes older ones.
 ///
-/// NOISE REDUCTION (docs/PLAN-FIXES-2026-09-10.md Item 1, measured against a real 1.18 GB operator
+/// NOISE REDUCTION (measured against a real 1.18 GB operator
 /// report: 1,370,460 raw facts, 91% of that scan): every record is first aggregated to one Fact per
 /// distinct <c>(volume, path)</c> — <see cref="Accumulator"/> — then a small set of hard-excluded
 /// path buckets (root-owned OS state, Apple's own metadata databases already parsed properly by
@@ -76,7 +76,7 @@ internal static class FsEventsCollector
     private const int MaxVolumes = 64; // defensive cap on the mounted-volumes enumeration
 
     /// <summary>
-    /// Bucket A (docs/PLAN-FIXES-2026-09-10.md Item 1 §(c)2): high-volume, zero-intent OS
+    /// Bucket A: high-volume, zero-intent OS
     /// bookkeeping a suspect could not have hidden anything inside — checked with ordinal
     /// <c>StartsWith</c> against the RAW, NO-LEADING-SLASH path (see class doc's "THE TRAP").
     /// Deliberately file-local, NOT added to <see cref="SystemPathExclusions"/>'s shared
@@ -126,7 +126,7 @@ internal static class FsEventsCollector
     /// <summary>Bucket-A hard-exclude test for one raw (no-leading-slash) FSEvents path. Returns the
     /// matched rule id for footprint disclosure, or null when the path is not excluded — every
     /// caller must count a non-null return so a rule that removes zero rows on a real sweep is
-    /// visible rather than silently absorbed (docs/PLAN-FIXES-2026-09-10.md Item 1 §(c)0).</summary>
+    /// visible rather than silently absorbed.</summary>
     // internal (not private): FsEventsAggregationTests exercises this directly against synthetic
     // raw/leading-slash paths to prove the no-leading-slash trap is actually caught (see class doc).
     // These live under a user's home on a real machine (Users/<name>/Library/...) but also exist at
@@ -835,8 +835,8 @@ $"{fromLogOnly:N0} were identified from the log alone ({loggedOutputDirs.Count:N
         return (mem.ToArray(), truncated);
     }
 
-    /// <summary>Per-<c>(volume, path)</c> running aggregate (docs/PLAN-FIXES-2026-09-10.md Item 1
-    /// §(c)1). Nothing invented, nothing lost below the path level: <see cref="RecordCount"/>, the
+    /// <summary>Per-<c>(volume, path)</c> running aggregate.
+    /// Nothing invented, nothing lost below the path level: <see cref="RecordCount"/>, the
     /// OR-accumulated flag union, and the event-id span are exact aggregates over the complete
     /// stream — per-event rows are not kept separately, mirroring the auditd/sudo §2c precedent
     /// (decode sub-records into the merged row, don't also keep them as rows).</summary>

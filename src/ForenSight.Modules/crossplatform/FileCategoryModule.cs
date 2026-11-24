@@ -211,7 +211,7 @@ public sealed class FileCategoryModule : ICollectorModule
         return CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact(result);
     }
 
-    // A3 crypto-wallet deep parse (docs/CAPABILITY-GAPS.md A3, Gateway #3 §5, already approved) —
+    // A3 crypto-wallet deep parse (Gateway #3 §5, already approved) —
     // Lab-Mode-only, layered AFTER the walk exactly like EncryptionFileTriage/the hash tier above.
     private async Task<IReadOnlyList<Fact>> RunWalletDeepParseAsync(
         IReadOnlyList<Fact> walkFacts, CollectionContext context, CancellationToken ct)
