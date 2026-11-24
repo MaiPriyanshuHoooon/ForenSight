@@ -488,7 +488,7 @@ Synthesized entries are ordinary `FootprintEntry` objects with the repeated grou
 them. Use `ScanMetadata.FootprintEntryTotalCount`, never `FootprintEntries.length`, whenever the
 UI states how many side effects the scan caused.
 
-## Content identity (2026-11-14, `docs/PLAN-CONTENT-IDENTITY.md`)
+## Content identity (2026-11-14, `docs/manual/08-architecture.md` §8.7a)
 
 Content Extraction hashes each candidate that shares a size with another once (SHA-256), and reads **one file per content**. Every other byte-identical file is reported as a light `Document Content` row, so the row count still equals the file count but the text appears once.
 

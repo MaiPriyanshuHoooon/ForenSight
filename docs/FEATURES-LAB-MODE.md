@@ -278,8 +278,7 @@ remain outstanding.
 `AllocationMapNtfsRealFsTests` needs a self-built ntfsprogs — `mkntfs`/`ntfscp`/`ntfsinfo`). Neither
 toolchain is installed on this project's CI runner, so **CI does not re-run the dumpe2fs/ntfsinfo
 cross-check on every commit** — it ran once, on a dev host with the tools present, at the time each test
-was written (results recorded in the class doc comments and `docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md`
-§4). A change to `AllocationMap.Ext4.cs`/`.Ntfs.cs` that regresses the real-fs match will pass CI green;
+was written (results recorded in the class doc comments). A change to `AllocationMap.Ext4.cs`/`.Ntfs.cs` that regresses the real-fs match will pass CI green;
 it is only caught by re-running these tests by hand on a host with the toolchain installed.
 
 ### Elevation
@@ -920,8 +919,7 @@ we look, never how big one file may be — an uncapped whole-volume pass would s
 VM disk images, pagefiles and hibernation files whose hash answers no triage question. Anything
 larger is named individually in the footprint log as not read and therefore not matched.
 
-Files still reach a hash only after Stages 1–2 of the malware pipeline
-(`docs/PLAN-MALWARE-DETECTION-PIPELINE.md`): a file whose extension claims a flat, non-container
+Files still reach a hash only after Stages 1–2 of the malware pipeline: a file whose extension claims a flat, non-container
 format **and** whose 32-byte header confirms it is skipped without being hashed, and the count is
 disclosed. Nothing executable, no archive/Office/PDF/LNK container and no `.tmp` is ever eligible for
 that skip.

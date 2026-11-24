@@ -202,8 +202,7 @@ nothing for a column leaves it null rather than inventing a differently-named on
 `serial_number`, `device_kind`, `attached_now`, `last_seen_utc`, `install_location`,
 `model_identifier`, `cpu_type`, `physical_memory`. `physical_memory` uses the same probe and
 formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Linux and blank on
-Windows. The full contract is in
-`WINDOWS-VM-PROGRESS.md` / `LINUX-VM-PROGRESS.md`.
+Windows.
 
 **Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
 with the key's last-write time as an attach-recency proxy — USBSTOR records mass storage only, so a
@@ -1358,7 +1357,7 @@ On every OS the Scan Activity Log records the files read, bytes, speed and worke
 ### Disclosed ceilings
 
 - A record that names two files stamps the first acceptable one only (a shortcut stamps its target, not its folder).
-- Artifact types whose objects are folders or application bundles, command lines or registry values, deleted objects, this scan's own output, paths inside containers, URLs, system metrics and phone data are `NoLiveFile`; their artifact stores are still hashed. The Quarantine download-source type (`Download Provenance (Quarantine)`) and `Downloads Without Source URL` are `NoLiveFile` because their path field has not been verified on a real host; the `NoLiveFile` entries are a back-fill item in `docs/MODULE-INTELLIGENCE-PASS.md`.
+- Artifact types whose objects are folders or application bundles, command lines or registry values, deleted objects, this scan's own output, paths inside containers, URLs, system metrics and phone data are `NoLiveFile`; their artifact stores are still hashed. The Quarantine download-source type (`Download Provenance (Quarantine)`) and `Downloads Without Source URL` are `NoLiveFile` because their path field has not been verified on a real host; the `NoLiveFile` entries are a back-fill item.
 - Files over 500 MB, cloud-only placeholders, files on network shares or other volumes, and files that changed during the read have no digest. A file without a digest has not been checked and is not recorded as a non-match.
 - Digests are the state of the file at the moment of the read. A live file that changes afterwards hashes differently.
 - Findings from this pass are not correlated with other artifacts.

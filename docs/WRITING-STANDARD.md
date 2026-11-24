@@ -1,6 +1,6 @@
 # ForenSight Writing Standard
 
-This standard covers every sentence and label an investigator reads: the HTML report, the C# text that lands in it (footprint lines, findings, correlation rules, the Triage Assessment, coverage and status notes), the desktop GUI, the CLI and the manual. Every module, every OS report (Windows, macOS, Linux, iPhone, Android) and every new feature must meet it. It was adopted on 2026-11-19 (operator decisions in `docs/HANDOFF-WORDING-PASS.md`).
+This standard covers every sentence and label an investigator reads: the HTML report, the C# text that lands in it (footprint lines, findings, correlation rules, the Triage Assessment, coverage and status notes), the desktop GUI, the CLI and the manual. Every module, every OS report (Windows, macOS, Linux, iPhone, Android) and every new feature must meet it. It was adopted on 2026-11-19.
 
 **The reader** is a police or investigating officer in India. They are often not a forensic specialist, and they read the report cold, on scene or in court. If a sentence does not help that reader act, delete it.
 
