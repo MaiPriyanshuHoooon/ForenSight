@@ -93,5 +93,5 @@ scp -r user@linux-vm:~/out ./vm-results/linux-p2
 scp -r user@win-vm:C:/out ./vm-results/win-p1
 ```
 
-Open `report.html` from the copy on the Mac. Record every result in the VM-TEST-PLAN results table —
+Open `report.html` from the copy on the Mac. Record every result —
 **a collector that returns empty without an explanation is a FAIL, not a pass.**

@@ -355,7 +355,7 @@ else { $script:Skipped | ForEach-Object { Write-Host "  skipped: $_" } }
 1. Attach a real USB stick (USB passthrough) and copy a file to it. USBSTOR history is written
    by the kernel on a real device arrival and cannot be faked without invalidating the test.
 2. Connect to real Wi-Fi so `netsh wlan show networks mode=bssid` returns something —
-   VM-TEST-PLAN P0.2 reads "empty" otherwise, and empty is indistinguishable from broken.
+   The Wi-Fi check reads "empty" otherwise, and empty is indistinguishable from broken.
 3. REBOOT before scanning. Shimcache (AppCompatCache) is only flushed to the registry on
    shutdown, so without a reboot AmcacheShimcacheCollector legitimately finds nothing.
 4. Copy a real camera photo from a phone into Pictures. The seeded JPEG is spec-correct, but

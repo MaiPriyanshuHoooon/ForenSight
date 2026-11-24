@@ -68,7 +68,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### B12
 - Claim: - **Parallel scanning.** Modules run concurrently (`--parallel-modules`, default 4; one at a time on a spinning disk) and inner work is spread over worker threads (`--workers`). Both are recorded in the report. 
-- Code: `src/ForenSight.Cli/Program.cs:260,264`; `docs/PLAN-PARALLEL-SCAN.md`
+- Code: `src/ForenSight.Cli/Program.cs:260,264`; `docs/manual/08-architecture.md` §8.7a
 - Real-host record: Timing logged on Windows laptop 2026-10-18 (scan 300.6 s).
 
 ### B13
@@ -293,7 +293,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 ### E12
 - Claim: - **Hash Collected Files (`--hash-collected`, opt-in).** After collection, records MD5 and SHA-256 of every regular file the results name. Off by default because it adds reading time and, on Windows and macOS, can move access times. A file without a digest is ...
 - Code: `src/ForenSight.Modules/common/NamedFileHasher.cs:15`; `src/ForenSight.Core/HashExport.cs:15`; `src/ForenSight.Cli/Program.cs:278`; `src/ForenSight.Core/ScanRunner.cs:149 (SHA256SUMS)`
-- Real-host record: New feature (docs/PLAN-NAMED-FILE-HASHING.md); no real-host log entry. Flagged.
+- Real-host record: New feature (docs/manual/08-architecture.md §8.7a); no real-host log entry. Flagged.
 
 ### E13
 - Claim: - **Mismatched file types.** A program or container carrying a harmless extension is flagged. 
@@ -558,7 +558,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### M3
 - Claim: - **Hit grouping.** One value found in many places is one hit that lists every place. 
-- Code: `docs/PLAN-HIT-VALUE-AGGREGATION.md`; `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:1216`
+- Code: `docs/manual/08-architecture.md` §8.7a; `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:1216`
 - Real-host record: Design doc; no separate real-host entry. Flagged.
 
 ### M4

@@ -336,7 +336,7 @@ cat <<'MANUAL'
 1. Attach a real USB stick to the VM (USB passthrough) and copy a file to it. USB history
    comes from the kernel/udev and cannot be faked without invalidating the test.
 2. Connect the VM to real Wi-Fi so `nmcli dev wifi list` returns visible networks —
-   VM-TEST-PLAN P0.2 fails as "empty" otherwise, and empty is indistinguishable from broken.
+   The Wi-Fi check fails as "empty" otherwise, and empty is indistinguishable from broken.
 3. Enable ufw (`ufw enable`) for the P0.3 primary path, then disable it and re-scan to
    exercise the iptables fallback. Capture `lsmod` before and after — the kernel-module
    autoload disclosure is being verified here.
