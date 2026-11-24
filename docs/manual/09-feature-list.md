@@ -1,4 +1,4 @@
-# ForenSight: Feature List
+# 9 — Feature list
 
 ForenSight is a digital forensics triage tool for law-enforcement, defence, incident-response and
 forensic-examiner teams. It runs from removable media on a live computer, or against a mounted volume

@@ -1,4 +1,4 @@
-# Open-Source Compliance Record
+# 22 — Open-source compliance record
 
 **Product:** ForenSight Forensic Triage (proprietary, commercially licensed)
 **Record date:** 2026-11-24 (repository at `a45810d7`, product version 0.9.12 per `Directory.Build.props`)
