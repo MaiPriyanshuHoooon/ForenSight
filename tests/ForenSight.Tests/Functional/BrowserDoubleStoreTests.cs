@@ -13,7 +13,7 @@ namespace ForenSight.Tests.Functional;
 /// de-dup then stores both the pre-stamp original and the post-stamp rewrite. MEASURED on the real
 /// W9 sweep: Cookies 3,838 = 1,919x2, History 4,668 = 2,334x2, Extensions 136 = 68x2 (Windows);
 /// Cookies 198 = 99x2, History 62 = 31x2, Extensions 26 = 13x2, Bookmarks 8 = 4x2, Top Sites
-/// 20 = 10x2 (Linux) — docs/ANALYSIS-WINDOWS-NOISE-R2.md §3.
+/// 20 = 10x2 (Linux)
 ///
 /// Asserts the INVARIANT the same way LiveIocNoDoubleStoreTests does: reproduce ScanRunner's exact
 /// union (published-by-reference plus whatever the module returns that was not already published),

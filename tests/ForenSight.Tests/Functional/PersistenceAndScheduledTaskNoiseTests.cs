@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Steps 13 and 14 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 — the two proposals the plan itself
+/// Steps 13 and 14 — the two proposals the plan itself
 /// flagged as riskiest (§7.8), both implemented in a CORRECTED form after tracing the collector fields
 /// they key on, per this task's mandated premise check.
 ///

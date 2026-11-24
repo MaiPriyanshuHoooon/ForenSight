@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/PLAN-PARALLEL-SCAN.md §4/§7 test 15 — the GUI end of the parallel scheduler. Two collectors
+/// docs/manual/08-architecture.md §8.7a test 15 — the GUI end of the parallel scheduler. Two collectors
 /// held open at once via a real <see cref="ScanRunner"/> run (<see cref="ScanSession.MaxParallelModules"/>
 /// forces the cap so this never depends on the test host's disk type), driven through the real
 /// <see cref="LiveScanViewModel"/> exactly as <c>LiveScanStreamingTests</c> does.

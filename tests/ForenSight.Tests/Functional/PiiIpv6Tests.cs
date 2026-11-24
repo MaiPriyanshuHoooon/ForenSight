@@ -8,7 +8,6 @@ namespace ForenSight.Tests.Functional;
 /// tail of a namespace/scope token — "Service::" -> "ce::", "Lib::Class" -> "b::C". MEASURED on
 /// the real Windows sweep: 6,426 of 6,502 IP hits had <=2 colon-separated groups (ce:: 2,068,
 /// A:: 1,932, b::C 916, b:: 916, B:: 309) — 84% of the whole PII Hit artifact.
-/// docs/ANALYSIS-WINDOWS-NOISE-R2.md §3.
 /// </summary>
 public sealed class PiiIpv6Tests
 {

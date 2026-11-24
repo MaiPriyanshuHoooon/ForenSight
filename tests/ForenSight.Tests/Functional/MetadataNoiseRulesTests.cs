@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// The Windows extension/name noise rules (docs/PLAN-SYSTEM-NOISE-FILTERING.md §3). Every suppressed
+/// The Windows extension/name noise rules. Every suppressed
 /// name here is one of the extensions measured on the real Windows 11 host; every kept name is either
 /// the user evidence these walks exist to surface, or a case the plan explicitly calls out as a
 /// must-not-drop.
@@ -163,7 +163,7 @@ public sealed class MetadataNoiseRulesTests
         Assert.Contains("--keep-servicing-artifacts", disclosure);
     }
 
-    // ---- Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 ----
+    // ---- Step 16 ----
 
     [Theory]
     // The 9 vendor signature-database/config-blob/font/media shapes measured on the real host's
@@ -241,7 +241,7 @@ public sealed class MetadataNoiseRulesTests
     public void Registry_hives_and_ordinary_short_words_are_never_treated_as_a_bare_language_code(string name) =>
         Assert.False(MetadataNoiseRules.IsMachineGeneratedName(name), name);
 
-    // ---- docs/ANALYSIS-WINDOWS-NOISE.md §2: W-SIDECAR, W-VSCODE, W-VENDORROOT ----
+    // ---- W-SIDECAR, W-VSCODE, W-VENDORROOT ----
 
     [Theory]
     [InlineData("History-wal")]

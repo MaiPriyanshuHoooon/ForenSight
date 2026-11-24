@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// NTFS $Bitmap (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4, NTFS section). Every fixture is a synthetic
+/// NTFS $Bitmap (NTFS section). Every fixture is a synthetic
 /// byte array built directly against the on-disk offsets — no real NTFS volume available on this (macOS)
 /// dev host, so a fragmented-MFT real-host image and a `ntfsinfo`-checked count remain for the Windows
 /// VM real-host gate (see the handoff report). The FILE-record/fixup/data-run builders below deliberately
@@ -282,8 +282,8 @@ public sealed class AllocationMapNtfsTests
         Assert.Contains("cluster 0", map.Reason);
     }
 
-    /// <summary>The boot sector's OWN declared volume size is image-controlled too (docs/PLAN-ALLOCATION-MAP-
-    /// NTFS-EXT4.md §4.7) — a declared size bigger than the actual surface is a truncated image, refused the
+    /// <summary>The boot sector's OWN declared volume size is image-controlled too —
+    /// a declared size bigger than the actual surface is a truncated image, refused the
     /// same way ext4's blocksCount (E1) and APFS's container block count (A13) are, never silently clipped.</summary>
     [Fact]
     public void Ntfs_boot_sector_declaring_more_bytes_than_the_surface_fails_open()

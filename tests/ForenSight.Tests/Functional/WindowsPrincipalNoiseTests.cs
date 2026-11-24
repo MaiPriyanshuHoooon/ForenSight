@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Logon principal classification (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 3). Every SID here is
+/// Logon principal classification (step 3). Every SID here is
 /// one measured on the real Windows 11 host, full-forensic-sweep-20260903T001118Z.
 /// </summary>
 public sealed class WindowsPrincipalNoiseTests

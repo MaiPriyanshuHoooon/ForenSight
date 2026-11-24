@@ -6,7 +6,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Regression tests for the phone code-review findings (docs/mobile/HANDOFF.md) that are about
+/// <summary>Regression tests for the phone code-review findings that are about
 /// evidence correctness rather than phone safety.</summary>
 public sealed class MobileReviewFixTests
 {

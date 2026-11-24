@@ -654,14 +654,14 @@ public sealed class WindowsArtifactsPhase1cTests
         WindowsRawVolumeReader.ParseAttributeListEntries(content);
 
     // ================================================================================================
-    // UsnJrnlCollector.FilterOperations — W-PATHLESS-ATTR / W-NCI (docs/ANALYSIS-WINDOWS-NOISE.md §2-3)
+    // UsnJrnlCollector.FilterOperations — W-PATHLESS-ATTR / W-NCI
     // ================================================================================================
 
     private static UsnJrnlCollector.UsnOperation Op(
         string? path, UsnJrnlCollector.UsnReason reason, uint fileAttributes = 0, string fileName = "f.dat") =>
         new(1, 1, 1, fileName, path, 0, 0, (uint)reason, fileAttributes, 1);
 
-    /// <summary>THE regression this rule exists not to repeat: docs/ANALYSIS-WINDOWS-NOISE.md §3 is a
+    /// <summary>THE regression this rule exists not to repeat: it is a
     /// hard constraint that a pathless FileDelete is this artifact's ONLY surviving trace of a
     /// deletion once the MFT record describing it has been reused on an anti-forensics case. If this
     /// ever starts failing, W-PATHLESS-ATTR has been widened past what was approved.</summary>
@@ -702,7 +702,7 @@ public sealed class WindowsArtifactsPhase1cTests
     }
 
     /// <summary>SecurityChange used to sit in the Theory above, because §3 of
-    /// docs/ANALYSIS-WINDOWS-NOISE.md listed it among the reasons a pathless operation must never be
+    /// The earlier rule listed it among the reasons a pathless operation must never be
     /// dropped for. W-USN-ACL narrows that, and the narrowing is an ORDERING argument rather than a
     /// judgement call:
     ///
@@ -730,7 +730,7 @@ public sealed class WindowsArtifactsPhase1cTests
     }
 
     [Theory]
-    // The four measured real-host shapes, docs/ANALYSIS-WINDOWS-NOISE.md §2: HardLinkChange,Close
+    // The four measured real-host shapes: HardLinkChange,Close
     // 5,913; IndexableChange,BasicInfoChange,Close 1,172; BasicInfoChange,Close 141; EaChange,Close 26.
     [InlineData((uint)UsnJrnlCollector.UsnReason.HardLinkChange)]
     [InlineData((uint)(UsnJrnlCollector.UsnReason.IndexableChange | UsnJrnlCollector.UsnReason.BasicInfoChange))]
@@ -792,7 +792,7 @@ public sealed class WindowsArtifactsPhase1cTests
     [Fact]
     public void An_operation_matching_both_rules_is_counted_once_under_the_first_rule_only()
     {
-        // Sequential marginal counting (docs/ANALYSIS-WINDOWS-NOISE.md §2): W-PATHLESS-ATTR is checked
+        // Sequential marginal counting: W-PATHLESS-ATTR is checked
         // before W-NCI, so a row matching both is attributed to W-PATHLESS-ATTR alone.
         var op = Op(null, UsnJrnlCollector.UsnReason.HardLinkChange | UsnJrnlCollector.UsnReason.Close,
             (uint)FileAttributes.NotContentIndexed);

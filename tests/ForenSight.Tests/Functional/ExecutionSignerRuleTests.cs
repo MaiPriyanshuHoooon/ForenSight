@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// R3-2 (docs/ANALYSIS-WINDOWS-NOISE-R3.md §2). The rule needs BOTH a Trusted signature and a vendor
+/// R3-2. The rule needs BOTH a Trusted signature and a vendor
 /// payload root; either signal on its own keeps the row. The survival cases below are the important
 /// ones — CLAUDE.md §1 wants these artifacts filtered to non-standard/user binaries, and every way of
 /// being non-standard has to come through.

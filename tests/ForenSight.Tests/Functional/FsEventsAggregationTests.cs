@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/PLAN-FIXES-2026-09-10.md Item 1 §(d) — the FSEvents noise-reduction pass. Measured against
+/// The FSEvents noise-reduction pass. Measured against
 /// a real 1.18 GB operator report: macOS FSEvents was 1,370,460 raw facts, 91% of that scan.
 /// Exercises <see cref="FsEventsCollector.HardExcludeRuleId"/>, <see cref="FsEventsCollector.Accumulator"/>
 /// and <see cref="FsEventsCollector.ToAggregatedFact"/> directly (pure logic, no I/O, no real

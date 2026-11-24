@@ -164,7 +164,7 @@ public sealed class MacArtifactsLabTests
 
     // ================================================================================================
     // FsEventsParser — DLS3 (macOS 13 Ventura+), added against a real root-probed page/trailer
-    // layout (docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.1) — magic "3SLD", page header unchanged,
+    // layout — magic "3SLD", page header unchanged,
     // 24-byte trailer (V2's 20 plus 4 reserved).
     // ================================================================================================
 
@@ -432,7 +432,7 @@ public sealed class MacArtifactsLabTests
 
     /// <summary>
     /// Fact-count tripwire (CLAUDE.md's Real-Host Verification Gate, mandatory per
-    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.1). This collector has already shipped TWO silent
+    /// This collector has already shipped TWO silent
     /// zero-facts bugs on a real Mac with a fully green synthetic-fixture suite: the hardcoded
     /// "/.fseventsd"-only path (absent since Catalina) and, discovered this round, a fail-closed
     /// rejection of the DLS3 page format macOS 13+ actually writes. A fixture test cannot catch

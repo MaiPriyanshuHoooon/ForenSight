@@ -60,7 +60,7 @@ public sealed class HashAllCapTests
     [Fact]
     public void On_note_states_the_widened_scope_and_the_one_thing_still_skipped()
     {
-        // The malware pipeline's scope widening (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3): the
+        // The malware pipeline's scope widening: the
         // note must say the sweep now covers the whole volume INCLUDING stock system directories,
         // and must not let the Stage-1/2 inert skip read as "everything was hashed".
         var note = Row(hashAll: true, lab: true).Note;

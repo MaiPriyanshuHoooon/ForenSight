@@ -10,7 +10,6 @@ namespace ForenSight.Tests.Functional;
 /// its PnP interface path, which the "Registry" library renders as a hex dump ("5F-00-3F-00-...").
 /// Every 6-byte window of that dump then LOOKS like a MAC address to a shape-only regex -- MEASURED
 /// on the real Windows sweep: 146 MAC_ADDRESS PII hits, every one from this field.
-/// docs/ANALYSIS-WINDOWS-NOISE-R2.md §3.
 /// </summary>
 public sealed class MountedDevicesDecodeTests
 {

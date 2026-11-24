@@ -9,7 +9,7 @@ using B = ForenSight.Tests.Functional.SpotlightStoreParserTests;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/PLAN-SYSTEM-NOISE-FILTERING.md §12: the four parser defects (D-A value decoder, D-B ancestor
+/// The four parser defects (D-A value decoder, D-B ancestor
 /// map, D-C Kind/tree through dbStr-5/4, D-D localization marker), the §12.7 columns and the S1-S8
 /// rules. All vectors are synthetic; no host value appears here.
 /// </summary>

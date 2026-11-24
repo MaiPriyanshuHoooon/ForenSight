@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// W-BULKCREATE (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.1, orchestrator table): 20+ files created in
+/// W-BULKCREATE: 20+ files created in
 /// ONE non-user-root folder with consecutive si_created_utc gaps of 5s or less collapse to one
 /// summary row (CLAUDE.md §2c). NEVER applied under a user-content root — the operator's explicit
 /// call, since under Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive each file's own MACB

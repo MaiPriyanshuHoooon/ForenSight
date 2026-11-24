@@ -9,7 +9,7 @@ using static ForenSight.Modules.Common.FormatStructure;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Per-format structural validators (docs/PLAN-CARVING-PRECISION.md §4.1 rule 3). For every phase-1 format:
+/// Per-format structural validators. For every phase-1 format:
 /// valid → accepted at the exact length; truncated → Truncated; corrupt → Corrupt; magic-only → dropped;
 /// and a decompression bomb → BombCap within seconds. Synthetic artifacts only.
 /// </summary>

@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Step 17 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: sub-scoped <c>noise-rules.json</c> entries for
+/// Step 17: sub-scoped <c>noise-rules.json</c> entries for
 /// the journal churn of files the dedicated Prefetch/Scheduled Tasks/Amcache collectors already parse
 /// (Windows\Prefetch, Windows\System32\Tasks, Windows\appcompat), Windows Search's and Edge's own
 /// background churn (ProgramData\Microsoft\Search, \EdgeUpdate), and the Content Delivery Manager

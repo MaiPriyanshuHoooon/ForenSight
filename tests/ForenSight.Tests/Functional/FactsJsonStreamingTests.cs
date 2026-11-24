@@ -8,7 +8,7 @@ namespace ForenSight.Tests.Functional;
 /// facts.json is THE RECORD and its SHA-256 goes into the report, so the streamed writer that
 /// replaced <c>JsonSerializer.SerializeAsync(stream, List&lt;Fact&gt;, ListFact)</c> has to emit every
 /// fact the converter did, losing nothing to the format. It is now JSON Lines — one compact Fact per
-/// line, no enclosing array (PLAN-REPORT-SCALE.md Phase 4) — so the check is that every line stands
+/// line, no enclosing array — so the check is that every line stands
 /// alone as one valid Fact and that there are exactly as many lines as facts. That is the whole
 /// contract `wc -l`, `grep` and `jq -c` rely on; these are the tests that fail if it drifts.
 /// </summary>

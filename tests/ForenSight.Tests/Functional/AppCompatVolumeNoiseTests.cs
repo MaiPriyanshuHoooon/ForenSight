@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Step 15 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: Shimcache and Amcache list every
+/// Step 15: Shimcache and Amcache list every
 /// AppCompatCache/Amcache entry Windows itself cached, with no filtering at all — CLAUDE.md's own
 /// example of the Linux installed-applications failure ("Amcache/Shimcache (filtered to
 /// non-standard/user binaries)"). Sub-scoped <c>noise-rules.json</c> entries reuse the stock-directory

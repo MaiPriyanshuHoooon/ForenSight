@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// APFS free-space map (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.3–§4.7, Gateway #12 Option D).
+/// APFS free-space map (Gateway #12 Option D).
 /// Every fixture here is synthetic, built by <see cref="ApfsContainerBuilder"/> — a small, deliberately
 /// minimal container (100 blocks, a 4-block checkpoint descriptor ring, a 10-block checkpoint data ring)
 /// with just enough real structure to exercise one behaviour per test. Every offset the builder writes to

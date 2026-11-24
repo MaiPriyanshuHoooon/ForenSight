@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// PLAN-FIXES-2026-09-10 item 5: a Verhoeff-failing Aadhaar-shaped hit was stuck at
+/// A Verhoeff-failing Aadhaar-shaped hit was stuck at
 /// <c>Severity.Medium</c>, which made it invisible to every <see cref="NoiseClassifier"/> path rule
 /// regardless of location. Aadhaar now drops to <c>Severity.Low</c> on a failing checksum (never
 /// dropped from the fact set) so it becomes eligible for the SAME existing noise toggle every other

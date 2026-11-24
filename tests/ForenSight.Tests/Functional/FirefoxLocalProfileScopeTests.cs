@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// W-FFLOCAL (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.1/§2.2): Firefox's LOCAL profile directory
+/// W-FFLOCAL: Firefox's LOCAL profile directory
 /// (AppData\Local\Mozilla\Firefox\Profiles\&lt;dir&gt;) is the disposable cache/telemetry store; the
 /// Roaming twin at the same profile leaf is where the user's actual browser data lives. Classify-
 /// then-drop, resolved per real user from that user's OWN Roaming profiles.ini — reusing

@@ -5,8 +5,7 @@ using Xunit.Abstractions;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// The Real-Host Verification Gate tripwire for APFS (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.8,
-/// "Real-Host Verification Gate on this Mac"). A full carve of a real multi-hundred-GB container is
+/// The Real-Host Verification Gate tripwire for APFS ("Real-Host Verification Gate on this Mac"). A full carve of a real multi-hundred-GB container is
 /// hours; this answers the actual gate question — did the map reach real data? — in seconds.
 ///
 /// SKIPPED unless the operator sets <c>FORENSIGHT_REAL_APFS_DEVICE</c> and runs elevated (a raw device

@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3 rows 3-4: W-VENDORROOT and W-INSTALLROOT re-applied to
+/// W-VENDORROOT and W-INSTALLROOT re-applied to
 /// crossplatform.contentextraction's "Document Content" facts, which carry an ABSOLUTE OS path (with
 /// drive letter) rather than the volume-relative form the timeline/journal collectors use.
 /// </summary>

@@ -10,12 +10,10 @@ namespace ForenSight.Tests.Functional;
 /// <summary>
 /// Real ext4 images, built with the real e2fsprogs (mkfs.ext4/debugfs/dumpe2fs/e2freefrag/e2fsck) when
 /// that toolchain is present on the host, cross-checking <see cref="AllocationMap"/> against the
-/// filesystem's OWN tools rather than against our own parser (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §2.5,
-/// §4.8). No mount and no sudo anywhere — every fixture is a loopback IMAGE FILE, read directly.
+/// filesystem's OWN tools rather than against our own parser. No mount and no sudo anywhere — every fixture is a loopback IMAGE FILE, read directly.
 ///
 /// Skips cleanly (not a failure) when e2fsprogs isn't on the host — same posture as the APFS
 /// hdiutil-integration tests being macOS-only. Measured numbers from an actual run are recorded in
-/// docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.
 /// </summary>
 public sealed class AllocationMapExt4RealFsTests
 {

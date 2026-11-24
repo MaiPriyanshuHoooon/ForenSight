@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-// W3 (docs/PRIORITY-BUILD.md, amend Gateway #15): UserAssist ROT13 decode and the new
+// W3 (amend Gateway #15): UserAssist ROT13 decode and the new
 // ShellItemParser (hand-rolled, pure — no I/O), against synthetic/crafted byte arrays. Never real
 // case data. Mirrors WindowsArtifactsPhase1bTests's style for the other hand-rolled parsers.
 public sealed class WindowsArtifactsW3Tests

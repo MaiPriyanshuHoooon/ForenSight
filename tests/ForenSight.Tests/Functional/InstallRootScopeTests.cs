@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md orchestrator table): a path under an
+/// W-INSTALLROOT: a path under an
 /// InstallLocation Windows' own Uninstall registry keys record is classify-then-drop, GUARDED
 /// against a hostile installer claiming a volume root, a profile root, AppData itself, or a
 /// user-content root as its InstallLocation.

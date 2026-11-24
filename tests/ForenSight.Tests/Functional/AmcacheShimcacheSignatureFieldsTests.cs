@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// docs/ANALYSIS-WINDOWS-NOISE-R2.md §4: Authenticode fields for Amcache/Shimcache rows whose path
+/// Authenticode fields for Amcache/Shimcache rows whose path
 /// resolves -- FIELDS ONLY this round, the measurement prerequisite for a future signer-based rule.
 /// Reuses AuthenticodeVerifier.Verify/RiskIndicator exactly the way RunKeysCollector already does;
 /// this test exercises the pure field-mapping wrapper (SignatureFieldsFor), not the verifier itself

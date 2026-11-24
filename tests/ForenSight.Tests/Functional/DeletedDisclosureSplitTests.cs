@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// D-DELETED-DISCLOSURE items 1 and 3 (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.2): the footprint used to
+/// D-DELETED-DISCLOSURE items 1 and 3: the footprint used to
 /// report ONE combined "hiddenSystem" count for both verdict=Hide and verdict=Drop-but-addressable,
 /// and an unlocated record with verdict=Drop was silently discarded with no trace in either output —
 /// the exact shape §2a warns about disappearing without disclosure.

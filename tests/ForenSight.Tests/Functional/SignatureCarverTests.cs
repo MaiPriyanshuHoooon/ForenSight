@@ -4,7 +4,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Cluster-stride carving engine (Gateway #12; docs/PLAN-CARVING-PRECISION.md §4.1 rule 2). Headers are probed
+/// Cluster-stride carving engine (Gateway #12.1 rule 2). Headers are probed
 /// only at stride boundaries and accepted only when the format validator passes, so these tests plant real
 /// fixtures on (and off) boundaries and assert what is, and is not, found. Window-edge tests use a byte stride
 /// as a test seam: the module never ships one.

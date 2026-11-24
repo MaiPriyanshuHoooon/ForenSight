@@ -5,7 +5,7 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Regression tests for the Gateway #4 PII engine false-positive fix round (real -m all scan of
-/// this Mac, docs/RESUME-HERE.md: ~24,000 PII Hits, ~23,200 were pii:Phone with
+/// this Mac: ~24,000 PII Hits, ~23,200 were pii:Phone with
 /// checksumValid=False — IP octets from network-connection facts and digit runs inside
 /// browser-history URLs; +895 pii:CreditCard = Luhn passing on random digit runs in URLs/tokens).
 /// Each fixture below proves one exact false-positive class is now suppressed, WITHOUT weakening

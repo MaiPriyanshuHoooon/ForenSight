@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Steps 8-11 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6 — the four tables that carried ~70% of what
+/// Steps 8-11 — the four tables that carried ~70% of what
 /// steps 1-7 left behind. Every count quoted here is measured on the real Windows 11 host,
 /// vm-results/windows/verify/full-forensic-sweep-20260905T215708Z.
 ///

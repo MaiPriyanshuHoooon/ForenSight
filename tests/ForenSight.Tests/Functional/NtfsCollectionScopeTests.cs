@@ -75,7 +75,7 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Windows\\assembly\\GAC_MSIL\\x.dll")]
     [InlineData("Windows\\servicing\\Packages\\x.txt")]
     [InlineData("Windows")]                                    // the \Windows directory record itself
-    // Step 8 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6. The event-log and SRUM files themselves are
+    // Step 8 The event-log and SRUM files themselves are
     // read properly by the modules that own them; a metadata row about the OS rewriting its own log
     // is the machine talking to itself. \ServiceProfiles keeps its NTUSER hives (below), but the two
     // service accounts' AppData is state no person can reach.
@@ -84,7 +84,7 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\x.dat")]
     [InlineData("Windows\\ServiceProfiles\\NetworkService\\AppData\\Roaming\\y.dat")]
     [InlineData("ProgramData\\USOPrivate\\UpdateStore\\store.db")]
-    // Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: two more top-level trees, ACL-restricted to
+    // Step 18: two more top-level trees, ACL-restricted to
     // SYSTEM, that measured leaking into the File Activity Timeline.
     [InlineData("$WinREAgent\\Logs\\setup.log")]
     [InlineData("System Volume Information\\_restore{ABC}\\RP1\\change.log")]

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-// Synthetic kernel/udisks lines per docs/PLAN-USB-DEVICE-HISTORY.md 7 (L-USB); no real journal involved.
+// Synthetic kernel/udisks lines (L-USB); no real journal involved.
 public class LinuxUsbHistoryTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 10, 7, 9, 0, 0, TimeSpan.Zero);

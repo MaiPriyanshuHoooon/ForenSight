@@ -6,7 +6,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// W-BROWSERINT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.4/§2.1/§2.2): inside the Firefox ROAMING
+/// W-BROWSERINT: inside the Firefox ROAMING
 /// profile root, a subdirectory already named as browser-internal plumbing by
 /// SystemPathExclusions.ContainsBrowserInternalFragment is machinery, not the user's browsing.
 /// Loose files directly at the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite)

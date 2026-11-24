@@ -54,7 +54,7 @@ public sealed class ServicingArtifactFilterTests
         Assert.Equal(1, tally.OwnArtifacts);
     }
 
-    /// <summary>Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: the tool's own CLI binary leaves
+    /// <summary>Step 18: the tool's own CLI binary leaves
     /// USN journal churn on itself once extracted/executed on a target — 17 rows on the measured host,
     /// always paired 1:1 with createdump.exe. Only the exact own-binary name is excluded;
     /// createdump.exe is generic .NET crash-dump evidence that could point at any managed process,

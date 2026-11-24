@@ -485,7 +485,7 @@ public sealed class SpotlightStoreParserTests
         // this store) is read correctly rather than a hardcoded constant (Gateway #22 correction #1).
         Assert.Equal(507, stats.BlocksTotal);
         Assert.True(stats.BlocksDecoded >= 500, $"expected the near-total majority of 507 blocks to decode, got {stats.BlocksDecoded}");
-        // The "89% dropped" figure this fixture once pinned was the value-type defect fixed in docs/PLAN-SYSTEM-NOISE-FILTERING.md §12: with the type table matching the references, only the store's own plist record fails to decode.
+        // The "89% dropped" figure this fixture once pinned was the value-type defect fixed in round four: with the type table matching the references, only the store's own plist record fails to decode.
         Assert.True(records.Count > 30_000, $"expected nearly every record to decode, got {records.Count}");
         Assert.True(stats.RecordsPropertyLoopTruncated * 100 <= stats.RecordsWalked, "dropped records must stay under 1% and be counted, never silently absent");
 

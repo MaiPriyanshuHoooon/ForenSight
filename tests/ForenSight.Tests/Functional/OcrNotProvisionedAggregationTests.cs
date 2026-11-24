@@ -10,7 +10,7 @@ namespace ForenSight.Tests.Functional;
 /// condition, not a per-file one. Before this fix ContentExtractionModule.DropTextlessFacts kept
 /// every one of those rows individually (IsCoverageGap treats "not provisioned" as a per-file gap),
 /// which on the real Windows sweep was 8,211 of 12,349 Document Content rows — one row and one
-/// footprint line per image, all saying the same sentence. docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3.
+/// footprint line per image, all saying the same sentence.
 ///
 /// A per-file OCR failure (a specific image that genuinely timed out, or an incompatible sidecar
 /// binary) must still survive per file — only the sidecar-wide "nothing to OCR with" case collapses.

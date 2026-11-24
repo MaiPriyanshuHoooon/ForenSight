@@ -5,7 +5,7 @@ using static ForenSight.Tests.Functional.CorrelationKit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Phone playbooks (docs/mobile/PHONE-PLAYBOOKS-DESIGN.md): synthetic facts, one positive and one negative each.</summary>
+/// <summary>Phone playbooks: synthetic facts, one positive and one negative each.</summary>
 public class CorrelationPhoneTests
 {
     private const string A = "mobile.android", I = "mobile.ios";

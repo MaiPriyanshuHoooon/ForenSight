@@ -10,7 +10,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Gui;
 
-/// <summary>The Scope step's "Connected phone" source (docs/mobile/mockup-gui-scope.png) against a fake adb.</summary>
+/// <summary>The Scope step's "Connected phone" source against a fake adb.</summary>
 [Collection("HeadlessAvalonia")]
 public sealed class ScopePhoneTests
 {

@@ -8,7 +8,7 @@ namespace ForenSight.Tests.Functional;
 /// facts.json and report.html unless an analyzer scores it Medium or above -- there is no toggle any
 /// more. Two places still described the pre-§2a "hidden behind a one-click toggle" behaviour after it
 /// shipped: this file's own top-level _comment (fixed in b36e6d2) and the "ext4del-user-cache" rule's
-/// "reason" text (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.2/§3, found still stale this round). This test
+/// "reason" text (found still stale this round). This test
 /// guards against either regressing.
 /// </summary>
 public sealed class NoiseRulesStaleTextTests

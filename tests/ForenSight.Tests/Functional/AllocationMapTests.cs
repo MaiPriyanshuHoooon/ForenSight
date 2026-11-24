@@ -12,7 +12,7 @@ namespace ForenSight.Tests.Functional;
 ///
 /// Every fixture is synthetic. The real-host counterpart — actual `newfs_msdos`/`newfs_exfat` volumes
 /// with genuinely deleted files — cannot be committed (hundreds of MB) and is recorded in
-/// docs/CAPABILITY-GAPS.md instead. Note that these synthetic tests could NOT have caught the exFAT
+/// Note that these synthetic tests could NOT have caught the exFAT
 /// offset bug on their own: a fixture built from the same wrong constant as the parser agrees with it.
 /// <see cref="ExFat_shift_fields_are_read_at_0x6C_not_0x68"/> exists to pin that specific lesson.
 /// </summary>

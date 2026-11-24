@@ -70,7 +70,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
     public string FactsJsonAll { get; private set; } = "";
     public string FootprintJsonAll { get; private set; } = "";
 
-    // Test 13 (docs/PLAN-PARALLEL-SCAN.md §7): the same `all` run at --parallel-modules 1.
+    // Test 13 (docs/manual/08-architecture.md §8.7a): the same `all` run at --parallel-modules 1.
     public string OutputDirAllSequential { get; private set; } = null!;
     public int ExitCodeAllSequential { get; private set; }
     public string FactsJsonAllSequential { get; private set; } = "";

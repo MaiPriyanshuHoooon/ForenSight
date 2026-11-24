@@ -8,7 +8,7 @@ namespace ForenSight.Tests.Functional;
 /// D-RDP: LSM (Microsoft-Windows-TerminalServices-LocalSessionManager) fires event 21-25 for a LOCAL
 /// console session exactly as it does for a real RDP one -- MEASURED on the real Windows sweep, all
 /// 784 rows carried Address=LOCAL and user_sid=S-1-5-18 (the writer, LSM itself, not the person who
-/// logged on). docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.5. Three defects: the label, the actor field, and
+/// logged on). Three defects: the label, the actor field, and
 /// the four/five-rows-per-episode inflation (§2c).
 /// </summary>
 public sealed class RdpInteractiveSessionTests

@@ -66,7 +66,7 @@ public sealed class ReportGeneratorTests
     }
 
     /// <summary>
-    /// Phase 2 (docs/PLAN-REPORT-SCALE.md): facts live in one island PER MODULE, named by a
+    /// Phase 2: facts live in one island PER MODULE, named by a
     /// manifest in the shell island, and the shell carries the precomputed per-sub-artifact counts
     /// the Dashboard and sidebar paint from before any module island is decoded.
     /// </summary>

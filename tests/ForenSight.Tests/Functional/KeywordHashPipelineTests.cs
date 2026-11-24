@@ -218,7 +218,7 @@ public sealed class KeywordHashPipelineTests
             e.Detail.Contains("unresolved by the hash tiers") && e.Detail.Contains("YARA tier skipped"));
     }
 
-    // ---- widened YARA candidacy (docs/PLAN-MALWARE-DETECTION-PIPELINE.md 2026-09-29 amendment):
+    // ---- widened YARA candidacy:
     // extension allowlist OR extension/content mismatch OR a decoded executable content_type -----
 
     /// <summary>Fresh sidecar with just enough known-bad set for HashMatcher.HasAnySets to be

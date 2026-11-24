@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Regression tests for the phone-safety review findings (docs/mobile/HANDOFF.md, blocking 1–8):
+/// <summary>Regression tests for the phone-safety review findings (blocking 1–8):
 /// what ForenSight may and may not leave behind on a phone and on the examiner's computer.</summary>
 [Collection(CollectorApkPin.Name)]
 public sealed class MobileSafetyTests

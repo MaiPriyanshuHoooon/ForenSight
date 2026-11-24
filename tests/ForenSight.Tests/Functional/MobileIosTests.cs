@@ -156,7 +156,7 @@ public sealed class MobileIosTests
     [Fact]
     public async Task A_phone_that_drops_off_usb_still_gets_its_temporary_password_removed_and_the_failure_is_explained()
     {
-        // Seen on a real iPhone 15 Pro (docs/MOBILE-DEVICE-PROGRESS.md): the backup failed mid-way, the single 'encryption off'
+        // Seen on a real iPhone 15 Pro: the backup failed mid-way, the single 'encryption off'
         // ran while the phone was briefly unreachable, and the password stayed on the phone. The backup's reason was on stdout.
         if (OperatingSystem.IsWindows()) return;
         using var dir = new TempDirectory();

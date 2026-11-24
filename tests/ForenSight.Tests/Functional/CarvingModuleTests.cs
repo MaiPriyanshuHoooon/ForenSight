@@ -247,7 +247,7 @@ public sealed class CarvingModuleTests
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats not carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
     }
 
-    // ---- fail-open (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §1.6): an unreadable allocation map must ----
+    // ---- fail-open: an unreadable allocation map must ----
     // NEVER shrink the carve surface silently. AllocationMapTests/Apfs.../Ext4.../Ntfs... prove AllocationMap
     // itself returns Unrecognised with a reason; this proves CarvingModule actually acts on that by
     // scanning EVERYTHING when the default free-space scope was requested but the map could not be read.

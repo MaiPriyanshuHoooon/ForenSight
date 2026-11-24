@@ -7,7 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// Steps 4, 6 and 7 of docs/PLAN-SYSTEM-NOISE-FILTERING.md: $UsnJrnl folder-churn collapse, live
+/// Steps 4, 6 and 7: $UsnJrnl folder-churn collapse, live
 /// process lineage, and execution frequency stacking. Every one of the three is an AGGREGATION or an
 /// ANNOTATION — the assertions that matter here are the ones proving nothing was dropped.
 /// </summary>

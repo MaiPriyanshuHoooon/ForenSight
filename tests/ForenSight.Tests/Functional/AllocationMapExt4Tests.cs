@@ -5,7 +5,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>
-/// ext4 (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4, ext4 section). Every fixture is a synthetic byte array
+/// ext4 (ext4 section). Every fixture is a synthetic byte array
 /// built directly against the on-disk offsets §4.7 documents — no mkfs.ext4 available on this (macOS) dev
 /// host, so the real-host gate (BLOCK_UNINIT on a multi-GB `mkfs.ext4 -b 4096` image, counts checked against
 /// `dumpe2fs -h`) is unverified here and remains for the Linux VM pass (see the handoff report).

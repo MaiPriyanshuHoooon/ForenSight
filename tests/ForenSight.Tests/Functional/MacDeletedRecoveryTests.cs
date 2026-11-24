@@ -114,7 +114,7 @@ public sealed class MacDeletedRecoveryTests
     }
 
     /// <summary>
-    /// KNOWN CEILING (docs/RESUME-HERE.md; class doc "single-LEAF trees ... multi-LEVEL B-tree
+    /// KNOWN CEILING (class doc "single-LEAF trees ... multi-LEVEL B-tree
     /// descent ... is the next refinement"): <see cref="MacDeletedCollector.ResolveViaOmap"/>
     /// resolves an object id by reading the omap's root node straight as a leaf via
     /// <see cref="MacDeletedCollector.ParseFixedKvLeaf"/> — there is no index-node descent. On a
