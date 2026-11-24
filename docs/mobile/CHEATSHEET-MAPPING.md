@@ -102,7 +102,7 @@ Compromise signals in it (MVT `check-bugreport` / androidqf approach):
 | `knowledgeC.db`, `routined/*.sqlite`, `netusage.sqlite`, `DataUsage.sqlite`, Mail, `Recents/`, Keyboard dynamic lexicon, `.obliterated` | N | ⛔ needs full file system |
 
 **Lessons from the poster we already applied or should keep applying**
-- WAL/journal files carry the newest rows — checked on the kept backup: 0 WAL files for our databases (RFU-PLAN e1).
+- WAL/journal files carry the newest rows — checked on the kept backup: 0 WAL files for our databases.
 - Apple timestamps are seconds since 2001-01-01 (`+978307200`); Chrome is microseconds since 1601 — our
   converters already handle both.
 - Column names drift (`ZACCOUNT7` vs `ZACCOUNT2`): guard optional columns, declare schemas (e3 SchemaGap).

@@ -1,6 +1,6 @@
 # MASTER PROMPT: On-Scene DFIR Triage Tool — Architecture & System Design Planning (v3)
 
-> **Phase note (read first):** We are in the **planning, architecture, and system design phase only.** Do not write or execute implementation code in response to this prompt. The deliverable at this stage is: a module map, interface/contract definitions, folder structure, diagrams, and a development sequencing plan. Implementation begins only after each module passes the Mandatory Gateway Review (§0) and is explicitly approved.
+> **Status:** this is the founding specification. The project is complete; `CLAUDE.md` is the current rule set and wins wherever the two differ. Section 0.1 (the Gateway Review) and the forensic-integrity rules in 0.2 and 3 to 4 still bind. Approved and declined reviews are kept in `docs/gateways/`.
 
 ---
 

@@ -1,8 +1,7 @@
 # VM seeding + the SSH test loop
 
 Two scripts that make a fresh Windows/Linux VM worth scanning, and the workflow for driving the
-tests from the macOS dev host. Pass criteria live in [`docs/WINDOWS-VM-PROGRESS.md`](../../docs/WINDOWS-VM-PROGRESS.md) / [`docs/LINUX-VM-PROGRESS.md`](../../docs/LINUX-VM-PROGRESS.md) —
-this is only how to get there.
+tests from the macOS dev host. Run `verify-windows-module.sh` / `verify-linux-module.sh` against the seeded VM to check an artifact.
 
 ## What the scripts do, and what they deliberately do not
 

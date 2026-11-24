@@ -1,4 +1,4 @@
-// The `app` object every next-UI screen receives (CONTRACT.md). Data plumbing ported from main.js: document-hit reshape, verdict transport, lazy islands.
+// The `app` object every next-UI screen receives. Data plumbing ported from main.js: document-hit reshape, verdict transport, lazy islands.
 // Beyond the contract: rawIndex, shown (modules minus correlation records), summary, truncations, footprint, subs(moduleId) -> Map<sub, Fact[]> in view grouping,
 // subFacts(moduleId, sub), truncationOf(moduleId, sub), loadPayload(), theme/zone helpers live in shell/.
 import { setDisplayTimeZone } from "../modules/dom.js";

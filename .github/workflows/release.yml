@@ -1,6 +1,6 @@
 # Builds one UNSIGNED release candidate per RID. The offline station does everything else.
 #
-# docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.1-§3.5 and docs/manual/14-release-packaging.md.
+# docs/manual/14-release-packaging.md.
 #
 # THE KEY BOUNDARY (§3.1): the Ed25519 root key NEVER enters GitHub Actions. It signs licences,
 # entitlement seals and the acquirer manifest, so a CI secret compromise would cost every licence
@@ -431,7 +431,7 @@ jobs:
 
             **Unsigned internal candidate (Phase 0).** No Authenticode, no Developer ID, no
             notarization — macOS will quarantine a copy from a browser or USB, and Windows
-            SmartScreen will warn on first run. See docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.3.1.
+            SmartScreen will warn on first run. See docs/manual/14-release-packaging.md.
 
             **The sidecar is NOT included.** No hashsets, YARA rules/binary, OCR tesseract/tessdata,
             OUI or acquirers — they are multi-GB and three of them must be provisioned on the target

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release gate: run a REAL scan from a packaged bundle and prove every sidecar capability loaded.
 #
-# docs/manual/14-release-packaging.md §9 and docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.5.
+# docs/manual/14-release-packaging.md §9.
 # Every sidecar capability fails SILENTLY when its data file is absent: a missing ocr/tesseract and
 # an image with no writing in it produce byte-identical output. The footprint log is the only thing
 # that can tell them apart, because it names every sidecar file it actually loaded, with SHA-256.

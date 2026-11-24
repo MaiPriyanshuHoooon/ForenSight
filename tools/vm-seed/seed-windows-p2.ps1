@@ -17,7 +17,7 @@ if (-not $Yes) {
 seed-windows-p2.ps1 -Yes [-SidecarDir <dir>] [-Sqlite3 <sqlite3.exe>] [-UsbDrive E:] [-UsbOnly]
                         [-MacAddr 172.16.247.1] [-C2Address 203.0.113.50] [-SkipAmcache]
 
-Seeds evidence for the 16 W1 correlation playbooks + Account abuse (docs/PLAN-CORRELATION-P2.md section J),
+Seeds evidence for the 16 W1 correlation playbooks + Account abuse,
 so `full-forensic-sweep --lab` fires each one. Companion: tools/vm-seed/P2-SEED-README.md (manual steps).
 
 It WEAKENS and DIRTIES the machine: clears the Security and Application event logs, creates a local
@@ -626,7 +626,7 @@ Mark 'COR-RAT-01' 'seeded' "AnyDesk.exe stand-in (pid $($pids.Rat)) running"
 # 9. Amcache refresh (best effort), then the one deletion
 # ===================================================================================================
 # Amcache rows carry path + sha1 only after the Compatibility Appraiser has run (on a fresh VM most rows had only ProgramId + FileId,
-# WINDOWS-VM-PROGRESS.md 2026-08). DROPPER needs path + sha1 on TWO paths.
+# 2026-08). DROPPER needs path + sha1 on TWO paths.
 Step "9. Amcache refresh"
 if ($SkipAmcache) { Skip "-SkipAmcache: DROPPER's two Amcache rows may be missing" ; Mark 'COR-DROPPER-01' 'partial' 'Amcache not refreshed (-SkipAmcache)' }
 else {

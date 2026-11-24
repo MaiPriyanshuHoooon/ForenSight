@@ -35,3 +35,5 @@ self-check questions, exercises and further reading.
 | 99 | [Glossary](99-glossary.md) | Every term, A to Z |
 
 Writers: see [STYLE-GUIDE.md](STYLE-GUIDE.md).
+
+Note: chapters cite working notes (handoffs, `*-PROGRESS.md`, `PLAN-*.md`, noise-programme analyses, the cross-OS checklist) as the source of their numbers. Those files were removed when the project closed; they remain in git history.

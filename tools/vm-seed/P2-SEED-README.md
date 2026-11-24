@@ -1,6 +1,6 @@
 # P2 correlation seed: Windows VM
 
-Companion to `seed-windows-p2.ps1`. Evidence targets come from `docs/PLAN-CORRELATION-P2.md` section J; the
+Companion to `seed-windows-p2.ps1`. The
 exact row/field/value expectations are in the header comment above each scenario in the script.
 Windows 11 ARM64 VM (172.16.247.130), Mac at 172.16.247.1. Run once from a clean snapshot, sweep, roll back.
 

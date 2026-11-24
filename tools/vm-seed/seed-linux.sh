@@ -6,7 +6,7 @@ if [[ "${1:-}" != "--yes" ]]; then
 seed-linux.sh --yes
 
 Populates a DISPOSABLE Linux VM with artifacts for every ForenSight linux/crossplatform
-collector (docs/LINUX-VM-PROGRESS.md).
+collector.
 
 It deliberately weakens this machine: creates a user with a known password, enables a
 systemd unit and cron jobs, writes an fstab entry, mounts a loop device, and leaves a

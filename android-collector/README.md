@@ -47,7 +47,7 @@ whose APK does not match the pin is a hard refusal. Re-take the hash and re-pin 
 
 Run `triage devices`, then `triage scan --device android:<serial> -m all …` on at least two phones
 from different OEMs (e.g. Samsung and Xiaomi). Record per-artifact counts, the agent/fallback split from
-the footprint log, and anything Play Protect or the OEM blocked, in `docs/MOBILE-DEVICE-PROGRESS.md`.
+the footprint log, and anything Play Protect or the OEM blocked, in the scan footprint notes.
 Check especially:
 
 - `adb install -g` grants SMS/Call log (restricted permissions on Android 10+).
