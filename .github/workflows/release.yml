@@ -1,6 +1,6 @@
 # Builds one UNSIGNED release candidate per RID. The offline station does everything else.
 #
-# docs/manual/14-release-packaging.md.
+# docs/manual/17-release-packaging.md.
 #
 # THE KEY BOUNDARY (§3.1): the Ed25519 root key NEVER enters GitHub Actions. It signs licences,
 # entitlement seals and the acquirer manifest, so a CI secret compromise would cost every licence
@@ -131,7 +131,7 @@ jobs:
       # gateway Q5 forbids substituting another medium's serial, and the fallback that once did so
       # was the lic-2 defect (a licence "bound to the stick" really bound to the Mac). The reader is
       # right and the environment has nothing to bind to, so the tests cannot run here.
-      # They are NOT thereby unverified: docs/manual/14-release-packaging.md 3.5 requires the FULL
+      # They are NOT thereby unverified: docs/manual/17-release-packaging.md 3.5 requires the FULL
       # suite on real hardware before the tag is pushed. The count is printed so a growing exclusion
       # is visible rather than silent.
       #
@@ -222,7 +222,7 @@ jobs:
 
       # The binary builds as forensight(.exe) — <AssemblyName>forensight</AssemblyName>. The chain-of
       # custody exhibit carries the PRODUCT name, so the rename happens HERE, at packaging, and
-      # <AssemblyName> is not touched (docs/manual/14-release-packaging.md §8: 58 literal references
+      # <AssemblyName> is not touched (docs/manual/17-release-packaging.md §8: 58 literal references
       # depend on it).
       #
       # THE WHOLE PUBLISH DIRECTORY SHIPS, not just the binary. PublishSingleFile does not bundle
@@ -245,6 +245,9 @@ jobs:
           mv "stage/$name/forensight${{ matrix.exe }}"     "stage/$name/ForenSight-cli${{ matrix.exe }}"
           mv "stage/$name/ForenSight.Gui${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
           cp docs/dist/README.txt docs/dist/README-CLI.txt docs/dist/README-LICENSE-ACTIVATION.txt "stage/$name/"
+          # Licence notices ship in every bundle; tools/verify-bundle.sh fails a bundle without them.
+          cp THIRD-PARTY-NOTICES.md "stage/$name/"
+          cp -R third-party-licenses "stage/$name/third-party-licenses"
           # The READMEs carry {{VERSION}} so the tag, not a hand edit, names the release.
           perl -pi -e 's/\{\{VERSION\}\}/${{ steps.version.outputs.version }}/g' "stage/$name"/README*.txt
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
@@ -273,12 +276,16 @@ jobs:
           rm -f "$pkg"/*.dylib
           VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.gui \
             tools/brand/make-macos-app.sh "$RUNNER_TEMP/bundle" "$pkg/ForenSight.app" ForenSight.Gui
+          # The .dmg window lists only the app and the READMEs, so the notices also travel inside the app.
+          mkdir -p "$pkg/ForenSight.app/Contents/Resources"
+          cp THIRD-PARTY-NOTICES.md "$pkg/ForenSight.app/Contents/Resources/"
+          cp -R third-party-licenses "$pkg/ForenSight.app/Contents/Resources/third-party-licenses"
           # Same shape as Windows and Linux: the app, then cli/. The GUI's dylibs live inside the
           # bundle because that is macOS's own mechanism, not something to replicate elsewhere.
           ls -l "$pkg" "$pkg/ForenSight.app/Contents/MacOS"
 
       # §3.4: SHIPPED, never installed — a portable stick cannot write /usr/share and must not try.
-      # The optional one-line install to ~/.local is in docs/manual/14-release-packaging.md §8.
+      # The optional one-line install to ~/.local is in docs/manual/17-release-packaging.md §8.
       # Same intent as the macOS bundle: the customer sees the application, not two binaries.
       - name: Tuck the CLI into cli/ (Windows, Linux)
         if: "!startsWith(matrix.rid, 'osx-')"
@@ -431,11 +438,11 @@ jobs:
 
             **Unsigned internal candidate (Phase 0).** No Authenticode, no Developer ID, no
             notarization — macOS will quarantine a copy from a browser or USB, and Windows
-            SmartScreen will warn on first run. See docs/manual/14-release-packaging.md.
+            SmartScreen will warn on first run. See docs/manual/17-release-packaging.md.
 
             **The sidecar is NOT included.** No hashsets, YARA rules/binary, OCR tesseract/tessdata,
             OUI or acquirers — they are multi-GB and three of them must be provisioned on the target
-            OS. Every one of them fails silently when absent (docs/manual/14-release-packaging.md §3).
+            OS. Every one of them fails silently when absent (docs/manual/17-release-packaging.md §3).
 
             Each archive is the WHOLE publish directory: `PublishSingleFile` does not bundle native
             libraries, so the native SQLite library ships beside the executable and both must be kept

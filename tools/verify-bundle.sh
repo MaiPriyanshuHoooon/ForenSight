@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release gate: run a REAL scan from a packaged bundle and prove every sidecar capability loaded.
 #
-# docs/manual/14-release-packaging.md §9.
+# docs/manual/17-release-packaging.md §9.
 # Every sidecar capability fails SILENTLY when its data file is absent: a missing ocr/tesseract and
 # an image with no writing in it produce byte-identical output. The footprint log is the only thing
 # that can tell them apart, because it names every sidecar file it actually loaded, with SHA-256.
@@ -52,6 +52,11 @@ done
 
 LICENSE="${LICENSE:-$BUNDLE/license.forensight}"
 [ -f "$LICENSE" ] || { echo "FATAL: licence file not found: $LICENSE" >&2; exit 2; }
+
+# Licence notices must travel with the bundle (docs/manual/22-open-source-compliance.md); a bundle without them is not shippable.
+for notice in THIRD-PARTY-NOTICES.md third-party-licenses/README.md third-party-licenses/licence-texts/Apache-2.0.txt third-party-licenses/dotnet/LICENSE.TXT; do
+    [ -f "$BUNDLE/$notice" ] || { echo "FAIL: bundle is missing $notice (licence notices must ship in every bundle)" >&2; exit 1; }
+done
 
 command -v python3 >/dev/null || { echo "FATAL: python3 is required (report islands are gzip+base64)" >&2; exit 2; }
 
