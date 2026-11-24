@@ -1,7 +1,7 @@
 # ForenSight — Third-Party Software and Data Notices
 
 **Product:** ForenSight Forensic Triage
-**Product version this document describes:** 0.9.0 (`Directory.Build.props`, `<Version>`)
+**Product version this document describes:** 0.9.12 (`Directory.Build.props`, `<Version>`)
 **Document revision:** 1 — compiled 2026-09-23, amended 2026-09-24 (§2.2 corrected and closed)
 **Status of this revision: PRE-RELEASE DRAFT. It is not yet fit to ship.** §2 lists conditions that
 are unresolved and §9 lists facts that are unverified. Each must be closed, and this document
@@ -271,6 +271,8 @@ and both texts are needed.
 
 ### 2.5 Microsoft Visual C++ runtime DLLs ship on Windows — these are not open-source
 
+**Terms read 2026-11-24** (Microsoft Learn, "Redistribute Visual C++ Files", updated 2026-04): "Distribution of the Visual C++ Runtime Redistributable package, merge modules, and individual binaries is limited to licensed Visual Studio users and is subject to Microsoft Software License Terms." The three DLLs are Distributable Code on the Visual Studio 2022 REDIST list. Copying them beside the executable (app-local deployment) is permitted for a licensed Visual Studio user, though Microsoft does not recommend it because it blocks servicing. ForenSight may therefore redistribute them only if the company holds a Visual Studio licence, and must follow that licence's Distributable Code terms. The preferred route is to ship Microsoft's `vc_redist.x64.exe`.
+
 `sidecar/ocr/windows-x64/` contains `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`.
 These are Microsoft **Distributable Code**, governed by the Visual Studio licence terms, not by an
 open-source licence. Redistribution is permitted, but only under those terms and only by a party
@@ -326,7 +328,7 @@ comments from the file); and obtain a legal reading of DRL-1.1 against the comme
 
 | Acquirer | Platform | Origin | Right to redistribute |
 |---|---|---|---|
-| `avml`, `avml-aarch64` | Linux x64 / arm64 | **Microsoft AVML v0.20.0** — third party | **MIT.** MIT expressly permits redistribution, including in a commercial product, provided the copyright notice and licence text accompany it. Neither currently does. See §9. |
+| `avml`, `avml-aarch64` | Linux x64 / arm64 | **Microsoft AVML v0.20.0** — third party | **MIT.** MIT expressly permits redistribution, including in a commercial product, provided the copyright notice and licence text accompany it. Both now ship in `third-party-licenses/`. |
 | `forenram_x64.exe`, `forenram_arm64.exe` | Windows x64 / arm64 | **First-party.** Built in this repository from `native/winram/` (WDM kernel driver `driver/forenram.c` plus user-mode loader `loader/forenram.cpp`) | Not a third-party redistribution question. Its own third-party content, if any, is **UNVERIFIED** — see §9. |
 
 AVML v0.20.0 is the release recorded in `docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md` §"On AVML",
@@ -340,7 +342,7 @@ forenram_x64    7829c96678492d7f43a7828c4047abecef3010eca847029cf4411e26038d854b
 forenram_arm64  d24f2badffbc5463038981db067bb0bf3fcc1f3f4850c05d15c935d11e620f7e
 ```
 
-AVML is a Rust program and its statically linked crates carry their own licences, not yet enumerated (§9 item 17). AVML's two ELF files are also embedded as resources in the ForenSight executable (`ForenSight.Modules.csproj`, `Resources\avml`, `Resources\avml-aarch64`), so they reach the customer inside the executable as well as on the sidecar.
+AVML is a Rust program. Its 160 statically linked crates were enumerated on 2026-11-24 from the upstream `Cargo.lock` at `v0.20.0` (all permissive, none GPL-only) and their licence files are in `third-party-licenses/rust/avml-0.20.0-crates.txt`. The shipped binaries embed `0.20.0`; the MIT text is `third-party-licenses/native/avml-LICENSE.txt`. AVML's two ELF files are also embedded as resources in the ForenSight executable (`ForenSight.Modules.csproj`, `Resources\avml`, `Resources\avml-aarch64`), so they reach the customer inside the executable as well as on the sidecar.
 
 The MIT licence attaches to the *binary* as much as to the source: a redistributed MIT binary must be
 accompanied by the copyright notice and permission notice. AVML's copy of that notice is not currently
@@ -483,9 +485,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | **Phone spyware indicators, MVT project** (the other 14 `.stix2` files in `sidecar/mobile/indicators/`) | From `github.com/mvt-project/mvt-indicators`, licence file **MIT** (**VERIFIED** 2026-10-30). Several files restate indicators that Citizen Lab, Kaspersky, Google TAG and others published first. | MIT notice required. **UNVERIFIED:** each file's original publisher terms. See §9 |
 | **Stalkerware indicators, Echap** (`sidecar/mobile/indicators/stalkerware.stix2`) | From `github.com/AssoEchap/stalkerware-indicators`, README: "licensed under **CC-BY 4.0**", with no guarantee of accuracy (**VERIFIED** 2026-10-30). Attribution required as above. | Redistributable with attribution |
 
-### 2.10 No licence texts ship in the bundle today
+### 2.10 Licence texts ship in `third-party-licenses/`
 
-There is no `licenses/` directory in the repository and none is produced by packaging. MIT, BSD-2/3,
+Added 2026-11-24: `third-party-licenses/` (index in its `README.md`) holds the full licence texts for every component named in this document that ships. The release workflow copies it and this file into every per-OS bundle, and `tools/verify-bundle.sh` fails a bundle without them. Still to add: the DRL-1.1 and CC BY-SA 4.0 / CC BY 4.0 texts for the rule and indicator data sets (§2.6, §2.9). The paragraph below is the original reasoning. MIT, BSD-2/3,
 Apache-2.0, MPL-1.1, MPL-2.0, GPL-2.0, LGPL-2.1, LGPL-3.0, OFL-1.1, CC BY-SA 4.0 and DRL-1.1 all
 require their text to accompany the distribution. **Naming a licence in this file does not satisfy
 those licences.** §11 specifies the directory that must be built.
@@ -522,7 +524,7 @@ package-author-declared SPDX expression that NuGet itself serves.
 | Avalonia.Themes.Fluent | 11.3.18 | MIT | as above | `.nuspec`, SPDX `MIT` |
 | BouncyCastle.Cryptography | 2.6.2 | MIT | Copyright (c) 2000-2025 The Legion of the Bouncy Castle Inc. | `LICENSE.md` **inside the package** |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | .NET Foundation | `License.md` inside the package; SPDX `MIT` |
-| K4os.Compression.LZ4 | 1.3.8 | MIT *(see note)* | Milosz Krajewski | `.nuspec` carries **only** a `licenseUrl` to the repository `LICENSE`, no SPDX expression — **UNVERIFIED**, §9 |
+| K4os.Compression.LZ4 | 1.3.8 | MIT | Copyright (c) 2017 Milosz Krajewski | **VERIFIED 2026-11-24**: `.nuspec` has only a `licenseUrl`; the repository `LICENSE` at the `1.3.8` tag is the MIT text. Copy in `third-party-licenses/nuget/` |
 | MFT (Eric Zimmerman) | 2026.5.1 | MIT | — | `.nuspec`, SPDX `MIT` |
 | Microsoft.Data.Sqlite | 8.0.11 | MIT | Microsoft | `.nuspec`, SPDX `MIT` |
 | MimeKit | 4.17.0 | MIT | .NET Foundation and Contributors | `.nuspec`, SPDX `MIT` |
@@ -565,7 +567,7 @@ does not ship in a Release bundle.
 | Microsoft.NETCore.Platforms | 5.0.0 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
 | Microsoft.Win32.SystemEvents | 6.0.0 | MIT | `.nuspec`, SPDX |
 | Newtonsoft.Json | 13.0.3 | MIT | `LICENSE.md` inside the package |
-| RtfPipe | 2.0.7677.4303 | **UNDECLARED in the package** | `.nuspec` has no `<license>`, no `<licenseUrl>`, no `<copyright>` — **UNVERIFIED**, §9 |
+| RtfPipe | 2.0.7677.4303 | MIT | Copyright (c) 2018 Eric Domke | **VERIFIED 2026-11-24 from upstream, not from the package**: the `.nuspec` declares no licence. `github.com/erdomke/RtfPipe` carries an MIT `LICENSE` (commit "Adding MIT License", 2018-08-09), which predates this package build (January 2021). Copy in `third-party-licenses/nuget/` |
 | Serilog | 4.3.1 | **Apache-2.0** | `.nuspec`, SPDX `Apache-2.0` |
 | SharpZipLib | 1.4.2 | MIT | `.nuspec`, SPDX |
 | SixLabors.Fonts | 1.0.1 | **Apache-2.0** — see §2.3 | `.nuspec`, SPDX `Apache-2.0` |
@@ -605,7 +607,7 @@ contents of `sidecar/` on 2026-09-23, not inferred.**
 | RID | Executable | Tesseract version | Leptonica version | Files in closure |
 |---|---|---|---|---|
 | `osx-arm64` | `sidecar/ocr/macos-arm64/tesseract` | **5.5.1** (**VERIFIED** — `tesseract --version` run against the shipped binary) | **1.86.0** | 15 in `lib/` |
-| `osx-x64` | `sidecar/ocr/macos-x64/tesseract` | not run (wrong host architecture) — **UNVERIFIED** | — | 36 in `lib/` |
+| `osx-x64` | `sidecar/ocr/macos-x64/tesseract` | **5.5.3** (Homebrew Intel `sonoma` bottle; version taken from the pinned bottle, **not executed**: Rosetta 2 was not installed on the build Mac) | **1.87.0** | 15 in `lib/` after the 2026-11-24 rebuild (was 36). The rebuilt closure has no GPL or LGPL library; it must pass the `tools/bundle-tesseract-macos.py` Rosetta verify step before it replaces the old closure |
 | `linux-x64` | `sidecar/ocr/linux-x64/tesseract` | **5.5.3** (**VERIFIED** — `tesseract --version` run against the shipped binary in a pristine `ubuntu:24.04` `linux/amd64` container) | **1.87.0** | 17 in `lib/` |
 | `linux-arm64` | `sidecar/ocr/linux-arm64/tesseract` | **5.5.3** (**VERIFIED** — same, `linux/arm64`) | **1.87.0** | 17 in `lib/` |
 | `win-x64` | `sidecar/ocr/windows-x64/tesseract.exe` | **5.5.x** (inferred from the shipped `tesseract55.dll`) | **1.87.0** (from the shipped `leptonica-1.87.0.dll` filename) | 30 DLLs alongside the exe |
@@ -726,6 +728,8 @@ already performed OCR without it — and as of 2026-09-24 both Linux RIDs do the
 second instance of §2.1 on macOS x64**), `libnghttp2.14`, `libomp` (LLVM OpenMP, Apache-2.0 WITH
 LLVM-exception), `libpsl.5`, `libssh2.1`, `libxml2.16`, `libz.1`.
 
+> **Fix built 2026-11-24, not yet swapped in:** `tools/bundle-tesseract-macos.py --arch x64` now builds from 13 pinned Homebrew Intel bottles (digest-checked), the same 13 formulae as the arm64 closure. The result is 15 dylibs, all x86_64 and ad-hoc signed, with no `liblzo2`, `libcurl`, `libiconv`, `libcrypto`, `libkrb5` or ICU in the closure. `otool -L` over every file shows only the macOS system libraries (`libSystem`, `libc++`, `libz`, `libbz2`, `libexpat`, `libcurl`, `libiconv`, `Accelerate`), which the OS provides and ForenSight does not ship. The old closure stays in `sidecar/ocr/macos-x64/` until the new one (staged beside it) passes the script's Rosetta 2 run and an OCR check; Rosetta was not installed on the build Mac.
+>
 > **Re-confirmed present 2026-11-24:** `sidecar/ocr/macos-x64/lib/liblzo2.2.dylib` exists and `libarchive.13.dylib` loads it (`otool -L`); `tesseract` loads `libarchive` and `libcurl` directly. Provenance is still unrecorded.
 >
 > **`liblzo2.2.dylib` must be checked before release.** LZO is dual-licensed: GPL-2.0-or-later for free
@@ -756,7 +760,9 @@ the source) must accompany them. See `docs/manual/22-open-source-compliance.md` 
 |---|---|---|---|
 | `yara-x-cli` — shipped as `sidecar/yara/yara-macOS-arm64`, `yara-macOS-x86_64`, `yara-linux-x86_64`, `yara-linux-aarch64`, `yara.exe` | **1.19.0** (**VERIFIED** — `yara-macOS-arm64 --version` run against the shipped binary) | **BSD-3-Clause** (VirusTotal / Google) | Licence **UNVERIFIED** — no licence text ships with the binaries. §9 |
 
-`yara-x-cli` is a Rust program; its statically linked crates carry their own licences (typically MIT, Apache-2.0, BSD, Unicode), none of which is listed here. Generate the list with `cargo about` or `cargo license` against the 1.19.0 tag and record it (`docs/manual/22-open-source-compliance.md` §6). **UNVERIFIED.**
+`yara-x-cli` is a Rust program. **VERIFIED 2026-11-24:** the crate set for 1.19.0 was read with `cargo tree --locked --target all` against the upstream `Cargo.lock` at tag `v1.19.0` (319 crates, every target OS). Each crate's licence files are reproduced in `third-party-licenses/rust/yara-x-1.19.0-crates.txt`. All are permissive: MIT, Apache-2.0 (many with the LLVM exception), BSD-2/3-Clause, Zlib, Unicode-3.0 and Unlicense. One crate is dual-licensed `MIT OR Apache-2.0 OR LGPL-2.1-or-later` and is taken under MIT. No crate is GPL-only or MPL. The YARA-X licence text is `third-party-licenses/native/yara-x-LICENSE.txt` (BSD-3-Clause, VirusTotal).
+
+**Versions across the five builds (2026-11-24).** Only `yara-macOS-arm64` could run (`yara-x-cli 1.19.0`). The other four embed the same crate versions in their panic paths (for example `regex-1.12.4`, `rayon-1.12.0`, `bstr-1.12.1`, `rayon-core-1.13.0`). The crate sets differ only by platform crates (Windows console crates, `rustix`, and `sha2` / `cranelift-assembler-x64` on two builds). That is strong evidence of one release but not a `--version` run, which still needs each platform.
 
 The five binaries were provisioned at different times (June, August and September 2026 by file
 mtime) and their versions have **not** all been confirmed to be 1.19.0. Only `yara-macOS-arm64` could
@@ -811,10 +817,10 @@ placed and their licence files read.
 
 | Component | Path on the medium | Licence (as reported) | Notes |
 |---|---|---|---|
-| Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Apache-2.0 source (AOSP), but the Platform-Tools download is under the Android SDK Terms and Conditions — **redistribution must be checked before shipping** | Started as a child process, unmodified. |
+| Android SDK Platform-Tools `adb` | `sidecar/mobile/adb/<rid>/` | Apache-2.0 source (AOSP). **Terms read 2026-11-24:** the Android SDK License Agreement grants a licence that is non-sublicensable and "solely to develop applications for compatible implementations of Android" (3.1), and bars redistribution "except to the extent required by applicable third party licenses" (3.4). Clause 3.5 says components under an open-source licence are governed solely by that licence. The Platform-Tools package carries a `NOTICE.txt` (Apache-2.0 plus other open-source texts), so redistribution would rest on those open-source licences, not on the SDK agreement. Google's text alone does not settle it: counsel should confirm before `adb` ships, and `NOTICE.txt` must ship with it | Started as a child process, unmodified. |
 | libimobiledevice tools (`idevice_id`, `ideviceinfo`, `idevicebackup2`, `idevicecrashreport`) and their libraries (libplist, libusbmuxd, libimobiledevice-glue) | `sidecar/mobile/libimobiledevice/<rid>/` | LGPL-2.1 (libimobiledevice, libplist, libusbmuxd, libimobiledevice-glue: confirm each at the pinned release) | Shipped unchanged as separate programs, with their licence texts and source offer. |
 | `ideviceinstaller` 1.2.0 | `sidecar/mobile/libimobiledevice/<rid>/` | **GPL-2.0** (separate repository; stated in `docs/decisions/ios-phone-triage.md` §3, not LGPL) | Unmodified separate program, spawned only; GPL-2.0 licence text and source offer required if it ships. |
-| ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`). Contains the Kotlin standard library (Apache-2.0, JetBrains and contributors) compiled into `classes.dex` by the Kotlin Gradle plugin; no other dependency (`app/build.gradle.kts`). Apache-2.0 attribution for it must reach the customer. | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
+| ForenSight Collector APK | `sidecar/mobile/forensight-collector.apk` | first-party (`android-collector/`). Contains the Kotlin standard library (Apache-2.0, Copyright 2010-2024 JetBrains s.r.o and respective authors and developers; Kotlin Gradle plugin 1.9.24) compiled into `classes.dex`; no other dependency (`app/build.gradle.kts`). The Apache-2.0 text and the Kotlin `NOTICE` (section 4(d)) are `third-party-licenses/android/kotlin-LICENSE.txt` and `kotlin-NOTICE.txt`, taken from the `v1.9.24` tag. | SHA-256 pinned in `CollectorSession.PinnedApkSha256`. |
 
 **Ported algorithm (not shipped code):** `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` is a C#
 port of the backup-decryption method implemented by **iphone_backup_decrypt** (jsharkey13, **MIT**),
@@ -841,7 +847,7 @@ are no CDN references anywhere in the shipped product.
 | `d3-array` 3.2.4, `d3-color` 3.1.0, `d3-dispatch` 3.0.1, `d3-drag` 3.0.0, `d3-format` 3.1.2, `d3-interpolate` 3.0.1, `d3-quadtree` 3.0.1, `d3-scale` 4.0.2, `d3-scale-chromatic` 3.1.0, `d3-selection` 3.0.0, `d3-time` 3.1.0, `d3-time-format` 4.1.0, `d3-timer` 3.0.1, `d3-transition` 3.0.1, `d3-zoom` 3.0.0, `internmap` 2.0.3 | as listed | **ISC** | Copyright 2010–2026 Mike Bostock (internmap: 2021) | `package-lock.json`; LICENSE files read from `node_modules` — **VERIFIED**. `d3-scale-chromatic` also carries ColorBrewer (Apache-2.0) palettes in its LICENSE file; reproduce that file |
 | `d3-ease` 3.0.1 | 3.0.1 | **BSD-3-Clause** | Copyright 2010–2021 Mike Bostock; portions Robert Penner, 2001 | LICENSE read from `node_modules` — **VERIFIED**; the BSD-3 notice must be reproduced |
 | `@tweenjs/tween.js` 25.0.0, `preact` 10.29.8, `lodash-es` 4.18.1, `tinycolor2` 1.6.0 | as listed | **MIT** | Tween.js authors (2010–2012); Jason Miller (2015–present); OpenJS Foundation and contributors; Brian Grinstead | LICENSE files read from `node_modules` — **VERIFIED** |
-| `bezier-js` 6.1.4 | 6.1.4 | **MIT (declared)** | not recorded | `package-lock.json` declares MIT but the installed package ships **no LICENSE file** — **UNVERIFIED**; read the upstream repository licence and copyright line |
+| `bezier-js` 6.1.4 | 6.1.4 | **MIT** | Copyright (c) 2023 Pomax | `package.json` declares MIT (author Pomax). The `v6.1.4` tag (2023-07-16) has no licence file; upstream added `LICENSE.md` (MIT, Copyright (c) 2023 Pomax) on 2023-11-17. **VERIFIED 2026-11-24** from upstream. Copy in `third-party-licenses/npm/` |
 | `src/report-template/src/assets/forensight-mark.png` | — | First-party ForenSight artwork | — | — |
 
 The desktop GUI embeds **Inter 4.1** instead (OFL-1.1, licence text shipped beside the TTFs); see §2.8.
