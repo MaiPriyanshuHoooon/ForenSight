@@ -205,7 +205,7 @@ fingerprint and what the binding means *before* it writes the file.
 | `--out <path>` | **Required.** Where to write the request JSON |
 
 If the controller serial is unreadable, the command writes nothing and exits non-zero.
-It uses no placeholder and no other disk. See [09 §9.6](09-licensing.md).
+It uses no placeholder and no other disk. See [16 §16.6](16-licensing.md).
 
 ---
 
@@ -213,7 +213,7 @@ It uses no placeholder and no other disk. See [09 §9.6](09-licensing.md).
 
 **Vendor and signing station only.** The production twin of `issue-dev`: same signing path, but the
 fingerprint comes from the customer's request file instead of this host. Full procedure in
-[16 — The signing station](16-signing-station.md).
+[19 — The signing station](19-signing-station.md).
 
 ```bash
 triage license issue --request ./forensight-request.json --out ./license.forensight \

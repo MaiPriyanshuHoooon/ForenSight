@@ -1,10 +1,10 @@
-# 12 — Forensic soundness
+# 14 — Forensic soundness
 
 This chapter is for examiners evaluating ForenSight for adoption and for anyone preparing to testify to its output.
 
 ---
 
-## 12.1 The four guarantees
+## 14.1 The four guarantees
 
 ### 1. Read-only
 
@@ -72,7 +72,7 @@ Where zero footprint is not achievable, the report documents the side effect:
 
 ---
 
-## 12.2 The module and analyser separation
+## 14.2 The module and analyser separation
 
 **A module never assigns severity. An analyser never touches the target.**
 
@@ -85,7 +85,7 @@ This gives two properties that matter in an evidentiary setting:
 
 ---
 
-## 12.3 Provenance of the record
+## 14.3 Provenance of the record
 
 `report.html` prints as a **summary** by default. A full-record print of a real scan runs to roughly
 1,700 pages (measured: 57,989 artifacts). Omitting rows from an evidence document is defensible only if
@@ -140,7 +140,7 @@ values. A switch in the report shows it in UTC.
 
 ---
 
-## 12.4 Reproducibility
+## 14.4 Reproducibility
 
 | Recorded | Where |
 |---|---|
@@ -158,7 +158,7 @@ A YARA match cannot be interpreted without knowing which rule set produced it.
 
 ---
 
-## 12.5 Known limitations, stated
+## 14.5 Known limitations, stated
 
 The limitations are stated here in full so that a witness can describe the tool's ceilings accurately.
 
@@ -178,7 +178,7 @@ The limitations are stated here in full so that a witness can describe the tool'
 
 ---
 
-## 12.6 Data handled with restraint
+## 14.6 Data handled with restraint
 
 The following are not collected, because the evidentiary value does not justify the risk of holding them:
 
@@ -198,7 +198,7 @@ the report body.
 
 ---
 
-## 12.7 Injection and hostile-input resistance
+## 14.7 Injection and hostile-input resistance
 
 | Vector | Mitigation |
 |---|---|
@@ -212,7 +212,7 @@ the report body.
 
 ---
 
-## 12.8 Alignment with accepted practice
+## 14.8 Alignment with accepted practice
 
 | Principle | How ForenSight meets it |
 |---|---|
@@ -220,12 +220,12 @@ the report body.
 | A person must be competent to explain what was done | The Scan Activity Log records every action in plain language |
 | An audit trail must exist and be reproducible by a third party | `footprint.json` (the Scan Activity Log) plus SHA-256-hashed sidecar inputs |
 | Responsibility for compliance rests with the case officer | Every opt-in capability states its cost before it is enabled |
-| Tools should be validated before use | See [13 — Validation and testing](13-validation-and-testing.md) |
-| Errors and limitations should be documented | Section 12.5, plus the per-run Scan Activity Log in every report |
+| Tools should be validated before use | See [15 — Validation and testing](15-validation-and-testing.md) |
+| Errors and limitations should be documented | Section 14.5, plus the per-run Scan Activity Log in every report |
 
 ---
 
-## 12.9 What a witness can and cannot say
+## 14.9 What a witness can and cannot say
 
 **Statements the tool's output supports:**
 
@@ -236,6 +236,6 @@ the report body.
 
 **Statements the output does not support:**
 
-- "The tool found everything." It is a triage tool with documented ceilings (section 12.5).
+- "The tool found everything." It is a triage tool with documented ceilings (section 14.5).
 - "Nothing was present." Only that nothing was found and the Scan Activity Log confirms the tool could read the source.
 - "The licence makes this tamper-proof." It is not, and the tool states this.

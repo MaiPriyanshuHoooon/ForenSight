@@ -1,8 +1,8 @@
-# 8 — Architecture
+# 13 — Architecture
 
 ---
 
-## 8.1 Shape
+## 13.1 Shape
 
 A **single-process modular monolith**. No microservices, no localhost API surface, no IPC.
 
@@ -17,7 +17,7 @@ that opens a listening socket on a seized machine adds an attack surface to the 
 
 ---
 
-## 8.2 Projects
+## 13.2 Projects
 
 | Project | Contains |
 |---|---|
@@ -42,7 +42,7 @@ list of modules exists and no caller keeps its own copy.
 
 ---
 
-## 8.3 Directory layout
+## 13.3 Directory layout
 
 ```
 src/ForenSight.Modules/
@@ -59,7 +59,7 @@ src/ForenSight.Modules/
 
 ---
 
-## 8.4 The artifact model
+## 13.4 The artifact model
 
 ```csharp
 public sealed record Fact(
@@ -78,7 +78,7 @@ analyser already iterated every string field.
 
 ---
 
-## 8.5 The module registry
+## 13.5 The module registry
 
 Handles **OS detection and filtering**, so no caller does.
 
@@ -95,7 +95,7 @@ wrong-OS path.
 
 ---
 
-## 8.6 The ephemeral store
+## 13.6 The ephemeral store
 
 SQLite, in-memory or temp-scoped, **wiped on exit**. Only the explicitly exported report folder
 persists.
@@ -107,7 +107,7 @@ differs.
 
 ---
 
-## 8.7 The scan pipeline
+## 13.7 The scan pipeline
 
 ```
 1  Licence gate            fails closed: a missing gate refuses and runs nothing
@@ -161,7 +161,7 @@ are recorded nowhere.
 
 ---
 
-## 8.7a Cross-cutting mechanisms
+## 13.7a Cross-cutting mechanisms
 
 Four mechanisms apply to every module. They live in `Core` or `Modules/common`, not in individual collectors.
 
@@ -192,7 +192,7 @@ are matched against the loaded hash set without reloading it.
 
 ---
 
-## 8.8 Report generation
+## 13.8 Report generation
 
 ```
 src/report-template/  →  Vite + vite-plugin-singlefile  →  template.html (embedded resource)
@@ -206,7 +206,7 @@ Tailwind precompiled, Chart.js vendored, fonts embedded. **No CDN and no externa
 
 ---
 
-## 8.9 Design decisions and their alternatives
+## 13.9 Design decisions and their alternatives
 
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
@@ -219,7 +219,7 @@ Tailwind precompiled, Chart.js vendored, fonts embedded. **No CDN and no externa
 
 ---
 
-## 8.10 Adding a module
+## 13.10 Adding a module
 
 The workflow is strict and takes precedence over direct implementation.
 
@@ -233,7 +233,7 @@ The workflow is strict and takes precedence over direct implementation.
 
 Approval is **per module**. It does not carry over.
 
-**2. Implement** as `ICollectorModule` or `IAnalyzerModule`, within the constraints in section 8.11.
+**2. Implement** as `ICollectorModule` or `IAnalyzerModule`, within the constraints in section 13.11.
 
 **3. Register** in `ModuleRegistration.RegisterDefaults()`.
 
@@ -241,12 +241,12 @@ Approval is **per module**. It does not carry over.
 suite: never writes to the test volume, never changes a test file's `atime`/`mtime`/`ctime`, emits
 no log files.
 
-**5. Verify on the real host.** See [13 — Validation and testing](13-validation-and-testing.md).
+**5. Verify on the real host.** See [15 — Validation and testing](15-validation-and-testing.md).
 This step is required. A passing test suite does not replace it.
 
 ---
 
-## 8.11 The constraints, restated as code rules
+## 13.11 The constraints, restated as code rules
 
 | Rule | What it means in practice |
 |---|---|

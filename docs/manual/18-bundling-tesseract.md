@@ -1,4 +1,4 @@
-# 11 — Bundling Tesseract for OCR (all three OSes)
+# 18 — Bundling Tesseract for OCR (all three OSes)
 
 **Who this is for:** whoever prepares the ForenSight USB at HQ. Do this **once per operating system
 and per CPU architecture**, before the stick ever goes on scene. It needs the internet; nothing here

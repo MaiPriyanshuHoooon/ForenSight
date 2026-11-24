@@ -1,8 +1,8 @@
-# 10 — Troubleshooting
+# 8 — Troubleshooting
 
 ---
 
-## 10.1 Start here: empty is not automatically wrong
+## 8.1 Start here: empty is not automatically wrong
 
 **A module that returns nothing may be working perfectly.** ForenSight's correctness rule is
 *degrade to empty and disclose, never throw* — so a broken collector and a correct-but-empty
@@ -38,7 +38,7 @@ Neither is "found nothing".
 
 ---
 
-## 10.2 Permissions
+## 8.2 Permissions
 
 ### macOS: Full Disk Access versus root
 
@@ -78,7 +78,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 
 ---
 
-## 10.3 A module returned no artifacts
+## 8.3 A module returned no artifacts
 
 | Check | How |
 |---|---|
@@ -87,7 +87,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 | Is it Lab-only? | `crossplatform.carving`, `crossplatform.contentextraction`, `*.artifacts.lab` need `--lab` |
 | Does it need a second flag? | Content extraction needs `--content-extraction`; carving needs `--carve-unallocated` (free space) or `--carve-whole-disk` (everything) |
 | Does it read `--target` at all? | **Most modules do not** — see below |
-| Permissions? | Section 10.2 |
+| Permissions? | Section 8.2 |
 | Does the artifact exist? | Verify by hand at its documented location |
 
 ### The `--target` misunderstanding
@@ -114,7 +114,7 @@ malformed override logs the exception and falls back to the embedded catalog.
 
 ---
 
-## 10.4 Too many findings
+## 8.4 Too many findings
 
 Almost always an over-broad **sidecar regex**, not the tool.
 
@@ -149,7 +149,7 @@ label. The corrected list produced **56**.
 
 ---
 
-## 10.5 Hash matching finds nothing
+## 8.5 Hash matching finds nothing
 
 **Check the file format first.** The loader splits on a **comma**, not whitespace:
 
@@ -175,7 +175,7 @@ grep -i "$(shasum -a 256 /path/to/file | cut -d' ' -f1)" sidecar/hashsets/known-
 
 ---
 
-## 10.6 YARA finds nothing
+## 8.6 YARA finds nothing
 
 | Check | Requirement |
 |---|---|
@@ -192,7 +192,7 @@ inside a deflated ZIP is not present in the bytes being scanned.
 
 ---
 
-## 10.7 Content extraction finds nothing
+## 8.7 Content extraction finds nothing
 
 | Check | Requirement |
 |---|---|
@@ -204,7 +204,7 @@ inside a deflated ZIP is not present in the bytes being scanned.
 
 ---
 
-## 10.8 The scan failed
+## 8.8 The scan failed
 
 Everything goes to stderr; exit code 1. **Nothing else is written** — an unhandled exception would
 let the OS crash reporter write a file onto the target.
@@ -223,7 +223,7 @@ run-stamp folder.
 
 ---
 
-## 10.9 Report will not open
+## 8.9 Report will not open
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -233,7 +233,7 @@ run-stamp folder.
 
 ---
 
-## 10.10 Case-number rejected
+## 8.10 Case-number rejected
 
 Validated as a **path segment**, identically by CLI and GUI from one implementation:
 
@@ -247,7 +247,7 @@ Validated as a **path segment**, identically by CLI and GUI from one implementat
 
 ---
 
-## 10.11 Diagnostic one-liners
+## 8.11 Diagnostic one-liners
 
 ```bash
 # module and artifact-type inventory

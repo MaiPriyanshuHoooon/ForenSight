@@ -1,11 +1,11 @@
-# 9 — Licensing
+# 16 — Licensing
 
 ForenSight uses **USB-bound offline licensing**. A licence is cryptographically bound to the storage
 medium holding the binary and verified with no network connection.
 
 ---
 
-## 9.1 The model
+## 16.1 The model
 
 ```
 Device fingerprint  =  SHA-256( salt ‖ storage-media controller serial )
@@ -18,7 +18,7 @@ signed value.
 
 ---
 
-## 9.2 The gate fails closed
+## 16.2 The gate fails closed
 
 **A scan refuses to run without a valid licence.** There is no degraded free tier and no unlicensed
 mode.
@@ -32,7 +32,7 @@ sentinel. There is deliberately no silent default that runs modules.
 
 ---
 
-## 9.3 Checking status
+## 16.3 Checking status
 
 ```bash
 triage license status --license ./license.forensight
@@ -51,7 +51,7 @@ Licence status          : Valid  (RUNNABLE)
 
 ---
 
-## 9.4 Fingerprint derivation
+## 16.4 Fingerprint derivation
 
 | OS | Source |
 |---|---|
@@ -64,7 +64,7 @@ stick, an external SSD and an internal disk all bind the same way. **One licence
 
 ---
 
-## 9.5 Feature tiers
+## 16.5 Feature tiers
 
 | Tier | Modules |
 |---|---|
@@ -80,10 +80,10 @@ failure of the whole run.
 
 ---
 
-## 9.6 Getting a licence — the request round trip
+## 16.6 Getting a licence — the request round trip
 
 Offline, by email, in two commands. The vendor side and the ledger are in
-[16 — The signing station](16-signing-station.md).
+[19 — The signing station](19-signing-station.md).
 
 **Run this FROM THE DEVICE FORENSIGHT WILL LIVE ON.** The licence binds to the storage medium the
 binary is running from at that moment. Run it from a laptop's internal disk and the licence binds to
@@ -104,7 +104,7 @@ It never substitutes another disk's serial or a placeholder: doing that would mi
 the wrong device.
 
 The vendor returns a `license.forensight`. Drop it in the **ForenSight folder** on the same medium —
-beside the OS folders, not inside one — and confirm with `license status` (section 9.3). The GUI looks
+beside the OS folders, not inside one — and confirm with `license status` (section 16.3). The GUI looks
 there first; a licence an older build copied beside the binary is still found. Done — it never needs a network again.
 
 There is deliberately **no nonce** in the request. Offline issuance has no replay channel: a request
@@ -114,7 +114,7 @@ unused field in a signature-adjacent format is a liability, not a control.
 
 ---
 
-## 9.7 Development licences
+## 16.7 Development licences
 
 **Not lab keys. Not for production.**
 
@@ -138,7 +138,7 @@ it must still never be committed.
 
 ---
 
-## 9.8 Acquirer manifest
+## 16.8 Acquirer manifest
 
 RAM acquirers under `sidecar/acquirers/` are covered by a **signed manifest**, verified before any
 acquirer executes. A swapped or tampered acquirer is refused rather than run — which matters, since
@@ -150,7 +150,7 @@ triage license resign-acquirers --provisioning ./dev-provisioning.json
 
 ---
 
-## 9.9 Stated limitations
+## 16.9 Stated limitations
 
 Reproduced from the licence status output, because a security claim that is not qualified is a
 security claim that will be over-read:
@@ -163,7 +163,7 @@ security claim that will be over-read:
 
 ---
 
-## 9.10 Troubleshooting
+## 16.10 Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|

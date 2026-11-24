@@ -1,14 +1,14 @@
-# 16. The signing station — runbook
+# 19. The signing station — runbook
 
 **Audience: the vendor, not the customer.** This is the operating procedure for the offline machine
 that holds ForenSight's Ed25519 private seed and mints customer licences. Everything a *customer*
-needs is in [09 — Licensing](09-licensing.md).
+needs is in [16 — Licensing](16-licensing.md).
 
-Read §16.1 before you set the station up, and §16.2 before you issue anything.
+Read §19.1 before you set the station up, and §19.2 before you issue anything.
 
 ---
 
-## 16.1 What the station is, and the two ways it ends the product
+## 19.1 What the station is, and the two ways it ends the product
 
 The signing station is one machine that holds `dev-provisioning.json` — the file containing the
 **Ed25519 private seed** that signs every licence, and the **entitlement content key** that unlocks
@@ -25,7 +25,7 @@ customer offline and mid-case while you do it.
 
 **If the seed LEAKS**, anyone who has it can mint a valid licence at any tier, for any device, with
 any expiry, and no shipped binary can tell it from yours. There is no revocation and no online check
-([09 §9.8](09-licensing.md), ship plan §2.4), so there is no way to withdraw the forgeries. The only
+([16 §16.8](16-licensing.md), ship plan §2.4), so there is no way to withdraw the forgeries. The only
 remedy is the same forced re-key above.
 
 So the station's whole job is to make those two events impossible, and its rules follow from that.
@@ -48,12 +48,12 @@ So the station's whole job is to make those two events impossible, and its rules
    you rely on it — an untested backup is a belief, not a backup.
 5. **The backup passphrase is not stored with the backup**, and is itself known to more than one
    person or held in a sealed physical escrow. Losing the passphrase loses the seed.
-6. **The fingerprint salt is swapped exactly once, forever.** See §16.5 — this is the trap most
+6. **The fingerprint salt is swapped exactly once, forever.** See §19.5 — this is the trap most
    likely to be walked into by someone doing the right-looking thing.
 
 ---
 
-## 16.2 The round trip — request in, licence out, row in the ledger
+## 19.2 The round trip — request in, licence out, row in the ledger
 
 ### Step 1 — the customer sends a request
 
@@ -120,7 +120,7 @@ a network again.
 
 ---
 
-## 16.3 The issuance ledger
+## 19.3 The issuance ledger
 
 ```
 issued_utc,licensee,tier,bound_fingerprint,medium,expiry_utc,tool_version
@@ -146,7 +146,7 @@ it. Leave that apostrophe alone.
 
 ---
 
-## 16.4 When a customer changes medium
+## 19.4 When a customer changes medium
 
 One licence, one medium. A new stick or a new SSD has a different controller serial, therefore a
 different fingerprint, therefore needs its own licence. There is no transfer mechanism and there
@@ -167,11 +167,11 @@ Writing a *fresh* stick at HQ is a new medium and needs its own licence.
 
 ---
 
-## 16.5 The salt — swapped once, forever
+## 19.5 The salt — swapped once, forever
 
 The device fingerprint is `SHA-256(controller serial ‖ salt)`. The salt is a **packaging constant**,
 not a configuration value. It is generated with the real trust anchors at productionisation
-(ship plan L4, [14 — Release packaging](14-release-packaging.md) §5) and **never changed again**.
+(ship plan L4, [17 — Release packaging](17-release-packaging.md) §5) and **never changed again**.
 
 If a later release ships a different salt, every licence already in the field stops matching — not
 because any medium changed, but because the *function* changed. Every customer is refused at once,
@@ -182,7 +182,7 @@ and record in the ledger which salt generation every row was issued under.
 
 ---
 
-## 16.6 What this scheme does not do
+## 19.6 What this scheme does not do
 
 Stated here so nobody on the vendor side over-promises it in a quote or on a stand:
 
@@ -192,4 +192,4 @@ Stated here so nobody on the vendor side over-promises it in a quote or on a sta
 - Clock rollback is **detected, not prevented**.
 - A serial **spoofed with a known-legitimate value** remains possible.
 
-Never described as tamper-proof. See [09 §9.8](09-licensing.md) and Planning.md §15.
+Never described as tamper-proof. See [16 §16.8](16-licensing.md) and Planning.md §15.

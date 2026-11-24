@@ -1,4 +1,4 @@
-# 14 — Release packaging checklist
+# 17 — Release packaging checklist
 
 **Who this is for:** you, on the day you decide to cut a release and ship a stick or a download to a
 customer. Work top to bottom. Nothing here runs on a target machine; all of it happens at HQ.

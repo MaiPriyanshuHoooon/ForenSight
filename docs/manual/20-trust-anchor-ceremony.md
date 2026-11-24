@@ -1,10 +1,10 @@
-# 17. The trust-anchor ceremony (L4)
+# 20. The trust-anchor ceremony (L4)
 
 **Status: decided, not yet executed.** The three open questions were answered by the operator on
-2026-09-23 and are recorded in §17.8. When this is run, it is run **once**, and most of it cannot be
+2026-09-23 and are recorded in §20.8. When this is run, it is run **once**, and most of it cannot be
 undone.
 
-> **⚠ There is engineering work that must land BEFORE the ceremony — see §17.0.** Two of the three
+> **⚠ There is engineering work that must land BEFORE the ceremony — see §20.0.** Two of the three
 > decisions are code changes, not station procedure, and doing them afterwards means re-issuing every
 > licence.
 
@@ -23,7 +23,7 @@ that must happen before any of it is real.
 
 ---
 
-## 17.0 Prerequisite code changes — do these first
+## 20.0 Prerequisite code changes — do these first
 
 **Status: ✅ LANDED (`4df6e33`, 2026-09-24).** Both changes are committed on `main`, the suite is
 green at 3496 tests, and a `publish -c Release` fails closed with `FSG8001`. Verified in both
@@ -77,7 +77,7 @@ in step 5.
 
 ---
 
-## 17.1 Read this before you start
+## 20.1 Read this before you start
 
 **Three things here are irreversible.** Not "difficult to undo" — irreversible.
 
@@ -92,19 +92,19 @@ backup targets, and an hour where nobody needs a build.
 
 ---
 
-## 17.2 Preconditions
+## 20.2 Preconditions
 
 1. **The station is air-gapped and stays that way.** No wifi, no ethernet, no pairing. It exists to
    hold one file.
-2. **§17.0 is committed, built and green.**
+2. **§20.0 is committed, built and green.**
 3. **The working tree is clean and the suite is green.** You are about to change what "valid" means;
    start from a known state.
 4. **You accept that the dev licences die.** Your own machines and the test stick will need re-issuing
-   from the production key afterwards — see §17.6.
+   from the production key afterwards — see §20.6.
 
 ---
 
-## 17.3 The ceremony
+## 20.3 The ceremony
 
 ### Step 1 — swap the salt
 
@@ -140,7 +140,7 @@ work for a command run once. What makes these anchors production is **where the 
 not what the command is called. *(If that naming bothers you, rename it before the ceremony, not
 after — a rename afterwards touches a file whose hash is pinned.)*
 
-After §17.0(a) this produces **two** keypairs, not one:
+After §20.0(a) this produces **two** keypairs, not one:
 
 | File | Contains | Safe to commit? |
 |---|---|---|
@@ -151,7 +151,7 @@ After §17.0(a) this produces **two** keypairs, not one:
 | `forensight-acquirers.manifest` + `.sig` | Pinned acquirer hashes, signed with the RELEASE key | ✅ yes |
 
 **Consider generating the two keypairs in separate runs and storing the release seed apart from the
-licence seed.** The whole point of the split (§17.0a) is that they fail differently; keeping both in
+licence seed.** The whole point of the split (§20.0a) is that they fail differently; keeping both in
 one file recreates the single point of failure you just paid to remove. One file is acceptable if
 both live in the same safe anyway — decide deliberately rather than by default.
 
@@ -162,7 +162,7 @@ consequences, is an accident waiting to happen.
 
 ### Step 3 — back up the private seed, before you do anything else
 
-**Decided scheme: one encrypted USB + one paper copy, two buildings** (§17.8 Q3, option B).
+**Decided scheme: one encrypted USB + one paper copy, two buildings** (§20.8 Q3, option B).
 
 The seed is 32 bytes. You are not protecting gigabytes — you are protecting something that fits on an
 index card, which is why paper is a serious option rather than a joke.
@@ -201,7 +201,7 @@ forensight-acquirers.manifest.sig
 
 ### Step 5 — fill in the allowlist pins
 
-The allowlist **mechanism** landed in §17.0(b); this is where its pins get their values, because the
+The allowlist **mechanism** landed in §20.0(b); this is where its pins get their values, because the
 production hashes did not exist until step 2.
 
 Compute the SHA-256 of each artifact installed in step 4 and pin it in `Directory.Build.targets`, so
@@ -258,7 +258,7 @@ validates, the binary is carrying the old anchor and nothing has actually change
 
 ---
 
-## 17.4 What to commit, and what must never leave the station
+## 20.4 What to commit, and what must never leave the station
 
 **Commit:** the three public artifacts under `Resources/`, the salt change, the guard/pin changes,
 and any test fixes from step 6.
@@ -270,7 +270,7 @@ file is ignored from the moment it exists rather than after you notice.
 
 ---
 
-## 17.5 After the ceremony
+## 20.5 After the ceremony
 
 - Every licence is issued with `triage license issue` per `docs/manual/16-signing-station.md`.
 - You are a customer of your own scheme now: your dev machines and the test stick get licences the
@@ -278,14 +278,14 @@ file is ignored from the moment it exists rather than after you notice.
 - Acquirer changes use `resign-acquirers`, **never** `keygen-dev` — the latter mints a new keypair
   and invalidates every licence in the field. The CLI help says this; believe it.
 
-## 17.6 Re-licensing your own estate
+## 20.6 Re-licensing your own estate
 
 Immediately after, re-issue for: each dev machine, the exFAT test stick, and any VM that runs
 licensed scans. Each needs its own `license request` run **from the medium it will live on**, then an
 issue against the production key. Expect this to take longer than you think; the test stick alone
 needs the binary run from the stick, not from the build tree.
 
-## 17.7 If the worst happens
+## 20.7 If the worst happens
 
 | Event | What you can do |
 |---|---|
@@ -296,12 +296,12 @@ needs the binary run from the stick, not from the build tree.
 
 ---
 
-## 17.8 Decisions taken (operator, 2026-09-23)
+## 20.8 Decisions taken (operator, 2026-09-23)
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | Split the bundle-signing key from the licence key? | **YES — split.** Implemented in §17.0(a). Rationale: exposure through use, and the two keys fail differently. A leaked licence key costs revenue; a leaked release key ships malware to law-enforcement agencies. |
-| Q2 | Convert the release guard from a denylist to an allowlist? | **YES.** Mechanism in §17.0(b), pins filled in step 5. |
+| D1 | Split the bundle-signing key from the licence key? | **YES — split.** Implemented in §20.0(a). Rationale: exposure through use, and the two keys fail differently. A leaked licence key costs revenue; a leaked release key ships malware to law-enforcement agencies. |
+| Q2 | Convert the release guard from a denylist to an allowlist? | **YES.** Mechanism in §20.0(b), pins filled in step 5. |
 | Q3 | Where do the backups live? | **Option B — one encrypted USB + one paper copy, two buildings.** Detail in step 3. Chosen over two USB sticks because identical flash media share a failure mode; paper and flash do not. |
 
 Two related decisions recorded elsewhere, for completeness:

@@ -1,8 +1,8 @@
-# 13 — Validation and testing
+# 15 — Validation and testing
 
 ---
 
-## 13.1 The problem this document exists to solve
+## 15.1 The problem this document exists to solve
 
 > **A passing test suite does not mean a collector works.**
 
@@ -26,7 +26,7 @@ Every gate was green. The collector was broken.
 
 ---
 
-## 13.2 The real-host verification gate
+## 15.2 The real-host verification gate
 
 **Required before any OS-specific collector is reported as working.**
 
@@ -46,7 +46,7 @@ Every gate was green. The collector was broken.
 
 ---
 
-## 13.3 macOS: the System/Data volume split
+## 15.3 macOS: the System/Data volume split
 
 Since Catalina, `/` is the read-only **System** volume and user data lives on a separate **Data**
 volume. Some paths are firmlinked back onto `/` and some are not. Verified on a real host:
@@ -69,7 +69,7 @@ location explicitly.
 
 ---
 
-## 13.4 The automated suites
+## 15.4 The automated suites
 
 ```bash
 dotnet test tests/ForenSight.Tests -c Release
@@ -122,7 +122,7 @@ landed on disk — the closest automated approximation of a real run.
 
 ---
 
-## 13.5 Validating for your own environment
+## 15.5 Validating for your own environment
 
 A laboratory adopting the tool should validate independently. The repository ships a corpus for
 exactly this.
@@ -193,7 +193,7 @@ to the whole disk anyway, and say so).
 
 ---
 
-## 13.6 What the shipped sample reports do and do not prove
+## 15.6 What the shipped sample reports do and do not prove
 
 Both sample scans ran on macOS with Full Disk Access granted and **without root**.
 
@@ -225,10 +225,10 @@ Both sample scans ran on macOS with Full Disk Access granted and **without root*
 
 ---
 
-## 13.7 Two bugs the corpus found that the test suite did not
+## 15.7 Two bugs the corpus found that the test suite did not
 
 Both were surfaced by running a real scan against real data on a real host, on a build whose full
-suite was green. They are the argument for §13.2 in miniature.
+suite was green. They are the argument for §15.2 in miniature.
 
 ### Byte counters reported as telephone numbers
 
