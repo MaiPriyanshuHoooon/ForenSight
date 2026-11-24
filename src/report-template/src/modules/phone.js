@@ -1,4 +1,4 @@
-// Phone triage views (Gateways #26/#27, docs/mobile/mockup-report-communications.png):
+// Phone triage views (Gateways #26/#27):
 // the device card that stands in for the machine header, the Device summary that stands in for the
 // Machine Summary, and the Communications view — conversation threads as chat bubbles beside a call
 // log. Every value comes from facts in the shared vocabulary (docs/schema/common-fields.md), so the

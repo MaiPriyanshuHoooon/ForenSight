@@ -53,7 +53,7 @@ public interface ICollectorModule
     string? SupersededBy => null;
 
     /// <summary>Which shared resources this module holds for THIS run (it may depend on opt-ins), so
-    /// the scheduler never overlaps two holders of the same one (docs/PLAN-PARALLEL-SCAN.md §3.1).</summary>
+    /// the scheduler never overlaps two holders of the same one (docs/manual/08-architecture.md §8.7a).</summary>
     ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None;
 
     /// <summary>

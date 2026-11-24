@@ -57,7 +57,7 @@
       </Border>
     </Grid>
 
-    <!-- "Running now": one row per module collecting, each with its own Skip (docs/PLAN-PARALLEL-SCAN.md 4). Solid fill, no per-row bar. -->
+    <!-- "Running now": one row per module collecting, each with its own Skip (docs/manual/08-architecture.md §8.7a 4). Solid fill, no per-row bar. -->
     <Border Classes="liveSurface" Padding="20,14" IsVisible="{Binding RunningNow.Count}">
       <ItemsControl ItemsSource="{Binding RunningNow}">
         <ItemsControl.ItemsPanel>

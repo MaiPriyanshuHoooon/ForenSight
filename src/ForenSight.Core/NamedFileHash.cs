@@ -10,7 +10,7 @@ public sealed record StoreHash(string ModuleId, string Path, long SizeBytes, str
 public sealed record NamedFileHashResult(IReadOnlyList<Fact> Facts, IReadOnlyList<Fact> Findings, IReadOnlyList<StoreHash> Stores);
 
 /// <summary>
-/// Hash Collected Files (docs/PLAN-NAMED-FILE-HASHING.md): after system activity is excluded, reads every regular file the final results name plus each artifact
+/// Hash Collected Files (docs/manual/08-architecture.md §8.7a): after system activity is excluded, reads every regular file the final results name plus each artifact
 /// store a module parsed, and stamps MD5 and SHA-256. Lives in Modules (it touches target bytes); Core takes it as a delegate, like <see cref="NoiseClassifierDelegate"/>.
 /// <paramref name="existingDigest"/> says which artifacts already carry an object digest. <paramref name="scanMemo"/> is the analysers' memo, so an already-loaded
 /// known-bad set can match the new digests; a set that was not loaded is never loaded here.

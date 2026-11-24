@@ -996,7 +996,7 @@ public static class ScanRunner
         }
     }
 
-    /// <summary>Collectors allowed at once when nothing says otherwise (docs/PLAN-PARALLEL-SCAN.md §10).</summary>
+    /// <summary>Collectors allowed at once when nothing says otherwise (docs/manual/08-architecture.md §8.7a).</summary>
     public const int DefaultParallelModules = 4;
 
     /// <summary>Runs the media probe once. No probe, or a throwing one, is an undetectable media type.</summary>
@@ -1067,7 +1067,7 @@ public static class ScanRunner
         return facts.OrderBy(f => rank.TryGetValue(f.ModuleId, out var r) ? r : moduleOrder.Count).ToList();
     }
 
-    /// <summary>The collection phase (docs/PLAN-PARALLEL-SCAN.md §3.2). VolatileFirst modules run first and
+    /// <summary>The collection phase (docs/manual/08-architecture.md §8.7a). VolatileFirst modules run first and
     /// alone at every cap; then up to <paramref name="cap"/> modules at once in registry order, never two
     /// VolumeScan or two BulkOutput holders together. Cap 1 is otherwise the legacy one-at-a-time loop.
     /// ModulesRun always comes back in registry order, whatever order modules finished in.</summary>
@@ -1381,7 +1381,7 @@ public static class ScanRunner
     /// Write facts.json one fact at a time, as JSON Lines — one compact <see cref="Fact"/> object per
     /// line, no enclosing array. Same content and same completeness guarantee the array form carried;
     /// only the wrapper changed, so `wc -l`, `grep`, `jq -c` and every streaming parser work on a
-    /// 1.18 GB record without loading it whole (PLAN-REPORT-SCALE.md Phase 4). It takes an IEnumerable,
+    /// 1.18 GB record without loading it whole. It takes an IEnumerable,
     /// so the write path never needs the whole set as a List, and it pushes to the file every
     /// <see cref="FactsFlushThresholdBytes"/> bytes instead of accumulating the entire 620 MB output in
     /// one buffer. Typed on the element, so a stage returning something other than a List can no longer

@@ -171,7 +171,7 @@ public static class ReportGenerator
     /// only carry it by someone remembering to.
     ///
     /// This does NOT touch facts.json, which stays indented — un-indenting that file changes its
-    /// bytes and therefore its hash, which is the operator's call (docs/WHATS-LEFT.md).</summary>
+    /// bytes and therefore its hash, which is the operator's call.</summary>
     private static readonly JsonSerializerOptions CompactOptions =
         new(ForenSightJsonContext.Default.Options) { WriteIndented = false };
 

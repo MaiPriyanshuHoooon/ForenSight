@@ -87,7 +87,7 @@ public enum ModuleChecklistState { Pending, Running, Complete, Incomplete, Skipp
 
 /// <summary>One MODULES checklist row — one per <c>ScanSession.SelectedModules</c> entry, in the same
 /// order <see cref="ScanRunner"/> itself iterates them. State is driven off
-/// <see cref="ProgressBroadcaster.RunningModules"/> each poll tick (docs/PLAN-PARALLEL-SCAN.md §4),
+/// <see cref="ProgressBroadcaster.RunningModules"/> each poll tick (docs/manual/08-architecture.md §8.7a),
 /// never off phase text — several modules can be Running at once.</summary>
 public sealed partial class ModuleChecklistItem : ObservableObject
 {
@@ -431,7 +431,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// when the scan finishes.</summary>
     public ObservableCollection<ModuleChecklistItem> ModuleChecklist { get; } = new();
 
-    /// <summary>docs/PLAN-PARALLEL-SCAN.md §4 "Running now" strip — the SAME <see cref="ModuleChecklistItem"/>
+    /// <summary>docs/manual/08-architecture.md §8.7a "Running now" strip — the SAME <see cref="ModuleChecklistItem"/>
     /// instances as <see cref="ModuleChecklist"/>, filtered to whichever are Running right now, so a
     /// row's Count/Activity/IsSkipping stay one object no matter which collection displays it. Rows are
     /// added/removed by membership, never cleared and rebuilt, so scroll position and per-row state
@@ -779,7 +779,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     }
 
     /// <summary>Drives <see cref="ModuleChecklist"/> and <see cref="RunningNow"/> off a real snapshot of
-    /// which modules are running RIGHT NOW (docs/PLAN-PARALLEL-SCAN.md §4) — up to
+    /// which modules are running RIGHT NOW (docs/manual/08-architecture.md §8.7a) — up to
     /// <c>--parallel-modules</c> of them at once, so this can never assume a single running id the way
     /// phase-text matching used to. In the set → Running (+ its live activity line); left the set →
     /// Complete. Skipped is decided ONLY at scan end by <see cref="ReconcileModuleChecklist"/>.</summary>
@@ -1115,7 +1115,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _cts.Cancel();
     }
 
-    /// <summary>Per-row Skip (docs/PLAN-PARALLEL-SCAN.md §4) — several modules can be running at once,
+    /// <summary>Per-row Skip (docs/manual/08-architecture.md §8.7a) — several modules can be running at once,
     /// so the button lives on each <see cref="RunningNow"/> row (<c>CommandParameter="{Binding Id}"</c>)
     /// rather than one global header button. <see cref="ModuleChecklistItem.IsSkipping"/> is the same
     /// per-row acknowledgement <see cref="IsCancelling"/> gives the whole scan, scoped to one row.</summary>

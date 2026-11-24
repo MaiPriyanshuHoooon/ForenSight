@@ -1,5 +1,5 @@
 // Archetype registry. A view is offered only when it renders a different shape on the real rows (viable()); else the table covers it.
-// Sub-artifact lists follow design/apple-redesign/archetype-map.json, narrowed to what earned a view on real data.
+// Sub-artifact lists are narrowed to what earned a view on real data.
 const A = (label, subs, load, viable) => ({ label, subs: new Set(subs), load, viable });
 const ARCHES = [
   A("Process Tree", ["Process Snapshot", "Running Processes"], () => import("./archetypes/process-tree.js")),
