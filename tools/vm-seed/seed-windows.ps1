@@ -10,7 +10,7 @@ if (-not $Yes) {
 seed-windows.ps1 -Yes [-KeepDefender]
 
 Populates a DISPOSABLE Windows VM with artifacts for every ForenSight windows/crossplatform
-collector (docs/VM-TEST-PLAN.md Priority 0/1/5).
+collector.
 
 It deliberately weakens this machine: creates a local user with a known password, installs a
 service and a scheduled task, writes Run keys, opens a firewall port, leaves a listener

@@ -1,4 +1,4 @@
-// Real-time CDP perf run for the report (no virtual time). usage: node tools/ui-next/perf-cdp.mjs <report.html> <label> <out.json>; BRAVE=<browser binary> overrides the default; run each variant 3x interleaved and compare medians (see docs/HANDOFF-ROUND11.md section 1).
+// Real-time CDP perf run for the report (no virtual time). usage: node tools/ui-next/perf-cdp.mjs <report.html> <label> <out.json>; BRAVE=<browser binary> overrides the default; run each variant 3x interleaved and compare medians.
 import { spawn } from "node:child_process"; import fs from "node:fs"; import os from "node:os";
 const [file, label, outFile] = process.argv.slice(2);
 const port = 9600 + Math.floor(Math.random() * 300), prof = `${os.tmpdir()}/fs-perf-prof-${port}`;

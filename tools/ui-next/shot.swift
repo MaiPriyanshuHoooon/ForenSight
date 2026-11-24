@@ -1,4 +1,4 @@
-// Usage: swift shot.swift <in.html> <#/route> <theme> <out.png> [width=1440] [waitSeconds=7] [jsAfterLoad]  (jsAfterLoad runs once after the wait, e.g. a click, then 1.2s settle)  -- hash-route and theme aware variant of design/apple-redesign/render.swift
+// Usage: swift shot.swift <in.html> <#/route> <theme> <out.png> [width=1440] [waitSeconds=7] [jsAfterLoad]  (jsAfterLoad runs once after the wait, e.g. a click, then 1.2s settle)  -- hash-route and theme aware
 import Cocoa
 import WebKit
 
