@@ -1,60 +1,27 @@
-# ForenSight — Live Triage feature reference
+# 10 — Module reference
 
-**Live Triage is the default mode.** It is what an investigator runs standing at a seized machine,
-on-scene, with minutes rather than hours. Everything in this document runs without `--lab`.
+What every module reads, how it decides, what it does on each operating system and what it deliberately leaves out. Modules are grouped by operating system, then by module. Each module shows its **Live Triage** tier (the default, run on-scene) and its **Lab Mode** tier (`--lab`, run later at headquarters) together, so one section answers what a module does in either mode.
 
-For the heavy analysis tier, see [FEATURES-LAB-MODE.md](FEATURES-LAB-MODE.md).
+The reference is checked against the module registry in `src/ForenSight.Modules/ModuleRegistration.cs`. The one-line capability list is [9 — Feature list](09-feature-list.md); where the two differ, the code decides.
 
----
-
-## Table of contents
-
-- [How to read this document](#how-to-read-this-document)
-- [The shape of a scan](#the-shape-of-a-scan)
-- [What "Live Triage" actually means](#what-live-triage-actually-means)
-- **Collectors**
-  - [1. OS Artifacts — `crossplatform.osmetrics`](#1-os-artifacts--crossplatformosmetrics)
-  - [2. Browser Data — `crossplatform.browser`](#2-browser-data--crossplatformbrowser)
-  - [3. File Types — `crossplatform.filecategory`](#3-file-types--crossplatformfilecategory)
-  - [4. Encryption — `crossplatform.encryption`](#4-encryption--crossplatformencryption)
-  - [5. Live System — `crossplatform.liveioc`](#5-live-system--crossplatformliveioc)
-  - [6. Live Memory — `crossplatform.ramacquisition`](#6-live-memory--crossplatformramacquisition)
-  - [7. Deleted Files — `crossplatform.deletedfiles`](#7-deleted-files--crossplatformdeletedfiles)
-  - [8. Windows Live — `windows.artifacts`](#8-windows-live--windowsartifacts)
-  - [9. Event Logs — `windows.eventlogs`](#9-event-logs--windowseventlogs)
-  - [10. macOS Live — `macos.artifacts`](#10-macos-live--macosartifacts)
-  - [11. Linux Live — `linux.artifacts`](#11-linux-live--linuxartifacts)
-- **Analyzers**
-  - [12. Keyword Hits — `analyzers.keywordhash`](#12-keyword-hits--analyzerskeywordhash)
-  - [13. Encryption severity — `analyzers.encryption`](#13-encryption-severity--analyzersencryption)
-  - [14. Live IoC severity — `analyzers.liveioc`](#14-live-ioc-severity--analyzersliveioc)
-- [Hash Collected Files — every module (opt-in)](#hash-collected-files--every-module-opt-in)
-- [How modules combine](#how-modules-combine)
-- [What Live Triage deliberately does not do](#what-live-triage-deliberately-does-not-do)
-
----
-
-## How to read this document
+## 10.1 How to read this chapter
 
 Every module is described in the same six parts:
 
 | Heading | What it answers |
 |---|---|
 | **In plain language** | What this finds, explained to someone who is not an engineer |
-| **Technically** | What it actually reads, in the artefact's own vocabulary |
-| **Logic and algorithm** | The decision procedure — how raw bytes become a fact |
+| **Technically** | What it actually reads, in the artifact's own vocabulary |
+| **Logic and algorithm** | The decision procedure: how raw bytes become an artifact |
 | **Data flow** | Where the bytes come from and where they go |
 | **Per-OS behaviour** | Cross-platform first, then Windows / macOS / Linux specifics |
 | **Works with** | Which other modules consume or feed this one |
 
-A **module** is one registry entry — one checkbox in the GUI, one `-m` id on the CLI. A
-**sub-module** (called a *sub-artifact* in the code and the report) is one named evidence type
-inside it, e.g. `USB Device History` inside `crossplatform.osmetrics`. The report's navigation is
-built from these names automatically, so what you read here is exactly what you see in the report.
+A **module** is one registry entry: one checkbox in the GUI, one `-m` id on the CLI. A **sub-module** (called a *sub-artifact* in the code and an *artifact type* in the report) is one named evidence type inside it, for example `USB Device History` inside `crossplatform.osmetrics`. The report's navigation is built from these names automatically, so what is listed here is what appears in the report.
 
----
+A heading that begins **Lab Mode tier** describes what `--lab` adds to the module above it. Where Lab Mode has its own registry entry (for example `windows.artifacts.lab`), the Live and Lab ids share one section.
 
-## The shape of a scan
+## 10.2 The shape of a scan
 
 ```
    ┌──────────────┐
@@ -89,40 +56,124 @@ built from these names automatically, so what you read here is exactly what you 
    └──────────────────────────────────────────────┘
 ```
 
-**The one-way rule.** Data moves left to right and never back. A collector cannot ask an analyzer
-anything, and an analyzer cannot touch the target. This is not stylistic — it is what lets the tool
+**The one-way rule.** Data moves left to right and never back. A collector cannot ask an analyser
+anything, and an analyser cannot touch the target. This is not stylistic — it is what lets the tool
 state, and a court accept, that the scoring logic never influenced what was collected.
 
 **The case folder.** Everything a run writes lands in `<--output>/<case-number>/`. Re-running the
 same case number nests the new run under a `run-<UTC-timestamp>` sub-folder instead of overwriting,
 so a completed exhibit is never destroyed by a repeat scan.
 
----
+## 10.3 Live Triage and Lab Mode
 
-## What "Live Triage" actually means
+**Live Triage is the default mode.** It is what an investigator runs standing at a seized machine, on-scene, with minutes rather than hours. **Lab Mode** is the heavy tier. It is meant to run later, at headquarters, against an image or a seized machine that is no longer on-scene. It is enabled with `--lab` / `-l`, or the Lab template in the GUI.
+
+Lab Mode is not "the same scan, slower". It changes what the tool is *willing to touch*.
+
+| | Live Triage | Lab Mode |
+|---|---|---|
+| **Where** | On-scene, machine in front of you | At HQ, image or seized machine |
+| **Budget** | Minutes | Hours |
+| **File bodies** | Metadata, headers, bounded samples | Full parsing, OCR, decompression |
+| **Deleted data** | Surviving metadata (Trash, `$MFT` entries) | Carving raw bytes with no metadata at all |
+| **Databases** | Live records | Freelists, WAL frames, rollback journals |
+| **Persistence** | Report + facts only | Optional encrypted full-text index at rest |
+| **Question** | "What kind of machine is this, and what is happening now?" | "What is actually in it?" |
+
+Two design consequences follow, and both are deliberate:
+
+- **Lab Mode still runs everything Live Triage runs.** It is additive. A Lab report is a superset.
+- **Lab modules are separate registry entries, not Lab-gated tiers bolted onto Live modules** (`windows.artifacts` *and* `windows.artifacts.lab` are two ids). This keeps the licence boundary between the LIVE and LAB tiers at the module-id level instead of behind per-artifact tier checks scattered through the code.
+
+### What Live Triage refuses to do
 
 Live Triage is defined by what it **refuses to do**, not by a time limit:
 
-- **No file-body reads outside a bounded sample.** Content extraction, OCR and deep document
-  parsing are Lab-only. Live Triage reads metadata, headers and first blocks.
-- **No deep recovery.** Carving unallocated space, deleted-SQLite-record recovery and full `$MFT`
-  super-timelines are Lab-only.
-- **Row caps on every database query.** A browser history with 400,000 rows returns the cap, not
-  all of it, and the cap is disclosed. Live Triage is a lead-generation pass, not a reconstruction.
-- **Targeted enumeration, never a crawl.** Every collector goes straight to known artefact
-  locations. Nothing walks a whole disk.
+- **No file-body reads outside a bounded sample.** Content extraction, OCR and deep document parsing are Lab-only. Live Triage reads metadata, headers and first blocks.
+- **No deep recovery.** Carving unallocated space, deleted-SQLite-record recovery and full `$MFT` super-timelines are Lab-only.
+- **Row caps on every database query.** A browser history with 400,000 rows returns the cap, not all of it, and the cap is disclosed. Live Triage is a lead-generation pass, not a reconstruction.
+- **Targeted enumeration, never a crawl.** Every collector goes straight to known artifact locations. Nothing walks a whole disk.
 
-The consequence worth understanding: **`--target` is not a folder to scan.** Most Live Triage
-modules ignore it entirely and read fixed OS locations instead, because that is where the evidence
-lives. `--target` identifies the volume/scope; it is not a search root.
+The consequence worth understanding: **`--target` is not a folder to scan.** Most modules ignore it entirely and read fixed OS locations instead, because that is where the evidence lives. `--target` identifies the volume or scope; it is not a search root. Only `crossplatform.contentextraction` walks it, and `crossplatform.carving` reads it as a raw surface.
 
----
+Each item left out of Live Triage is **disclosed in the Scan Activity Log when it is skipped**, naming the flag that would enable it. A Live Triage report tells you what it did not look at.
 
-## 1. OS Artifacts — `crossplatform.osmetrics`
+| Not done in Live Triage | Where it lives | Why |
+|---|---|---|
+| Read document/image bodies for text | Lab + `--content-extraction` | Minutes-budget; parsing is slow |
+| OCR images and scanned PDFs | Lab + `--content-extraction` | Same |
+| Carve free space (or the whole disk) | Lab + `--carve-unallocated` (or `--carve-whole-disk`) | Slow and false-positive-heavy |
+| Recover deleted SQLite records | Lab | Deep-recovery pass over freelists and WAL frames |
+| Full `$MFT` timeline and `$UsnJrnl` | `windows.artifacts.lab` | Millions of records |
+| Every Windows event log | `windows.eventlogs.lab` | Hundreds of channels, full-record parse |
+| journald / syslog / auditd | `linux.artifacts.lab` | Binary journal decode |
+| FSEvents, Spotlight, further unified logs | `macos.artifacts.lab` | Per-volume gzip log decode, index parse |
+| Container layer walk and volume contents | `linux.containers.lab` | Walks every layer of every container |
+| Wallet internals + extension LevelDB | Lab | Full structural parsing |
+| YARA content scanning | Lab | Full content scan per candidate |
+| Persistent full-text search index | Lab + `--export-index` | Writes evidence content at rest |
 
-> Gateway Review #1 · `docs/gateways/os-artifacts-metrics.md` · every OS
+### Double-gating: why `--lab` alone is not enough
 
-### Sub-modules
+The heaviest and most invasive capabilities require **two** switches:
+
+| Capability | Gate 1 | Gate 2 |
+|---|---|---|
+| Document + OCR extraction | `--lab` | `--content-extraction` |
+| Carving (free space) | `--lab` | `--carve-unallocated` |
+| Carving (whole disk) | `--lab` | `--carve-whole-disk` (turns carving on by itself) |
+| Persistent search index | `--lab` | `--export-index` + a key mode |
+| Memory and swap file export (Windows) | `--lab` | `--recover-memory-swap-files` |
+| FileVault snapshot mount | none | `--recover-filevault-snapshots` |
+| RAM capture | none | `--capture-ram` |
+| BitLocker recovery key | none | `--bitlocker-recovery-key` |
+
+`--lab` is a *mode*, and an operator sets it once for a whole class of work. It must not silently imply "and also OCR every image on this disk", "and also write a database of evidence content to disk", or "and also mount a snapshot". Each of those is a separate decision with separate consequences, so each takes a separate, explicit flag.
+
+## 10.4 Module index
+
+| Module id | Display name | Runs on | Tier | Section |
+|---|---|---|---|---|
+| `crossplatform.osmetrics` | OS Artifacts | Windows, macOS, Linux | Live | 10.5 |
+| `crossplatform.browser` | Browser Data | Windows, macOS, Linux | Live (deleted-record recovery is Lab) | 10.5 |
+| `crossplatform.filecategory` | File Types | Windows, macOS, Linux | Live (wallet parsing is Lab) | 10.5 |
+| `crossplatform.encryption` | Encryption | Windows, macOS, Linux | Live | 10.5 |
+| `crossplatform.liveioc` | Live System | Windows, macOS, Linux | Live | 10.5 |
+| `crossplatform.ramacquisition` | RAM Capture (Windows, Linux), Live Memory (macOS) | Windows, macOS, Linux | Live, opt-in `--capture-ram` | 10.5 |
+| `crossplatform.deletedfiles` | Deleted Files | Windows, macOS, Linux | Live | 10.5 |
+| `crossplatform.contentextraction` | Document Text | Windows, macOS, Linux | Lab only | 10.5 |
+| `crossplatform.carving` | Carved Files | Windows, macOS, Linux | Lab only | 10.5 |
+| `windows.artifacts` | Windows Artifacts | Windows | Live | 10.6 |
+| `windows.artifacts.lab` | Windows Artifacts (Lab) | Windows | Lab only | 10.6 |
+| `windows.eventlogs` | Event Logs | Windows | Live | 10.6 |
+| `windows.eventlogs.lab` | Event Logs (Lab) | Windows | Lab only | 10.6 |
+| `macos.artifacts` | macOS Artifacts | macOS | Live | 10.7 |
+| `macos.artifacts.lab` | macOS Artifacts (Lab) | macOS | Lab only | 10.7 |
+| `linux.artifacts` | Linux Artifacts | Linux | Live | 10.8 |
+| `linux.artifacts.lab` | Linux Artifacts (Lab) | Linux | Lab only | 10.8 |
+| `linux.containers` | Containers | Linux | Live | 10.8 |
+| `linux.containers.lab` | Containers (Lab) | Linux | Lab only | 10.8 |
+| `mobile.android` | Android Phone | Any host, `--device android:<serial>` | Live | 10.9 |
+| `mobile.android.syslogs` | Syslogs | Any host, Android scan | Live | 10.9 |
+| `mobile.ios` | iPhone | Any host, `--device ios:<udid>` | Live | 10.9 |
+| `mobile.ios.sysdiagnose` | Sysdiagnose | Any host, iPhone scan | Live | 10.9 |
+| `analyzers.keywordhash` | Keyword Matches | n/a | Analyser (YARA is Lab) | 10.10 |
+| `analyzers.encryption` | Encryption Risk | n/a | Analyser | 10.10 |
+| `analyzers.liveioc` | Threat Signals | n/a | Analyser | 10.10 |
+| `analyzers.osartifacts` | Artifact Risk | n/a | Analyser | 10.10 |
+| `analyzers.carvedname` | Carved Names | n/a | Analyser | 10.10 |
+
+The phone modules are offered only for a `--device` target and never in a computer run. The correlation engine, which produces Correlated Findings, the Triage Assessment and the concealment-signals finding, runs after every module and is described in 10.10.
+
+## 10.5 Cross-platform modules
+
+These modules run on Windows, macOS and Linux. The module id, the artifact type names and the artifact shape are identical on every OS; only the locations read and the OS tools used differ.
+
+### OS Artifacts — `crossplatform.osmetrics`
+
+> Gateway Review #1 · `docs/decisions/os-artifacts-metrics.md` · every OS
+
+#### Sub-modules
 
 | Sub-artifact | What it establishes |
 |---|---|
@@ -135,7 +186,7 @@ lives. `--target` identifies the volume/scope; it is not a search root.
 | `Saved Wi-Fi Networks` | Which networks this machine has joined |
 | `Mapped Network Drives` | Which shares it reaches |
 
-### In plain language
+#### In plain language
 
 This is the machine's identity card. Before any finding means anything, you need to know whose
 computer this is, who used it, what was installed, and what was plugged into it. A photo on a disk
@@ -150,8 +201,10 @@ gone. **What survives is not the same on every OS, and the difference matters in
   survives is the Finder's record of which **volumes** were mounted — a name and a mount point, no
   device identity, no attach timestamp. The unified log's USB records were measured at ~100 seconds
   to scan 30 days and retained nothing useful past rotation, so they are not used.
-- **Linux** keeps no equivalent either. This sub-artifact is what is attached **right now**;
-  historical attachments live in the kernel log, collected by `linux.artifacts`.
+- **Linux** keeps no USBSTOR registry. The history is carved from the kernel's own USB lines and the
+  udisks mount lines (journald natively; rotated text logs only for the time range before the journal
+  begins), joined with the live `sysfs` snapshot, and folded into one row per physical device: vendor,
+  product, serial, connect times, last removal and mounts. It reaches back as far as the logs do.
 
 This section reports **external media only**. On macOS that means installers are excluded: mounting a
 downloaded `.dmg` creates a `/Volumes/…` entry that is indistinguishable from a USB drive by name.
@@ -159,50 +212,53 @@ The bookmark that Finder stores says which is which — a volume served by a dis
 extra resource level naming the image file, and a volume on physical media does not. Volumes sitting
 on the machine's own internal disk are excluded the same way, by cross-checking the live storage map.
 On a real dev Mac this took the section from 113 rows to 8. Every suppressed entry is counted in the
-footprint log; nothing is skipped unread.
+Scan Activity Log; nothing is skipped unread.
 
 `Installed Applications` applies the same discipline. macOS reports only bundles under
 `/Applications`, a user's `~/Applications` or a download folder — `/System`, `/Library`, `/usr` and
 `/private` hold CoreServices helpers, framework-embedded agents and uninstaller stubs, which are
 plumbing, not installed software (427 bundles → 73 on the dev host). Windows suppresses Uninstall
 keys flagged `SystemComponent`, typed as an update/hotfix, or owned by a parent product. Both are
-**reporting** filters with a counted footprint entry, never a collection limit.
+**reporting** filters with a counted Scan Activity Log entry, never a collection limit.
 
-### Technically
+#### Technically
 
 One registry-visible parent module fanning out to three per-OS sub-collectors. The registry, CLI and
 GUI only ever see the single id `crossplatform.osmetrics`; the OS routing is internal.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 1. Detect host OS at runtime (never at build time).
 2. Dispatch to the matching sub-collector.
 3. Each sub-artifact runs **independently**, wrapped so one failure cannot take down the others.
-4. A failure is recorded as a footprint entry naming the sub-artifact and the reason — never a
+4. A failure is recorded as a Scan Activity Log entry naming the sub-artifact and the reason — never a
    silent empty result, and never a thrown exception.
 
-That third point is the whole fault model: a Full Disk Access denial on one artefact costs you that
-artefact and nothing else.
+That third point is the whole fault model: a Full Disk Access denial on one artifact costs you that
+artifact and nothing else.
 
-### Data flow
+#### Data flow
 
 ```
 runtime OS detect → per-OS sub-collector → OS API / config file / argument-array child process
                   → parse → Fact(SubArtifact = "USB Device History", Fields{...}) → store
 ```
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 **Cross-platform (identical everywhere).** The module id, the sub-artifact names, the fact shape,
 and the fault-isolation model. A report from a Windows scan and a report from a Linux scan have the
 same navigation tree.
 
-**Column names are normalized across all three OSes** — one key per concept, and a collector with
+**Column names are normalised across all three OSes** — one key per concept, and a collector with
 nothing for a column leaves it null rather than inventing a differently-named one. `vendor`,
 `serial_number`, `device_kind`, `attached_now`, `last_seen_utc`, `install_location`,
 `model_identifier`, `cpu_type`, `physical_memory`. `physical_memory` uses the same probe and
 formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Linux and blank on
 Windows.
+
+**Saved Wi-Fi passwords (opt-in).** `--wifi-passwords` adds the stored key of each network to
+`Saved Wi-Fi Networks` on Windows and macOS. It is off by default.
 
 **Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
 with the key's last-write time as an attach-recency proxy — USBSTOR records mass storage only, so a
@@ -212,8 +268,8 @@ from WMI (`Win32_Processor` spawns a provider host, and `Win32_Product` triggers
 reconfiguration — a WRITE on a seized machine).
 
 **macOS.** Argument-array CLI shell-out to `system_profiler`, `scutil`, `dscl`, `networksetup` and
-`security` — each child process recorded in the footprint log. Native IOKit reads are a deferred
-optimisation, not v1 scope. Some artefacts need Full Disk Access; a denial degrades that one
+`security` — each child process recorded in the Scan Activity Log. Native IOKit reads are a deferred
+optimisation, not v1 scope. Some artifacts need Full Disk Access; a denial degrades that one
 sub-artifact with the grant-FDA guidance attached. External-media history is the exception to the
 shell-out rule: it is parsed in-process from the Finder's `FavoriteVolumes` shared-file-list,
 including the stale `.sfl2`/`.sfl3` generations, which hold volumes already dropped from the current
@@ -223,25 +279,23 @@ blank on every M-series Mac until it did.
 **Linux.** Direct config and `sysfs` file reads — **no** `dpkg`, `nmcli` or `lsusb` shell-out at
 all. USB devices are classed by their USB-IF class code so hubs, keyboards and webcams stay out of an
 external-media section; the test is **fail-open** — only a positive non-storage match suppresses, so a
-device whose class cannot be read is still reported rather than silently dropped. This is deliberately below the footprint budget the open-source baseline (UAC) accepts: no
+device whose class cannot be read is still reported rather than silently dropped. This is deliberately below the Scan Activity Log budget the open-source baseline (UAC) accepts: no
 child PID, no process-accounting entry, nothing for the target's own audit log to record beyond an
 `open()`. User accounts and logon history are deliberately *not* collected here because
 `linux.artifacts` already reads `passwd`/`group`/`wtmp` — a second copy would double-count.
 
-### Works with
+#### Works with
 
 Feeds `analyzers.keywordhash`, which scans every string field. Note the deliberate carve-out: the
 built-in PII engine skips `publisher`, `vendor`, `maintainer` and `signer` fields. On a real Ubuntu
 host all 1,515 dpkg packages carry the same distro mailing-list address, which would otherwise emit
 1,515 identical "PII Hit" findings. Operator-supplied keyword lists still scan those fields.
 
----
+### Browser Data — `crossplatform.browser`
 
-## 2. Browser Data — `crossplatform.browser`
+> Gateway Review #2 · `docs/decisions/browser-artifacts.md` · every OS
 
-> Gateway Review #2 · `docs/gateways/browser-artifacts.md` · every OS
-
-### Sub-modules
+#### Sub-modules
 
 | Sub-artifact | Live Triage | Notes |
 |---|---|---|
@@ -253,13 +307,14 @@ host all 1,515 dpkg packages carry the same distro mailing-list address, which w
 | `Autofill (Metadata)` | ✅ | Field names — **never values** |
 | `Saved Logins (Metadata)` | ✅ | Origin and username — **never passwords** |
 | `Open Tabs / Sessions` | ✅ | What was on screen at seizure |
+| `Sites Missing From History` | ✅ | Sites the browser records elsewhere (cookies, saved logins and similar) that no longer appear in its history (Chromium) |
 | `Top Sites` | ✅ | The browser's own frequency ranking |
 | `Cache (Metadata)` | ✅ | Entry metadata only |
 | `Extensions` | ✅ | Installed add-ons, including wallet extensions |
 | `Recoverability Disclosure` | ✅ | States what was *not* recoverable and why |
-| `Deleted History (Recovered)` | ❌ Lab only | See the Lab document |
+| `Deleted History (Recovered)` | ❌ Lab only | See the Lab Mode tier below |
 
-### In plain language
+#### In plain language
 
 Where the person went, what they searched for, what they downloaded and what was open when the
 machine was seized. In most investigations this is the single richest module.
@@ -297,16 +352,16 @@ tests:
 
 **This is a re-shaping, not a filter.** Unlike the OS-artifact suppressions above, no record is
 dropped: every URL and every visit timestamp survives on the collapsed fact, so `facts.json` holds
-what it always did and the analyzers — which scan every string field — still see every URL. Only the
+what it always did and the analysers — which scan every string field — still see every URL. Only the
 row count changes.
 
-### Technically
+#### Technically
 
 A parent module fanning out to three sub-collectors: the **Chromium family** (Chrome, Edge, Brave,
 Opera, Opera GX, Vivaldi — one on-disk format, six profile roots), **Firefox**, and **Safari**
 (macOS-only, internally OS-gated).
 
-### Logic and algorithm
+#### Logic and algorithm
 
 The hard problem here is not parsing — it is **opening a live database without touching it**.
 
@@ -321,7 +376,7 @@ The hard problem here is not parsing — it is **opening a live database without
 3. **Parse.** `Microsoft.Data.Sqlite` + `System.Text.Json` for Chromium; the same for Firefox plus
    Mozilla LZ4 (`sessionstore.jsonlz4`) decoded in-process. Safari's binary plists and
    `Cookies.binarycookies` are decoded in-process — no `plutil` shell-out.
-4. **Cap.** Every SQL query carries a row cap, and the cap is disclosed in the footprint.
+4. **Cap.** Every SQL query carries a row cap, and the cap is disclosed in the Scan Activity Log.
 5. **Normalise.** Chromium's WebKit epoch, Firefox's microsecond epoch and Safari's Mac-absolute
    epoch all become one UTC field, so a timeline across three browsers is directly comparable.
 6. **Group.** Browsing history is collapsed per (browser, profile, title, host) by one shared
@@ -330,7 +385,7 @@ The hard problem here is not parsing — it is **opening a live database without
    equivalent (its searches are ordinary history URLs), so it contributes no `Search Terms` rows on
    any OS.
 
-### Data flow
+#### Data flow
 
 ```
 profile roots → safe-open (immutable | scratch-copy) → SQL / plist / LZ4 parse
@@ -338,7 +393,7 @@ profile roots → safe-open (immutable | scratch-copy) → SQL / plist / LZ4 par
               → analyzers.keywordhash scans url/title/search_term for PII + keywords
 ```
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 **Cross-platform.** Acquisition and parsing code is byte-identical on every OS — only profile-root
 resolution differs, which is why this is one file rather than three near-duplicate per-OS stubs.
@@ -354,7 +409,7 @@ Access — a TCC denial surfaces per sub-artifact with grant guidance rather tha
 profiles under `~/snap/...` and `~/.var/app/...`; these are additional candidate roots, not a
 different code path.
 
-### Works with
+#### Works with
 
 The largest single feeder into `analyzers.keywordhash` — `url`, `title` and `search_term` are where
 PII and keyword hits mostly come from. **Important interaction:** because browser URLs are dense
@@ -362,13 +417,44 @@ with long digit runs, `url`, `uri`, `origin_url`, `source_url` and any field end
 the PII engine's phone/card denylist. Without that gate a single history table produces tens of
 thousands of phantom "phone numbers".
 
----
+#### Lab Mode tier — Deleted History (Recovered)
 
-## 3. File Types — `crossplatform.filecategory`
+Sub-artifact: `Deleted History (Recovered)`. Not run in Live Triage.
 
-> Gateway Review #3 · `docs/gateways/file-category.md` (+ Amendment A, 2026-08-27) · every OS
+**In plain language**
 
-### Sub-modules
+Clearing browser history deletes the *rows*; SQLite does not immediately erase the *bytes*. Deleted
+records survive in pages the database has marked reusable but not yet reused, and in the
+write-ahead log. This tier reads those.
+
+**Logic and algorithm**
+
+Three independent recovery surfaces per database:
+
+1. **Rollback-journal pre-images** — `-journal` files hold the *original* page contents from before
+   a transaction. A deletion's pre-image is the row as it was.
+2. **WAL frame images** — `-wal` files hold page images from committed transactions not yet
+   checkpointed into the main database.
+3. **Main-database scanning** — freelist pages, freeblocks within pages, and unused gaps between the
+   cell-pointer array and the cell content area. Record bodies are parsed directly out of these
+   regions.
+
+Recovered rows are emitted as a **distinct sub-artifact**, never merged into `Browsing History`.
+A recovered record and a live record are different evidentiary claims and must stay separable.
+
+**Why Lab-only**
+
+All three surfaces require reading and parsing the full page structure of every database, rather
+than issuing a bounded SQL query. That is a deep-recovery pass, not a Live Triage lookup.
+
+**When Lab Mode is off**, the module records a Scan Activity Log entry stating that deleted-record recovery
+was skipped for every browser and profile, and why.
+
+### File Types — `crossplatform.filecategory`
+
+> Gateway Review #3 · `docs/decisions/file-category.md` (+ Amendment A, 2026-08-27) · every OS
+
+#### Sub-modules
 
 Sub-artifacts are the **catalog categories** themselves, so the report's navigation picks up a new
 category automatically when the catalog gains one. Each category holds both the walk's own
@@ -380,7 +466,7 @@ field — there is deliberately **one** sub-artifact per category, never a paral
 `Virtual Machine Apps` · `Virtual Machine Disk Files` · plus `File Hash`, `Archive Contents` and
 the encryption file-triage sub-artifacts described in §4.
 
-### In plain language
+#### In plain language
 
 Answers two questions in one pass: **what kind of machine is this**, and **what was actually done
 with it**.
@@ -390,7 +476,7 @@ client, a VPN. The second is the part that changes a case. Presence alone is a w
 of this catalog: "VeraCrypt is installed" says nothing, while "VeraCrypt recorded mounting a volume
 that is not attached to this host" is a seizure instruction.
 
-### The intelligence stage (Amendment A)
+#### The intelligence stage (Amendment A)
 
 After the walk finishes, a second stage reads each matched application's **own configuration and
 state files** — never its content, never the `--target` tree.
@@ -409,7 +495,7 @@ state files** — never its content, never the `--target` tree.
 | **Archive Contents** | entry names (already matched against keyword/PII lists) | **double-extension** (`invoice.pdf.exe`) and **nested-archive** flags — name *shapes* a word list cannot express |
 | **File Hash** | — | MD5 + SHA-256 of candidates, now including **Downloads, Desktop and removable media** (see the scoping rule below) |
 
-### Technically
+#### Technically
 
 A single-pass, targeted, parallel walk driven by an **embedded JSON catalog**, then the intelligence
 stage over what it found. Three rule types:
@@ -420,7 +506,7 @@ stage over what it found. Three rule types:
 | `filename` | A file mask inside a location | `wallet.dat`, `UTC--*` |
 | `signature` | Magic bytes, as a **Stage-2 confirm** | Berkeley DB `0x00053162` at offset 12 |
 
-### Logic and algorithm
+#### Logic and algorithm
 
 1. **Resolve roots.** Each rule's `root` is `home`, `system` or `removable`, resolved through
    `Environment.GetFolderPath(SpecialFolder.*)` — never a hardcoded path.
@@ -434,11 +520,11 @@ stage over what it found. Three rule types:
 7. **Intelligence stage.** For each matched category, read that application's own config/state
    files at fixed known locations. Each collector is individually contained, so a malformed
    suspect-controlled store costs its own sub-artifact and never the walk.
-8. **Scope disclosure.** The footprint records how many catalog roots resolved, how many existed
+8. **Scope disclosure.** The Scan Activity Log records how many catalog roots resolved, how many existed
    and were searched, that `--target` is **not** walked by this module, and — per collector —
    the difference between "found nothing" and "did not look".
 
-### Hashing scope (Amendment A.3)
+#### Hashing scope (Amendment A.3)
 
 Hashing is demand-driven: **no known-bad hashset on the sidecar means no file is hashed at all.**
 When one is loaded, what gets hashed depends on whether that set carries per-entry sizes:
@@ -449,10 +535,10 @@ When one is loaded, what gets hashed depends on whether that set carries per-ent
 | **size-less** (a plain hash-per-line list) | catalog matches only, unless `--hash-all` | nothing can be prefiltered, so every candidate handed to it is **opened** — measured at 3,688 files and 6.12 GB on a real host |
 
 `--hash-all` (Lab Mode only) does both halves: hands the wide sweep to size-less sets **and** lifts
-the 500 MB per-file cap. When the sweep is withheld the footprint names how many candidates were
+the 500 MB per-file cap. When the sweep is withheld the Scan Activity Log names how many candidates were
 held back and that a non-match for them is **not** a clearance.
 
-### Data flow
+#### Data flow
 
 ```
 embedded catalog JSON → OS filter → root resolution → grouped bounded walk
@@ -463,7 +549,7 @@ embedded catalog JSON → OS filter → root resolution → grouped bounded walk
                       → store → analyzers.keywordhash / correlation engine (COR-POSTURE-01)
 ```
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 **Cross-platform.** The walk engine and the intelligence stage are both OS-independent; only root
 resolution and each application's config location differ.
@@ -473,10 +559,10 @@ profile. **macOS.** `/Applications/*.app`, `~/Library/Application Support`. **Li
 `~/.config`, `~/.local/share`, `/opt`, `/usr/share/applications/*.desktop`.
 
 Cloud-only placeholder detection is a **kernel-flag read** and exists on macOS (`SF_DATALESS`) and
-Windows (recall attributes) only; on Linux the fact and the footprint both state that detection was
+Windows (recall attributes) only; on Linux the fact and the Scan Activity Log both state that detection was
 unavailable rather than reporting zero.
 
-### Works with
+#### Works with
 
 - **`crossplatform.encryption`** — the §9.2 file-triage stage *rides this walk*. See §4. An entropy
   candidate whose path also appears in the recovered container history is promoted Medium→High.
@@ -484,13 +570,53 @@ unavailable rather than reporting zero.
   addresses in any fact field are checked against `<sidecar>/crypto-addresses/`.
 - **The correlation engine** — `COR-POSTURE-01` counts this module's concealment signals into one finding, and its off-host items become `Off-host Evidence` facts. See §15.
 
----
+#### Lab Mode tier — Wallet deep parse
 
-## 4. Encryption — `crossplatform.encryption`
+Sub-artifacts: `Wallet Contents`, `Browser Wallet Extensions`.
 
-> Gateway Review #5 · `docs/gateways/encryption-fde.md` · **high-risk, individually gated** · every OS
+**In plain language**
 
-### Sub-modules
+Live Triage records that `wallet.dat` exists. Lab Mode opens it and reads the addresses out.
+
+**Logic and algorithm**
+
+- **Wallet file internals** — Bitcoin Core's `wallet.dat` is a Berkeley DB file (magic `0x00053162`
+  at offset 12). Electrum wallets are JSON. Ethereum V3 keystores are JSON named
+  `UTC--<iso8601>--<address>`. Addresses and metadata are extracted; **key material is not the
+  objective**.
+- **Browser-extension wallet storage** — MetaMask and its relatives store state in a **LevelDB**
+  under the Chromium profile's `Local Extension Settings/<extension-id>/`. The extension id is the
+  identifier (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`). LevelDB is decoded in-process.
+
+Extracted addresses become ordinary fact fields, so `analyzers.keywordhash` picks them up as
+Bitcoin/Ethereum PII hits with full Stage-2 checksum validation — Base58Check, bech32 and EIP-55.
+
+**Why Lab-only**
+
+Full structural parsing of a Berkeley DB file and a LevelDB store is beyond Live Triage's on-scene
+budget. When Lab Mode is off the module says exactly that in the Scan Activity Log, naming `--lab` as the
+flag that would enable it.
+
+#### Lab Mode tier — Catalogue override
+
+Environment variable: `FORENSIGHT_FILECATEGORY_CATALOG_OVERRIDE`.
+
+Points at a JSON file in the same schema as the embedded catalog. Its rules are **unioned onto** the
+embedded set — an addition, never a replacement, so the built-in categories always still apply.
+
+- **Lab Mode only.** In Live Triage the variable is ignored entirely.
+- **8 MB cap.** A larger file is refused with a Scan Activity Log entry rather than read.
+- **Degrades, never fails.** A malformed or unreadable override logs the exception and falls back to
+  the embedded catalog. A bad rules file must not cost you the module.
+
+This is the supported way to point File Category at a location the embedded catalog does not know
+about — a mounted image, a custom application path, or a validation corpus.
+
+### Encryption — `crossplatform.encryption`
+
+> Gateway Review #5 · `docs/decisions/encryption-fde.md` · **high-risk, individually gated** · every OS
+
+#### Sub-modules
 
 | Sub-artifact | Source |
 |---|---|
@@ -502,7 +628,7 @@ unavailable rather than reporting zero.
 | `Potential Encrypted Container` | Shannon entropy over a first-block sample |
 | `BitLocker Recovery Key` | Opt-in, Windows, elevated — reads a real secret |
 
-### In plain language
+#### In plain language
 
 Answers the question that decides whether the machine can be seized powered-off: **is this disk
 encrypted, and is it unlocked right now?** A running machine with FileVault or BitLocker active is
@@ -512,7 +638,7 @@ make on-scene, in the first minute, which is why this fires *before* deep traver
 It also flags files that look like encrypted containers — a 6 GB file with no recognisable format
 and near-perfect randomness is a VeraCrypt volume until proven otherwise.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 Three **independent** detection surfaces run at launch, because each one alone has a blind spot:
 
@@ -538,7 +664,7 @@ walk — it never does its own:
 That conjunction is the whole precision story. Entropy alone flags every compressed file on the
 disk; the alignment and size gates cut it to things shaped like a volume.
 
-### Data flow
+#### Data flow
 
 ```
 launch → OS state query ─┐
@@ -547,34 +673,33 @@ launch → OS state query ─┐
 File Category walk → unclassified residue → 4 KB sample → entropy → Fact
 ```
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 **Windows.** BitLocker via `manage-bde`; EFS bit is Windows-only in effect; `--bitlocker-recovery-key`
-reads the protector the OS already holds — opt-in, elevated, and disclosed in both the footprint and
+reads the protector the OS already holds — opt-in, elevated, and disclosed in both the Scan Activity Log and
 the report because it extracts a genuine secret.
 **macOS.** FileVault via `fdesetup status` and `diskutil apfs list`.
 **Linux.** LUKS via `lsblk -f` and `/etc/crypttab`.
 
-### Works with
+#### Works with
 
-`analyzers.encryption` is the severity half — the collector emits neutral state, the analyzer maps
+`analyzers.encryption` is the severity half — the collector emits neutral state, the analyser maps
 it. `Active Full-Disk Encryption` maps to **Critical-FDE**, a distinct finding class on the same
 fourth UI tier as Critical-IoC, never a fifth tier.
 
----
+### Live System — `crossplatform.liveioc`
 
-## 5. Live System — `crossplatform.liveioc`
+> Gateway Review #6 · `docs/decisions/live-ioc.md` · every OS
 
-> Gateway Review #6 · `docs/gateways/live-ioc.md` · every OS
+#### Sub-modules
 
-### Sub-modules
+`Process Snapshot` · `Network Connections` · `Persistence (Live Snapshot)` · `Connected Devices (ARP)` ·
+`Firewall` · `Binary Integrity` · `Wi-Fi Networks (Visible)` · `External IP` (opt-in) ·
+`Desktop Screenshot` (opt-in, macOS only) · `C2 Endpoint Match` (from `analyzers.liveioc`)
 
-`Process Snapshot` · `Network Connections` · `Persistence` · `Connected Devices (ARP)` ·
-`Firewall` · `Binary Integrity` · `Saved Wi-Fi Networks` · `Saved Wi-Fi Passwords` (opt-in) ·
-`Wi-Fi Networks (Visible)` · `Mapped Network Drives` · `External IP` (opt-in) ·
-`Desktop Screenshot` (opt-in) · `C2 Endpoint Match`
+Saved Wi-Fi networks, their opt-in passwords and mapped network drives belong to `crossplatform.osmetrics`, not to this module.
 
-### In plain language
+#### In plain language
 
 A photograph of the machine as it is running. What is executing, what it is talking to, what starts
 automatically, what else is on the network. All of it disappears the moment the machine is powered
@@ -583,9 +708,9 @@ off, which is why it is captured first.
 `Binary Integrity` is the quiet one: it checks whether a running program's file header matches what
 its extension and location claim. A "PDF" executing from a temp directory is not a PDF.
 
-### Logic and algorithm
+#### Logic and algorithm
 
-1. **Process table** — PID, PPID, image path, command line, user, start time.
+1. **Process table** — PID, PPID, image path, command line, user, start time. Windows records the image path, parent and start time only; command line and owning user are not collected there.
 2. **Socket table** — local and remote endpoints, state, owning PID.
 3. **Socket→PID join** — the part that makes the data useful. On Linux this is a pure metadata
    read: `/proc/net/{tcp,tcp6,udp,udp6}`'s inode column matched against every `/proc/<pid>/fd/*`
@@ -594,68 +719,60 @@ its extension and location claim. A "PDF" executing from a temp directory is not
 5. **ARP cache** read passively. With `--active-network-sweep`, one UDP datagram is sent per
    candidate host on eligible /24-or-narrower interfaces to make the host's own stack ARP-resolve
    them, then the cache is re-read. **This emits packets other machines can see**, so the subnets
-   and datagram count are disclosed in the footprint. Skipped in Lab Mode.
+   and datagram count are disclosed in the Scan Activity Log. Skipped in Lab Mode.
 6. **Binary header vs. extension** comparison per running image.
 
-### Data flow
+#### Data flow
 
 ```
 /proc | libproc/CLI | Win32 → parse → socket↔PID join → neutral Facts → store
    → analyzers.liveioc matches image hashes against known-bad + endpoints against the ioc/ sidecar
 ```
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 **Cross-platform.** Sub-artifact names and fact shape are identical on all three.
 
-**Windows.** Native API and interop for the process and socket tables.
-**macOS.** *The only hardware-verified path* (the development host). Argument-array `lsof -i -n -P`,
-`netstat -anv`, `ps` and `arp` as the disclosed fallback. `libproc` P/Invoke is deliberately **not**
-shipped in v1: its struct layouts are version-sensitive native memory reads, and a wrong field
-offset on a forensic tool corrupts evidence silently rather than degrading cleanly.
+**Windows.** Native API and interop for the process and socket tables. The socket table covers **IPv4 only**; IPv6 TCP and UDP connections are not read, and the Scan Activity Log says so.
+**macOS.** Argument-array `lsof -i -n -P`, `netstat -anv`, `ps` and `arp`. One `libproc` call is used, `proc_pidpath`, which asks the kernel for a process's real executable path (it writes a plain character buffer, so there is no struct layout to get wrong); where it fails, the path falls back to the process's own `argv[0]` and the fact records that it is unverified. The struct-returning `libproc` calls (`proc_pidinfo`, `proc_pidfdinfo`) are deliberately **not** used: their layouts are version-sensitive, and a wrong field offset on a forensic tool corrupts evidence silently rather than degrading cleanly.
 **Linux.** Pure `/proc` reads for every core surface.
 
-Windows and Linux are fixture-tested real code behind the same runtime OS gate, and are labelled as
-such in their own source files. **This document does not claim a real-hardware run happened on
-Windows or Linux.**
+The screenshot option is accepted on every OS but captures only on macOS; on Windows and Linux it is recorded as having no effect. Verification on real hosts (macOS, Windows 11 ARM64 virtual machine and a physical Windows laptop, Ubuntu ARM64 virtual machine) is stated in [9 — Feature list](09-feature-list.md), section 14.
 
-### Works with
+#### Works with
 
 `analyzers.liveioc` scores it, reusing the *same* `hashsets/known-bad` and `known-good` sidecar
 folders as the file engine — a malicious hash is a malicious hash whether it is found on disk or as
 a running process image. A known-bad image hash **currently running**, or an **ESTABLISHED** socket
 to a known-bad endpoint, maps to Critical-IoC. A dormant on-disk-only match stays High.
 
----
+### RAM Capture and Live Memory — `crossplatform.ramacquisition`
 
-## 6. Live Memory — `crossplatform.ramacquisition`
+> Gateway Review #7 · `docs/decisions/ram-acquisition.md` · **high-risk, individually gated** · opt-in only
 
-> Gateway Review #7 · `docs/gateways/ram-acquisition.md` · **high-risk, individually gated** · opt-in only
-
-### Sub-modules
+#### Sub-modules
 
 `Hardware Memory` · `Memory Statistics` · `Memory Pressure` · `Swap Usage` ·
 `Process Memory Footprint` · `Process Memory Map` · `RAM Capture Manifest`
 
-### In plain language
+#### In plain language
 
 Captures what is in RAM — encryption keys, decrypted documents, chat windows, anything that exists
 only while the machine is on.
 
-**This is the one module that cannot be zero-footprint.** On Windows and Linux, capturing physical
-memory requires loading a driver or kernel module into the target. ForenSight does not pretend
-otherwise: every step is written into the footprint log, and honest disclosure is this module's
-governing rule rather than an afterthought.
+**This is the one module that cannot be zero-footprint.** On Windows, capturing physical memory requires loading a driver into the target; on Linux the acquirer runs in userspace and a kernel module is only the disclosed fallback. ForenSight does not pretend otherwise: every step is written into the Scan Activity Log, and honest disclosure is this module's governing rule rather than an afterthought.
 
-### Logic and algorithm
+Acquirer programs are checked against a signed manifest before they run, and a swapped program is refused. The module is registered as `RAM Capture` on Windows and Linux and as `Live Memory` on macOS.
+
+#### Logic and algorithm
 
 Capture-only. It emits the image plus **neutral manifest facts** — no verdict, no dump parsing.
 Analysing the image is deliberately out of scope.
 
-| OS | Mechanism | Footprint |
+| OS | Mechanism | Scan Activity Log |
 |---|---|---|
-| **Windows** | Vendored acquirer (DumpIt) | Loads a signed kernel driver — disclosed |
-| **Linux** | Vendored AVML / LiME | Loads a kernel module — disclosed |
+| **Windows** | ForenRam, ForenSight's own kernel driver, loaded for the capture and unloaded afterwards | Loads a kernel driver — disclosed; capture depends on the operating system permitting the driver to load |
+| **Linux** | Vendored AVML, a userspace acquirer producing a LiME-format image | No kernel module by default (AVML reads `/proc/kcore`, `/dev/crash` or `/dev/mem`); a LiME module load is a disclosed opt-in fallback |
 | **macOS** | **Logical volatile state only** | No driver, no module |
 
 The macOS case deserves the detail because it is a genuine ceiling, not a shortcut: **a full
@@ -666,7 +783,7 @@ ForenSight collects memory-relevant live state instead (`vm_stat`, `memory_press
 separately emits an explicit "physical unsupported" fact** so the report never implies an image was
 taken when it was not.
 
-### Data flow
+#### Data flow
 
 ```
 --capture-ram → capacity check → destination check (must be --output / external media)
@@ -676,20 +793,18 @@ taken when it was not.
 **The image is written only to `--output` or external media, never to the target disk.** This is
 locked, not configurable.
 
-### Works with
+#### Works with
 
 Nothing consumes the image in v1. `Process Memory Footprint` facts are ordinary facts and are
 scanned by `analyzers.keywordhash` like any other — which is precisely why fields ending `_bytes`
 are on the PII denylist. Without that rule, `physical_ram_bytes = 8589934592` is reported as a
 telephone number.
 
----
+### Deleted Files — `crossplatform.deletedfiles`
 
-## 7. Deleted Files — `crossplatform.deletedfiles`
+> Gateway Review #11 · `docs/decisions/deleted-file-recovery.md` · every OS
 
-> Gateway Review #11 · `docs/gateways/deleted-file-recovery.md` · every OS
-
-### Sub-modules (Live Triage tier)
+#### Sub-modules
 
 | Sub-artifact | Tier |
 |---|---|
@@ -698,10 +813,14 @@ telephone number.
 | `NTFS $MFT (Deleted)` | Elevated raw read |
 | `APFS Snapshot (Deleted)` | Elevated raw read |
 | `ext4 Journal (Deleted)` | Elevated raw read |
+| `XFS Log (Deleted)` | Elevated raw read (Linux): names of deleted files from the file system's internal log |
+| `Btrfs Backup Roots / Orphaned Leaves (Deleted)` | Elevated raw read (Linux): traces of deleted files from older internal copies Btrfs keeps |
+| `APFS Recovery Volume` | Elevated (macOS): a summary of the main storage volume and how much of it could be examined |
 | `QuickLook Thumbnail Cache` | Elevated, snapshot-mount only — see below |
 
+**Scope of the deleted-record walks.** The `$MFT` deleted-record walk reports **user-deleted files only** by default: records under `\Windows`, `\Program Files`, `\Program Files (x86)`, `\ProgramData` and `\System Volume Information` are left out, and a record whose name is not in those folders is kept. `--include-system-deletions` reports every deleted record. `--deleted-scope <folder>` (repeatable) reports only deleted files whose original location was under the named folders; it filters the output and does not speed up recovery. `--hide-unknown-deleted` leaves out records whose original folder no recovery tier could resolve. Each one that is left out is counted in the Scan Activity Log.
 
-### QuickLook Thumbnail Cache — added 2026-08-23 (Gateway #11 feature spec)
+#### QuickLook Thumbnail Cache
 
 macOS caches a rendered preview every time a file is previewed in Finder, and **the thumbnail
 outlives the file**. That makes it the strongest "this file existed and someone looked at it"
@@ -714,7 +833,7 @@ collector mounts an existing local snapshot read-only, reads inside it, and unmo
 `--recover-filevault-snapshots`.
 
 **No snapshot on the target means no thumbnails.** Creating one was proposed and **declined**,
-because it writes to the evidence disk (`docs/gateways/deleted-file-recovery-quicklook-thumbnails.md`
+because it writes to the evidence disk (`docs/decisions/deleted-file-recovery-quicklook-thumbnails.md`
 §16). On a Mac with no local snapshots this artifact is unreachable, and that is reported as a
 disclosed ceiling — never as "no thumbnails found", which would read as evidence of absence.
 
@@ -727,13 +846,13 @@ additionally extracts and decodes the bitmap, and only for rows whose source fil
 derivatives, never a substitute for the original bytes, and a missing thumbnail means only that
 QuickLook was never invoked on that file.
 
-### In plain language
+#### In plain language
 
 What was deleted, when, and from where. Deletion is rarely destruction: the Recycle Bin keeps the
 original path and deletion time, and even after that is emptied the filesystem's own bookkeeping
 remembers the entry for a while.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 **Trash tier** (no elevation, safe on-scene):
 
@@ -792,8 +911,8 @@ remembers the entry for a while.
   `/var/lib/snapd`, NetworkManager/chrony/gdm3 state, machine-generated dependency caches, per-user
   `.cache`) are tagged by the Gateway #19 classifier and thinned from the report. Nothing is dropped
   at *collection*: `/usr/lib` and `/usr/share` are precisely where an attacker plants a binary
-  because it blends into noise, and a row excluded before the analyzers run can never be scored,
-  whereas a classified row survives whenever an analyzer scores it Medium or above. Never filtered:
+  because it blends into noise, and a row excluded before the analysers run can never be scored,
+  whereas a classified row survives whenever an analyser scores it Medium or above. Never filtered:
   `/usr/bin`, `/usr/sbin`, `/usr/local`, `/opt`, every user home, `/tmp` and `/var/tmp`, and
   container upper layers. Filtering is keyed on a resolved path only — a row carrying just a filename
   is never judged on the name alone.
@@ -802,7 +921,9 @@ remembers the entry for a while.
   recovered, but cannot be *placed* — ext4 keeps `.` and `..` only in such a directory's root block,
   so a leaf-block name carries no self-reference identifying its owner and is reported `name_only`.
 
-### Data flow
+- **XFS and Btrfs** (Linux, elevated). XFS: the file system's internal log is read for the names of deleted files. Btrfs: older internal copies of the tree (backup roots) and orphaned leaves are read for traces of deleted files. Both recover names and metadata only.
+
+#### Data flow
 
 ```
 Trash structures ──────────────→ managed parse ─┐
@@ -813,40 +934,304 @@ raw device (elevated) → FS-tree walk ───────────┼→ F
 The **Recoverability Disclosure** sub-artifact exists because "nothing found" and "could not look"
 are different results, and a report that cannot tell them apart is not evidence.
 
-### Works with
+#### Works with
 
-`crossplatform.carving` (Lab) is the tier below this one: when metadata is gone entirely, carving
+`crossplatform.carving` (Lab, 10.5) is the tier below this one: when metadata is gone entirely, carving
 recovers bodies with no names. Deleted-file recovery produces the cluster list; carving extracts it.
 
----
+### Document Text — `crossplatform.contentextraction`
 
-## 8. Windows Live — `windows.artifacts`
+> Gateway Review #9 · `docs/decisions/doc-ocr-content-extraction.md` · **`--lab` + `--content-extraction`** · every OS
 
-> Gateway #15 phase-1a/1b · `docs/gateways/filesystem-system-artifacts.md` · **Windows only**
+**Sub-artifact:** `Document Content`. Lab Mode only.
 
-### Sub-modules
+`--content-scope <folder>` (repeatable) limits the walk to the named folders instead of all of `--target`; it controls cost and does not filter by relevance, and the Scan Activity Log names what was not read. `--no-ocr` turns OCR off and keeps the text parsers.
 
-| Sub-artifact | Source | Tells you |
-|---|---|---|
-| `Prefetch` | `C:\Windows\Prefetch\*.pf` | What ran, how often, when, and what it loaded |
-| `Amcache` | `Amcache.hve` | Program presence with SHA-1 |
-| `Shimcache` | `SYSTEM` hive `AppCompatCache` blob | Executables the OS saw, even unrun |
-| `Run Keys` | `SOFTWARE` + every `NTUSER.DAT` | Autostart persistence |
-| `USB Device History` | `SYSTEM\...\Enum\USBSTOR` | USB **mass-storage** ever attached, with serials |
-| `Mounted Devices` | `SYSTEM\MountedDevices` | Device → drive-letter mapping |
-| `LNK Files` | `%APPDATA%\...\Recent\*.lnk` | Files opened, incl. from removed media |
-| `JumpList (AutomaticDestinations)` | OLE2/CFB containers | Per-application recent files |
-| `JumpList (CustomDestinations)` | Concatenated shell-link records | Application-pinned items |
-| `Page & Hibernation Files` | `pagefile.sys` / `hiberfil.sys` / `swapfile.sys` via raw `$MFT` | Whether recoverable memory evidence exists on disk, and how much |
+#### In plain language
 
-### In plain language
+Reads what documents actually *say*. Live Triage can tell you a file called `ledger.xlsx` exists;
+this reads the numbers in it. It also runs OCR, so a photographed page or a scanned PDF — an image
+with no text layer at all — becomes searchable text.
+
+This is the module that turns "there are 40,000 files" into "three of them mention the account
+number you are looking for".
+
+#### Technically
+
+**The one module that genuinely walks `--target`.** File Category never reads `--target` (it walks
+catalog locations), so this module does its own targeted, bounded-depth, extension-filtered walk.
+
+It emits **facts only** — no scoring, no severity. That is what makes it powerful with zero
+analyser changes: `analyzers.keywordhash` already iterates every string field of every fact, so the
+moment a `text_content` field exists, keyword, regex and PII matching reach document *contents* for
+free.
+
+#### Formats
+
+| Family | Extensions |
+|---|---|
+| PDF | `.pdf` |
+| Office Open XML | `.docx .dotx .docm .xlsx .xlsm .xltx .pptx .pptm` |
+| Legacy OLE2/CFB | `.doc .dot .xls .xlt .ppt .pps` |
+| Rich text | `.rtf` |
+| Plain text | `.txt .csv .log .ini .cfg .conf .json .xml .md` |
+| Email | `.eml` (RFC 5322), `.msg` (Outlook CFB) |
+| Images → OCR | `.png .jpg .jpeg .tif .tiff .bmp .webp` (HEIC and HEIF are not read: the OCR library has no decoder for them) |
+
+#### Logic and algorithm
+
+1. **Bounded walk** of `--target`, filtered by extension before any file is opened.
+2. **Format dispatch** by extension, then by container validation — a `.doc` that is not a valid
+   OLE2 file is skipped with a Scan Activity Log entry naming the exception, not a crash. *(Observed on the
+   sample corpus: `eicar-inside-document.doc` is a text file with a `.doc` extension; it was skipped
+   with `CFFileFormatException: Invalid OLE structured storage file` and the run continued.)*
+3. **Tier 1 — managed parsers.** In-process for every text-bearing format. No shell-out.
+4. **Tier 2 — native OCR sidecar.** Images and image-only PDFs go to a vendored `tesseract`/`pdfium`
+   CLI, invoked with an **argument array**, never a shell string. An image-only PDF is rasterised
+   first, then OCR'd.
+5. **Attachments** are extracted to bounded depth — an `.eml` with a PDF attachment yields both.
+6. **Cap and truncate.** Extracted text is capped per file; truncation is recorded.
+7. **Emit** one `Document Content` fact per file with a `text_content` field.
+
+#### Data flow
+
+```
+--target → extension-filtered bounded walk
+        → managed parser (Tier 1)  ─┐
+        → OCR sidecar (Tier 2)     ─┼→ text_content → Fact → store
+                                    │
+                                    └→ analyzers.keywordhash scans text_content
+                                       → PII / keyword / regex findings
+                                    └→ ContentIndexExporter (if --export-index)
+```
+
+#### Per-OS behaviour
+
+**Cross-platform.** Identical everywhere. Tier-1 parsing is managed code; the walk is
+`Directory.EnumerateFiles`.
+
+**Per-OS difference is the OCR sidecar binary only** — `tesseract`/`pdfium` are vendored per
+platform under the sidecar. If the binary for the running platform is absent, the OCR tier logs a
+skip naming what was not provisioned and Tier-1 parsing continues unaffected. Missing OCR costs you
+image text; it does not cost you the module.
+
+**Disclosed OCR ceiling — JBIG-encoded TIFF is not decoded (Linux sidecar, from 2026-09-24).** The
+Linux `tesseract` closure is built against `libtiff 4.7.2` compiled `--disable-jbig`, because the
+JBIG-KIT library is GPL and could not be redistributed with this product (`THIRD-PARTY-NOTICES.md`
+§2.1). Every other TIFF codec is intact and verified end to end — uncompressed, LZW, Deflate/zip,
+JPEG, LZMA and Zstd all OCR correctly on both `linux-x64` and `linux-arm64`. A TIFF whose image data
+is JBIG-encoded returns no transcription and is disclosed in the Scan Activity Log rather than silently
+skipped. JBIG-in-TIFF is rare in practice (it appears mainly in some fax-derived scans); JBIG2 inside
+a PDF was already undecodable on every platform and is unchanged by this.
+
+#### Works with
+
+- **`analyzers.keywordhash`** — the pairing that matters. Every PII, keyword and regex finding
+  against document *contents* exists because this module ran.
+- **`ContentIndexExporter`** — feeds `--export-index`. Note the ordering constraint: the index is
+  built **before** thumbnails are attached, because the index body-builder indexes every non-empty
+  field value and would otherwise swallow megabytes of base64 image data as "searchable text".
+
+#### Persistent search index — `--export-index`
+
+> **`--lab` + `--export-index` + a key mode.** Output: `content-index.fts.db` beside `report.html`
+
+**In plain language**
+
+The report is a snapshot. The index is a **queryable database** of everything the scan extracted,
+which you can re-open weeks later and search without re-touching the evidence.
+
+**Encryption is mandatory — and why**
+
+The index holds **extracted evidence content at rest**. That is a conscious, disclosed choice, and it
+is why encryption cannot be turned off. Two mutually exclusive key modes:
+
+| Mode | Flag | Derivation | Trade |
+|---|---|---|---|
+| **Passphrase** | `--index-passphrase <p>` | Argon2id | Portable — any reviewer with the passphrase opens it anywhere |
+| **Licence-bound** | `--index-license-bound` | HKDF over the licence + the tool medium's controller serial | Stricter — unreadable off the creating stick |
+
+**Ordering constraint**
+
+The index is exported **before** the thumbnail stage attaches base64 previews to facts. The index
+body-builder indexes every non-empty field value; run in the other order it would swallow megabytes
+of base64 image data as "searchable text", bloating the database and poisoning results.
+
+**Re-opening**
+
+```
+triage search --index <path>/content-index.fts.db --query "<terms>"
+```
+
+`--index-soft-cap-mb` (default 1024) sets a soft cap on total indexed text. Exceeding it emits a
+Scan Activity Log warning; indexing continues. There is no hard cap.
+
+### Carved Files — `crossplatform.carving`
+
+> Gateway Review #12 · `docs/decisions/unallocated-carving.md` · **`--lab` + `--carve-unallocated` (free space) or `--carve-whole-disk`** · every OS
+
+**Sub-artifacts:** `Recovered Pictures` · `Recovered Documents` · `Recovered Archives` · `Recovered Databases` · `Recovered Media` · `Carving Summary`
+
+#### In plain language
+
+The last resort, and the only tier that works after everything else has been destroyed. When a file
+is deleted and its filesystem record is gone — trash emptied, volume formatted, `$MFT` overwritten —
+the file's **bytes are often still on the disk**, just unreferenced. Carving finds them by
+recognising what file formats look like, with no filesystem involved at all.
+
+The trade is real and worth stating plainly: **you get the content, you do not get the name, the
+path, or any timestamp** — except on NTFS, where a deleted `$MFT` record whose data run starts exactly at
+the carve offset lends its name, path and deleted time (rule 6 below). The report shows a thumbnail grid
+of recovered pictures and lists the other groups; a run that recovers nothing says why in `Carving Summary`.
+
+#### Technically
+
+FS-agnostic. It reads `--target` as a **raw surface** — a disk image, a block device, or an ordinary
+file — and scans bytes for signatures. Nothing about NTFS, APFS or ext4 is used or needed.
+
+#### Signature set
+
+Every format is accepted only on a **full structural parse** — a header match is a candidate, never a result.
+Headers are probed only at cluster starts (512-byte steps when no allocation map exists).
+
+| Format | Accepted only when |
+|---|---|
+| JPEG | Every Huffman symbol of every scan decodes with the file's own tables, restart markers in order, MCU count equals what SOF implies. Baseline/extended-sequential only |
+| PNG | Every chunk CRC, valid IHDR, IDAT inflates to exactly the expected size, filter bytes ≤ 4. Bifragment reassembly kept (PNG only, CRC-confirmed) |
+| GIF | Block walk from LSD to trailer, frames inside the canvas |
+| BMP | PhotoRec header checks plus size consistent with offset + stride × height |
+| PDF | A `%%EOF` whose preceding `startxref` points at a real xref / `/XRef` object (last-to-first walk) |
+| ZIP / OOXML / ODF | Central directory agrees with every local header; every entry inflates to its CRC-32. Type named from entries (`docx`/`xlsx`/`pptx`/`odt`/`epub`) |
+| GZIP | Whole deflate stream inflates, CRC-32 + ISIZE match, ≤ 64 members; bomb caps on size and ratio |
+| SQLite | Header fields, page size, version-valid-for, b-tree page types over sampled pages |
+| 7-Zip | Start-header CRC and next-header CRC |
+| WAV | Chunk walk lands exactly on the RIFF end |
+
+**Disclosed recall ceilings (precision over recall):**
+- **SQLite:** a deleted database whose freelist pages have since been reused can fail the sampled page-type check and is then not carved; the check is deliberately not widened, because a looser one lets garbage through.
+- **BMP:** compression types 1, 2, 4 and 5 (RLE, JPEG, PNG-in-BMP) are accepted on the header and declared sizes only — their pixel data is not decoded. Those rows say so in Contents ("compressed BMP type N: header checked, pixel data not decoded").
+- **PDF:** at most 4,096 `%%EOF` markers are examined per candidate; if the cap is hit the row (or drop) says so.
+
+**Not carved (disclosed in the Scan Activity Log):** TIFF, RAR, progressive/arithmetic JPEG — no sound cheap structural validator.
+
+#### Logic and algorithm
+
+1. **Guard.** If `--output` is on the carve surface's device, the WHOLE run is refused by a `ScanRunner` pre-flight before `--output` exists (and again inside the module, fail closed). `--target` is canonicalised first (`//dev/sda`, `/./dev/sda`, a symlink to a device all count) and every non-regular-file target is guarded; a loop device is followed to its backing file, swap on the surface blocks a tmpfs output, a macOS disk-image or Windows virtual-disk output is refused as unprovable. A tmpfs/ramfs output is otherwise allowed.
+2. **Stride scan** of the free extents (or the whole target with `--carve-whole-disk`); after a validated object the scan resumes past it.
+3. **Validate** with the format's full parser (above); truncated, corrupt, magic-only and bomb candidates are dropped and counted.
+4. **Relevance** (by pixel size, never byte size): known-bad hash → keep; known-good hash → drop; duplicate SHA-256 → one row with `Copies Found`; pictures under 80 px and square icons (transparent, or a Windows icon size; JPEG exempt) → drop.
+5. **Surface verdict.** All-zero blocks and byte entropy are sampled; ciphertext (BitLocker/FileVault/Apple-silicon APFS) stops the sweep early with an `encrypted` verdict and 0 carves; `mostly zeros` explains TRIM.
+6. **Name merge (NTFS).** `CarvedNameAnalyzer.MergeIntoCarves` folds a corroborated deleted-`$MFT` name onto the carve row (Original Name/Path, Deleted, User Account, Naming Caveat). If that record is itself system noise the carve is removed with it — except a row standing for several copies or a known-bad hash, which is always kept. ext4/APFS: no block extents, so no merge.
+7. **Validator budget.** Validators may read at most 4× the swept length in total (256 MiB floor); crafted headers at every stride cannot make the scan quadratic. Exhausting it stops the run with a disclosed reason, like a cancel or an output-write failure, and the summary, verdict and per-format lines are still published.
+8. **Write** kept bodies to `--output/carved/` with create-new semantics (a planted link or stale file at the name is never followed or overwritten; the row is dropped as "output name already existed"), hash (SHA-256 + MD5), publish once at the end (dedupe updates the first row).
+9. **Disclose** per format `found → validated → relevant → kept` with every drop reason; `found = Σ drops + kept`.
+
+#### Scope: free space (default) vs. `--carve-whole-disk`
+
+**`--carve-unallocated` carves the filesystem's free extents only**, guided by the allocation map
+(an operator decision). Much faster, and free space is where deleted bodies live, but it scans
+**less**: file slack, volume slack and partially-overwritten allocated regions are skipped.
+**`--carve-whole-disk` carves everything** — allocated space too — and turns carving on by itself.
+`--no-carve` vetoes both.
+
+Recognises FAT16/FAT32/exFAT, ext4, NTFS and APFS, bare, MBR- or GPT-partitioned (4Kn GPT disks too).
+APFS additionally unions the space manager's **free queue** — blocks freed within the last few
+transactions but not yet folded into the bitmap — because that is exactly where the newest deletions
+live; a bitmap-only map would systematically miss them. **On any volume whose map cannot be read (an
+ext4 volume with META_BG group descriptors, an NTFS volume whose $Bitmap carries an $ATTRIBUTE_LIST or
+a sparse run, or an APFS container with a Fusion device or a non-contiguous checkpoint area) the carve
+falls back to the full surface and says so in the Scan Activity Log** — it never silently scans a subset
+while implying it scanned everything. On an APFS container where any volume is encrypted, the
+Scan Activity Log additionally carries a disclosure that carved free space may be ciphertext (`docs/decisions/unallocated-carving.md` §4.5) — never a
+refusal, since container-level metadata still parses. A container whose volume superblocks aren't all
+reachable through a single-leaf object map does not refuse the map either; it makes that same
+disclosure say the encryption state is **unresolvable** rather than known, which is a weaker claim, not
+a failure.
+
+**A partitioned disk (MBR or GPT) is all-or-nothing: if ANY used partition's filesystem is not one this
+reader recognises (BitLocker, LUKS, HFS+, an APFS container this round refuses), the WHOLE map refuses,
+naming that partition by number and offset** — a FAT ESP next to an unreadable main partition must
+never report "free space ONLY" while silently never having looked at the partition the evidence is
+actually on. An MBR carrying an extended/logical partition (type 0x05/0x0F/0x85) also refuses outright,
+since this reader does not walk logical partitions and cannot vouch for what is inside one. When every
+partition IS recognised, the space **between** partitions — before the first, between two, after the
+last — is free too and is added as its own extent(s); a disk image is not obligated to have every byte
+claimed by a partition table entry.
+
+**NTFS verification status:** the reader cross-checks that MFT record 6 genuinely identifies itself as
+`$Bitmap` (in-use, correctly named, correctly sized) and that the derived map does not mark cluster 0 or
+the `$MFT`'s own start cluster as free, before trusting it — refusing by name otherwise. Validated
+against synthetic fixtures AND a real `mkntfs`-built, `ntfscp`-populated image (free-cluster count and
+the record-6 identity fields matched `ntfsinfo -m` exactly); Homebrew's `ntfs-3g` refuses to build on
+macOS (`depends_on :linux`) and every macOS NTFS mount driver needs a closed-source macFUSE kernel
+extension, so a populate-then-**delete** real-fs cross-check (ntfsprogs ships no delete utility outside
+a FUSE-mounted filesystem) and the actual Real-Host Verification Gate — a live or Windows-VM volume —
+remain outstanding.
+
+**These real-filesystem cross-checks skip silently, not as a failure, when their toolchain is absent**
+(`AllocationMapExt4RealFsTests` needs e2fsprogs — `mkfs.ext4`/`debugfs`/`dumpe2fs`/`e2freefrag`/`e2fsck`;
+`AllocationMapNtfsRealFsTests` needs a self-built ntfsprogs — `mkntfs`/`ntfscp`/`ntfsinfo`). Neither
+toolchain is installed on this project's CI runner, so **CI does not re-run the dumpe2fs/ntfsinfo
+cross-check on every commit** — it ran once, on a dev host with the tools present, at the time each test
+was written (results recorded in the class doc comments). A change to `AllocationMap.Ext4.cs`/`.Ntfs.cs` that regresses the real-fs match will pass CI green;
+it is only caught by re-running these tests by hand on a host with the toolchain installed.
+
+#### Elevation
+
+A **file or image** target needs no elevation. A **raw block device** does.
+
+#### Data flow
+
+```
+--target (image | device | file) → cluster-stride signature scan → full validate → [confirmable? reassemble]
+   → guard → relevance/dedupe → write body to --output/carved/ → SHA-256 + MD5 → Fact(SubArtifact = "Recovered <Group>") + Carving Summary
+```
+
+#### Works with
+
+Complements `crossplatform.deletedfiles`. That module recovers **metadata** — names, MACB times,
+cluster lists — while metadata survives. This one recovers **bodies** once it does not. On NTFS they
+compose directly: `$MFT` recovery yields the data-run cluster list, carving extracts what those
+clusters still hold.
+
+## 10.6 Windows
+
+### Windows Artifacts — `windows.artifacts` and `windows.artifacts.lab`
+
+> Gateway #15 phase-1a/1b/1c · `docs/decisions/filesystem-system-artifacts.md` · **Windows only** · the Lab id is `LabOnly`
+
+#### Sub-modules
+
+| Sub-artifact | Tier | Source | Tells you |
+|---|---|---|---|
+| `Prefetch` | Live | `C:\Windows\Prefetch\*.pf` | What ran, how often, when, and what it loaded |
+| `Amcache` | Live | `Amcache.hve` | Program presence with SHA-1 |
+| `Shimcache` | Live | `SYSTEM` hive `AppCompatCache` blob | Executables the OS saw, even unrun |
+| `BAM/DAM` | Live | `SYSTEM` hive `Services\bam` and `dam`, per user SID | When each program was last run, per user account |
+| `UserAssist` | Live | Each user's `NTUSER.DAT`, `Explorer\UserAssist` | Programs launched from the desktop or Start menu, with counts |
+| `ShellBags` | Live | `NTUSER.DAT` and `UsrClass.dat`, `BagMRU` | Folders browsed in File Explorer, including removable media no longer attached |
+| `Run Keys` | Live | `SOFTWARE` + every `NTUSER.DAT` | Autostart persistence |
+| `Scheduled Tasks` | Live | Task Scheduler XML under `%WINDIR%\System32\Tasks` (and `SysWOW64\Tasks`) | Tasks set to run automatically, one row per `Exec` action |
+| `LNK Files` | Live | `%APPDATA%\...\Recent\*.lnk` | Files opened, incl. from removed media |
+| `JumpList (AutomaticDestinations)` | Live | OLE2/CFB containers | Per-application recent files |
+| `JumpList (CustomDestinations)` | Live | Concatenated shell-link records | Application-pinned items |
+| `Page & Hibernation Files` | Live | `pagefile.sys` / `hiberfil.sys` / `swapfile.sys` via raw `$MFT` | Whether recoverable memory evidence exists on disk, and how much |
+| `File Activity Timeline` | Lab | `$MFT`, every file record in scope | A timeline of file creation and change, with both timestamp sets |
+| `NTFS $UsnJrnl` | Lab | `$Extend\$UsnJrnl:$J` alternate data stream | Create, delete, rename and change transitions |
+| `Page & Hibernation Files — Export` | Lab, opt-in | The same three files, off the raw volume | The memory evidence itself |
+| `Volume Shadow Copies` | Lab | The VSS catalogue file in `System Volume Information` | Which point-in-time copies of the disk exist |
+
+USB device history, mounted-device mapping and the USB event trail are collected by `crossplatform.osmetrics` as `USB Device History` (10.5), not here.
+
+#### Live Triage tier
+#### In plain language
 
 Windows keeps unusually good records of what was run and what was opened, largely for performance
 reasons. Prefetch exists to make programs start faster; it also happens to be a near-complete
 execution log. LNK files and JumpLists record files opened from a USB stick — **and survive the
 stick being gone**, embedding its volume serial and label.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 - **Reads hive *files*, not the live registry.** `RunKeysCollector` parses `SOFTWARE` and each
   user's `NTUSER.DAT` directly off disk. This works dead-box, bypasses any lock, and needs no live
@@ -862,20 +1247,19 @@ stick being gone**, embedding its volume serial and label.
   corrupt `Amcache.hve` must not take Shimcache down.
 - **Scheduled Tasks** are plain Task Scheduler XML, so `System.Xml.Linq` is the right tool.
   `ComHandler`/`SendEmail`/`ShowMessage` action types are deliberately not decoded and are disclosed.
+- **BAM/DAM, UserAssist and ShellBags** are read from hive files as well. BAM/DAM probes both the modern and the legacy key shape and discloses which it found. UserAssist decodes ROT13 value names and the 72-byte Windows 7-and-later payload, and fails closed on any other length. ShellBags walks `BagMRU` recursively and decodes each shell item, which reconstructs the full folder path a person opened, including on removable media no longer attached; both hives are tried on every run because the split between `NTUSER.DAT` and `UsrClass.dat` is not guaranteed.
+- **Execution signer filter.** An `Amcache` or `Shimcache` row is dropped only when its binary carries a trusted Authenticode signature **and** sits where the operating system keeps vendor payload. Either signal alone keeps the row, so every unsigned, untrusted or unreadable-signature binary and everything under a user profile stays visible, and the count dropped is disclosed.
 
 **A disclosed deviation from the original brief:** it describes `MountedDevices` as living under
 `SOFTWARE\Microsoft\Windows NT\CurrentVersion\...`. On a real Windows install that key does not
-exist there — `MountedDevices` is a **root-level key of the SYSTEM hive**. The collector reads the
+exist there — `MountedDevices` is a **root-level key of the SYSTEM hive**. The collector (now part of `USB Device History`, 10.5) reads the
 real location and says so, rather than silently "fixing" the brief.
 
-### Works with
+#### Works with
 
-Feeds the analyzers. Pairs with `windows.artifacts.lab` (`$MFT` super-timeline, `$UsnJrnl`) — see
-the Lab document.
+Feeds the analysers. Pairs with `windows.artifacts.lab` (`$MFT` timeline, `$UsnJrnl`, memory and swap export, shadow copies), described below.
 
----
-
-### Page & Hibernation Files
+#### Page & Hibernation Files
 
 Reports whether `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` exist, their size, and their
 creation/modification times — read from the `$MFT` **without reading a byte of their content**, so
@@ -899,88 +1283,164 @@ evidence here" and end the enquiry. Likewise `HibernateEnabled` being missing fr
 recorded as *not confirmed*, not *disabled* — measured on a real host with hibernation fully
 available, no registry value, and a 1.7 GB `hiberfil.sys` present.
 
-Extracting the actual content is a Lab-tier, opt-in operation — see `docs/FEATURES-LAB-MODE.md`.
+Extracting the actual content is a Lab-tier, opt-in operation, described below.
 
----
+#### Lab Mode tier — `windows.artifacts.lab`
 
-## 9. Event Logs — `windows.eventlogs`
+**In plain language**
 
-> Gateway #20 · `docs/gateways/windows-event-logs.md` · **Windows only**
+A complete, minute-by-minute timeline of everything that happened to every file on the volume. This
+is what you build when you need to prove *sequence* — that a document was created before an email
+was sent, that a USB stick was attached in the ten minutes a file went missing.
 
-### Sub-modules
+It is Lab-only because a real volume has millions of records.
 
-| Sub-artifact | Content |
-|---|---|
-| `Logon Events` | 4624/4625/4634/4647/4648/4672/4776 — logon type, account, source IP |
-| `Account Changes` | 4720/4722/4726/4728/4732/4756 |
-| `Service Installs` | 7045/7034/7036/4697 |
-| `Process Execution` | 4688 (with command line where audited)/4104/4103 |
-| `RDP Sessions` | 1149 + LocalSessionManager 21–25 |
-| `Device Events` | 20001/2003–2102/Partition 1006 |
-| `Log Tampering` | 1102 + 104 — audit log cleared, emitted as a neutral fact |
-| `Task Events` | TaskScheduler 106/140/141/200/201 |
-| `Log Integrity` | Per-channel: chunk count, CRC pass/fail, dirty/full flags, records parsed vs. malformed |
+**Collection scope.** The tool does not search the whole volume. The `$MFT` timeline, the `$MFT` deleted-record walk and `$UsnJrnl` walk a declared scope: the folders that record a person's actions. The Scan Activity Log prints every root walked verbatim, so a scope is never summarised. `--all-filesystem-records` widens the walk to every record.
 
-### In plain language
+**`$MFT` timeline — and the timestomp signal**
 
-Who logged in, when, from where; what services and scheduled tasks got installed; whether the audit
-log was cleared to cover tracks. This is the artefact every tier-one triage tool reads and, before
-this module, ForenSight could not see at all — Windows keeps this evidence in a proprietary binary
-format (EVTX) that neither the standard file API (a live `Security.evtx` refuses to open — the Event
-Log service holds it exclusively while Windows is running) nor a light-touch scan can reach without a
-dedicated reader.
+Walks the FILE records inside the declared collection scope, not just the path-resolvable subset, and emits one fact per
+record carrying **both** timestamp sets side by side:
 
-8 channels are read, curated to the ~40 event IDs that carry almost all the triage value (Chainsaw
-and Hayabusa's Sigma rule coverage concentrates on the same set) — not all 213 channels a Windows
-install can have. The full-channel, full-record pass lives in Lab Mode (`windows.eventlogs.lab`, see
-the Lab document) for when the case actually needs the complete timeline.
+- `$STANDARD_INFORMATION` MACB times — what Windows shows, and what anti-forensic tools rewrite
+- `$FILE_NAME` MACB times — a second copy, which most timestomping tools do **not** update
 
-### Logic and algorithm
+**A mismatch between the two is a documented timestomp-detection signal.** Deciding what a mismatch
+*means* is the analyser layer's job; this collector only emits both sets as neutral facts. That
+separation is the point — the collector never accuses.
 
-- **No hand-rolled dependency, no live API call.** Eric Zimmerman's `evtx` package is the obvious
-  first choice but hard-depends on ServiceStack.Text, which declares commercial licence terms —
-  disqualified by §17's bundle-licence audit. `System.Diagnostics.Eventing.Reader`/`wevtapi` was
-  measured refusing to open a live `Security.evtx` at all, and would render event message strings
-  against the EXAMINER's own provider registry rather than the target's. So: a hand-rolled, bounded
-  EVTX/BinXML parser, fed bytes by the same raw-volume reader every other Windows collector uses.
-- **Every channel absent from the target is disclosed as absent, never silently skipped** — a
-  channel that was never enabled/rolled produces a footprint line naming it, not a quiet gap in the
-  report a reader could mistake for "nothing to see".
-- **A disclosed per-channel record cap, applied AFTER curated-ID filtering, newest-first.** The cap
-  bounds the RAW parse only by a generous hostile-input backstop; capping the raw parse itself to the
-  disclosed number would silently keep the OLDEST records on-disk (chunks are walked oldest-first)
-  and could zero out an entire sub-artifact whose matches happen to sit in newer chunks — this exact
-  failure mode was found and fixed during real-host verification (see the gateway doc §7).
-- **`4688` command lines are audit-policy-dependent.** Process-creation command lines only appear if
-  "Include command line in process creation events" was enabled on the target — usually off. When a
-  channel yields 4688s without one, the footprint discloses the audit-policy dependency so a blank
-  column is never misread as "nothing ran".
-- **Dirty/failed-CRC chunks are parsed and disclosed, never refused outright** — refusing would lose
-  evidence from a log that was simply open at acquisition time, the normal case on a live box.
+**`$UsnJrnl` change journal**
 
-### Requirements
+Decodes every `USN_RECORD_V2`/`V3` entry: create, delete, rename, close-with-data-change — **including
+for files that no longer exist**. Hand-rolled from Microsoft's own fixed-layout structs (documented
+in `ntifs.h`), with fail-closed bounds checking:
 
-Elevation, for the raw volume read that bypasses the Event Log service's lock.
+- An unrecognised `MajorVersion` is **rejected outright, never guessed at**
+- A declared `RecordLength` inconsistent with the buffer terminates the parse rather than
+  over-reading
 
-### Works with
+A journal is exactly the kind of artifact an attacker can corrupt deliberately. Guessing at a
+malformed record produces confident, wrong evidence — which is worse than no evidence.
 
-Shares its parser (`EvtxParser.cs`) and channel-reading path (`EventLogsCollector.cs`) with
-`windows.eventlogs.lab` — only the channel list, curated-ID filter, raw-XML inclusion, and record cap
-differ between the two tiers. Feeds the analyzers like every other collector.
+**Memory and swap file export — `--recover-memory-swap-files`**
 
----
+Streams `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` off the raw volume into
+`--output/memory-artifacts/`, each with a SHA-256 computed while writing. Double-gated: `--lab` AND
+the explicit `--recover-memory-swap-files` opt-in, because this writes multi-gigabyte files (a real
+host measured 1.4 GB + 1.6 GB + 16 MB) and no fast on-scene pass should do that by accident.
 
-## 10. macOS Live — `macos.artifacts`
+**Why it matters.** `pagefile.sys` holds paged-out virtual memory from any process that ever ran —
+chat text, decrypted document buffers, credentials, URLs. `hiberfil.sys` is a full physical-memory
+image written at hibernation. On a host where live RAM capture is blocked — which is the current
+Windows reality, since WinPmem's driver sits on Microsoft's vulnerable-driver blocklist — these are
+often the **only obtainable memory evidence**.
 
-> Gateway #15 phase-2a · **macOS only**
+All three are locked while Windows runs: `Copy-Item` fails `Access is denied` even elevated. They are
+reachable only through the raw-volume reader, which also satisfies the no-`atime`-mutation rule. The
+Live tier reports existence, size and MACB from the `$MFT` without reading a
+byte of content; only this Lab tier reads the content.
 
-### Sub-modules
+**`hiberfil.sys` is exported still compressed.** It uses Xpress-Huffman (MS-XCA), and `Lznt1.cs`
+implements LZNT1 — a different algorithm with no Huffman stage. Decoding one with the other yields
+garbage, so ForenSight does not attempt it. Decompress downstream with `hibr2bin`, Volatility3's
+`windows.hibernation` plugin, or by mounting via MemProcFS.
+
+**Two disclosed ceilings, both measured on a real host:**
+
+- **These files are not reproducible.** Across three consecutive exports with no reboot, `pagefile.sys`
+  hashed differently every time and `hiberfil.sys` was stable twice then changed on the third run
+  (Fast Startup rewrites the hibernation image). A differing SHA-256 across two acquisitions is
+  expected live-acquisition behaviour, **not** evidence of tampering.
+- **A string sweep of an exported pagefile will surface the victim machine's own antivirus
+  definitions.** A 32 MB slice of a real export carried 322 Windows Defender engine markers plus
+  Microsoft's threat taxonomy (`Backdoor:Win64/CobaltStrikeLoader.CT!dha`, `Behavior:Win32/Dexphot.F`)
+  and the malicious URLs those definitions contain by design. Any keyword/YARA/IOC hit against a
+  pagefile must be corroborated before being treated as evidence of user activity. ForenSight's own
+  analysers do not scan `--output`, so this affects downstream tooling, not the report.
+
+Where `--output` sits on the same volume as the target, the Scan Activity Log records a warning: writing
+gigabytes onto the seized volume consumes unallocated space and can overwrite deleted-file evidence.
+
+**Requirements**
+
+Elevation, for the raw volume read. Raw sector reads are required anyway (`$MFT` is OS-locked) and
+conveniently satisfy the no-`atime`-mutation rule.
+
+**Works with**
+
+Reuses the same raw-volume bootstrap as `MftDeletedCollector` rather than re-deriving `$MFT`'s data
+runs. `$MFT` and `$UsnJrnl` are complementary: `$MFT` is the current state of every record,
+`$UsnJrnl` is the log of transitions between states.
+
+**Volume Shadow Copies**
+
+`Volume Shadow Copies` lists the point-in-time copies of the disk that Windows keeps. The VSS catalogue file in `System Volume Information` is read through the raw volume (the standard file API is refused even when elevated), and no child process is started: no `vssadmin`, no `diskshadow`, no WMI. A raw-route failure degrades to an empty, disclosed result.
+
+### Event Logs — `windows.eventlogs` and `windows.eventlogs.lab`
+
+> Gateway #20 · `docs/decisions/windows-event-logs.md` · **Windows only** · the Lab id is `LabOnly`
+
+#### Sub-modules
+
+| Sub-artifact | Content | Tier |
+|---|---|---|
+| `Logon Events` | 4624/4625/4634/4647/4648/4672/4776: logon type, account, source IP | Live, Lab |
+| `Interactive Sessions` | Terminal Services LocalSessionManager 21–25 where the record's own address is the local console | Live, Lab |
+| `RDP Sessions` | RemoteConnectionManager 1149, and LocalSessionManager 21–25 where the record's address is remote | Live, Lab |
+| `Account Changes` | 4720/4722/4726/4728/4732/4756 | Live, Lab |
+| `Service Installs` | 7045/7034/7036/4697 | Live, Lab |
+| `Process Execution` | 4688 (with command line where audited)/4104/4103 | Live, Lab |
+| `Device Events` | System 20001 (device installation) | Live, Lab |
+| `Log Tampering` | 1102 + 104: audit log cleared, emitted as a neutral fact | Live, Lab |
+| `Task Events` | TaskScheduler 106/140/141/200/201 | Live, Lab |
+| `Log Integrity` | Per channel: chunk count, CRC pass/fail (naming affected chunks), dirty/full flags, records parsed vs. malformed | Live, Lab |
+| `Event Record` | Records in the Lab target set that no named bucket covers (scheduled task created or updated 4698/4702, Kerberos 4768, share access 5140/5145, classic PowerShell 400/800, every Sysmon record). With `--all-event-ids`, every other record as well | Lab |
+
+USB device events on the Partition and Kernel-PnP channels belong to `USB Device History` in `crossplatform.osmetrics` (10.5), not to this module.
+
+#### In plain language
+
+Who logged in, when, from where; what services and scheduled tasks got installed; whether the audit log was cleared to cover tracks. This is the artifact every tier-one triage tool reads and, before this module, ForenSight could not see at all. Windows keeps this evidence in a proprietary binary format (EVTX) that neither the standard file API (a live `Security.evtx` refuses to open — the Event Log service holds it exclusively while Windows is running) nor a light-touch scan can reach without a dedicated reader.
+
+**Live Triage** reads 8 curated channels (Security, System, Application, both PowerShell logs, the two Terminal Services session logs and Task Scheduler), keeping the ~40 event IDs that carry almost all the triage value (Chainsaw and Hayabusa's Sigma rule coverage concentrates on the same set), not all 213 channels a Windows install can have.
+
+**Lab Mode** reads **every `.evtx` file actually present** on the machine, not a hardcoded 213-channel list (the exact channel set differs by Windows build and role, so "every file under `winevt\Logs`" is what "all channels" means on a given host). By default it keeps the investigative event set: the logon, account, privilege, process, scheduled-task, Kerberos, share-access, service and log-clearing events, the PowerShell events, and every Sysmon record (Sysmon does not ship with Windows, so any record in it was configured by someone). `--all-event-ids` keeps every record. Each Lab record also carries a bounded raw-XML field, so an analyst can inspect the exact structure Windows wrote rather than trust only the curated field extraction.
+
+#### Logic and algorithm
+
+- **No library dependency and no live API call.** Eric Zimmerman's `evtx` package is the obvious first choice, but it hard-depends on ServiceStack.Text, which declares commercial licence terms and is disqualified by the bundle-licence audit. `System.Diagnostics.Eventing.Reader` / `wevtapi` was measured refusing to open a live `Security.evtx` at all, and would render event message strings against the **examiner's** provider registry rather than the target's. So the parser (`EvtxParser.cs`) is hand-rolled and bounded: file header, chunk header and BinXML fragment, template-instance, element and substitution decode, bounds-checked against the chunk's own 64 KB window at every read (never the whole file array: an unchecked read past a chunk boundary would silently return the next chunk's unrelated bytes). It is fed bytes by the same raw-volume reader every other Windows collector uses.
+- **Fail-closed on hostile input, isolated per record.** A record's magic, declared size and trailing size copy are validated independently of its BinXML content, so the chunk walk always advances correctly and one malformed record never stalls the walk or discards records already parsed.
+- **Dirty or failed-CRC chunks are parsed and disclosed, never refused outright.** Refusing would lose evidence from a log that was simply open at acquisition time, the normal case on a live machine. Every affected chunk is named in the `Log Integrity` artifact.
+- **Every channel absent from the target is disclosed as absent, never silently skipped.** A channel that was never enabled or rolled produces a Scan Activity Log line naming it, not a quiet gap a reader could mistake for "nothing to see".
+- **Live: a disclosed per-channel record cap, applied after curated-ID filtering, newest first.** Capping the raw parse itself would silently keep the oldest records on disk (chunks are walked oldest-first) and could zero out an entire sub-artifact whose matches sit in newer chunks. This failure mode was found and fixed during real-host verification (decision record `docs/decisions/windows-event-logs.md` §7).
+- **`4688` command lines are audit-policy-dependent.** Process-creation command lines only appear if "Include command line in process creation events" was enabled on the target, which is usually off. When a channel yields 4688 records without one, the Scan Activity Log discloses the audit-policy dependency so a blank column is never misread as "nothing ran".
+- **Lab: nothing carrying a finding is dismissed.** The records outside the target set are dismissed with a per-channel count in the Scan Activity Log, but every record that has a named bucket is kept regardless of the set, which keeps 1102/104 log clearing, the one record class with a severity floor, always collected. The set keys on what a record is (its own event ID), never on which channel it came from.
+- **Live and Lab split the `LocalSessionManager` events by the record itself.** Events 21–25 fire for a local console session exactly as for a real RDP one, so the bucket comes from the record's own `Address` field, never from the channel name or the writer.
+
+#### Requirements
+
+Elevation, for the raw volume read that bypasses the Event Log service's lock. Measured on a virtual machine, a live `Security.evtx` refuses `[IO.File]::Open` ("used by another process") while the service holds it open, so the raw route is the only reliable way in. Lab falls back to the disclosed standard-file-API route where the raw route is unavailable.
+
+#### Works with
+
+The Live and Lab tiers share one parser (`EvtxParser.cs`) and one channel-reading path (`EventLogsCollector.cs`); only the channel list, the event filter, the raw-XML inclusion and the record cap differ. Both feed the analysers like every other collector.
+
+## 10.7 macOS
+
+### macOS Artifacts — `macos.artifacts` and `macos.artifacts.lab`
+
+> Gateway #15 phase-2a/2b · Gateway #22 (Spotlight) · Gateway #25 (unified logs) · **macOS only** · the Lab id is `LabOnly`
+
+#### Sub-modules (Live Triage tier)
 
 | Sub-artifact | Source |
 |---|---|
-| `Persistence` | LaunchAgents/LaunchDaemons (user + global + `/System/Library`), login items, cron, emond |
-| `App Usage` | The app-usage and focus event store |
+| `Persistence (On-Disk Catalog)` | LaunchAgents/LaunchDaemons (user + global + `/System/Library`), login items, cron, emond |
+| `App Usage` | The app-usage and focus event store, merged into sessions |
+| `App Usage Day` | One row per local day: seconds of foreground use per app, hour by hour |
+| `App Intents` | Messages sent, calls placed and media or alarm actions taken on the Mac, from the system's intents service; incoming messages and calls are not listed |
 | `Download Provenance (Quarantine)` | `QuarantineEventsV2` — where a downloaded file came from |
+| `Downloads Without Source URL` | Downloads the quarantine database recorded with no source address, listed separately |
 | `Privacy Grants (TCC)` | Per-user and system `TCC.db` |
 | `Recent Items (MRU)` | Per-app Shared File List (`*.sfl2`/`*.sfl3`/`*.sfl4`) |
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
@@ -988,7 +1448,7 @@ differ between the two tiers. Feeds the analyzers like every other collector.
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
 | `Unified Logs` | One curated `log show` pass (Gateway #25): sudo, SSH, screen-share and console logins, screen unlock, rejected passwords, password changes, Gatekeeper/XProtect checks and detections, manual profile installs |
 
-### In plain language
+#### In plain language
 
 macOS records app usage minute by minute in `knowledgeC.db`, and every downloaded file carries a
 quarantine record naming the URL it came from. Together those two answer "what were they doing, and
@@ -997,13 +1457,13 @@ where did this file come from" better than almost anything else on the platform.
 `Privacy Grants (TCC)` shows which apps were given camera, microphone or full-disk access — useful
 both as evidence and as a check on what the machine could observe.
 
-### Logic and algorithm
+#### Logic and algorithm
 
-- **SQLite artefacts** (`knowledgeC.db`, `QuarantineEventsV2`, `TCC.db`) use the *same* safe-open
+- **SQLite artifacts** (`knowledgeC.db`, `QuarantineEventsV2`, `TCC.db`) use the *same* safe-open
   idiom as Browser Artifacts: immutable read-only open on a closed DB, scratch-copy-then-open on a
   live WAL-mode DB, never a read-write open of the on-target path.
 - **Epoch care.** `TCC.db`'s `last_modified` is a plain Unix epoch, **not** the Mac-absolute epoch
-  the other macOS SQLite artefacts use. Getting this wrong shifts timestamps by 31 years.
+  the other macOS SQLite artifacts use. Getting this wrong shifts timestamps by 31 years.
 - **zsh history** has two on-disk shapes depending on `EXTENDED_HISTORY`
   (`: <epoch>:<duration>;<command>` vs. plain lines). Both are handled. Two further encoding layers
   are also reversed, because without them an intact history reads as corruption: zsh **metafies**
@@ -1032,12 +1492,12 @@ both as evidence and as a check on what the machine could observe.
   (AirDrop via `sharingd` has no URL by nature). On the verification host 1,212 of 1,238 events had
   no data URL, with `OriginTitle`/`SenderName`/`SenderAddress`/`OriginAlias` empty throughout — so
   there is no fallback column. The count and the worst-affected agents are disclosed in the
-  footprint, and the origin of those downloads must be corroborated from Browser Artifacts instead.
-- **Persistence here is a different artefact class** from the `crossplatform.liveioc` persistence
+  Scan Activity Log, and the origin of those downloads must be corroborated from Browser Artifacts instead.
+- **Persistence here is a different artifact class** from the `crossplatform.liveioc` persistence
   scan. That one skips `/System/Library` as Apple-baseline noise for an on-scene quick look; this
   one deliberately includes it, because the catalog asks for the full launchd surface.
 
-### Unified Logs (Gateway #25)
+#### Unified Logs (Gateway #25)
 
 One read-only `log show --style ndjson --predicate <curated>` child (never `log collect`, never
 `--info`/`--debug`), 5-minute timeout, started before the other macOS tiers and awaited after them so
@@ -1056,12 +1516,12 @@ evidence (the broad predicate was 896,853 rows in 193 s; the curated one is ~107
 | File Path, Risk Indicator | Gatekeeper destination URL (decoded) and risk category; XProtect `status_message` / `caused_by` |
 | Logging Process, Records Merged, Log Message | Rows of one act within 2 s merge; every original message is kept verbatim |
 
-Ceilings, disclosed in the footprint: only the ring-buffer's retained window (about 11 days on the
+Ceilings, disclosed in the Scan Activity Log: only the ring-buffer's retained window (about 11 days on the
 dev host) is covered; Apple redacts dynamic arguments as `<private>` at write time and root does not
 unredact; the `log` child may update the atime of `tracev3` files; USB attach events are not collected
 from the unified log; a timeout returns empty, never partial.
 
-### The System/Data volume split — the trap on modern macOS
+#### The System/Data volume split — the trap on modern macOS
 
 Since Catalina, `/` is a read-only **System** volume and user data lives on a separate **Data**
 volume. Some paths are firmlinked back onto `/` and some are not:
@@ -1076,24 +1536,161 @@ later Mac while throwing no error and failing no test. `DriveInfo.GetDrives()` i
 here — it omits `/System/Volumes/Data` *and* reports an unmounted `/Volumes/Macintosh HD`, matching
 neither the mount table nor reality.
 
-### Works with
+#### Works with
 
-`macos.artifacts.lab` adds FSEvents — see the Lab document. Note that **FSEvents needs root, not
-just Full Disk Access**: `/System/Volumes/Data/.fseventsd` is mode `700`, owned by `root:wheel`, and
-FDA grants TCC exemptions rather than overriding POSIX permissions.
+`macos.artifacts.lab` adds FSEvents, the Spotlight store and further unified-log events, described below. `analyzers.osartifacts` rates the Privacy Grants and download artifacts (10.10).
 
----
+#### Lab Mode tier — `macos.artifacts.lab`
 
-## 11. Linux Live — `linux.artifacts`
+Sub-artifacts: `macOS FSEvents` · `Spotlight Store` · `Unified Logs (Lab)`
 
-> Gateway #15 phase-3a · **Linux only**
+#### Unified Logs (Lab) — Gateway #25 §9
 
-### Sub-modules
+One read-only `log show --style ndjson --predicate <lab clauses>` child (10-minute timeout), started
+before FSEvents and awaited after Spotlight so it overlaps them. It queries **only** the Lab clauses;
+the Live clauses already run in `macos.artifacts`, so nothing is duplicated.
+
+| Event | Source | Notes |
+|---|---|---|
+| AirDrop Transfer | `sharingd` `AirDrop.TransferResult` metric; `Successfully issued sandbox extension for` | Direction (Sent/Received), size bucket, success, source app; the sandbox line gives the file path (best-effort) |
+| Bluetooth Device Activity | `bluetoothd` `Server.TimeLine.Device` | **One row per device per UTC day**: first/last seen, connect/disconnect counts. At most 20 raw messages kept per row, disclosed |
+| System Sleep / System Wake | `powerd` `sleepWake` | Reason field. Maintenance, Sleep Service and Notification Wake rows are dropped as machinery |
+| Screen Locked / User Logout | `loginwindow` | Pattern of life |
+| Application Crash | `ReportCrash` `recordCrashEvent` | Application name from the report filename; file path is the `.ips` report. Rows with an empty `log:` are dropped |
+| System Extension State | `sysextd` `now in state` | Deduplicated on extension + version + state: first/last seen, record count |
+| Network Share Connection | `NetAuthSysAgent` `URL = ` | Remote address is the URL. Not seen on the dev host |
+| USB Mass Storage Attached | `kernel` `USBMSC` | Best-effort serial / vendor / product parse. Not seen on the dev host |
+| Browser Safe Storage Access | `securityd` | Prompted vs Denied. Not seen on the dev host |
+| Firewall Blocked Connection | `socketfilterfw` `Deny` | Not seen on the dev host |
+
+**Declined, and disclosed in the Scan Activity Log:** Wi-Fi association (every SSID is redacted), volume mounts
+(the volume name is `<private>`), app launches (knowledgeC App Usage covers them), TCC prompts
+(`TCC.db` is collected). Account attribution follows the Live rule: a uid-0 writing daemon is never
+reported as the user. Ceilings are the same as the Live tier: the ring-buffer's retained window,
+`<private>` redaction, a possible tracev3 atime update, and a timeout returns empty.
+
+#### Spotlight Store — Gateway #22
+
+Reads Apple's own metadata index, `.Spotlight-V100/Store-V2/<uuid>/store.db` and `.store.db`. This
+is the index behind Spotlight search, and it holds a record per file the OS indexed.
+
+**What it gives you.** A file name for essentially every indexed record, the content type, the
+indexing timestamps, and — the reason this module is worth having — `kMDItemWhereFroms`, which is
+**where a downloaded file came from**. On the dev host that produced real provenance such as
+`Polyverse-Wider-V2.0.0.dmg` from `polyversemusic.com` and `mern-crud-basic.zip` from `chatgpt.com`.
+
+It also reads the **per-user CoreSpotlight index** (`~/Library/Metadata/CoreSpotlight`), which the
+volume store does not cover and which is where the user's **contacts, calendar events, notes and
+reminders** are indexed. Those come out as named columns — a contact's `title`,
+`contact_phone_numbers` and `contact_alternate_names`; an event's `event_start_utc`, `event_end_utc`
+and `event_calendar` — not as raw `kMDItem*` fields.
+
+**Where it lives.** Not at `/`. Since Catalina the volume store is on the **Data** volume and is not
+firmlinked, so `/.Spotlight-V100` does not exist on any modern Mac. Elevation is required for it; an
+unelevated run is disclosed as *denied*, never as empty. The per-user CoreSpotlight index sits under
+the home directory and is readable without elevation.
+
+**Honest ceilings — read these before quoting the output.**
+
+| Claim | Status |
+|---|---|
+| A file existed and was indexed | ✅ supported |
+| Where a download came from | ✅ supported via `kMDItemWhereFroms` |
+| The full path of the file | ✅ supported **where the parent chain resolves** — `path_complete` says which |
+| The file was deleted | ⚠️ `liveness = ProvablyAbsent` where a path resolved and the file is now gone |
+
+Path chains were proved against byte-exact ground truth on a purpose-built 300 MB APFS image: 125 of 125 chains resolved, none to a path that does not exist. Liveness depends on that chain.
+
+The real remaining limits:
+
+- **A chain is still incomplete when an ancestor was not parsed** — evicted from the index, or beyond
+  the per-file cap. That is reported as `path_complete = False` with an explicit "NOT RECONSTRUCTED"
+  note, never as a path rooted at `/`, because "this file sat at the volume root" is a claim about
+  where evidence lived that the data does not support.
+- **Liveness is checked against the volume the store was found on**, not the examiner's boot disk, and
+  a reconstructed name that escapes the volume root is never stat'ed at all — a recovered name is
+  seized-media data and may contain `..`.
+- **`Undeterminable` is never reported as a deletion.** A permissions error on a parent directory
+  looks exactly like an absent file, and only `ProvablyAbsent` claims the file is gone.
+- **The store is a cache** whose entries are evicted and which `mdutil -E` erases outright, and
+  anything excluded from indexing (`.noindex`, Spotlight Privacy) never had a record at all — so
+  **absence proves nothing**.
+- **Records that do not decode to exactly their declared length are dropped and counted**, not
+  reported: a garbled filename is a false statement about a suspect. On the stores measured,
+  only the store's own plist record is affected; a dropped record still
+  contributes its header and file name to the path map.
+- **Record headers are walked past the fact cap** to build the path map, so only the facts are capped, unless the parse time budget, the path-map size cap or an impossible record length stops the walk, in which case the Scan Activity Log says so and omits "every record was still walked". Past the cap a record is read for its name only, is not evaluated for ownership, and its name is trusted for path building only when it is the record's first property.
+- **Kind** is the English translation of the localized list (or the dbStr-5 string); **usage history**
+  (`last_opened_utc`, `open_count`, `opened_dates`) is the one field here that exists nowhere else on the file system.
+- **Binary property values are reported as extracted printable text, not as hex.** The underlying
+  preview is capped at 128 bytes upstream, so a longer value says so; a value with no readable text is
+  labelled as undecoded with its true length rather than silently emptied.
+
+**What is removed before you see it** (removed from both `facts.json` and
+`report.html`, and disclosed with counts in the Scan Activity Log):
+
+- Records for files **owned by root or a system daemon** (`_kMDItemOwnerUserID` < 500). On a real boot
+  volume that is 65% of the artifact, and it subsumes the entire Xcode-toolchain question. A record
+  carrying no owner at all is KEPT — an absent field is not evidence of system ownership.
+- **The OS's own catalogues** in the per-user index, keyed on content type: the stock System Settings
+  pane list and Siri's suggested menu actions. Keyed on the content type and **not** on the
+  `com.apple.*` bundle id, because that names the daemon that wrote the record — dropping on it would
+  delete the user's own address book and diary.
+- **Indexer bookkeeping** inside the property dump: derived date decompositions, embedding/keyphrase
+  schema versions, text-index and thumbnail state, and fields measured to be exact duplicates of a
+  column that survives.
+
+#### FSEvents — `macOS FSEvents`
+
+macOS keeps a coarse log of filesystem changes per volume, and **it survives the files themselves
+being deleted** — the log says a path was removed, which does not require the path to still exist.
+It is the closest macOS equivalent to the Windows `$UsnJrnl`.
+
+**Technically**
+
+Reads every per-volume `/.fseventsd/<hex>` gzip-compressed log file and decodes the DLS1/DLS2 page
+format. Targeted enumeration only: the boot volume's `.fseventsd`, its Data-volume split, and every
+other locally-mounted volume under `/Volumes/<name>`. Never a filesystem walk.
+
+**The path trap this module exists to document**
+
+`.fseventsd` **does not exist at `/`** on any Catalina-or-later Mac. It lives on the Data volume and
+is **not** firmlinked back onto `/` (see the System/Data volume split above).
+
+A version of this collector that read `/.fseventsd` shipped and returned **zero facts on every
+modern Mac for a week** — silently, with no exception and no failing test, because "empty" is a
+legitimate forensic result. It is the reason this project requires every OS-specific collector to be
+run against the real host before it is called done.
+
+**Access requirements — Full Disk Access is not enough**
+
+`/System/Volumes/Data/.fseventsd` is mode `700`, owned by `root:wheel`.
+
+**Full Disk Access does not help.** FDA grants TCC exemptions; it does not override POSIX
+permissions. This artifact requires **root**, full stop.
+
+*Verified on this host: with FDA granted, Safari's `History.db`, `TCC.db` and `~/Library/Mail` all
+became readable, and `/System/Volumes/Data/.fseventsd` remained `DENIED`. The sample Lab report in
+this repository therefore contains **no** FSEvents facts, and its Scan Activity Log says so explicitly.*
+
+**Works with**
+
+`macos.artifacts` (Live) covers persistence, TCC, quarantine and usage. This adds the change
+timeline underneath them.
+
+## 10.8 Linux
+
+### Linux Artifacts — `linux.artifacts` and `linux.artifacts.lab`
+
+> Gateway #15 phase-3a/3b · **Linux only** · the Lab id is `LabOnly`
+
+#### Sub-modules (Live Triage tier)
 
 | Sub-artifact | Source |
 |---|---|
 | `Auth / Logons (wtmp/btmp/utmp)` | Fixed-layout glibc binary records |
 | `Auth / Logons (wtmpdb/lastlog2)` | The modern SQLite replacements |
+| `Auth / Logons (journald)` | Authentication events (sshd, sudo and similar) read from the journal |
 | `Last Login (lastlog)` | Fixed-size binary record per UID |
 | `Auth/Sudo Log` | `auth.log` (Debian) or `secure` (RHEL) |
 | `Shell Command History` | `.bash_history`, `.zsh_history`, `.python_history` |
@@ -1102,16 +1699,16 @@ FDA grants TCC exemptions rather than overriding POSIX permissions.
 | `Persistence (rc.local)` | The legacy vector |
 | `Persistence (XDG autostart)` | `~/.config/autostart/*.desktop` |
 | `SSH Keys/Trust` | `authorized_keys`, `known_hosts`, `id_*` |
-| `Package History (dpkg/apt)` · `(dnf/yum)` · `(RPM database)` | Text logs + `rpmdb.sqlite` |
+| `Package History (dpkg/apt)` · `Package History (dnf/yum)` · `Package History RPMDB` | Text logs + `rpmdb.sqlite` |
 | `Accounts (passwd/group)` · `Mount Config (fstab)` · `Recent Files (XBEL)` | Config files |
 
-### In plain language
+#### In plain language
 
 Who logged in, from where, what they typed, what starts at boot, and which machines this one trusts
 over SSH. On a server, `authorized_keys` and `known_hosts` are often the most valuable thing present
 — they map the lateral-movement graph.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 - **`struct utmp` is a fixed layout whose *size varies by architecture*** — 384 bytes where
   `__WORDSIZE_TIME64_COMPAT32 == 1` (x86-64, ppc64, s390x) and **400** where it is 0 (aarch64,
@@ -1127,42 +1724,200 @@ over SSH. On a server, `authorized_keys` and `known_hosts` are often the most va
 - **Distro-family path variance** is handled by trying every candidate, not by detecting the distro.
   A collector that branches on `/etc/os-release` breaks on a derivative; one that tries all known
   paths does not.
-- **Only the current log file is read** — rotated `.1`/`.gz` siblings are not walked. Disclosed.
+- **Only the current log file is read** for `Auth/Sudo Log`; rotated `.1`/`.gz` siblings are not walked. Disclosed.
 
-### Works with
+#### Works with
 
-`linux.artifacts.lab` adds journald and syslog — see the Lab document. Deliberately does **not**
-collect user accounts or logon history in `crossplatform.osmetrics`, to avoid double-counting.
+`linux.artifacts.lab` adds journald, syslog and auditd, described below. `crossplatform.osmetrics` deliberately does **not**
+collect user accounts or logon history on Linux, to avoid double-counting.
 
----
+#### Lab Mode tier — `linux.artifacts.lab`
 
-## 12. Keyword Hits — `analyzers.keywordhash`
+| Sub-artifact | Source |
+|---|---|
+| `System Journal (journald)` | `/var/log/journal/<machine-id>/*.journal` + `/run/log/journal/...` |
+| `System Log (syslog/messages)` | `/var/log/syslog`, `/var/log/messages` |
+| `Audit Log (auditd)` | `/var/log/audit/audit.log` |
 
-> Gateway Review #4 · `docs/gateways/keyword-hash.md` · OS-agnostic
+**In plain language**
 
-### Sub-modules
+The system's own diary. journald is systemd's binary log — every service start, every login, every
+error. auditd, where enabled, records syscall-level activity: which process opened which file.
+
+**Logic and algorithm**
+
+**journald** is a real binary format, decoded in-process, including LZ4- and ZSTD-compressed objects. XZ-compressed objects (used only by journald builds before v246 that lack lz4 and zstd) are counted as unsupported and disclosed. By default only records produced by a person's or account's own actions are kept (the test is the record's producer and message, never its severity); `--all-log-records` keeps everything. Authentication events are left to `Auth / Logons (journald)` in the Live tier, so they are not counted twice. Enumeration is targeted: the persistent
+root plus the volatile runtime root (present where persistent logging is disabled), **one level** of
+machine-id subdirectories, never recursive. `*.journal~` — a file journald marks dirty after an
+unclean shutdown — is still the same valid on-disk format and **is** read, because an unclean
+shutdown is exactly when the interesting entries are.
+
+**syslog** is plain text: RFC3164 (classic BSD) and RFC5424 line formats, covering non-systemd
+distros and systemd distros that also forward to a classic daemon. The newest plain-text rotated `.1` sibling is read with the active file.
+
+**auditd** is plain text too — `type=TYPE msg=audit(unixtime.msec:serial): key=val …`. Several lines
+commonly share one `msg=audit(...)` event id (SYSCALL/CWD/PATH/PROCTITLE records for a single
+syscall). The collector **merges the sibling lines of one event into one row**, keyed on the timestamp *and* the serial together (the serial alone resets and collides across timestamps), decodes the hex `PROCTITLE` into the command line, and keeps every original `raw_line` so the whole record survives. By default ambient records are dropped and counted; `--all-log-records` keeps them.
+
+Only the newest plain-text rotated `.1` sibling is read for syslog and auditd; older rotations (`.2` and later, plain or gzipped) are not walked, and that is disclosed. The journald files are read as listed above.
+
+**Works with**
+
+`linux.artifacts` (Live) covers logons, persistence, SSH and packages. This adds the system's own
+narrative underneath them.
+
+### Containers — `linux.containers` and `linux.containers.lab`
+
+> Gateway #21 · `docs/decisions/linux-container-artifacts.md` (+ log and volume amendment) · **Linux only** · the Lab id is `LabOnly`
+
+#### Sub-modules
+
+| Sub-artifact | Tier | Content |
+|---|---|---|
+| `Docker Container` | Live | Containers set up on the machine, from Docker's own configuration files |
+| `Docker Container Log` | Live | Selected lines from container output logs |
+| `Docker Volume` | Live | Persistent storage areas that remain when containers are removed |
+| `Docker Daemon Socket` | Live | Whether Docker's control channel exists |
+| `Docker Registry Credentials` | Live | Online image registries Docker is configured to sign in to (one row per user home) |
+| `Podman Container` | Live | Rootful containers and the rootless containers of each user home, with running and exit state |
+| `Podman Container Log` | Live | Selected lines from Podman container logs |
+| `Podman Upper Layer` | Live | A list of files written inside each container since it was created |
+| `Podman Volume` | Live | Podman's persistent storage areas |
+| `Container Log Summary` | Live | Per container: each log file and how many lines were kept |
+| `Podman Container Changes` | Lab | Files created or changed inside Podman containers after they started |
+| `Podman Image Baseline` | Lab | The files that came with a container's original image |
+| `Podman Deleted File (Whiteout)` | Lab | Files deleted from inside a Podman container |
+| `Podman Volume Content` | Lab | Files in Podman's persistent storage areas |
+
+#### In plain language
+
+Docker and Podman keep an entire working environment inside a few directories: which containers exist, how they were set up, what was written inside them and what was deleted. Those folders are the record of that environment.
+
+#### Logic and algorithm
+
+- **Targeted roots, never a crawl.** The Docker root, the rootful Podman root and each user home's rootless Podman root are resolved explicitly. When none exists, the Scan Activity Log says no container software was found.
+- **Live reads configuration, state and logs.** Docker 29 is containerd-backed: its `config.v2.json`, host configuration and logs are plain JSON, but layer contents sit behind a containerd BoltDB that this build does not parse. That ceiling is disclosed, never silent. Podman's `db.sql` (running state and exit code) is opened with the same safe-open scratch copy the browser collectors use.
+- **Container logs are filtered by an indicator ruleset** that keeps security-relevant lines. The ruleset is disclosed; `--all-container-logs` keeps every line. A per-container `Container Log Summary` states how many lines were kept.
+- **Lab adds the layer walk.** It reads each Podman container's full lower and upper layers, detects whiteout files (the marker for a file deleted inside the container), lists volume contents and hashes layers and volumes. Lab no longer re-reads container logs, because the Live tier already reads the same bytes under the same ruleset.
+
+#### Works with
+
+Container artifacts feed `analyzers.keywordhash` like any other collector.
+
+## 10.9 Phones
+
+> Gateway #26 (Android) · `docs/decisions/android-phone-triage.md` · Gateway #27 (iPhone) · `docs/decisions/ios-phone-triage.md` · any host OS · `--device`
+
+Four modules read a phone over USB: `mobile.android`, `mobile.android.syslogs`, `mobile.ios` and `mobile.ios.sysdiagnose`. They run only for a `--device android:<serial>` or `--device ios:<udid>` target (the identifiers `triage devices` prints) and are offered in no computer run. The phone must be unlocked and have approved the computer. They are Live-tier modules: there is no separate Lab tier for a phone. `--phone-data` chooses the categories to collect: `os` (OS Artifacts), `browser` (iPhone only), `comms` (Messages & Calls), `whatsapp` (iPhone only), `photos` and `notes` (iPhone only).
+
+Every phone artifact follows the common field vocabulary in [12 — Data formats](12-data-formats.md) section 12.2, and each row names the route that produced it (`source`).
+
+### In plain language
+
+A phone holds the messages, calls, contacts and installed apps of its owner, and a laptop scan cannot see any of it. These modules read it without rooting the phone and without a full-file-system image, through the doors that are open to a trusted computer: an encrypted backup (iPhone), a small Collector app and `adb` (Android), and the phone's own diagnostic bundles.
+
+**A phone scan changes the phone, and the report says how.** An iPhone with no backup password has a temporary one set for the backup and removed afterwards; if the connection drops, removal can fail and must be checked by hand. On Android the Collector app is installed and then removed, and the phone's package and system logs keep a record of both. The Scan Activity Log lists each change.
+
+### Android: `mobile.android` and `mobile.android.syslogs`
+
+| Sub-artifact | Source | Tells you |
+|---|---|---|
+| `Device` | `getprop`, `adb` serial, root and bootloader signs | Identity, build, security patch, root and unlocked-bootloader signs, device owner |
+| `Messages` | SMS and MMS providers (Collector app) | Messages with direction and counterpart |
+| `Call Log` | Call-log provider | Calls with direction and duration |
+| `Contacts`, `Calendar` | Providers | Address book and calendar entries |
+| `Installed Applications` | `pm`, `dumpsys package` | Sideloaded apps, install and update times |
+| `App Usage` | `dumpsys usagestats` | Foreground use per app |
+| `Media` | MediaStore | A list of photos and videos by name and metadata; the files are not copied |
+| `Accounts` | `dumpsys account` | Accounts signed in on the phone |
+| `Bluetooth Devices` | `dumpsys` | Paired devices |
+| `Android Wi-Fi Networks` | `dumpsys wifi` | Networks the phone has joined |
+| `Crash History`, `Permission Use`, `Trusted ADB Keys`, `Android Log Events`, `Logged Process Starts`, `Running Processes` | `adb bugreport` and `logcat -d` (`mobile.android.syslogs`) | Native crashes and ANRs kept for days, which app actually used the camera, microphone or location and when, which computers the phone trusts for debugging, curated log events, and the processes running at capture |
+
+Takeover-access settings (accessibility services, notification listeners and device administrators, the stalkerware trio) are collected as part of the Android phone scan. App-private databases (`/data/data/<app>/databases`) are not reachable without root.
+
+### iPhone: `mobile.ios` and `mobile.ios.sysdiagnose`
+
+| Sub-artifact | Source | Tells you |
+|---|---|---|
+| `Device` | Lockdown service, backup | Identity, build, jailbreak indicators, installed configuration profiles (MDM) and supervision |
+| `Installed Applications`, `Crash Logs` | Lockdown and the crash-report service | Apps and copies of crash reports (the originals stay on the phone) |
+| `Messages`, `Call Log`, `Contacts`, `Contact Interactions`, `Browsing History`, `Accounts`, `Notes`, `Photos` | Encrypted backup | Messages (SMS), calls including WhatsApp and FaceTime calls where the system logged them, address book, Safari history, accounts, notes, and a list of camera-roll items with their metadata |
+| `WhatsApp Messages`, `WhatsApp Calls`, `WhatsApp Group Summary`, `WhatsApp Group Events` | Encrypted backup | Chats, calls, group rosters and notices, broadcast lists |
+| `iPhone Wi-Fi Networks` | Encrypted backup | Known networks |
+| `Shutdown Delays`, `Running Processes`, `App Install History`, `Process Activity`, `Activation History`, `iPhone Unified Log Events` | A sysdiagnose bundle (`mobile.ios.sysdiagnose`) | One row per restart with the programs that delayed it (processes under unusual paths are a known sign of some spyware), processes at capture, every app install and removal, per-process activity from the power log, activation and reset events, and security-relevant log entries |
+
+The backup is an **encrypted** backup because only it carries call history and Safari history. A sysdiagnose is created **by the person at the phone** (both volume buttons and the side button together for about a second; the bundle appears after about ten minutes); ForenSight never triggers it and pulls it over USB through the crash-report service. The sysdiagnose unified log is decoded only on a Mac host, because it needs `log show`; on Windows and Linux the archive is kept and hashed, not decoded. The sysdiagnose parsers were checked against one real bundle; the standalone module is not yet verified on hardware.
+
+### Indicator matching
+
+Phone data is matched against indicator lists on the tool medium (`sidecar/mobile/indicators`: Amnesty `mvt-indicators` STIX2 bundles and Echap `stalkerware-indicators`; operator-supplied, never fetched, SHA-256 disclosed). A match is `Phone Indicator Match`, a matching app name is `Known Stalkerware Package`, and a heuristic is `Phone Indicator Heuristic`. The result wording is **"no known indicators found"**, never "not compromised": a match is evidence of a match to a list, not proof of compromise. A watchlist of phone numbers, UPI payment IDs and IMEI numbers produces `Phone Watchlist Hit`.
+
+### Verification and ceilings
+
+- iPhone: verified on one iPhone 15 Pro (iOS 26.3.1). Android: verified on one Samsung Galaxy M21 (Android 12). Other models, makers and versions may return partial or empty results, and a scan says so. iPhone iMessage rows have not been checked against a real phone.
+- Backups of large phones take tens of minutes over USB 2.
+- Android reaches the same data as a full-file-system image only where a provider, `dumpsys`, `pm`, `logcat` or `bugreport` exposes it. Gmail, Chrome, Maps, WhatsApp (`bugle_db`), vendor galleries, keyboard dictionaries and `locksettings.db` are app-private and need root or a lab image.
+- iPhone data that exists only in a full file system (`knowledgeC.db`, `routined`, data usage, Mail, keyboard lexicon) is not reachable at triage.
+
+### Coverage against the SANS FOR585 reference
+
+The SANS FOR585 poster *The Most Relevant Evidence per Gigabyte* (v3.1, 2020, iOS 13 and Android 10 era) is the planning reference for phone coverage. Paths drift between versions, so each row was checked in a real backup or device before it was built. Its iOS columns map to the two routes above (Backup and Sysdiagnose); its Android table lists full-file-system paths, which triage reaches through other doors. The poster is a path-and-field reference only: iLEAPP and ALEAPP (Brignoni) are used to check artifact paths, MVT (Amnesty, restrictive licence) is the reference for the backup and bugreport checks, and none of their code is copied.
+
+| Evidence | Route | Status |
+|---|---|---|
+| iPhone `sms.db`, `CallHistory.storedata`, `AddressBook.sqlitedb`, Safari history, accounts, contact interactions, notes, configuration profiles, Photos | Backup | Built |
+| iPhone Wi-Fi known networks | Backup | Built |
+| iPhone SIM identity (`com.apple.commcenter.plist`, `CellularUsage.db`) | Backup | Candidate: ICCID, phone number, every SIM used |
+| iPhone `TCC.db` | Backup | Candidate: which apps were granted camera, microphone, location or contacts (a strong stalkerware signal) |
+| iPhone `com.apple.MobileBackup.plist`, `purplebuddy.plist` | Backup | Candidate: restore and setup history ("recently wiped or restored") |
+| iPhone paired Bluetooth devices, `DeviceRegistry` (paired Apple Watch) | Backup | Candidate |
+| iPhone Safari bookmarks, downloads and cookies; Voice Memos metadata; Maps history | Backup | Candidate |
+| iPhone `mobile_installation.log`, power log, container-manager logs, `shutdown.log`, process list | Sysdiagnose | Built |
+| Android SMS, MMS, call log, contacts, calendar | Collector app providers | Built |
+| Android accounts, installed apps, app usage, device properties | `dumpsys account`, `pm`, `dumpsys usagestats`, `getprop` | Built |
+| Android permission use (`appops`), crashes and ANRs (tombstones, dropbox), trusted ADB keys | `bugreport` | Built |
+| Android Wi-Fi networks | `dumpsys wifi` | Built (some makers hide entries) |
+| Android SIM and telephony, battery statistics, notification history, recent tasks | `dumpsys` | Candidate |
+| Android `device_policies.xml` (device owner) | `dumpsys device_policy` | Built; not verified on hardware |
+
+Lessons from the poster that stay in force: WAL and journal files carry the newest rows; Apple timestamps are seconds since 2001-01-01 (`+978307200`) while Chrome's are microseconds since 1601 (the converters handle both); column names drift between iOS versions (`ZACCOUNT7` against `ZACCOUNT2`), so optional columns are guarded and schemas are declared.
+
+## 10.10 Analysers
+
+Analysers read artifacts the collectors already placed in the store, plus local sidecar files. They never touch the target and never touch the network, and they are the only code that assigns a severity (see [11 — Findings and severity](11-findings-and-severity.md)). They run after every collector, in the order registered in `ModuleRegistration.cs`.
+
+### Keyword Matches — `analyzers.keywordhash`
+
+> Gateway Review #4 · `docs/decisions/keyword-hash.md` · OS-agnostic
+
+#### Sub-modules
 
 | Sub-artifact | Severity |
 |---|---|
-| `Keyword Hit` | Medium |
-| `Regex Hit` | Medium |
-| `PII Hit` | Medium, promoted to **High** on Stage-2 checksum success |
+| `Keyword Hit`, `Regex Hit` | From the operator list's own severity, stepped down by confidence (11.6) |
+| `PII Hit` | From confidence and the sensitivity of the kind of value (11.3 to 11.5) |
 | `Hash Match` | Per-set default (High unless the filename overrides it) |
+| `Hash Match (Conflict)` | High: the same file is on a known-bad and a known-good set |
+| `Crypto Address Watchlist Hit` | High: an address on the supplied list was found |
 | `YARA Hit` | High — **Lab only** |
+| `YARA Scan Result` | Coverage record of the YARA tier |
 
-### In plain language
+On a phone scan the same analyser also produces `Phone Indicator Match`, `Phone Indicator Heuristic`, `Known Stalkerware Package` and `Phone Watchlist Hit` (10.9).
+
+#### In plain language
 
 Everything collected gets read for things that matter: names and terms from the investigator's own
 word lists, personal data like emails and phone numbers, and files whose fingerprint is already
 known to be bad.
 
-### Technically
+#### Technically
 
 **Zero target access by construction.** Its only inputs are facts already in the ephemeral store and
 local sidecar files on the tool's own media. It never touches the target and never touches the
 network. This is what lets scoring be re-run and audited without re-touching evidence.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 For every fact, for every non-empty string field:
 
@@ -1180,16 +1935,16 @@ Every pattern carries a hard match timeout; a timeout degrades that one pattern 
 > **39,225 findings** — "Messages", "metadata", "Contents". Wrap case-sensitive patterns in
 > `(?-i:…)`. The corrected list produces 56.
 
-**3. Built-in PII engine** — two-step, and the two steps are what make it usable:
+**3. Built-in PII engine** — two-step, and the two steps are what make it usable. Stage 1 matches the shape; Stage 2 validates it. A passed check raises the hit's confidence, and the severity then follows from confidence and from how sensitive the kind of value is (11.3 to 11.5); no checksum maps straight to a tier. The engine covers email, phone, UPI ID, payment card, Bitcoin, Ethereum, Aadhaar, PAN, IFSC, bank account, IBAN, SWIFT, CVV, passport, payment links and keys, Solana, Tron, Monero, seed phrases, private keys, cloud and API keys, database credentials, JWT, US SSN, UK NINO, IP and MAC addresses, social and Telegram handles, IMEI, ICCID, onion addresses, GPS coordinates and GSTIN, EIN, VAT and TIN identifiers. The per-kind checks are in 11.3. The original detectors:
 
-| Kind | Stage 1 (shape) | Stage 2 (checksum) |
+| Kind | Stage 1 (shape) | Stage 2 (validation) |
 |---|---|---|
-| Email | RFC-ish pattern; matches ending in a file extension are dropped | — (stays Medium) |
-| Phone | See below | — (stays Medium) |
-| UPI ID | `handle@psp` where the PSP handle is one NPCI actually assigned | — |
-| Credit card | Shape **plus a real issuer prefix at a length that issuer uses** | **Luhn** → High |
-| Bitcoin | Base58Check `[13]…` or bech32 `bc1…` | **Base58Check / bech32** → High |
-| Ethereum | `0x` + 40 hex | **EIP-55** mixed-case → High |
+| Email | RFC-ish pattern; matches ending in a file extension are dropped | Real top-level domain; placeholder and vendor addresses are vetoed |
+| Phone | See below | Calling code, length and number plan |
+| UPI ID | `handle@psp` where the PSP handle is one NPCI actually assigned | Handle assigned by NPCI |
+| Credit card | Shape **plus a real issuer prefix at a length that issuer uses** | **Luhn** |
+| Bitcoin | Base58Check `[13]…` or bech32 `bc1…` | **Base58Check / bech32** |
+| Ethereum | `0x` + 40 hex | **EIP-55** mixed-case |
 
 **The phone rule**, which carries the most false-positive risk of any pattern in the tool:
 
@@ -1220,9 +1975,9 @@ known-bad can never silently override an MD5 known-good — a conflict surfaces 
 > A line written `<hash>␣␣<filename>` parses as **nothing** — the whole line fails the hex check and
 > the entry is dropped silently. A hashset that "does not work" is usually this.
 
-**5. YARA** — Lab only; see the Lab document.
+**5. YARA** — Lab only; see the Lab Mode tier below.
 
-### Data flow
+#### Data flow
 
 ```
 ephemeral store (every fact)
@@ -1233,15 +1988,58 @@ ephemeral store (every fact)
 sidecar (tool media, never the target, never the network)
 ```
 
-### Works with
+#### Works with
 
 **Everything.** It is the one module that reads every other module's output. Its yield is therefore
-a direct function of what was collected: in Live Triage on this machine it produced 78 findings; in
-Lab Mode, where content extraction adds document text, it produced 483 from the same corpus.
+a direct function of what was collected: with Lab Mode content extraction adding document text, the finding count rises several-fold on the same corpus (see the measured example in 10.11).
 
----
+#### Lab Mode tier — YARA
 
-## 13. Encryption severity — `analyzers.encryption`
+Sub-artifacts: `YARA Hit` (severity **High**) and `YARA Scan Result`.
+
+**In plain language**
+
+Hash matching finds files you have seen before, byte for byte. YARA finds files that *look like*
+something you have seen — a family of malware, a document with a particular structure, a tool with a
+recognisable string. It catches the variant that hashing misses.
+
+**Logic and algorithm**
+
+**Runs only on residue** — candidates that were neither known-good-suppressed nor known-bad-matched.
+The gateway's rule is *"hash-first, YARA-last, never the bottleneck"*: hashing is an index lookup,
+YARA is a full content scan, and running YARA first would make it the cost of every scan.
+
+Candidates are further bounded by:
+
+- **Extension** — `.exe .dll .so .dylib .scr .bat .cmd .ps1 .sh .py .js .vbs .jar .zip .7z .rar
+  .doc .docx .xls .xlsx .pdf .rtf`
+- **Size** — ≤ 64 MB
+
+Invocation is the bundled per-OS **yara-x** CLI through an argument array — never a shell string.
+The runner compiles the rules **once** to a `.yarc`, then invokes `yr` per file, because yara-x's
+CLI takes exactly one target path (batching argv would be wrong).
+
+**Output is parsed as NDJSON, not yara's default text lines.** This is not a preference: the text
+format is genuinely ambiguous and cannot be parsed correctly at all. Rule metadata is echoed raw and
+unescaped inside brackets, so a `]` in any metadata value ends the bracket group early and a comma in
+a description splits a field. Verified against yara-x 1.19.0.
+
+**Provisioning — the two things that silently disable this tier**
+
+| Requirement | Path | Note |
+|---|---|---|
+| Binary | `<sidecar>/yara/` | `yr`, `yara`, or `yara-macOS-arm64` / `yara-linux-aarch64` / `yr.exe` |
+| Rules | `<sidecar>/yara-rules/rules.yar` | **The filename must be exactly `rules.yar`.** A rules file under any other name is not found. |
+
+Absent binary or rules is a **normal, expected, logged skip** — the log states how many
+candidates *would* have been scanned. It is never a throw and never a silent no-op.
+
+*Verified on the sample corpus: with yara-x 1.19.0 and the yara-forge core rule set provisioned as
+`rules.yar`, four EICAR test files were flagged by rule `TRELLIX_ARC_Malw_Eicar`. Two more did not
+fire, correctly: a `.txt` is not in the candidate extension set, and the EICAR string inside a
+deflated ZIP is not present in the container's bytes, which is what yara-x scans.*
+
+### Encryption Risk — `analyzers.encryption`
 
 A deterministic **state → severity lookup** over the neutral facts `crossplatform.encryption` and
 the File Category file-triage emit. Collectors never score; this maps.
@@ -1256,9 +2054,7 @@ That verbatim label is a deliberate honesty constraint. Promoting it to High nee
 discriminator, which is a Lab-mode ceiling not yet implemented — so the label says what the finding
 is worth rather than overstating it.
 
----
-
-## 14. Live IoC severity — `analyzers.liveioc`
+### Threat Signals — `analyzers.liveioc`
 
 Runs entirely over facts `crossplatform.liveioc` already collected. Reuses the Gateway #4
 hash-matching engine against the **same** `hashsets/` folders as the file engine, plus an `ioc/`
@@ -1269,27 +2065,42 @@ sidecar for C2 IPs, domains and filename patterns, plus the encryptor-process di
 | Known-bad process image hash **currently running**, or an **ESTABLISHED** socket to a known-bad endpoint | **Critical-IoC** |
 | The same indicator matched dormant / on-disk only | High |
 | `Binary Integrity Heuristic` — header/extension/location mismatch | Medium–High |
+| `Persistence Path Evasion` — an automatic start-up entry that launches a program from a temporary or shared folder | Rated by the analyser |
+| `Suspicious Command Behaviour` — a start-up entry or running program whose command line matches known attack techniques | Rated by the analyser |
+| `Duplicate MAC Address` — one hardware address seen on more than one IP address in the ARP cache | Rated by the analyser |
 
 The live-vs-dormant distinction is the whole point: a known-bad file sitting on disk is a lead; the
 same file executing with an open connection is an incident.
 
----
+### Artifact Risk — `analyzers.osartifacts`
 
-## 15. Machine-wide concealment signals — `COR-POSTURE-01` and Off-host Evidence
+Rates artifacts that the collectors report neutrally, mainly on macOS. It produces three artifact types:
 
-> Gateway Review · `docs/gateways/correlation-engine.md` §4c (supersedes `docs/gateways/machine-posture.md`) · part of the correlation engine, not a separate analyzer
+| Artifact type | What it rates | Severity |
+|---|---|---|
+| `Privacy Grant Risk` | A `Privacy Grants (TCC)` entry. Grants that reach the whole machine (Full Disk Access, Accessibility, Screen Recording, Input Monitoring, input synthesis, Developer Tool, system administration files, Endpoint Security, Apple Events) set the ceiling | High when such a grant is held by a command interpreter or a loose binary; Medium for a third-party application; Low for an Apple application. Grants that reach user data but not the whole machine score one tier lower |
+| `Executable Download` | A download of a program, installer or script, from `Download Provenance (Quarantine)` | Medium |
+| `Unusual-Hours Activity` | Application use outside this machine's usual quiet-hours baseline | Medium |
 
-### In plain language
+### Carved Names — `analyzers.carvedname`
+
+Gives a carved body back its filename. A carved file has no name; a deleted `$MFT` record knows the name and the cluster runs. The analyser matches each `Recovered …` row to a deleted record only when four tests all hold, and leaves the carve unnamed otherwise (`Carved File Naming` records the outcome): the carve offset falls inside one of the record's data runs; it is exactly the first byte of a run; the carved length fits what the record allocated; and exactly one deleted record covers that offset. The cluster size is derived from the data (`allocated_bytes` divided by the total run clusters), never assumed, and records that disagree are refused rather than averaged. The tests exist because an `$MFT` slot is reused, and a sequence-blind resolver once produced 1,005 confidently wrong paths on one sweep. It runs as an analyser because the deleted records it needs are stamped system activity and removed after this stage, so it is the only layer that can still see them. NTFS only: ext4 and APFS carve rows have no block extents to match.
+
+### Correlation: concealment signals — `COR-POSTURE-01` and Off-host Evidence
+
+> Decision record · `docs/decisions/correlation-engine.md` §4c (supersedes `docs/decisions/machine-posture.md`) · part of the correlation engine, not a separate analyser
+
+#### In plain language
 
 One finding that reads the concealment signals of the whole machine together. Each sub-module answers
 a narrow question, and each answer is individually unremarkable: plenty of people run a VPN, plenty
 run Tor. Six of them together is a lead worth reading as one.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 1. Scan the facts for weighted signals (Tor with bridges, a wiper set to overwrite free space, a
    recorded container on absent or remote media, a torrent uploaded in excess of what was taken in,
-   multiple VPN profiles, a wallet, a watchlisted address). The weights are the retired analyzer's.
+   multiple VPN profiles, a wallet, a watchlisted address). The weights are the retired analyser's.
 2. **De-duplicate** so one artifact cannot score twice through a weak and a strong form:
    Tor-with-bridges supersedes Tor-present.
 3. Sum the weights. The finding is **Medium**. It is **High** only when the sum is 9 or more AND a
@@ -1300,7 +2111,7 @@ run Tor. Six of them together is a lead worth reading as one.
    signal family unexamined: `crossplatform.filecategory`, `crossplatform.encryption`). The rule
    appears in Correlation Coverage as evaluated, no match, or not evaluable.
 
-### The calibration that matters
+#### The calibration that matters
 
 **Off-host evidence is listed but never scored.** A VM whose files are not on this host, a container
 on absent media, and cloud-only content each become one `Off-host Evidence` fact (`item_kind` is `vm`,
@@ -1308,7 +2119,7 @@ on absent media, and cloud-only content each become one `Off-host Evidence` fact
 concealing something"*. An early build scored them and rated an ordinary developer Mac "ELEVATED
 POSTURE" off nothing but iCloud and a VMware entry.
 
-### Honesty constraints
+#### Honesty constraints
 
 - The weighted count is **not a probability and not a measure of guilt**.
 - **A low score is never evidence of innocence.** A module that did not run contributes nothing, and
@@ -1318,23 +2129,27 @@ POSTURE" off nothing but iCloud and a VMware entry.
 - The playbooks-off switch turns `COR-POSTURE-01` off with the other built-in rules; Off-host Evidence
   facts stay.
 
-### Works with
+#### Works with
 
-Every collector and analyzer: it runs inside the correlation stage, after all of them, so it sees the
-collector facts and the analyzers' own findings. The watchlist signal reads the sidecar address list
-itself and also matches the analyzer's watchlist-hit fact.
+Every collector and analyser: it runs inside the correlation stage, after all of them, so it sees the
+collector facts and the analysers' own findings. The watchlist signal reads the sidecar address list
+itself and also matches the analyser's watchlist-hit fact.
 
----
+### Correlation engine, in brief
 
-## Hash Collected Files — every module (opt-in)
+The correlation engine runs after every collector and analyser. It joins artifacts that name the same file, account, device or address into Correlated Findings made of numbered steps, using built-in rules plus any HQ rule packs under `sidecar/correlation/` (7.9). Every artifact type a module emits is either projected in `CorrelationTable.cs` (the act it records, its time, its join keys) or listed there as not an act, with a reason. It also produces `Activity Day`, the Triage Assessment (`Triage Verdict`) and `Correlation Coverage`. How a correlated finding is rated is in 11.2; its data shapes are in [12 — Data formats](12-data-formats.md).
 
-Off by default. Enabled by `--hash-collected` or the Case-screen switch "Hash Collected Files (MD5 + SHA-256)". It works the same in Live Triage and Lab Mode, and it is not a module: it is a stage of the scan that runs after every module and the exclusion of system activity. A phone scan never runs it. It is separate from `--hash-all` (Lab Mode, CLI only), which widens the malware hashing sweep; the two do not depend on each other.
+## 10.11 Cross-cutting passes and how modules combine
 
-### In plain language
+### Hash Collected Files — every module (opt-in)
+
+Off by default. Enabled by `--hash-collected` or the Case-screen switch "Hash Collected Files (MD5 + SHA-256)". It works the same in Live Triage and Lab Mode (in Lab Mode it also covers the Lab-tier artifact types that `FactFilePaths` resolves, its stage time is added to the scan total, and `--hash-all` does not lift its 500 MB limit), and it is not a module: it is a stage of the scan that runs after every module and the exclusion of system activity. A phone scan never runs it. It is separate from `--hash-all` (Lab Mode, CLI only), which widens the malware hashing sweep; the two do not depend on each other.
+
+#### In plain language
 
 The artifacts a scan collects name files: a download target, a program that ran, a shortcut target, a wallet, a document. This pass opens each of those files once, records its MD5 and SHA-256 on the artifact, and also hashes each file a module parsed its artifacts from (a log, a database), listing it once under `Artifact Store`. Digests are matched against any known-bad hashset already loaded. An investigator can then cite a digest for every file the report points at, not only for the files a malware or document module chose to read.
 
-### Logic and algorithm
+#### Logic and algorithm
 
 1. **Resolve.** `FactFilePaths` names, for every artifact type, the field that holds the file (`target_path`, `path`, `image`, `source_path`, `content_pointer` and so on), or lists the type under `NoLiveFile` with a reason. A path is accepted only when it is one local, fully qualified path: joined lists, URIs (other than a `file://` link, which is decoded), device and network forms, `/proc`, `/sys`, `/dev`, and paths with environment variables are refused. Volume-relative NTFS paths are joined to the selected drive, and FSEvents paths must stay under their own volume. Records of a deleted object name no file.
 2. **Reuse.** An artifact that already carries its own MD5 and SHA-256 (File Hash, Binary Integrity, Document Content, carves and so on) is not read again; other artifacts naming the same path take that digest and the status `Hashed earlier in this scan`.
@@ -1342,9 +2157,9 @@ The artifacts a scan collects name files: a download target, a program that ran,
 4. **One read per file.** Paths with the same device and inode (a firmlinked `/Users/x` and `/System/Volumes/Data/Users/x`) share one read; on Windows paths compare case-insensitively. Files are read in device and inode order (path order on Windows), one MD5 and one SHA-256 over a single pass, in 80 KB chunks, by `--workers` threads. The file is opened without following a link, and its type is checked on the open handle.
 5. **Changed-while-read check.** Size, modification time and change time are taken before and after the read. If any differ, or the byte count differs from the size, the digest is discarded and the status is `Not hashed — changed while being read`.
 6. **Stall watchdog.** A read with no progress for 15 seconds is marked stalled, its thread is abandoned and replaced, and a device with two stalls is skipped. If more threads are abandoned than there are workers, the pass stops and the rest are marked `the pass stopped before this file`. The abandoned threads remain until the process exits, and the Scan Activity Log says so.
-7. **Stamp and match.** Artifacts are copied with `file_md5`, `file_sha256`, `file_hashed_path`, `file_hashed_size_bytes`, `file_hashed_utc` and `file_hash_status` (see `docs/report-data-contract.md`). New digests are matched against the loaded known-bad sets and each match becomes a `Hash Match` finding with `named_by_count` and `found_by`.
+7. **Stamp and match.** Artifacts are copied with `file_md5`, `file_sha256`, `file_hashed_path`, `file_hashed_size_bytes`, `file_hashed_utc` and `file_hash_status` (see [12 — Data formats](12-data-formats.md)). New digests are matched against the loaded known-bad sets and each match becomes a `Hash Match` finding with `named_by_count` and `found_by`.
 
-### Per-OS behaviour
+#### Per-OS behaviour
 
 | OS | Read | Access time |
 |---|---|---|
@@ -1354,7 +2169,7 @@ The artifacts a scan collects name files: a download target, a program that ran,
 
 On every OS the Scan Activity Log records the files read, bytes, speed and workers; the files not read by reason; the artifacts stamped per artifact type; the access-time posture; the matching line; and the number of artifacts excluded as system activity, which were never hashed. The search index (`index.db`) is built before this pass and carries no file digests. Stage time is recorded, and the scan end time includes the hashing.
 
-### Disclosed ceilings
+#### Disclosed ceilings
 
 - A record that names two files stamps the first acceptable one only (a shortcut stamps its target, not its folder).
 - Artifact types whose objects are folders or application bundles, command lines or registry values, deleted objects, this scan's own output, paths inside containers, URLs, system metrics and phone data are `NoLiveFile`; their artifact stores are still hashed. The Quarantine download-source type (`Download Provenance (Quarantine)`) and `Downloads Without Source URL` are `NoLiveFile` because their path field has not been verified on a real host; the `NoLiveFile` entries are a back-fill item.
@@ -1362,13 +2177,60 @@ On every OS the Scan Activity Log records the files read, bytes, speed and worke
 - Digests are the state of the file at the moment of the read. A live file that changes afterwards hashes differently.
 - Findings from this pass are not correlated with other artifacts.
 
----
+### `--hash-all` (Lab Mode only)
 
-## How modules combine
+Two effects, both opt-in:
+
+1. **Widens the sweep from the high-value directories to every readable file, at full depth, on the
+   fixed volume(s)** — stock system directories included, deliberately. This pipeline applies no
+   path exclusions and shares nothing with the system-noise pipeline: `\Windows\System32` and the
+   servicing store are the single most common place a real attacker plants a binary *because* they
+   blend into noise. Only pseudo-filesystems, volume re-entry points and this scan's own output
+   folder are skipped, none of which are files on the target.
+2. Hands that sweep to **size-less** known-bad sets. A size-less list (a plain hash-per-line export)
+   cannot prefilter on size, so every candidate handed to it is opened (see "Hashing scope" under File Types, 10.5). A **sized** set already receives
+   the high-value sweep in Live Triage at no read cost, because it rejects non-candidates from
+   directory metadata alone.
+
+**The 500 MB per-file cap still applies**, on this run as on every other. `--hash-all` widens *where*
+we look, never how big one file may be — an uncapped whole-volume pass would spend hours streaming
+VM disk images, pagefiles and hibernation files whose hash answers no triage question. Anything
+larger is named individually in the Scan Activity Log as not read and therefore not matched.
+
+Files still reach a hash only after Stages 1–2 of the malware pipeline: a file whose extension claims a flat, non-container
+format **and** whose 32-byte header confirms it is skipped without being hashed, and the count is
+disclosed. Nothing executable, no archive/Office/PDF/LNK container and no `.tmp` is ever eligible for
+that skip.
+
+#### `--hash-scope` — narrowing the sweep
+
+Repeatable. Narrows the widened sweep to the named root(s) — a mounted volume **or** any directory:
+
+```bash
+triage scan -m crossplatform.filecategory --lab --hash-all \
+  --hash-scope /Users --hash-scope /Applications \
+  --target / --output ./report --case-number 2026-CF-0042 --license ./license.forensight
+```
+
+Omit it and every fixed volume is swept. This is a **cost control, never a relevance filter**: a root
+left out is simply not examined. Every omitted fixed volume is named in the Scan Activity Log, in those
+words, so a scoped run's silence about a volume is never read as a clean result.
+
+When the sweep is withheld, the Scan Activity Log names how many candidates were held back, why, and that
+a non-match for them is **not** a clearance.
+
+### Extension/content mismatch
+
+Stage 2 produces a second result for free: a file whose name claims a flat format but whose header is
+an executable or a container (`holiday.jpg` opening with `MZ`). Every tier-1 tool reports this —
+X-Ways calls it file-type verification. It is a decoded **fact** about the artifact, carried as a
+`Risk Indicator` on the file's own row, never a score; severity stays with the analysers.
+
+### How modules combine
 
 Findings that require more than one module are where the tool earns its keep.
 
-### Database acquisition + YARA + hashing — the shared file pipeline
+#### Database acquisition + YARA + hashing — the shared file pipeline
 
 ```
 crossplatform.filecategory  walks catalog locations, matches a file by name/path
@@ -1399,42 +2261,88 @@ Three things are worth drawing out:
 *Verified on the sample corpus: 6 of 6 planted hashes matched, and the EICAR test string was caught
 by the real `TRELLIX_ARC_Malw_Eicar` rule from the yara-forge set.*
 
-### File Category + Encryption triage — one walk, two consumers
+#### File Category + Encryption triage — one walk, two consumers
 
 The encryption file-triage stage does **not** do its own filesystem walk. It receives File
 Category's matched-file list and its unclassified residue list, and samples only what passes the
 size gate. One traversal, two sets of findings, one `atime` posture to disclose.
 
-### Collector → analyzer for every severity
+#### Collector → analyser for every severity
 
 No collector anywhere sets a severity. `crossplatform.encryption` reports *"FileVault is on"*;
 `analyzers.encryption` decides that is Critical. This is what makes the scoring rules auditable as a
-separate artefact from the evidence — you can change the severity map and re-run without re-touching
+separate artifact from the evidence — you can change the severity map and re-run without re-touching
 the disk.
 
-### Browser + PII — and why the denylist exists
+#### Browser + PII — and why the denylist exists
 
 Browser history is the richest PII source and the richest noise source simultaneously. The same URLs
 that carry a real email address also carry video IDs, timestamps and tracking tokens that are
 digit-runs of exactly phone-number length. The field-name gate is what makes this module pair usable
 rather than a source of tens of thousands of phantom findings.
 
----
+```
+crossplatform.contentextraction      walks --target, parses/OCRs bodies
+        │                            → Fact { text_content: "…9876543210… hawala …" }
+        ▼
+analyzers.keywordhash                iterates every string field of every fact
+        ├─ PII engine  → "PII Hit"      (phone, email, UPI, card, BTC, ETH)
+        ├─ keyword list→ "Keyword Hit"
+        └─ regex list  → "Regex Hit"
+        │
+        ▼
+ContentIndexExporter                 → encrypted content-index.fts.db
+```
 
-## What Live Triage deliberately does not do
+**This is why content extraction has zero analyser changes.** The analyser was already iterating
+every string field of every fact. Adding a module that produces a `text_content` field made document
+*contents* searchable without touching a line of analyser code. That is the payoff of the strict
+collector/analyser split.
 
-| Not done in Live Triage | Where it lives | Why |
+#### The file pipeline in Lab Mode
+
+The shared file pipeline above gains two inputs in Lab Mode: wallet deep parsing (`Wallet Contents`, whose Bitcoin and Ethereum addresses become PII findings with checksum validation) and YARA on the residue.
+
+#### Deleted-file recovery + carving
+
+```
+crossplatform.deletedfiles   →  $MFT record: name, MACB times, DATA-RUN CLUSTER LIST
+                                      │
+                                      └──→ crossplatform.carving extracts what those clusters hold
+```
+
+Metadata tier and body tier. Either alone is half an answer: recovery gives you a name with no
+content, carving gives you content with no name. Together they give you a file.
+
+### Measured example: the same corpus in Live and Lab
+
+Both scans ran against `~/Desktop/ForenSight-Test-Corpus` on this macOS host, with Full Disk Access
+granted and **without** root.
+
+| | Live Triage | Lab Mode |
 |---|---|---|
-| Read document/image bodies for text | Lab + `--content-extraction` | Minutes-budget; parsing is slow |
-| OCR images and scanned PDFs | Lab + `--content-extraction` | Same |
-| Carve free space (or the whole disk) | Lab + `--carve-unallocated` (or `--carve-whole-disk`) | Slow and false-positive-heavy |
-| Recover deleted SQLite records | Lab | Deep-recovery pass over freelists and WAL frames |
-| Full `$MFT` super-timeline | `windows.artifacts.lab` | Millions of records |
-| journald / syslog | `linux.artifacts.lab` | Binary journal decode |
-| FSEvents | `macos.artifacts.lab` | Per-volume gzip log decode |
-| Wallet internals + extension LevelDB | Lab | Full structural parsing |
-| YARA content scanning | Lab | Full content scan per candidate |
-| Persistent full-text search index | Lab + `--export-index` | Writes evidence content at rest |
+| Facts | 42,592 | 43,251 |
+| Findings | 78 | **483** |
+| `Document Content` | 0 | 150 |
+| File Category facts | 6 | 138 |
+| `PII Hit` | 64 | **320** |
+| `Keyword Hit` | 0 | 90 |
+| `Regex Hit` | 6 | 56 |
+| `Hash Match` | 0 | 6 |
+| `YARA Hit` | 0 | 4 |
 
-Every one of these is **disclosed in the footprint log when it is skipped**, naming the flag that
-would enable it. A Live Triage report tells you what it did not look at.
+The shape of that difference is the whole argument for Lab Mode: the **fact** count barely moves,
+while the **finding** count goes up 6×. Lab Mode does not find many more artifacts — it reads deeper
+into the ones Live Triage already found.
+
+**What these sample reports do not contain, and why**
+
+Stated explicitly rather than left as an inference:
+
+- **No FSEvents.** `/System/Volumes/Data/.fseventsd` is `root:wheel` mode `700`; the scans ran
+  unelevated. `macos.artifacts.lab` returned empty and disclosed the reason per volume.
+- **No carved files.** `--target` was a directory, not a raw surface. Carving requires
+  `--target <image|device|file>`; the corpus ships `unallocated-surface.raw` and a
+  `_GROUND-TRUTH.json` listing every embedded object's offset, length and SHA-256 for that test.
+- **No Windows or Linux artifacts.** The host is macOS. Those modules are runtime-gated and returned
+  empty cleanly, which is the correct behaviour on the wrong platform.
