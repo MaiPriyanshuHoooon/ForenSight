@@ -37,7 +37,8 @@ this file or the code, this file and the code win.
 - `docs/HIT-SEVERITY-RULES.md`: the two-axis hit rating (code: `HitRater.cs`).
 - `docs/report-data-contract.md`: the JSON shape the report front-end consumes.
 - `docs/schema/common-fields.md`: one field vocabulary for laptop and phone facts.
-- `docs/FEATURE-MATRIX.md`, `docs/FEATURES-LIVE-TRIAGE.md`, `docs/FEATURES-LAB-MODE.md`: what each module reads and its disclosed ceilings.
+- `docs/FEATURE-LIST.md`: the customer-facing feature list (backed claim-by-claim by `docs/FEATURE-LIST-EVIDENCE.md`).
+- `docs/FEATURES-LIVE-TRIAGE.md`, `docs/FEATURES-LAB-MODE.md`: what each module reads and its disclosed ceilings.
 - `docs/manual/08-architecture.md`: architecture, scan pipeline and cross-cutting mechanisms (parallel scheduling, content identity, hit aggregation, collected-file hashing).
 
 ### Commands
