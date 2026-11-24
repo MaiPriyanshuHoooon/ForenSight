@@ -161,6 +161,37 @@ are recorded nowhere.
 
 ---
 
+## 8.7a Cross-cutting mechanisms
+
+Four mechanisms apply to every module. They live in `Core` or `Modules/common`, not in individual collectors.
+
+**Parallel scheduling.** `ScanRunner` runs up to `--parallel-modules` collectors at once (`1` restores strictly
+sequential order). Each collector declares what it holds through `ICollectorModule.LoadFor`:
+`ModuleLoad.VolumeScan` (whole-volume walks, never two at once), `BulkOutput` (multi-gigabyte writes into
+`--output`, never two at once) and `VolatileFirst` (a physical RAM capture runs first and alone, for order of
+volatility). Every collector gets its own `CollectionContext`; facts and the module list are re-sorted into
+registry order before anything is written, so output does not depend on completion order. Inner loops take
+their degree from `context.Workers` or `context.CapWorkers(...)`, so `--workers` and the GUI Settings page
+reach them.
+
+**Content identity.** `common/ContentIdentity` (kept in `context.ScanMemo`) computes SHA-256 once per file,
+through `ReadOnlyOpen`, and maps each digest to the first path seen. A module that extracts, OCRs or
+YARA-scans file bodies reads one file per content; a byte-identical repeat becomes a light row
+(`same_content_as`, no text), and the analyser folds it into the leader's hit as `alsoFoundAt`. Only files
+sharing a size with another candidate are pre-hashed. Live Triage never hashes the walk.
+
+**Hit aggregation.** One matched value is one hit. Hits are keyed on value, kind, list, module and
+sub-artifact (not on file or field) and list every place they were seen (`alsoFoundAt`, `records`,
+`occurrences`).
+
+**Collected-file hashing (opt-in).** With `--hash-collected`, a late stage after the system-activity pass
+hashes (SHA-256) each live file or artifact store that the final rows name. `common/FactFilePaths` maps each
+sub-artifact to the field that names its file, or lists it under `NoLiveFile` with a reason. Files open
+through `ReadOnlyOpen` (regular files only; cloud-only placeholders are skipped), and known-bad digests
+are matched against the loaded hash set without reloading it.
+
+---
+
 ## 8.8 Report generation
 
 ```
