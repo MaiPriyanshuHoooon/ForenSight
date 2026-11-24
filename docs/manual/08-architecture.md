@@ -210,7 +210,7 @@ Tailwind precompiled, Chart.js vendored, fonts embedded. **No CDN and no externa
 
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
-| Language | C# / .NET 8, NativeAOT single-file | Python: tried and rejected because of packaging and distribution problems |
+| Language | C# / .NET 8, self-contained single-file (not NativeAOT) | Python: tried and rejected because of packaging and distribution problems |
 | GUI | Avalonia (XAML + MVVM) | Electron (size, footprint on the target), WPF (Windows-only), Qt (licensing, C++) |
 | Report | Static HTML, one file | A server, a viewer app, PDF-only |
 | Storage | SQLite, ephemeral | Any on-target persistence |

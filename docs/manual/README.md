@@ -4,8 +4,8 @@
 collects evidence from a target system read-only, correlates and scores it offline, and produces a
 single self-contained HTML report that opens without a network connection.
 
-> **Version:** 1.0 · **Platforms:** `win-x64`, `osx-arm64`, `osx-x64`, `linux-x64`
-> **Runtime:** .NET 8, NativeAOT self-contained single file — no runtime install on the target
+> **Version:** see `Directory.Build.props` · **Platforms:** `win-x64`, `osx-arm64`, `osx-x64`, `linux-x64`
+> **Runtime:** .NET 8, self-contained single-file publish — no runtime install on the target
 
 ---
 

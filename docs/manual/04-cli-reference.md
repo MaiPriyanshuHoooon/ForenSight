@@ -84,6 +84,10 @@ Each is **off by default**. The Scan Activity Log records each, whether used or 
 | `--carve-whole-disk` | Carve the **whole disk** — allocated space, file slack and volume slack as well as free space | **Requires `--lab`.** Turns carving on by itself (`--carve-unallocated` is not needed too). Much slower, and re-finds files that still exist by name |
 | `--no-carve` | Turn carving **off** (both `--carve-unallocated` and `--carve-whole-disk`) even when the chosen `--template` asks for it | The only flag that can VETO a template — every other merges by OR. `full-forensic-sweep` forces carving, which on a large volume is a multi-hour pass over every unallocated cluster; without this the only way to decline was to abandon the template and hand-list its modules. The Scan Activity Log records the refusal, so an empty Carved File section cannot be mistaken for a carve that found nothing. **RAM capture has no such override** — it is bounded by the size of RAM and cannot be collected after the fact |
 | `--recover-filevault-snapshots` | Mount a local Time Machine snapshot **read-only** and diff it | macOS. Runs only when the raw tier, which always runs first and makes no change to the target, recovered nothing. A reversible mount-table change that does not persist on disk, recorded in the Scan Activity Log. **Not** implied by `--lab` |
+| `--wifi-passwords` | Read saved Wi-Fi passwords in clear text | **Reads a real secret.** Needs elevation. Recorded in the Scan Activity Log and the report. Network names and connection times are always collected without it |
+| `--reverse-dns` | Resolve the remote addresses of live connections to host names | **Outbound DNS queries from the target** through its own resolver, up to 256 distinct addresses. Recorded in the Scan Activity Log |
+| `--recover-memory-swap-files` | Export `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` to `--output/memory-artifacts/` through the raw volume, SHA-256 taken while writing | **Requires `--lab`.** Windows only. Large; holds the paged and hibernated memory of every process |
+| `--ios-backup-password-file <file>` | iPhone only. First line of the file is the existing backup password, for a phone that already encrypts its backups | Held in memory only and not recorded. Without it an encrypted phone is not backed up and the report says a password is required |
 
 ### Opt-outs: collection scope and system activity
 
@@ -97,6 +101,7 @@ act by a person or account, and the Scan Activity Log states the exact counts of
 | `--keep-servicing-artifacts` | Report Windows component-store artifacts (`.cat`/`.manifest`/`.mum`/`.mui`/`.cdf-ms`, and vendor component identities) in the three NTFS walks | Suppression by what the file provably **is**. On a measured Windows volume these files were 99.97% of the deleted-record walk and used its whole cap before any user document was reached |
 | `--all-event-ids` | Collect every record from every Windows event channel in the Lab tier | The high-value event-ID target set. Log-clearing (1102/104) and every finding-mapped ID are collected either way |
 | `--all-log-records` | Collect every line from the Linux journald, syslog and package-history walks | The actor-action target set, keyed on what **produced** the record, never on log priority: a kernel warning is high priority but records no act by a person, while `session opened for user root` is info-level and records a login. The journal/audit tamper trail is kept unconditionally |
+| `--include-system-deletions` | Report every deleted `$MFT` record, including those Windows deleted while maintaining itself | By default the deleted-record walk reports user-deleted files only and leaves out records under `\Windows`, `\Program Files`, `\ProgramData` and `\System Volume Information` |
 
 ### Report volume
 
@@ -161,6 +166,14 @@ triage search --index <path>/content-index.fts.db --query "ledger"
 
 Re-opens a persisted content index. Requires the same key material used at export — either the
 passphrase or the licence + originating medium.
+
+| Option | Description |
+|---|---|
+| `--passphrase <text>` | Passphrase for an index encrypted with a passphrase |
+| `--license <file>` | Licence file for a licence-bound index (same licence and USB medium that created it) |
+| `--sub-artifact <name>` | Repeatable. Limit the search to these artifact types; combines with `--module` |
+| `--limit <n>` / `--offset <n>` | Results per page (1 to 500, default 20) and results to skip |
+| `--evidence-root <path>` | Mount point of the current evidence. Each result's source file is hashed again (SHA-256, read-only) and compared with the fingerprint stored at index time |
 
 ---
 
