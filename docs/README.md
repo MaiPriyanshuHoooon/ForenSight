@@ -4,6 +4,56 @@ The single index to every document. Start with the group that matches the reader
 
 **ForenSight** is a cross-platform digital-forensic triage tool for Windows, macOS and Linux. It collects evidence read-only, correlates and scores it offline, and produces one self-contained HTML report. What it is for, and what it is not, is in [3 — Concepts](manual/03-concepts.md#38-what-forensight-is-for-and-what-it-is-not).
 
+## Where everything is
+
+```
+docs/
+├── README.md                 this index
+├── RELEASE-CHECKLIST.md      everything to do, decide or confirm before a customer release
+│
+├── manual/                   the product manual, 23 chapters in reading order
+│   │  Using the tool
+│   ├── 01-installation.md            preparing the USB tool medium
+│   ├── 02-quick-start.md             a first scan, and the files a scan writes
+│   ├── 03-concepts.md                artifacts, modules, findings, severity, Live vs Lab, what the tool is not
+│   ├── 04-cli-reference.md           every command and flag
+│   ├── 05-gui-guide.md               the desktop application, screen by screen
+│   ├── 06-report-guide.md            reading the HTML report, screen by screen
+│   ├── 07-sidecar-provisioning.md    keywords, hash sets, YARA rules, indicators, HQ rule packs
+│   ├── 08-troubleshooting.md         empty or refused modules, and what to check
+│   │  What the tool does
+│   ├── 09-feature-list.md            the customer-facing feature list and its stated limits
+│   ├── 10-module-reference.md        every module per OS: what it reads, how it decides, Live and Lab tiers
+│   ├── 11-findings-and-severity.md   why a finding is Low, Medium, High or Critical
+│   ├── 12-data-formats.md            the report data contract and the shared field vocabulary
+│   │  How it is built and shipped
+│   ├── 13-architecture.md            pipeline, registry, parallel scan, content identity, hashing
+│   ├── 14-forensic-soundness.md      read-only guarantees, footprint disclosure, testimony support
+│   ├── 15-validation-and-testing.md  test suite and the real-host verification gate
+│   ├── 16-licensing.md               USB-bound licences: issuing, binding, troubleshooting
+│   ├── 17-release-packaging.md       what each per-OS bundle contains
+│   ├── 18-bundling-tesseract.md      building the OCR program per OS and architecture
+│   ├── 19-signing-station.md         vendor only: the offline machine that mints licences
+│   ├── 20-trust-anchor-ceremony.md   vendor only: generating the production signing keys
+│   │  Reference
+│   ├── 21-glossary.md                every term used in the product
+│   ├── 22-open-source-compliance.md  every third-party component, its licence and the release procedure
+│   └── 23-writing-and-design-standard.md  how every user-facing word and report screen is written
+│
+├── internal/                 not for customers
+│   └── FEATURE-LIST-EVIDENCE.md      the code and real-host proof behind every feature-list line
+│
+├── decisions/                one design record per module or feature, approved and declined (list below)
+├── presentation/             demo Q&A, technical question bank, presenter guide (HTML), phone-triage PDFs
+├── course/                   a chapter-by-chapter course that teaches the project from the ground up
+└── dist/                     the READMEs the release workflow packages into every bundle (do not move)
+```
+
+Outside `docs/`, at the repository root: `CLAUDE.md` (working rules), `Planning.md` (founding spec),
+`UI.md` (design system), `THIRD-PARTY-NOTICES.md` and `third-party-licenses/` (shipped licence texts).
+
+## By reader
+
 | If you are | Start at |
 |---|---|
 | An operator running a scan | [Operators](#operators-running-a-scan) |
@@ -52,6 +102,7 @@ Governing documents at the repository root: [`CLAUDE.md`](../CLAUDE.md) (working
 
 | Document | Read it when |
 |---|---|
+| [Release checklist](RELEASE-CHECKLIST.md) | **Before every customer release.** Everything still to do, decide or confirm |
 | [16 — Licensing](manual/16-licensing.md) | Issuing, binding or troubleshooting a licence |
 | [17 — Release packaging](manual/17-release-packaging.md) | Cutting a release: what must be in the bundle, per operating system |
 | [18 — Bundling Tesseract](manual/18-bundling-tesseract.md) | Provisioning the OCR binary per operating system and architecture |
