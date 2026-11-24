@@ -318,29 +318,29 @@ projects to imply they endorse ForenSight (BSD-3, PDFium, d3-ease).
 
 ---
 
-## 6. Gaps found (as of 2026-11-24)
+## 6. Gaps found and their status (updated 2026-11-24)
 
 | # | Gap | Severity | Action |
 |---|---|---|---|
-| 1 | `.github/workflows/release.yml` ("Stage package", lines 243 to 247) copies only the three READMEs. **`THIRD-PARTY-NOTICES.md` and a `licenses/` folder are not staged**, although `docs/manual/17-release-packaging.md` §8 lists the notices file in the package layout | High | Copy the notices file and `licenses/` into every package; add a CI check that fails without them |
-| 2 | There is no `licenses/` directory and no LICENSE or EULA file at the repository root | High | Build `licenses/` per `THIRD-PARTY-NOTICES.md` §10 and write the product EULA |
-| 3 | `liblzo2.2.dylib` (GPL-2.0-or-later) ships in the macOS x64 OCR closure | High (macOS x64 only) | Rebuild closure without libarchive/libcurl, or ship GPL text and source offer. Counsel |
-| 4 | Windows OCR closure includes GNU libiconv (`iconv.dll`, `charset.dll`, LGPL-2.1+), previously undocumented | Medium | Ship LGPL-2.1 text and source offer; record versions from conda-forge metadata. **Notices updated** |
+| 1 | `.github/workflows/release.yml` ("Stage package", lines 243 to 247) copies only the three READMEs. **`THIRD-PARTY-NOTICES.md` and a `licenses/` folder are not staged**, although `docs/manual/17-release-packaging.md` §8 lists the notices file in the package layout | High | **Fixed** (`3e69cc9d`): release.yml stages `THIRD-PARTY-NOTICES.md` and `third-party-licenses/` into every bundle (and into `ForenSight.app/Contents/Resources/` on macOS); `tools/verify-bundle.sh` fails without them. Checked locally by dry run; first real run is the next release tag |
+| 2 | There is no `licenses/` directory and no LICENSE or EULA file at the repository root | High | **Licence folder fixed** (`89f241b1`): `third-party-licenses/` holds 171 files with an index. **Still open:** no product EULA or LICENSE file. That is a legal document for counsel to write |
+| 3 | `liblzo2.2.dylib` (GPL-2.0-or-later) ships in the macOS x64 OCR closure | High (macOS x64 only) | **Built, not yet swapped in** (`939ffaa5`): the bundler now builds x64 from 13 pinned Homebrew Intel bottles, giving 15 dylibs with no lzo, curl, krb5, openssl, icu or iconv (checked with `otool -L`). The swap is pending a Rosetta run and an OCR test |
+| 4 | Windows OCR closure includes GNU libiconv (`iconv.dll`, `charset.dll`, LGPL-2.1+), previously undocumented | Medium | **Notices and LGPL text shipped** in `third-party-licenses/`; the closure is unchanged. Written source offer still needs counsel's wording |
 | 5 | The notices file was missing the force-graph and d3 npm tree (about 30 packages, MIT, ISC and BSD-3) | Medium | **Fixed in `3224631f`** |
 | 6 | `ideviceinstaller` was listed as LGPL-2.1; it is GPL-2.0 | Low (not yet shipped) | **Fixed in `3224631f`** |
-| 7 | Notices file stale: header says product 0.9.0 (now 0.9.12), `System.Reflection.Metadata` was listed as shipping (test project only, removed), the three "native asset" package names were not listed individually, and SQLite native packages were grouped | Low | **Partly fixed in `3224631f`**. Update the header at the next release |
-| 8 | `yara-x` (1.19.0) and AVML (v0.20.0) are Rust programs whose statically linked crates are not enumerated; their `LICENSE` texts are not shipped | Medium | Generate crate licence lists (`cargo about` or `cargo license`) at the pinned tags |
-| 9 | `RtfPipe` has no licence metadata; `K4os.Compression.LZ4` and `bezier-js` have no licence file in the shipped package | Medium | Read upstream LICENSE at the exact version; replace `RtfPipe` if none exists |
-| 10 | .NET runtime `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` not carried | Medium | Copy from the runtime pack for the exact SDK |
-| 11 | Visual C++ runtime DLLs (Windows OCR) and WDK/Visual Studio use: entitlement not recorded | Medium | Record the licence held, or ship Microsoft's redistributable installer instead |
-| 12 | Kotlin stdlib inside the Collector APK has no notice | Low | Add Apache-2.0 attribution |
-| 13 | AVML MIT notice not shipped, although the binaries are embedded in the executable and on the sidecar | Low to Medium | Add the licence text and copyright line |
-| 14 | Tesseract, Leptonica, tessdata, PDFium FreeType credit, YARA-Forge licence texts not shipped | Medium | Build into `licenses/` |
-| 15 | Versions unverified: tesseract on `osx-x64` and `win-x64`, yara-x on four of five builds, NSRL RDS release | Low (licensing), Medium (evidentiary) | Run `--version` per platform; record in notices |
-| 16 | `ForenSight.Modules.csproj` comment says the Windows acquirer is Magnet DumpIt provisioned by the operator; `sidecar/acquirers/` and the notices file say it is first-party `forenram` | Low (documentation drift) | Align the comment and `docs/decisions` amendments. A comment fix is outside this task |
+| 7 | Notices file stale: header says product 0.9.0 (now 0.9.12), `System.Reflection.Metadata` was listed as shipping (test project only, removed), the three "native asset" package names were not listed individually, and SQLite native packages were grouped | Low | **Fixed**: header now 0.9.12 |
+| 8 | `yara-x` (1.19.0) and AVML (v0.20.0) are Rust programs whose statically linked crates are not enumerated; their `LICENSE` texts are not shipped | Medium | **Fixed** (`5faeb680`): yara-x 1.19.0 (319 crates) and AVML 0.20.0 (160 crates) enumerated from upstream lockfiles, all permissive; texts in `third-party-licenses/rust/` |
+| 9 | `RtfPipe` has no licence metadata; `K4os.Compression.LZ4` and `bezier-js` have no licence file in the shipped package | Medium | **Fixed**: RtfPipe MIT (upstream LICENSE, 2018), K4os.Compression.LZ4 MIT (1.3.8 tag), bezier-js MIT (package.json; LICENSE.md added upstream after the tag) |
+| 10 | .NET runtime `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` not carried | Medium | **Fixed**: .NET 8.0.29 `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` in `third-party-licenses/dotnet/` |
+| 11 | Visual C++ runtime DLLs (Windows OCR) and WDK/Visual Studio use: entitlement not recorded | Medium | **Terms read, decision open**: Microsoft allows redistribution of the VC++ DLLs only to licensed Visual Studio users. Record the licence held, or ship `vc_redist.x64.exe` instead |
+| 12 | Kotlin stdlib inside the Collector APK has no notice | Low | **Fixed**: Kotlin 1.9.24 Apache-2.0 licence and NOTICE recorded and shipped |
+| 13 | AVML MIT notice not shipped, although the binaries are embedded in the executable and on the sidecar | Low to Medium | **Fixed**: AVML MIT text shipped |
+| 14 | Tesseract, Leptonica, tessdata, PDFium FreeType credit, YARA-Forge licence texts not shipped | Medium | **Fixed** for Tesseract, Leptonica and OCR library texts. YARA-Forge DRL-1.1 and the CC data-set texts are still not shipped |
+| 15 | Versions unverified: tesseract on `osx-x64` and `win-x64`, yara-x on four of five builds, NSRL RDS release | Low (licensing), Medium (evidentiary) | **Narrowed**: macOS x64 tesseract is 5.5.3 (from the pinned bottle, not run yet); yara-x 1.19.0 was run on macOS arm64 only, and the other builds embed the same crate set. Windows tesseract and the NSRL release are still unrecorded |
+| 16 | `ForenSight.Modules.csproj` comment says the Windows acquirer is Magnet DumpIt provisioned by the operator; `sidecar/acquirers/` and the notices file say it is first-party `forenram` | Low (documentation drift) | **Fixed**: the csproj comment now names forenram |
 | 17 | BIP-39 wordlist and IANA TLD list terms not recorded | Low | Confirm at the source and record |
 
-Gaps 1, 2, 3, 8, 9, 10 and 11 are the ones to close before the first customer bundle.
+Still open before the first customer bundle: gap 2 (product EULA), gap 3 (Rosetta verify and swap of the x64 OCR closure) and gap 11 (VC++ redistribution decision). Android Platform-Tools (adb): its SDK terms restrict redistribution, though clause 3.5 leaves open-source components to their own licences. Counsel to confirm before adb ships, and its `NOTICE.txt` must ship with it.
 
 ---
 
