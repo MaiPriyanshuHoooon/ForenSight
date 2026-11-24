@@ -1,11 +1,15 @@
-# Report Data Contract
+# 12 — Data formats
+
+The machine-readable shapes ForenSight produces: the JSON the report front-end consumes (12.1), and the common field vocabulary every platform's artifacts share (12.2).
+
+## 12.1 Report data contract
 
 > Consumed by `src/report-template` (Vite + `vite-plugin-singlefile` -> `dist/template.html`).
 > Produced by `core-backend`'s report generator. This doc is the seam between the two --
 > implement injection against it **verbatim**; if a shape here can't be produced as-is,
 > change this doc and re-sync, don't silently diverge.
 
-## The injection token
+### The injection token
 
 `template.html` contains exactly one placeholder, a `<script>` tag with a fixed `id`:
 
@@ -78,7 +82,7 @@ so does a browser with no `DecompressionStream`, which needs no separate fallbac
 the contract's own self-test -- open `dist/template.html` straight from a `vite build` and you
 should see that state, not a JS exception.
 
-## Root shape
+### Root shape
 
 The shell island (`#forensight-data`):
 
@@ -109,7 +113,7 @@ All property names are **PascalCase**, matching `System.Text.Json`'s default nam
 `FootprintEntry`. Do not add a `PropertyNamingPolicy` (e.g. camelCase) to the serializer options
 used for this payload -- the frontend parser assumes PascalCase throughout.
 
-### `ScanMetadata` (new -- does not exist as a C# type yet)
+#### `ScanMetadata` (`ScanMetadata` in `src/ForenSight.Core/ReportGenerator.cs`)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -121,7 +125,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `ScanEndUtc` | `string` (ISO-8601) | Scan wall-clock end. Used with `ScanStartUtc` to compute the elapsed-time axis for the footprint timeline chart. |
 | `HostOs` | `string` | `"Windows"` \| `"MacOS"` \| `"Linux"` \| `"Unknown"`. **Action item for core-backend:** `HostOs` (`src/ForenSight.Core/HostOs.cs`) currently has no `[JsonConverter(typeof(JsonStringEnumConverter<HostOs>))]` attribute like `FactClassification`/`FootprintKind` do, so it would serialize as a raw int today. Add the same converter attribute (or convert to string when building the DTO) before wiring this up -- the frontend only ever parses the string form. |
 | `PrivilegeLevel` | `string` | Free text, e.g. `"Administrator"` (Windows), `"root"` (macOS, Linux) or `"Standard user"` -- mirrors the phrasing collectors already write into `FootprintEntry.Detail` for elevation records (see `MacOsMetricsCollector`), so the header statement and the footprint log agree instead of restating privilege two different ways. |
-| `ModulesRun` | `{ "Id": string, "DisplayName": string, "IncompleteReason": string \| null, "NotRun": bool, "IsAnalyzer": bool }[]` | One entry per collector module the operator SELECTED, in selected order, then one per analyzer that completed (`IsAnalyzer: true`), e.g. `{"Id": "crossplatform.osmetrics", "DisplayName": "OS Artefacts", "IncompleteReason": null, "NotRun": false, "IsAnalyzer": false}` -- sourced from `ICollectorModule.Id` / `.DisplayName` via the `ModuleRegistry`. **`Id` and `DisplayName` required**: the frontend never hardcodes a module id -> display-name lookup (same "registry is the only source of truth" rule the backend already follows for OS gating), it only ever renders what this array gives it. **Every selected collector is listed, whatever happened to it** — a module missing from this array is invisible in the report. **`IncompleteReason`** is `null` for a module that ran to completion (including one that ran cleanly and produced no facts) and otherwise is a plain-language sentence: **failed** (`Collection failed — <ExceptionType>: <message>.` then how many facts were collected before the failure, or that nothing was), **operator-skipped** mid-run (`Operator skipped this module…`), or **never started**. **`NotRun`** is `true` only for a never-started module — superseded (`Not run: covered by '<superset display name>' which was also selected — its facts are in that module.`) or refused by the dispatch-time licence re-check (`Not run: not entitled by the current licence.`); consumers branch on this flag, never on the sentence's wording. "Modules run" counts and exports (`scan-integrity.js`, the content index's `modules_run`) exclude `NotRun` entries. A collector with no facts still gets a sidebar row (badge `0`), a Level-2 view and a Modules-overview tile ("No facts"); the view states that no facts from it are in the report and that an empty result and a broken collector look the same (pointing at the footprint log), and when `IncompleteReason` is set shows it first as an amber "Incomplete" / "Not run" warning. An analyzer with no findings gets none of these (operators select collectors, not analyzers). Never render a module with a non-null reason as a clean run. A failed analyzer is not listed. |
+| `ModulesRun` | `{ "Id": string, "DisplayName": string, "IncompleteReason": string \| null, "NotRun": bool, "IsAnalyzer": bool }[]` | One entry per collector module the operator SELECTED, in selected order, then one per analyzer that completed (`IsAnalyzer: true`), e.g. `{"Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts", "IncompleteReason": null, "NotRun": false, "IsAnalyzer": false}` -- sourced from `ICollectorModule.Id` / `.DisplayName` via the `ModuleRegistry`. **`Id` and `DisplayName` required**: the frontend never hardcodes a module id -> display-name lookup (same "registry is the only source of truth" rule the backend already follows for OS gating), it only ever renders what this array gives it. **Every selected collector is listed, whatever happened to it** — a module missing from this array is invisible in the report. **`IncompleteReason`** is `null` for a module that ran to completion (including one that ran cleanly and produced no facts) and otherwise is a plain-language sentence: **failed** (`Collection failed — <ExceptionType>: <message>.` then how many facts were collected before the failure, or that nothing was), **operator-skipped** mid-run (`Operator skipped this module…`), or **never started**. **`NotRun`** is `true` only for a never-started module — superseded (`Not run: covered by '<superset display name>' which was also selected — its facts are in that module.`) or refused by the dispatch-time licence re-check (`Not run: not entitled by the current licence.`); consumers branch on this flag, never on the sentence's wording. "Modules run" counts and exports (`scan-integrity.js`, the content index's `modules_run`) exclude `NotRun` entries. A collector with no facts still gets a sidebar row (badge `0`), a Level-2 view and a Modules-overview tile ("No facts"); the view states that no facts from it are in the report and that an empty result and a broken collector look the same (pointing at the footprint log), and when `IncompleteReason` is set shows it first as an amber "Incomplete" / "Not run" warning. An analyzer with no findings gets none of these (operators select collectors, not analyzers). Never render a module with a non-null reason as a clean run. A failed analyzer is not listed. |
 | `TargetPath` | `string` | The `--target` the scan actually read, verbatim. Rendered in the Scan Integrity metadata card so the report states its own scope. |
 | `ScanTemplateId` | `string \| null` | Id of the Gateway #18 scan template the run expanded from (`--template`, or the GUI's template step), or `null` when modules were selected individually. The frontend renders `null` as "None — modules selected individually", never a bare dash. |
 | `ItemsProcessed` | `number` (int64) | **A11/A12 scan-stat header.** `ProgressBroadcaster.Snapshot.ItemsProcessed` captured at scan end -- the tool's own real telemetry counter, incremented by collectors/analyzers as work happened. It counts artifact records and matched files each module actually examined and emitted. It is **NOT** a count of enumerated filesystem paths: ForenSight does not measure an enumerated-path total, and no second counter may be derived from this one and relabelled as one (a fabricated statistic in an evidence document is worse than a missing one). |
@@ -135,7 +139,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `CaseDatabaseFile` | `string \| null` | `"case.sqlite"` when the run exported its final fact list as SQLite beside the report (on by default; `--no-db` or the GUI checkbox declines it), else `null`. Same facts as `facts.json`, after system-noise removal: table `facts(seq, module_id, sub_artifact, classification, fields_json, severity)`. |
 | `CaseDatabaseBytes` | `number` (int64) | Size of that file; `0` when none. |
 | `HashManifestFile` | `string \| null` | `"SHA256SUMS.txt"` — the manifest the run writes LAST, after this report: one `<sha256>  <relative/path>` line per regular file (sorted, never listing itself), verifiable with `shasum -a 256 -c SHA256SUMS.txt` / `sha256sum -c`. An entry it could not hash, or did not enter (link, pipe/socket/device, another mounted device, a snapshot mount), is an `UNREADABLE  <path>  (<reason>)` line, which the verifiers report as an improperly formatted line. The field names the file the run INTENDS to write: the report is generated first, so it cannot confirm the manifest exists. It hashes `report.html` too, so its own hash cannot appear in the report. `null` on payloads predating it. |
-| `EvidenceSource` | `object \| null` | What the report describes (Gateways #26/#27; `docs/schema/common-fields.md`): `{ Kind: "Computer"\|"AndroidPhone"\|"iPhone", Model, Manufacturer, OsVersion, Identifier, ConnectedVia, ExtractionType }`, every member but `Kind`/`ExtractionType` nullable. A phone's `Model`/`OsVersion` come from discovery and are filled from its `Device` fact when discovery could not read them. The report renders a **device card** in place of the machine summary when `Kind` is not `Computer`, and a Communications view over `Messages`/`Call Log`. `null` on payloads predating the field — the report then treats it as a computer scan. The same record is the one row of `case.sqlite`'s `evidence_source` table. |
+| `EvidenceSource` | `object \| null` | What the report describes (Gateways #26/#27; section 12.2): `{ Kind: "Computer"\|"AndroidPhone"\|"iPhone", Model, Manufacturer, OsVersion, Identifier, ConnectedVia, ExtractionType }`, every member but `Kind`/`ExtractionType` nullable. A phone's `Model`/`OsVersion` come from discovery and are filled from its `Device` fact when discovery could not read them. The report renders a **device card** in place of the machine summary when `Kind` is not `Computer`, and a Communications view over `Messages`/`Call Log`. `null` on payloads predating the field — the report then treats it as a computer scan. The same record is the one row of `case.sqlite`'s `evidence_source` table. |
 
 **Why these two exist.** The printed exhibit defaults to a SUMMARY (see `print-modes.js`): printing
 every row of a real scan runs to four figures of pages — 57,989 facts measured on one Linux sweep,
@@ -148,7 +152,7 @@ fields are what make that citation checkable; do not render a summary exhibit wi
 frontend (`dom.js`'s `fmtDuration`). Do not add a redundant stored duration -- two representations
 of the same measurement can disagree.
 
-### `SubArtifactStat` (inside `ScanMetadata.SubArtifactStats`)
+#### `SubArtifactStat` (inside `ScanMetadata.SubArtifactStats`)
 
 ```jsonc
 { "ModuleId": "macos.artifacts", "SubArtifact": "App Usage", "Count": 5000, "CompleteCount": 41231,
@@ -180,7 +184,7 @@ property of the **data**, not a display rule: `main.js`'s document-hit reshape m
 between modules, so it needs to know which islands to decode together, and this lets it do so
 without hardcoding an analyzer module list.
 
-### `FactTruncation` (inside the shell's `Truncations`)
+#### `FactTruncation` (inside the shell's `Truncations`)
 
 ```jsonc
 { "ModuleId": "crossplatform.piianalyzer", "SubArtifact": "PII Hit", "Carried": 5000, "Total": 13219,
@@ -224,7 +228,7 @@ sub-artifact capped as one group at 5,000, then reshaped by `main.js` into 4,599
 401 analyzer hits, left the 401-row "PII Hit" view showing a "5,000 of 13,348" banner that described
 neither view.
 
-### `ScanSetting` (inside `ScanMetadata.Settings`)
+#### `ScanSetting` (inside `ScanMetadata.Settings`)
 
 ```jsonc
 { "Name": "BitLocker recovery-key read", "State": "On (inert)", "Note": "The flag was accepted but is inert on MacOS: …" }
@@ -253,7 +257,7 @@ non-null strings.
   is likewise excluded -- it is a tool-media path, already disclosed once in the footprint log, not
   a collection setting.
 
-### `Fact` (the module islands' element type) -- mirrors `Fact.cs` exactly
+#### `Fact` (the module islands' element type) -- mirrors `Fact.cs` exactly
 
 Each `#forensight-data-mN` island is a bare array of these, all sharing that island's `ModuleId`.
 
@@ -323,7 +327,7 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   - Hide `ThumbnailBase64`, `ThumbnailMime`, `ThumbnailFile`, `ThumbnailSource*` and `snippetMatch*`
     from field lists, the same way the two thumbnail keys already are.
 
-### Carving sub-artifacts (`crossplatform.carving`)
+#### Carving sub-artifacts (`crossplatform.carving`)
 
 Rendered by `modules/carved-files.js`, not the generic table, for every `Recovered *` group
 (`Pictures`, `Documents`, `Archives`, `Databases`, `Media`); `Carving Summary` uses the generic table.
@@ -332,7 +336,7 @@ Rendered by `modules/carved-files.js`, not the generic table, for every `Recover
 - `Carving Summary` rows: per format `format`, `headers_found`, `failed_validation`, `not_relevant`, `duplicates`, `kept`, `why_dropped`; one surface row `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`, `stride_bytes`.
 - Pictures use `<img loading="lazy">` with an `onerror` fallback ("preview unavailable - report.html is not next to its carved/ folder"); 120 rows are drawn per "Show more".
 
-### macOS App Usage sub-artifacts (`macos.artifacts`, 2026-11-13 round 5)
+#### macOS App Usage sub-artifacts (`macos.artifacts`, 2026-11-13 round 5)
 
 All values are strings. `Severity` is null on all three (collector facts).
 
@@ -344,7 +348,7 @@ All values are strings. `Severity` is null on all three (collector facts).
 
 Streams read but not emitted, with per-stream row counts in the footprint: `/notification/usage`, `/discoverability/signals`, `/knowledge-sync-*`, and any other stream; `/display/isBacklit` is read only to break sittings.
 
-### Phone plain-check findings (`analyzers.keywordhash`, on `mobile.*` source facts)
+#### Phone plain-check findings (`analyzers.keywordhash`, on `mobile.*` source facts)
 
 Single-record signals. Severity is set by the analyzer only; collectors are untouched. Every one carries `sourceModuleId` (`mobile.android` / `mobile.ios`), `sourceSubArtifact`, `record_id` (the source row id) and a plain-language `summary`.
 
@@ -356,7 +360,7 @@ Single-record signals. Severity is set by the analyzer only; collectors are unto
 
 Operator files (offline, SHA-256 and entry count in the footprint; absent or unreadable = "NOT RUN" line worded accordingly, only on a phone scan; the stalkerware line says Android packages only, iOS bundle ids are not checked): `<sidecar>/mobile/watchlist.txt` (typed lines `phone:`, `upi:`, `imei:`, `wallet:`, optional `,label`) and `<sidecar>/mobile/stalkerware-ioc.yaml` (the Echap `ioc.yaml`). Hashsets are the existing `hashsets/known-bad`.
 
-### Phone visualisations (front-end only, no payload change)
+#### Phone visualisations (front-end only, no payload change)
 
 When the scan holds `mobile.*` `Call Log` or `Messages` facts, four views join the top of the sidebar (after Dashboard, Correlation, Device, Communications): **Person timeline**, **Call network**, **Calls** and **Money in and out**; the Correlation page also gains three key visuals when no rule linked anything. Computer scans never show them. They read the injected facts only (`src/report-template/src/modules/phone-data.js`), so no C# or schema change:
 
@@ -366,12 +370,12 @@ When the scan holds `mobile.*` `Call Log` or `Messages` facts, four views join t
 - Night calls are calls between 00:00 and 05:59 in the report's display zone.
 - The phone correlation line counts `COR-PH*` rules from `Correlation Coverage.rules`: "checked" are the rules that had data, "no data" those whose status says `0 rows`, `not evaluable` or `did not run`.
 
-### Correlation sub-artifacts (`analyzers.correlation`)
+#### Correlation sub-artifacts (`analyzers.correlation`)
 
 Rendered by the **Correlation** view (`modules/correlation*.js`, sidebar entry under Dashboard, `#correlation`), and
 also listed under Modules like any other module. The engine is a post-pass, not a registered module, so `ModulesRun`
 never names it; `data.js`'s `resolveModules` labels the undeclared id `"Correlation records"`. No new payload section exists:
-the view reads ordinary facts from the islands (gateway `correlation-engine.md` §3.8-3.10).
+the view reads ordinary facts from the islands (decision record `docs/decisions/correlation-engine.md` §3.8-3.10).
 
 - **`Correlated Finding`** (ThreatAnomaly, `Severity` set by the engine, tiered by `theme.js` like any fact). Fields:
   `title`, `rule_id`, `finding_id`, `triage_group`, `first_act_utc`, `last_act_utc`, `accounts` (`"; "`-joined),
@@ -398,7 +402,7 @@ the view reads ordinary facts from the islands (gateway `correlation-engine.md` 
     machine's zone, so the two agree whenever the display zone is the machine's.
   - **Silent stretch**: 3 or more zero-count display-zone days with an active day on both sides. Display only, never a
     finding, worded exactly "No records — the PC was off, or records were removed; this view alone cannot tell which".
-- **`Triage Verdict`** (one fact, `Severity` null, `Classification` SystemContextMetric; gateway `triage-verdict.md` §6.9). Computed once in C#; the report and GUI never re-score. Fields (all strings; JSON fields are strings holding JSON):
+- **`Triage Verdict`** (one fact, `Severity` null, `Classification` SystemContextMetric; decision record `docs/decisions/triage-verdict.md` §6.9). Computed once in C#; the report and GUI never re-score. Fields (all strings; JSON fields are strings holding JSON):
   `verdict` (`SEIZE`|`REVIEW`|`LOW`), `verdict_text` (one of three fixed strings), `override` (`critical_ioc`|`seize_on_match`|empty), `score` (0-100),
   `lenses` (`[{key,name,state:assessed|partial|unassessed,state_note,score,raw,capped,indicators:[{id,label,class:H|A|P|X,pts,rows,superseded_by?,finding_ids[],cited:[{module,sub_artifact,text}]}]}]`, fixed order compromise, concealment, data, money, content; a superseded indicator is listed with `pts` 0 and `superseded_by`),
   `reasons` (`[{reason_id,lens,class,pts,text,finding_ids[],modules[]}]`, at most 5, `reason_id` = indicator id), `tier_explanation`, `actions` (`[{level:act|info,text,reason_id?,source_ref?}]`),
@@ -462,7 +466,7 @@ both; print shows them open.
 
 **Graph tab** uses `force-graph` 1.51.4, an npm dependency bundled into `template.html` by Vite; it fetches nothing.
 
-### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
+#### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
 
 ```jsonc
 {
@@ -488,7 +492,7 @@ Synthesized entries are ordinary `FootprintEntry` objects with the repeated grou
 them. Use `ScanMetadata.FootprintEntryTotalCount`, never `FootprintEntries.length`, whenever the
 UI states how many side effects the scan caused.
 
-## Content identity (2026-11-14, `docs/manual/13-architecture.md` §13.7a)
+### Content identity (2026-11-14, `docs/manual/13-architecture.md` §13.7a)
 
 Content Extraction hashes each candidate that shares a size with another once (SHA-256), and reads **one file per content**. Every other byte-identical file is reported as a light `Document Content` row, so the row count still equals the file count but the text appears once.
 
@@ -501,7 +505,7 @@ Content Extraction hashes each candidate that shares a size with another once (S
 - **Content index:** a copy row is indexed with its first copy's text appended, so a search finds the copy's path.
 - **Footprint:** one `Content Extraction: content identity` line per run: files hashed and seconds, distinct contents, copies not re-extracted (light rows, withheld, read in full), bytes not re-read, OCR runs avoided, unique-size files not pre-hashed.
 
-## Hash Collected Files (opt-in, `--hash-collected`)
+### Hash Collected Files (opt-in, `--hash-collected`)
 
 Off by default. When on, `NamedFileHasher` runs once, after system activity is excluded and before `facts.json`, `case.sqlite`, `hashes/` and the report are written. It adds fields to the artifacts that name a file, adds `Artifact Store` rows to `hashes/<module>.csv`, and can add late `Hash Match` findings. Phone scans never run it. When off, none of the fields below exist and the `Hash Collected Files` scan setting reads `Off`.
 
@@ -552,7 +556,7 @@ A store is never stamped onto the artifacts parsed from it: one journald file ca
 
 `path` is the absolute path that was read. These findings are added after correlation, so they are not linked to other artifacts, and YARA candidacy was not widened by this pass. When no known-bad set was loaded the Scan Activity Log says the new digests were not matched. Scan end time (`ScanEndUtc`) is set after this pass, so it includes the hashing time.
 
-## What the frontend deliberately does NOT ask for
+### What the frontend deliberately does NOT ask for
 
 - No severity tier invented client-side beyond the `Severity` -> Classification fallback chain
   documented above -- a fact with no `Severity` and `Classification: "SystemContextMetric"` is
@@ -577,12 +581,223 @@ A store is never stamped onto the artifacts parsed from it: one journald file ca
 - No pre-formatted display strings (no `"3 facts"`, no localized dates) -- raw ISO timestamps
   and raw counts only; formatting is a frontend concern.
 
-## Amendment 2026-11-20 (wording pass)
+### Amendment 2026-11-20 (wording pass)
 
 - `PrivilegeLevel` is now `"Administrator"` on Windows, `"root"` on macOS and Linux, or `"Standard user"`.
-- Module display names changed: `"OS Artifacts"` is `"OS Artefacts"`, `"Keyword Hits"` is `"Keyword Matches"`, `"Artifact Risk"` is `"Artefact Risk"`; the Live tiers are `"<OS> Artefacts"` and the Lab tiers are `"<Name> (Lab)"` (for example `"Event Logs (Lab)"`).
-- `IncompleteReason` wording: `"Not run: included in <module>."` (superseded), `"Not run: not covered by the current licence."`, `"Stopped by operator at <time>; <n> artefacts collected before the stop are in this report."` and `"Completed with errors: <Type>: <message>. ..."`. The `"Not run: "` prefix is unchanged.
+- Module display names changed: `"Keyword Hits"` is `"Keyword Matches"`; the Live tiers are `"<OS> Artifacts"` and the Lab tiers are `"<Name> (Lab)"` (for example `"Event Logs (Lab)"`).
+- `IncompleteReason` wording: `"Not run: included in <module>."` (superseded), `"Not run: not covered by the current licence."`, `"Stopped by operator at <time>; <n> artifacts collected before the stop are in this report."` and `"Completed with errors: <Type>: <message>. ..."`. The `"Not run: "` prefix is unchanged.
 - Scan setting names are Title Case (for example `"Hash All Files"`, `"Worker Threads"`); states `"On"`, `"On (inert)"` and `"Off"` are unchanged.
 - The Scan Activity Log line `System-noise drop: N fact` keeps its prefix; the run identity line now begins `"Scan identity (...)"` and the old `"Run identity (...)"` form is still parsed.
 
 **Amendment 2026-11-20 (wording pass).** Each correlated-finding step gains `link_label` (plain words for `join_key`, for example "same file", "same hash", "same account name"; composites read "same file and same address"), and each finding gains `triage_group_label` (plain group name). `join_key` and `triage_group` are unchanged. The fixed label string is now "Investigative lead, not a conclusion". Rule names are Title Case, step names are short acts, and the Triage Assessment area names are Compromise, Data Hiding and Removal, Data Movement, Money and Cryptocurrency and Content Matches. The status substrings "not evaluable", "did not run", "0 rows" and "not applicable" are unchanged.
+
+---
+
+## 12.2 Common fields — one vocabulary for laptop and phone artifacts
+
+**Status:** adopted 2026-10-26 with Gateways #26 (Android) and #27 (iPhone).
+
+ForenSight has **one** `Fact` schema (`src/ForenSight.Core/Fact.cs`): `ModuleId`, `SubArtifact`,
+`Classification`, `Fields`, `Severity`. A phone scan emits exactly that shape, so every analyzer,
+`facts.json`, `case.sqlite`, the correlation engine and the report work unchanged.
+
+What a single schema does **not** give for free is *the same names for the same thing*. This document
+is that contract. When a concept exists on more than one platform, it uses the sub-artifact name and the
+field names below, on every platform. A later AI or cross-case layer can then ask *"every message to
++91 98xxx 44102, on the laptop and the phone"* as one query over `sub_artifact = 'Messages' AND
+counterpart = …`, instead of one query per collector.
+
+### Rules
+
+1. **Names are `snake_case`**, plain English, no OS field names (CLAUDE.md §4A). Times end in `_utc`
+   and hold ISO-8601 UTC (`2026-10-25T21:14:03Z`). Durations end in `_seconds`. Sizes end in `_bytes`.
+2. **Reuse before you invent.** A sub-artifact that already exists on the laptop keeps its laptop name
+   on the phone: `Installed Applications` (not "Installed Apps"), `Browsing History` (not "Browser
+   History"). The gateway catalogues used the short names; this document overrides them.
+3. **A field that means the same thing has the same name**, even when the source calls it something
+   else (`ZSERVICE_PROVIDER`, `CallLog.Calls.TYPE`, `chat.service_name` all become `app` / `direction`).
+4. **Decode, don't echo** (§4A/§4B). `direction` is a word, never an Android `TYPE` integer; Core Data
+   seconds-since-2001 become `_utc` instants. Where the raw value matters for verification, it may ride
+   along as `raw_*` (e.g. `raw_type`), never instead of the decoded value.
+5. **Provenance on every phone fact:** `source` names the path that produced the row —
+   `collector app` (the Kotlin agent), `adb` (the per-artifact ADB fallback, Gateway #26 §4),
+   `adb + collector app` (the Android `Device` row when both contributed), `encrypted backup` (iPhone), or
+   `lockdown` (the iPhone `Device` row, read live from the phone's lockdown service). An investigator can
+   always say *how* a row was read.
+6. **Collectors never score.** A `risk_indicator` is a decoded fact ("Sideloaded + can read SMS"),
+   never a severity.
+7. **`record_id` on every row that has one:** the source store's own row id (Android provider `_id`, iOS
+   `ROWID` / `Z_PK`). It is how an examiner finds the exact row again in the source database when
+   verifying a fact; it is not a join key.
+
+### The evidence source (one per scan)
+
+Not a fact: it is `ScanMetadata.EvidenceSource` in the report and the one-row `evidence_source` table in
+`case.sqlite`. Same shape for every scan (`src/ForenSight.Core/EvidenceSource.cs`).
+
+| Field | Computer | Android phone | iPhone |
+|---|---|---|---|
+| `kind` | `Computer` | `AndroidPhone` | `iPhone` |
+| `model` | host name | "Samsung Galaxy A54 5G" | "iPhone 13" |
+| `manufacturer` | — | samsung | Apple |
+| `os_version` | OS description | "Android 14" | "iOS 18.1" |
+| `identifier` | machine name | ADB serial | UDID |
+| `connected_via` | "Live host" | "USB (ADB)" / "ADB + Collector app v1.0" | "USB (encrypted backup)" |
+| `extraction_type` | "Live triage" / "Lab" | "Logical" | "Logical" |
+
+### Shared sub-artifacts
+
+#### `Device` — not an act (context)
+
+`model`, `manufacturer`, `os_version`, `serial`, `identifier`, `device_name`, `build_fingerprint`,
+`security_patch`, `phone_number`, `imei`, `sim_operator`, `timezone`, `connected_via`, `extraction_type`,
+`source`, plus per platform:
+
+| Field | Platform | Meaning |
+|---|---|---|
+| `sdk_level` | Android | API level (`34`), from `ro.build.version.sdk`. |
+| `product_code` | Android | The maker's model code (`SM-A546E`), next to the marketing name in `model`. |
+| `sim_state` | Android | `gsm.sim.state` as the phone reports it (`READY`, `ABSENT`, `LOADED,ABSENT` for dual SIM). |
+| `bootloader_locked` | Android | `true` when verified boot is green, `false` when orange (unlocked); empty otherwise. |
+| `root_indicators` | Android | Decoded root signs: known root-manager packages, `ro.debuggable`/`ro.secure`/test-keys, unlocked bootloader; `none found` otherwise. Curated list, not exhaustive. |
+| `device_owner`, `profile_owner` | Android | Device owner / work-profile owners from `dumpsys device_policy`. UNVERIFIED on hardware. |
+| `jailbreak_indicators` | iPhone | Known jailbreak apps (Cydia, Sileo, Zebra, Filza, unc0ver, Dopamine…) among the backup's app list; curated, not exhaustive. |
+| `mdm_profiles`, `supervised` | iPhone | Installed configuration profiles (MDM enrolment flagged) and supervision, from the backup's profile store; `not in this backup` when the store was not backed up. |
+| `airplane_mode` | Android | `true`/`false` at scan time — the checklist asks for it on. |
+| `build_version` | iPhone | iOS build (`22B83`), more precise than `os_version`. |
+| `product_type` | iPhone | Apple's hardware id (`iPhone14,5`), from which `model` is named. |
+
+`os_version` and `model` here are what `EvidenceSource.EnrichFrom` reads to fill the report header.
+
+#### `Messages` — act: message sent / received (Exact)
+
+| Field | Meaning |
+|---|---|
+| `timestamp_utc` | When the message was sent (outgoing) or received (incoming). |
+| `direction` | `incoming` · `outgoing` · `draft` · `failed` · `queued` |
+| `counterpart` | The other party's address exactly as stored: phone number, e-mail, short code ("VK-HDFCBK"). |
+| `counterpart_name` | Contact name for `counterpart`, when the address book has one. |
+| `body` | The text. Never truncated in `facts.json`. |
+| `app` | `SMS` · `MMS` · `iMessage` · `RCS` · `WhatsApp` (iPhone, from the backup) |
+| `thread_id` | Conversation id — the report groups bubbles by it. |
+| `read` | `true` / `false`. |
+| `read_utc` | When it was read, where the platform records it. |
+| `chat_name` | A group conversation's name (iMessage group), kept apart from `counterpart_name`. |
+| `subscription_id` | The phone's subscription id for the SIM that carried it (Android); not a slot number. |
+| `attachment_count`, `attachment_names`, `attachment_sha256` | MMS parts / iMessage attachments; hashes `;`-separated in part order. The hash-set analyzer checks each part (see `report-data-contract.md`, phone plain checks). |
+| `sent_by_sender_utc` | Incoming only: when the sender's phone sent it (SMS `date_sent`), next to the received time in `timestamp_utc`. |
+| `record_count` | Rows merged into this one (an MMS and its parts are one act, §2c). |
+| `chat_type` | WhatsApp: `one-to-one` · `group` · `broadcast list` · `status` · `channel` (or `other (chat type N)`). |
+| `message_type` | WhatsApp: `Text`, `Image`, `Video`, `Voice or audio`, `Contact card`, `Location`, `Link`, `Document`, `GIF`, `Sticker`, `Deleted for everyone`, or `other (type N)` for a code not corroborated. |
+| `attachment_path`, `attachment_type`, `attachment_size_bytes`, `media_title`, `duration_seconds` | WhatsApp media referenced from the message row: the stored path (relative to the app container), mime type, size, title or caption, audio/video length. The media file itself is never opened. |
+| `gps_latitude`, `gps_longitude` | WhatsApp location messages only. |
+| `shared_contact`, `shared_contact_numbers` | WhatsApp contact card: the name and the numbers in its vCard. |
+| `starred`, `deleted`, `chat_hidden`, `chat_archived` | WhatsApp, emitted only when `true`. `deleted` = deleted for everyone: the row is kept, its text is whatever the app left. |
+| `whatsapp_id` | WhatsApp address that did not resolve to a number (a privacy id); empty when `counterpart` is a number. |
+| `source` | Provenance (rule 5). |
+
+#### `Call Log` — act: call (Exact)
+
+`timestamp_utc`, `direction` (`incoming` · `outgoing` · `missed` · `rejected` · `blocked` ·
+`voicemail`), `counterpart`, `counterpart_name`, `duration_seconds`, `answered` (`true`/`false`),
+`app` (`Phone`, `FaceTime`, `WhatsApp`, … — the VoIP provider where the platform records it),
+`subscription_id` (the phone's subscription id for the SIM that carried it — not a slot number),
+`location` (the place the phone's own geocoder gave the number, e.g. "Mumbai, India" — about the number,
+not where the phone was), `source`. WhatsApp calls (iPhone) add `call_type` (`voice` · `video`), `group_call` (`true`), `participants` (`; `-separated numbers of a group call; `counterpart` is empty for it) and `whatsapp_id` (an unresolved privacy id).
+
+`direction` is `unknown` (Messages and Call Log) when the platform's type code is one ForenSight does not
+know; the code itself is kept in `raw_type`.
+
+#### `Contacts` — not an act; join keys phone / e-mail
+
+`name`, `phone_numbers` (`;`-separated, as stored), `emails` (`;`-separated), `organisation`,
+`account_type` (`com.google`, `com.whatsapp` — shows which apps sync this contact), `times_contacted`,
+`last_contacted_utc`, `starred` (`true` when the owner marked the contact a favourite), `source`.
+
+#### `Installed Applications` — act: application installed (Exact on Android, Bound on iPhone)
+
+Laptop collectors already emit this sub-artifact; phones use the same name and these fields:
+`application` (display label), `package` (Android package / iOS bundle id), `version`, `installed_on`
+(UTC), `last_update_utc`, `installer` (`Play Store`, `ADB / sideloaded`, `App Store`, an OEM store…),
+`install_type` (`user` / `preinstalled`), `granted_permissions`, `risk_indicator`, `launchable` (Android: `true` when it has a launcher icon a person
+can tap; empty when the launcher query was refused), `enabled` (Android: `false` when the app is disabled),
+`data_coverage` (on every phone row: what this scan read of the app's own data. iPhone: `parsed — <database>`,
+`in the backup, no parser yet (N files)` or `not in the backup`, with the reason where known, e.g. Signal;
+Android: the app sandbox is not reachable), `source`.
+
+#### `Browsing History` — act: page visited (Exact)
+
+Same name and core fields as the laptop browsers: `url`, `title`, `visit_time_utc`, `visit_count`,
+`browser`, plus `record_count` when identical reloads were merged (§2c), `source`.
+
+#### `Accounts` — join key e-mail / phone (Android: messaging accounts; iPhone: accounts still signed in)
+
+`account_name`, `account_type` (`com.google`, `com.whatsapp`, `com.samsung.android.mobileservice`…),
+`application`, `source`. iPhone adds `owning_app` (the app that created the account), `created_utc` (when it
+was added), `status` (`signed in`, `signed out`, `needs re-authentication`, plus `hidden in Settings`) and `services` (`; `-separated: the calendar, contacts, Find My… bindings that hang off the sign-in).
+Username-less placeholders and service bindings that repeat their parent sign-in are not emitted; a binding with its own username (an iMessage or FaceTime registration) is its own row.
+
+#### `Contact Interactions` — act: contact with a person or group (Range, iPhone)
+
+One row per app, kind, direction and person or group, merged from the system's own per-event record (§2c).
+`app` (`WhatsApp`, `Snapchat`, `Gmail`, `Messages`, `Phone`… or the bundle id), `bundle_id`, `kind` (`message`,
+`call`, or `other (mechanism N)` for codes ForenSight has not decoded), `direction` (`incoming` · `outgoing` ·
+`other`), `counterpart` (number, e-mail or handle), `counterpart_name` (the display name the app held),
+`chat_name` (the group or conversation name; an outgoing group message names no single `counterpart` and is counted once, an incoming one keeps its sender beside it), `first_utc`,
+`last_utc`, `times_utc` (every event start, `; `-separated, oldest first), `record_count` (events merged), `source`.
+
+#### `Notes` — act: note written (Range created..modified, iPhone)
+
+`title`, `body` (the note text; empty for a locked note or one whose text could not be decoded), `attachment_count`
+(images and files placed inside the note; their content is not read), `folder`, `account` (`iCloud` or the on-device store),
+`created_utc`, `modified_utc`, `locked` (`true`/`false`), `deleted` (`true` when marked for deletion or in Recently Deleted),
+`record_id`, `source`.
+
+#### `Calendar` — act: event (Range)
+
+`title`, `start_utc`, `end_utc`, `all_day` (`true`/`false`), `location`, `description`, `organizer`,
+`attendees`, `account_name`, `account_type` (which app or account owns the calendar), `deleted` (`true`
+when the provider still holds an event marked deleted, otherwise empty), `source`.
+
+#### `App Usage` — act: application used (Range)
+
+`application`, `package`, `start_utc`, `end_utc`, `duration_seconds`, `source`.
+
+#### `Media` — act: photo / video taken (Exact)
+
+`path`, `file_name`, `size_bytes`, `mime_type`, `taken_utc`, `modified_utc`, `dimensions` (`4000x3000`),
+`album` (the MediaStore bucket: `Camera`, `Screenshots`, `WhatsApp Images`), `gps_latitude`,
+`gps_longitude`, `sha256` (Phase 3), `source`. (A `camera` make/model field is NOT emitted yet; it needs
+EXIF, which is Phase 3.)
+
+#### `Photos` — act: photo / video taken or saved into the camera roll (Exact, iPhone)
+
+`file_name`, `original_file_name` (only when it differs), `folder`, `kind` (Photo / Video), `type` (Screenshot, Live Photo,
+Screen recording...), `timestamp_utc` (the act time: capture time for a Camera shot, else when it reached the library), `taken_utc`, `added_utc`, `gps_latitude`, `gps_longitude` (same names as `Media`; empty when
+the phone recorded no location), `origin` (only for shared or other-source items), `hidden`, `favorite`, `deleted`, `deleted_utc` (Recently Deleted), `saved_by` (the app that
+saved it, with its bundle id), `name_warning` (only when a name holds hidden direction/format characters, shown as `<U+202E>` tags; the names themselves are kept verbatim), `record_id`, `source`.
+
+#### `iPhone Wi-Fi Networks` — act: manual join (Exact), network removed from the list (Exact), iPhone
+
+One row per network. Same names as macOS `Saved Wi-Fi Networks` where they fit: `ssid`, `security_type`, `bssid` (all access points, `; `-joined), `first_seen_utc`,
+`last_connected_utc`, `connect_mode`, `user_joined_utc`, `auto_joined_utc`, `how_it_was_added`, `hidden_network`. Plus `status` (Saved on the phone / Removed from the phone's list /
+Private-address record only), `captive_portal`, `removed_utc`, `gps_latitude`/`gps_longitude`/`location_utc` (the recorded place of the access point last joined), `private_mac_address`,
+`record_count`, `source`. Only `user_joined_utc` (a person chose the network) and `removed_utc` project as acts; an automatic join is the phone reconnecting by itself. No password: the phone keeps it in the keychain.
+
+#### `Bluetooth Devices` — not an act
+
+`name`, `address`, `device_type`, `source`.
+
+#### `Crash Logs` — not an act
+
+`process`, `timestamp_utc`, `timestamp_local`, `crash_type`, `file_name`, `source`.
+
+`timestamp_utc` comes only from the report's own header, which carries the zone (an iOS `.ips` JSON first
+line, or a `Date/Time:` line). A date taken from the FILE NAME is the phone's local time with no zone, so it
+goes in `timestamp_local` (`yyyy-MM-ddTHH:mm:ss`, no `Z`) and `timestamp_utc` stays empty.
+
+### Adding a field
+
+Add it here first, in the same commit as the collector that emits it. If two platforms already emit the
+concept under different names, rename one — a vocabulary with synonyms is the failure this file exists
+to prevent.
