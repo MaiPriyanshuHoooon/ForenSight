@@ -285,7 +285,8 @@ internal static class LnkJumpListCollector
     internal static IReadOnlyList<Fact> RunCfbParseWithWatchdog(
         string moduleId, CollectionContext context, string file, TimeSpan deadline, Func<List<Fact>> parse)
     {
-        var task = Task.Run(parse);
+        // Own thread, not the pool: a starved pool must not eat the deadline, and an abandoned parse must not hold a pool thread.
+        var task = Task.Factory.StartNew(parse, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         if (task.Wait(deadline))
             return task.Result;
 
