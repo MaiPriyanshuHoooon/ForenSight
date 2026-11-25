@@ -182,17 +182,25 @@ internal static class FactFilePaths
     }
 
     // FSEvents paths are relative to the volume the log belongs to; the joined path must stay under it.
+    // Normalised as POSIX by hand: host Path APIs would turn "/System/..." into "D:\System\..." on a Windows host.
     private static string? UnderVolume(string raw, string? volume)
     {
-        if (string.IsNullOrEmpty(volume))
+        if (string.IsNullOrEmpty(volume) || !volume.StartsWith('/'))
             return null;
-        try
+        var parts = volume.Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var floor = parts.Count;
+        foreach (var seg in raw.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
-            var full = Path.GetFullPath(Path.Combine(volume, raw.TrimStart('/')));
-            var root = Path.GetFullPath(volume).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return full.StartsWith(root, StringComparison.Ordinal) ? full : null;
+            if (seg == ".")
+                continue;
+            if (seg != "..")
+                parts.Add(seg);
+            else if (parts.Count == floor)
+                return null;
+            else
+                parts.RemoveAt(parts.Count - 1);
         }
-        catch (ArgumentException) { return null; }
+        return parts.Count > floor ? "/" + string.Join('/', parts) : null;
     }
 
     /// <summary>One fully-qualified local path, or null: rejects joined lists, URI schemes, device and network forms, pseudo-filesystems and environment variables.</summary>
