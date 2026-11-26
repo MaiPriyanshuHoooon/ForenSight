@@ -13,8 +13,9 @@ Licence file        =  entitlements + expiry + bound fingerprint, signed Ed25519
 Verification        =  signature check against an embedded public key, offline
 ```
 
-Plus **binary self-integrity**: the executable hashes itself at launch and compares against the
-signed value.
+Plus a **signed acquirer manifest**, verified before any memory acquirer runs. There is **no binary
+self-hash at launch**: a signed executable cannot carry its own hash, so the executable's tamper evidence
+is left to operating-system code signing.
 
 ---
 

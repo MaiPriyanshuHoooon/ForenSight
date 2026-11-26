@@ -1986,8 +1986,9 @@ Because the tool travels between target machines by design. Binding to the targe
 nonsensical; binding to the media is the natural unit.
 
 **S6. What else does the licence gate cover?**
-Binary self-integrity — the tool hashes itself at launch — and a signed acquirer manifest that is
-verified before any memory acquirer executes.
+A signed acquirer manifest that is verified before any memory acquirer executes. The tool does not
+hash itself at launch: a signed executable cannot carry its own hash, so its tamper evidence is left to
+operating-system code signing.
 
 **S7. Where does the gate fail closed?**
 At two independent sites: the CLI at launch, and again in the scan runner before it creates the output
