@@ -44,6 +44,7 @@ docs/
 │   └── FEATURE-LIST-EVIDENCE.md      the code and real-host proof behind every feature-list line
 │
 ├── decisions/                one design record per module or feature, approved and declined (list below)
+├── product/                  customer PDFs: User Guide, Technical Specifications, Brochure
 ├── presentation/             demo Q&A, technical question bank, presenter guide (HTML), phone-triage PDFs
 ├── course/                   a chapter-by-chapter course that teaches the project from the ground up
 └── dist/                     the READMEs the release workflow packages into every bundle (do not move)
@@ -110,12 +111,16 @@ Governing documents at the repository root: [`CLAUDE.md`](../CLAUDE.md) (working
 | [20 — The trust-anchor ceremony](manual/20-trust-anchor-ceremony.md) | **Vendor only.** Generating and pinning the production signing keys, once |
 | [22 — Open-source compliance](manual/22-open-source-compliance.md) | The licence position of every bundled component; pair with `THIRD-PARTY-NOTICES.md` at the repository root |
 | [Feature list evidence](internal/FEATURE-LIST-EVIDENCE.md) | **Internal, not for customers.** The verification record behind every `[ID]` reference in the feature list |
-| [`dist/`](dist/) | The customer-facing README files the release workflow packages (`README.txt`, `README-CLI.txt`, `README-LICENSE-ACTIVATION.txt`). Do not move this folder |
+| [`dist/`](dist/) | `ForenSight-Installation-Guide.pdf`, the customer guide the release workflow ships at the drive root. Do not move this folder |
 
 ## Presentation material
 
 | Document | What it is |
 |---|---|
+| [User Guide (PDF)](product/ForenSight-User-Guide.pdf) | The customer user guide: GUI, report and command line, with annotated screenshots |
+| [Technical Specifications (PDF)](product/ForenSight-Technical-Specifications.pdf) | The customer datasheet: platforms, requirements, coverage, outputs and licensing |
+| [Brochure (PDF)](product/ForenSight-Brochure.pdf) | The four-page product brochure; contact details are placeholders |
+| [Installation Guide (PDF)](dist/ForenSight-Installation-Guide.pdf) | Installation and licence activation, shipped at the drive root |
 | [Demo Q&A](presentation/DEMO-QA.md) | Questions and answers for a product demonstration |
 | [Technical question bank](presentation/TECHNICAL-QA.md) | Technical questions an evaluator may ask, with answers |
 | [Product guide (HTML)](presentation/forensight-guide.html) | A self-contained illustrated guide to the product |

@@ -28,7 +28,8 @@ this file or the code, this file and the code win.
 | `docs/presentation/` | Demo and technical Q&A, the product guide and the phone-triage PDFs |
 | `docs/decisions/` | Every Gateway Review, approved and declined: the decision record |
 | `docs/course/` | The teaching course (cites working notes since removed; they remain in git history) |
-| `docs/dist/` | Shipped READMEs, packaged by the release workflow |
+| `docs/dist/` | The shipped Installation Guide PDF, packaged by the release workflow |
+| `docs/product/` | Customer PDFs: User Guide, Technical Specifications, Brochure |
 | `sidecar/` | Operator-supplied inputs: keywords, hashsets, YARA, acquirers, OCR, OUI |
 | `tools/` | Packaging, bundling, sidecar provisioning, VM seed and verify scripts |
 
