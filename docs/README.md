@@ -118,8 +118,8 @@ Governing documents at the repository root: [`CLAUDE.md`](../CLAUDE.md) (working
 | Document | What it is |
 |---|---|
 | [User Guide (PDF)](product/ForenSight-User-Guide.pdf) | The customer user guide: GUI, report and command line, with annotated screenshots |
-| [Technical Specifications (PDF)](product/ForenSight-Technical-Specifications.pdf) | The customer datasheet: platforms, requirements, coverage, outputs and licensing |
-| [Brochure (PDF)](product/ForenSight-Brochure.pdf) | The four-page product brochure; contact details are placeholders |
+| [Technical Specifications (PDF)](product/ForenSight-Technical-Specifications.pdf) | Tender compliance table (Sl No, Parameter, Specification, Compliance, Solution Proposed) with a closing page of stated limits |
+| [Brochure (PDF)](product/ForenSight-Brochure.pdf) | The four-page product brochure; the cover leads with On-site, Offline, Read-only and the supported OS logos |
 | [Installation Guide (PDF)](dist/ForenSight-Installation-Guide.pdf) | Installation and licence activation, shipped at the drive root |
 | [Demo Q&A](presentation/DEMO-QA.md) | Questions and answers for a product demonstration |
 | [Technical question bank](presentation/TECHNICAL-QA.md) | Technical questions an evaluator may ask, with answers |
