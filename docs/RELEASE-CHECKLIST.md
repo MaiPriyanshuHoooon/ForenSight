@@ -48,7 +48,7 @@ Last reviewed: 2026-11-24, at commit `26472c08` on `main`.
       checked line by line: `presentation/DEMO-QA.md`, `presentation/TECHNICAL-QA.md`,
       `presentation/forensight-guide.html`, the two phone PDFs, and `ForenSight Proposal.pdf` at the
       repository root.
-- [ ] **Check the customer READMEs** in `docs/dist/` against the feature list.
+- [ ] **Check the Installation Guide** (`docs/dist/ForenSight-Installation-Guide.pdf`) against the current GUI and CLI; re-render it if any label or version changed.
 - [ ] **Resolve the Android wording.** The feature list says Android was verified on one Galaxy M21;
       some code comments still say "UNVERIFIED ON HARDWARE" and `LiveIocModule` says macOS is the only
       hardware-verified path.

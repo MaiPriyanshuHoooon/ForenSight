@@ -16,8 +16,8 @@ from dmg_layout import LAYOUT  # one source of truth with the art
 format = "UDZO"
 filesystem = "HFS+"
 
-# The app, the CLI and the guides. The CLI and guides are what a field USB copy needs alongside the app.
-_row2 = ["cli", "README.txt", "README-LICENSE-ACTIVATION.txt", "README-CLI.txt"]
+# The app, the CLI and the Installation Guide. The CLI and guide are what a field USB copy needs alongside the app.
+_row2 = ["cli", "ForenSight-Installation-Guide.pdf"]
 files = [os.path.join(_stage, "ForenSight.app")] + [os.path.join(_stage, n) for n in _row2]
 symlinks = {"Applications": "/Applications"}
 

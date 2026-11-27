@@ -244,12 +244,10 @@ jobs:
           # one a customer double-clicks. The CLI keeps every command it had, under -cli.
           mv "stage/$name/forensight${{ matrix.exe }}"     "stage/$name/ForenSight-cli${{ matrix.exe }}"
           mv "stage/$name/ForenSight.Gui${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
-          cp docs/dist/README.txt docs/dist/README-CLI.txt docs/dist/README-LICENSE-ACTIVATION.txt "stage/$name/"
+          cp docs/dist/ForenSight-Installation-Guide.pdf "stage/$name/"
           # Licence notices ship in every bundle; tools/verify-bundle.sh fails a bundle without them.
           cp THIRD-PARTY-NOTICES.md "stage/$name/"
           cp -R third-party-licenses "stage/$name/third-party-licenses"
-          # The READMEs carry {{VERSION}} so the tag, not a hand edit, names the release.
-          perl -pi -e 's/\{\{VERSION\}\}/${{ steps.version.outputs.version }}/g' "stage/$name"/README*.txt
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
           ls -l "stage/$name"
 
@@ -276,7 +274,7 @@ jobs:
           rm -f "$pkg"/*.dylib
           VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.gui \
             tools/brand/make-macos-app.sh "$RUNNER_TEMP/bundle" "$pkg/ForenSight.app" ForenSight.Gui
-          # The .dmg window lists only the app and the READMEs, so the notices also travel inside the app.
+          # The .dmg window lists only the app, cli/ and the Installation Guide, so the notices also travel inside the app.
           mkdir -p "$pkg/ForenSight.app/Contents/Resources"
           cp THIRD-PARTY-NOTICES.md "$pkg/ForenSight.app/Contents/Resources/"
           cp -R third-party-licenses "$pkg/ForenSight.app/Contents/Resources/third-party-licenses"
@@ -390,7 +388,7 @@ jobs:
           path: artifacts
 
       # The download a customer actually wants: one zip laid out exactly like their drive — every OS
-      # folder, the READMEs once at the top instead of once per OS, and an empty cases/. It carries no
+      # folder, the Installation Guide once at the top instead of once per OS, and an empty cases/. It carries no
       # sidecar/ and no licence, so unzipping it over an existing drive can overwrite neither.
       - name: Assemble full bundle
         shell: bash
@@ -403,9 +401,7 @@ jobs:
             rid=${name#ForenSight-$version-}
             tar -xzf "$t" -C full
             mv "full/$name" "full/ForenSight/$rid"
-            for r in README.txt README-CLI.txt README-LICENSE-ACTIVATION.txt; do
-              mv -f "full/ForenSight/$rid/$r" "full/ForenSight/$r"
-            done
+            mv -f "full/ForenSight/$rid/ForenSight-Installation-Guide.pdf" "full/ForenSight/ForenSight-Installation-Guide.pdf"
             count=$((count + 1))
           done
           dirs=$(find full/ForenSight -mindepth 1 -maxdepth 1 -type d ! -name cases | wc -l)

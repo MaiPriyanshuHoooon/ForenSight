@@ -58,8 +58,8 @@ def render(scale):
     d = ImageDraw.Draw(img)
 
     # Wordmark.
-    d.text((s(28), s(22)), "ForenSight", font=font("IBMPlexSans-SemiBold.ttf", s(18)), fill=TEXT_PRIMARY)
-    d.text((s(28), s(46)), "On-scene DFIR triage", font=font("IBMPlexSans-Regular.ttf", s(11)), fill=TEXT_MUTED)
+    d.text((s(28), s(22)), "ForenSight", font=font("Inter-SemiBold.ttf", s(18)), fill=TEXT_PRIMARY)
+    d.text((s(28), s(46)), "On-scene DFIR triage", font=font("Inter-Regular.ttf", s(11)), fill=TEXT_MUTED)
 
     # Drag arrow, cyan to blue, between the two top icons.
     y = LAYOUT["app"][1]
@@ -72,7 +72,7 @@ def render(scale):
         d.line((x0 + i, s(y) - s(2), x0 + i, s(y) + s(2)), fill=col)
     d.polygon([(x1 + s(16), s(y)), (x1, s(y) - s(10)), (x1, s(y) + s(10))], fill=BLUE)
 
-    # Label-sized pills: one line for the top row, two for the row whose README names wrap in Finder.
+    # Label-sized pills: one line for the top row, two for the row whose file names wrap in Finder.
     def plate(cx, cy_icon, width, height):
         top = cy_icon + LAYOUT["icon_size"] / 2 + 5
         d.rounded_rectangle((s(cx - width / 2), s(top), s(cx + width / 2), s(top + height)),
@@ -85,14 +85,14 @@ def render(scale):
 
     # Instructions: the two supported ways to use the tool, then the licence consequence.
     def line(y, lead, rest, size=13):
-        f_lead, f_rest = font("IBMPlexSans-SemiBold.ttf", s(size)), font("IBMPlexSans-Regular.ttf", s(size))
+        f_lead, f_rest = font("Inter-SemiBold.ttf", s(size)), font("Inter-Regular.ttf", s(size))
         wl, wr = d.textlength(lead, font=f_lead), d.textlength(rest, font=f_rest)
         x = (w - (wl + wr)) / 2
         d.text((x, s(y)), lead, font=f_lead, fill=CYAN)
         d.text((x + wl, s(y)), rest, font=f_rest, fill=TEXT_PRIMARY)
 
     def centered(y, text, size, fill, weight="Regular"):
-        f = font(f"IBMPlexSans-{weight}.ttf", s(size))
+        f = font(f"Inter-{weight}.ttf", s(size))
         d.text(((w - d.textlength(text, font=f)) / 2, s(y)), text, font=f, fill=fill)
 
     line(248, "For Local Analysis: ", "Drag ForenSight to Applications.")
@@ -101,7 +101,7 @@ def render(scale):
              10.5, TEXT_SECONDARY)
 
     d.line((s(40), s(333), w - s(40), s(333)), fill=BG_TERTIARY, width=max(1, s(1)))
-    centered(343, "For field use, copy these onto the drive too — the command-line tool and the guides.",
+    centered(343, "For field use, copy these onto the drive too — the command-line tool and the Installation Guide.",
              10.5, TEXT_MUTED)
     return img.convert("RGB")
 
