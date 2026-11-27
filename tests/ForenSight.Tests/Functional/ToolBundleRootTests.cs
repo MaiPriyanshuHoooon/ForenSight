@@ -81,6 +81,15 @@ public sealed class ToolBundleRootTests : IDisposable
         Assert.Equal(_root, ToolBundle.ResolveRoot(binary));
     }
 
+    [Fact]
+    public void The_installation_guide_identifies_a_hand_made_copy()
+    {
+        var binary = Make("cli");
+        File.WriteAllText(Path.Combine(_root, "ForenSight-Installation-Guide.pdf"), "x");
+
+        Assert.Equal(_root, ToolBundle.ResolveRoot(binary));
+    }
+
     /// <summary>No bundle around it — a dev build, a loose binary — behaves exactly as before rather
     /// than walking up into someone's home directory and calling that the tool medium.</summary>
     [Fact]
