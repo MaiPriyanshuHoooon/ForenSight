@@ -84,7 +84,9 @@ public static class ToolBundle
     private static readonly Func<string, bool>[] MarkerTiers =
     {
         dir => ShippedRids.Any(rid => Directory.Exists(Path.Combine(dir, rid))),
-        dir => File.Exists(Path.Combine(dir, "README-LICENSE-ACTIVATION.txt")),
+        // The Installation Guide ships at the root; the old activation README still marks drives set up before it.
+        dir => File.Exists(Path.Combine(dir, "ForenSight-Installation-Guide.pdf"))
+               || File.Exists(Path.Combine(dir, "README-LICENSE-ACTIVATION.txt")),
         dir => Directory.Exists(Path.Combine(dir, "cases"))
                || Directory.Exists(Path.Combine(dir, "sidecar"))
                || File.Exists(Path.Combine(dir, "license.forensight")),
