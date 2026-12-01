@@ -27,7 +27,7 @@
     "matters": "Shows when messaging and calling actions took place on this Mac, even when the app's own store is gone. The Mac keeps about four weeks."
   },
   "App Usage": {
-    "summary": "Periods when one application was in the foreground. On a Mac, records of the same app less than five minutes apart with the screen on are merged into one sitting.",
+    "summary": "Periods when one application was in the foreground. On a Mac, records of the same app less than five minutes apart with the screen on are merged into one sitting; on an Android phone, each period runs from the app opening to the app closing or the screen turning off.",
     "shows": [
       "Application name, identifier and category",
       "Sitting start and end, and time actually in the foreground",

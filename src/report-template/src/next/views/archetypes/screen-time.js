@@ -23,15 +23,18 @@ const parse = (v) => { try { return JSON.parse(v); } catch { return null; } };
 function catOf(F) {
   if (F.category) return CATS.some(([c]) => c === F.category) ? F.category : "Other";
   const id = `${F.bundle_id ?? ""} ${F.app ?? ""}`;
-  if (/brave|google\.chrome|firefox|apple\.safari|edgemac|thebrowser|torbrowser|opera/i.test(id)) return "Browsers";
+  if (/brave|google\.chrome|android\.chrome|samsung\.android\.app\.sbrowser|firefox|apple\.safari|edgemac|thebrowser|torbrowser|opera/i.test(id)) return "Browsers";
   if (/terminal|iterm|warp|ghostty|vscode|anthropic|xcode|jetbrains|sublime|forensight|docker/i.test(id)) return "Developer";
-  if (/MobileSMS|whatsapp|telegram|slack|discord|signal|facebook|instagram/i.test(id)) return "Social";
-  if (/spotify|netflix|vlc|apple\.music|apple\.tv|steam|quicktime/i.test(id)) return "Entertainment";
+  if (/MobileSMS|android\.dialer|apps\.messaging|android\.mms|contacts|whatsapp|telegram|slack|discord|signal|facebook|instagram/i.test(id)) return "Social";
+  if (/youtube|spotify|netflix|vlc|apple\.music|apple\.tv|steam|quicktime/i.test(id)) return "Entertainment";
   if (/preview|finder|word|excel|powerpoint|vmware|notes|pages|numbers|textedit|systempreferences|activitymonitor|diskutility|archiveutility|installer|dictionary/i.test(id)) return "Productivity";
   return "Other";
 }
 
-export const viable = (facts) => facts.some((f) => f.ModuleId === "macos.artifacts" && (f.Fields?.focused_seconds != null || realApp(f.Fields ?? {}))) && facts.every((f) => f.ModuleId === "macos.artifacts");
+// an Android session row (application, package, start/end) reads as a Mac usage record, so the phone gets the same Screen Time view
+const asMac = (f) => (String(f.ModuleId).startsWith("mobile.android") ? { ...f, Fields: { ...f.Fields, app: f.Fields?.application, bundle_id: f.Fields?.package, vendor: "android" } } : f);
+const MAC = (f) => f.ModuleId === "macos.artifacts" || String(f.ModuleId).startsWith("mobile.android");
+export const viable = (facts) => facts.some((f) => MAC(f) && (f.Fields?.focused_seconds != null || realApp(asMac(f).Fields ?? {}))) && facts.every(MAC);
 
 /** Sittings, per-app stats and per-day hourly seconds from App Usage rows (rebuilt sittings or today's focus records) and optional App Usage Day facts. */
 export function buildUsage(rows, dayFacts) {
@@ -68,7 +71,7 @@ export function buildUsage(rows, dayFacts) {
 
 export function mount(host, app, ctx) {
   host.classList.add("st-root");
-  const U = buildUsage(ctx.facts, []);
+  const facts = ctx.facts.map(asMac), U = buildUsage(facts, []);
   const S = { mode: "week", anchor: U.LAST, app: null, showAll: false };
   const recorded = (k) => k >= U.FIRST && k <= U.LAST, catOfApp = (id) => U.apps.get(id)?.cat ?? "Other";
   const MODES = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["all", "All"]], WORD = { day: "day", week: "week", month: "month", all: "record" };
@@ -78,7 +81,7 @@ export function mount(host, app, ctx) {
   const prevPeriod = (keys) => S.mode === "month" ? monthDays(addDays(monthStart(S.anchor), -1)) : S.mode === "all" ? [] : keys.map((k) => addDays(k, S.mode === "week" ? -7 : -1));
   const root = el("div", { class: "st" }); host.appendChild(root);
   // App Usage Day facts hold the exact hourly seconds, brief activations included
-  app.subFacts?.(ctx.moduleId, "App Usage Day").then((d) => { if (d?.length) { Object.assign(U, buildUsage(ctx.facts, d)); render(); } }).catch(() => {});
+  app.subFacts?.(ctx.moduleId, "App Usage Day").then((d) => { if (d?.length) { Object.assign(U, buildUsage(facts, d)); render(); } }).catch(() => {});
 
   /** Seconds per bucket by category, per app and in total; hourly buckets for a day, else one per day (week, month) or per week (all). */
   function agg(keys, only, hourly) {
