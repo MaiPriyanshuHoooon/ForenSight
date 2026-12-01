@@ -78,9 +78,9 @@ public sealed class LiveScanStatusHeadlineTests
             IsComplete = false,
             ErrorMessage = null,
             LicenceRefused = true,
-            LicenceRefusalHeadline = "No Licence Found",
+            LicenceRefusalHeadline = "No License Found",
         };
 
-        Assert.Equal("No Licence Found", vm.StatusHeadline);
+        Assert.Equal("No License Found", vm.StatusHeadline);
     }
 }

@@ -195,10 +195,10 @@ public sealed class LicensePickerAndRefusalTests
         PumpUntil(() => liveScan.LicenceRefused);
 
         Assert.True(liveScan.LicenceRefused);
-        Assert.Equal("No Licence Found", liveScan.LicenceRefusalHeadline);
+        Assert.Equal("No License Found", liveScan.LicenceRefusalHeadline);
         Assert.False(liveScan.IsRunning);
         Assert.Null(liveScan.ErrorMessage);
-        Assert.Equal("No Licence Found", liveScan.StatusHeadline);
+        Assert.Equal("No License Found", liveScan.StatusHeadline);
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class LicensePickerAndRefusalTests
         var firstDetail = liveScan.LicenceRefusalDetail;
         var firstHeadline = liveScan.LicenceRefusalHeadline;
         Assert.Contains("Missing", firstDetail);
-        Assert.Equal("No Licence Found", firstHeadline);
+        Assert.Equal("No License Found", firstHeadline);
 
         var malformedPath = Path.Combine(scratch.Path, "malformed.forensight");
         File.WriteAllText(malformedPath, "not a licence file");
@@ -255,7 +255,7 @@ public sealed class LicensePickerAndRefusalTests
         Assert.NotEqual(firstDetail, liveScan.LicenceRefusalDetail);
         Assert.Contains("Malformed", liveScan.LicenceRefusalDetail);
         Assert.DoesNotContain("Missing", liveScan.LicenceRefusalDetail);
-        Assert.Equal("Licence Refused", liveScan.LicenceRefusalHeadline);
+        Assert.Equal("License Refused", liveScan.LicenceRefusalHeadline);
         Assert.NotEqual(firstHeadline, liveScan.LicenceRefusalHeadline);
     }
 

@@ -84,7 +84,7 @@ public sealed class ContentSearchIndexTests
         // Give it a passphrase when it is licence-bound.
         var opened = ContentIndexEnvelope.Open(sealed_, "some passphrase", null, null);
         Assert.False(opened.Ok);
-        Assert.Contains("licence-bound", opened.RefusalReason);
+        Assert.Contains("license-bound", opened.RefusalReason);
     }
 
     // ---- build → seal → re-open → query end-to-end ---------------------------------------------

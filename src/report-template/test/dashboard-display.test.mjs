@@ -29,7 +29,7 @@ test("fpSummary: one line that is never cut (the cell wraps)", () => {
 test("moduleLabel: module names from app.modules, fixed names for non-module ids, else the id", () => {
   setModuleNames([{ Id: "crossplatform.browser", DisplayName: "Browser Data" }]);
   assert.equal(moduleLabel("crossplatform.browser"), "Browser Data");
-  assert.equal(moduleLabel("licensing"), "Licence Check");
+  assert.equal(moduleLabel("licensing"), "License Check");
   assert.equal(moduleLabel("report"), "Report");
   assert.equal(moduleLabel("report.thumbnails"), "Report Thumbnails");
   assert.equal(moduleLabel("analyzers.correlation"), "Correlation");

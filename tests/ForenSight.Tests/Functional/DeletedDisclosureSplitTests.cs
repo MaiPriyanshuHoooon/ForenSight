@@ -130,7 +130,7 @@ public sealed class DeletedDisclosureSplitTests
 
         var only = Assert.Single(facts);
         Assert.Equal("Users\\bob\\Documents\\LICENSE.txt", only.Fields["path"]);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("2 deleted third-party licence", StringComparison.Ordinal)
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("2 deleted third-party license", StringComparison.Ordinal)
             && e.Detail.Contains("1 unlocated", StringComparison.Ordinal));
     }
 
