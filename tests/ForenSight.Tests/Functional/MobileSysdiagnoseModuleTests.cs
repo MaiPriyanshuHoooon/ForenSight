@@ -93,4 +93,33 @@ public sealed class MobileSysdiagnoseModuleTests
         Assert.DoesNotContain(facts, f => Subs.Contains(f.SubArtifact));
         Assert.DoesNotContain(fp.Snapshot(), e => e.Detail.StartsWith("Sysdiagnose:"));
     }
+
+    private static CollectionContext RunCtx(FootprintLog fp, params string[] ids) => new()
+    {
+        TargetPath = "x", OutputDirectory = "x", Progress = new ProgressBroadcaster(), Footprint = fp,
+        ModuleIdsInRun = new HashSet<string>(ids, StringComparer.Ordinal),
+    };
+
+    [Fact]
+    public async Task The_backup_waits_for_the_crash_report_copy_when_the_sysdiagnose_module_is_in_the_run()
+    {
+        var fp = new FootprintLog();
+        var pull = new TaskCompletionSource<(int, string, string)>();
+        var wait = IosPhoneModule.SysdiagnoseFirstAsync(RunCtx(fp, IosPhoneModule.ModuleId, IosSysdiagnoseModule.ModuleId), pull.Task, new IosPhoneModule.CrashCopy(), CancellationToken.None);
+        await Task.Delay(100);
+        Assert.False(wait.IsCompleted);
+        pull.SetResult((0, "", ""));
+        await wait;
+        Assert.Contains("backup waits", string.Join('\n', fp.Snapshot().Select(e => e.Detail)));
+    }
+
+    [Fact]
+    public async Task A_failed_copy_still_releases_the_backup_and_nothing_waits_without_the_sysdiagnose_module()
+    {
+        var failed = Task.FromException<(int, string, string)>(new IOException("pull failed"));
+        await IosPhoneModule.SysdiagnoseFirstAsync(RunCtx(new FootprintLog(), IosPhoneModule.ModuleId, IosSysdiagnoseModule.ModuleId), failed, new IosPhoneModule.CrashCopy(), CancellationToken.None);
+        var never = new TaskCompletionSource<(int, string, string)>().Task;
+        await IosPhoneModule.SysdiagnoseFirstAsync(RunCtx(new FootprintLog(), IosPhoneModule.ModuleId), never, new IosPhoneModule.CrashCopy(), CancellationToken.None);
+        await IosPhoneModule.SysdiagnoseFirstAsync(RunCtx(new FootprintLog(), IosPhoneModule.ModuleId, IosSysdiagnoseModule.ModuleId), null, new IosPhoneModule.CrashCopy(), CancellationToken.None);
+    }
 }
