@@ -546,6 +546,21 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ## 9. Search and Detection
 
+### L8
+- Claim: - Wi-Fi networks with each saved password, decrypted from the encrypted backup's keychain. Passwords stored for this device only cannot be read from a backup and are counted.
+- Code: `src/ForenSight.Modules/mobile/ios/IosKeychainWifi.cs`; `src/ForenSight.Modules/mobile/ios/IosWifi.cs`; `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` (`TryUnwrapForClass`)
+- Real-host record: offline re-parse of a real iPhone backup (case ios_test2): 3,289 keychain items, 1,459 decrypted, 1,830 device-only; 2 networks matched a password. Not yet run against a live iPhone. Flagged.
+
+### L9
+- Claim: - **IMEI** where the phone allows it, accepted only with a valid check digit. Android 10 and later withhold it without root; the Device row then tells the examiner to dial `*#06#`.
+- Code: `src/ForenSight.Modules/mobile/android/AndroidImei.cs`; `src/ForenSight.Modules/mobile/android/AndroidPhoneModule.cs`
+- Real-host record: two real bugreports (Android 14 and 16) carry no IMEI, consistent with the withholding path. The `service call` and property routes are fixture-tested only. Flagged.
+
+### L10
+- Claim: - **App Usage sessions** record how each one ended: the app left or closed, the screen turned off or the phone shut down.
+- Code: `android-collector/app/src/main/java/app/forensight/collector/Readers.kt` (`usage`); `src/ForenSight.Modules/mobile/android/AgentStreamParser.cs` (`Usage`, `CloseUnpairedSessions`)
+- Real-host record: the host-side overlap rule was re-run on a real stream (case android_testi: 266 of 9,960 sessions cut; longest 36.8 h to 1.4 h). The rebuilt Collector app is not yet run on a phone. Flagged.
+
 ### M1
 - Claim: - **Keyword and regex lists.** Plain-text word lists (whole word by default, substring by naming convention) and regular-expression lists, each with its own severity and a time limit per match. 
 - Code: `src/ForenSight.Modules/analyzers/KeywordMatcher.cs`; `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:974`

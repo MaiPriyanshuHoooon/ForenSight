@@ -305,6 +305,8 @@ Collected rows say which route produced them. A phone scan changes the phone; se
 - Through an encrypted backup: Messages (SMS), Call Log (including WhatsApp and FaceTime calls where
   the system logged them), Contacts and Safari history, with names matched from the address book. `[L2]`
 - WhatsApp chats, group rosters and notices, broadcast lists and calls. `[L3]`
+- Wi-Fi networks with each saved password, decrypted from the encrypted backup's keychain. Passwords
+  stored for this device only cannot be read from a backup and are counted. `[L8]`
 - Choose categories with `--phone-data`. An existing backup password can be supplied from a file. `[L4]`
 
 **Android** (verified on one Samsung Galaxy M21, Android 12)
@@ -313,6 +315,10 @@ Collected rows say which route produced them. A phone scan changes the phone; se
   settings (accessibility services, notification listeners, device administrators). `[L5]`
 - **Syslogs.** From a bugreport and system log: Crash History, Permission Use, Trusted ADB Keys, Android
   Log Events, Logged Process Starts and Running Processes. `[L6]`
+- **IMEI** where the phone allows it, accepted only with a valid check digit. Android 10 and later withhold
+  it without root; the Device row then tells the examiner to dial `*#06#`. `[L9]`
+- **App Usage sessions** record how each one ended: the app left or closed, the screen turned off or the
+  phone shut down. `[L10]`
 
 **Both**
 - **Spyware indicator check.** Phone data is matched against indicator lists on the tool medium (several
@@ -381,7 +387,7 @@ medium.
 | Installed Applications (user-installed, plus included applications a person can open) | Yes | Yes | Yes |
 | Hardware Footprint (serial, model, memory) | Yes | Yes | Yes |
 | USB Device History | Yes | Volume names and mount points only | Yes, from retained kernel logs |
-| Saved Wi-Fi Networks | Yes | Yes | Yes |
+| Saved Wi-Fi Networks, with saved passwords on an elevated scan | Yes | Yes (macOS may withhold them with FileVault on Apple Silicon) | Yes |
 | Mapped Network Drives | Yes | Yes | Yes |
 
 `[O1]` USB history on Windows recovers vendor, product, serial and connection times, including for
