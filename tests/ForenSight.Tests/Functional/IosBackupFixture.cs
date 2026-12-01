@@ -16,7 +16,7 @@ internal static class IosBackupFixture
 
     /// <summary>Writes Manifest.plist, Manifest.db and the four Phase-2 databases into <paramref name="dir"/>.</summary>
     public static void Build(string dir, string password, string udid = "00008110-001A2B3C4D5E",
-        IEnumerable<(string Domain, string Path, byte[] Bytes)>? extra = null, string[]? applications = null)
+        IEnumerable<(string Domain, string Path, byte[] Bytes)>? extra = null, string[]? applications = null, Func<byte[], byte[]>? keychainPlist = null)
     {
         Directory.CreateDirectory(dir);
         var salt = RandomNumberGenerator.GetBytes(20);
@@ -43,6 +43,8 @@ internal static class IosBackupFixture
             ("HomeDomain", "Library/AddressBook/AddressBook.sqlitedb", File.ReadAllBytes(AddressBook(Path.Combine(work, "ab.db")))),
             ("HomeDomain", "Library/Safari/History.db", File.ReadAllBytes(Safari(Path.Combine(work, "history.db")))),
         };
+        if (keychainPlist is not null)
+            files.Add(("KeychainDomain", "keychain-backup.plist", keychainPlist(classKey)));
         // An extra with the same domain + path replaces the default; any other is added.
         foreach (var e in extra ?? Array.Empty<(string, string, byte[])>())
         {
