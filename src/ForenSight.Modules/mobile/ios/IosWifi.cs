@@ -8,8 +8,8 @@ namespace ForenSight.Modules.Mobile.Ios;
 
 /// <summary>
 /// iPhone Wi-Fi networks from the backup's property lists (RFU / Gateway #27 Phase 4). One row per network (SSID) across the known-networks list (iOS 14+, the same format as
-/// macOS, parsed by <see cref="MacWifiKnownNetworks"/>), the removed-networks list (networks taken off the phone) and the private-address list. The Wi-Fi password is NOT in any of
-/// these (it is in the keychain). The legacy <c>com.apple.wifi.plist</c> holds settings, not a network list, and the nearby-recommended list is the system's own suggestion list:
+/// macOS, parsed by <see cref="MacWifiKnownNetworks"/>), the removed-networks list (networks taken off the phone) and the private-address list. The Wi-Fi password is not in any of
+/// these lists; it is read from the keychain-backup.plist of the encrypted backup (<see cref="IosKeychainWifi"/>) and added as a <c>password</c> column. The legacy <c>com.apple.wifi.plist</c> holds settings, not a network list, and the nearby-recommended list is the system's own suggestion list:
 /// neither is a person's act, so neither is emitted.
 /// </summary>
 internal static class IosWifi
@@ -28,6 +28,7 @@ internal static class IosWifi
         public byte[] Bytes = Array.Empty<byte>();
         public MacWifiKnownNetworks.WifiHistory? History;
         public bool Saved, Removed, Hidden;
+        public string? Password;
         public string? SavedSecurity, RemovedSecurity, Captive, Mac;
         public DateTimeOffset? RemovedAt;
         public SortedSet<string> Bssids = new(StringComparer.Ordinal);
@@ -221,6 +222,9 @@ internal static class IosWifi
         if (badBssid > 0)
             gaps.Add($"{badBssid} access-point address{(badBssid == 1 ? "" : "es")} not in xx:xx:xx:xx:xx:xx form, left out");
 
+        // ---- saved passwords: read in clear text from the encrypted backup's keychain, matched to a network by SSID ----
+        var pwLine = ReadPasswords(backup, rows, ct);
+
         var facts = rows.Values.OrderByDescending(r => r.History?.LastConnectedUtc ?? r.RemovedAt ?? DateTimeOffset.MinValue).ThenBy(r => r.Ssid, StringComparer.Ordinal)
             .Select(r =>
             {
@@ -245,6 +249,7 @@ internal static class IosWifi
                     ["auto_joined_utc"] = Iso(r.History?.AutoJoinedUtc),
                     ["how_it_was_added"] = r.History?.AddReason,
                     ["hidden_network"] = r.Hidden ? "yes" : null,
+                    ["password"] = r.Password,
                     ["captive_portal"] = r.Captive,
                     ["removed_utc"] = Iso(r.RemovedAt),
                     ["removed_with_others"] = removedWith,
@@ -259,9 +264,38 @@ internal static class IosWifi
             }).ToList();
 
         var line = $"iPhone Wi-Fi networks: {facts.Count:N0} network{(facts.Count == 1 ? "" : "s")} — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record{(privateJoined == 1 ? "" : "s")} ({privateOnly:N0} naming no other list). " +
-                   "The Wi-Fi password is not in these lists (it is in the keychain). " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ".";
+                   pwLine + " " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ".";
         return (facts, line);
     }
+
+    private static string ReadPasswords(IosBackup backup, Dictionary<string, Row> rows, CancellationToken ct)
+    {
+        const string who = "Wi-Fi passwords: ";
+        if (backup.Decryptor is not { } dec)
+            return who + "not read (the backup is not encrypted, so it holds no keychain).";
+        if (backup.Extract("KeychainDomain", "keychain-backup.plist", "iPhone Wi-Fi passwords") is not { } file)
+            return who + "not read (keychain-backup.plist is not in the backup).";
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var res = IosKeychainWifi.Read(BoundedFileReader.ReadAllBytesCapped(stream, KeychainCap), dec, ct);
+            var matched = 0;
+            foreach (var (key, pw) in res.Passwords)
+                if (rows.TryGetValue(key, out var row)) { row.Password = pw; matched++; }
+            return $"{who}read in clear text from the encrypted backup's keychain: {matched:N0} network{(matched == 1 ? "" : "s")} with a password, {res.Passwords.Count - matched:N0} saved password{(res.Passwords.Count - matched == 1 ? "" : "s")} with no matching network, " +
+                   $"{res.NotDecryptable:N0} of {res.Items:N0} keychain items not decryptable from a backup (this-device-only protection; what they hold, including any Wi-Fi password, is unknown){(res.Malformed > 0 ? $", {res.Malformed:N0} unreadable" : "")}.";
+        }
+        catch (InvalidDataException)
+        {
+            return who + $"not read (keychain-backup.plist is larger than the {KeychainCap / (1024 * 1024)} MiB size cap).";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return who + $"not read (keychain unreadable: {ex.GetType().Name}).";
+        }
+    }
+
+    private const long KeychainCap = 128 * 1024 * 1024;
 
     private static string Display(byte[] bytes) => Encoding.UTF8.GetString(bytes);
 

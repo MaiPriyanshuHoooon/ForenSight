@@ -22,6 +22,8 @@ internal sealed class IosBackup
 
     public bool Encrypted => _decryptor is not null;
 
+    internal BackupDecryptor? Decryptor => _decryptor;
+
     /// <summary>Manifest.plist's <c>Lockdown</c> dictionary (ProductType, ProductVersion, SerialNumber…).</summary>
     public IReadOnlyDictionary<string, object?> Lockdown { get; }
 

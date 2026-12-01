@@ -134,6 +134,15 @@ internal sealed class BackupDecryptor
         return AesKeyWrap.Unwrap(classKey, classPrefixedWrappedKey.AsSpan(4).ToArray());
     }
 
+    /// <summary>Unwraps a key (no class prefix) with the class key of <paramref name="protectionClass"/>; null when that class key is absent or does not open it (a ThisDeviceOnly class).</summary>
+    public byte[]? TryUnwrapForClass(uint protectionClass, byte[] wrapped)
+    {
+        if (!_classKeys.TryGetValue(protectionClass, out var classKey) || classKey.Length is not (16 or 24 or 32))
+            return null;
+        try { return AesKeyWrap.Unwrap(classKey, wrapped); }
+        catch (CryptographicException) { return null; }
+    }
+
     private const int StreamChunk = 1 << 20; // a multiple of 16
 
     /// <summary>AES-256-CBC, zero IV, a chunk at a time, so a large database never sits whole in memory. Valid PKCS#7 padding
