@@ -70,6 +70,14 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
             ----- pid 8435 at 2026-10-24 10:37:30.726745413+0530 -----
             Cmd line: com.example.anrapp
             ------ 0.1s was the duration of 'VM TRACES AT LAST ANR' ------
+            ------ SYSTEM PROPERTIES (getprop) ------
+            [persist.sys.boot.reason.history]: [reboot,ota,1793779205]
+            ------ 0.1s was the duration of 'SYSTEM PROPERTIES' ------
+            DUMP OF SERVICE usagestats:
+            user=0
+              Last 24 hour events (timeRange="x" )
+                time="2026-10-30 14:00:00" type=KEYGUARD_SHOWN package=android flags=0x0
+            --------- 0.01s was the duration of dumpsys usagestats, ending at: 2026-10-30 19:02:08
             DUMP OF SERVICE adb:
             ADB MANAGER STATE (dumpsys adb):
             {
@@ -685,6 +693,10 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
                 output.WriteLine($"COUNT Permission Use / split {g.Key}: {g.Count()}");
             foreach (var e in fp.Snapshot().Where(e => e.Detail.StartsWith("Syslogs: ")).Select(e => e.Detail))
                 output.WriteLine("NOTE " + RedactForCounts(e));
+            var stamps = facts.Where(f => f.SubArtifact == "Android Log Events").Select(f => f.Fields.GetValueOrDefault("timestamp_utc") ?? "").Where(x => x.Length > 0).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            output.WriteLine($"RANGE Android Log Events: {stamps.FirstOrDefault()} .. {stamps.LastOrDefault()}");
+            foreach (var g in facts.Where(f => f.SubArtifact == "Android Log Events").GroupBy(f => f.Fields["log_buffer"] + " | " + f.Fields["event"]).OrderBy(g => g.Key, StringComparer.Ordinal))
+                output.WriteLine($"COUNT event {g.Key}: {g.Count()}");
             output.WriteLine($"PARSE_SECONDS {watch.Elapsed.TotalSeconds:N1}");
             foreach (var sub in new[] { "Crash History", "Permission Use", "Trusted ADB Keys", "Android Log Events", "Running Processes", "Logged Process Starts" })
                 Assert.Contains(facts, f => f.SubArtifact == sub);
@@ -696,5 +708,5 @@ public sealed class MobileSyslogsTests(ITestOutputHelper output)
     }
 
     // The disclosure lines carry counts and names of rules/tags only, but a file name could carry a device model: keep digits and words that are rule names.
-    private static string RedactForCounts(string note) => note.Length > 1200 ? note[..1200] : note;
+    private static string RedactForCounts(string note) => note.Length > 4000 ? note[..4000] : note;
 }
