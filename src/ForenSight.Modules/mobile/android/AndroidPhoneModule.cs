@@ -262,7 +262,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     private async Task ReadImeiAsync(CollectionContext context, AdbClient adb, IReadOnlyDictionary<string, string> props, Dictionary<string, string?> deviceFields, CancellationToken ct)
     {
         var (found, trail) = await AndroidImei.ResolveAsync(adb, props, Path.Combine(context.OutputDirectory, "phone"), ct);
-        deviceFields["imei_1"] = found?.Imei1;
+        deviceFields["imei"] = found?.Imei1;
         deviceFields["imei_2"] = found?.Imei2;
         deviceFields["meid"] = found?.Meid;
         deviceFields["imei_source"] = found is { Any: true } ? found.Source + "; Luhn check digit valid" : AndroidImei.NotFoundAdvice;
