@@ -1624,9 +1624,10 @@
       "Last-joined time and how it was added",
       "Whether the owner selected the network or the phone reconnected",
       "Phone position at each access point, where kept",
-      "Removal time for removed networks"
+      "Removal time for removed networks",
+      "Saved password, read from the keychain of an encrypted backup"
     ],
-    "matters": "Places the phone on networks at various locations and shows which networks were removed and when. Wi-Fi passwords are not in these records. Many removals in one minute can match a settings reset, restore or migration; the list does not record who removed them."
+    "matters": "Places the phone on networks at various locations and shows which networks were removed and when. A saved password can unlock the same network on another device; passwords stored only for this device cannot be read from a backup. Many removals in one minute can match a settings reset, restore or migration; the list does not record who removed them."
   },
   "Notes": {
     "summary": "Notes written in the iPhone Notes app.",
