@@ -23,7 +23,7 @@ internal static partial class AndroidSyslogs
     [GeneratedRegex(@"^    PID #(?<pid>\d+): ProcessRecord\{\S+ \d+:(?<name>[^/\s}]+)/")] private static partial Regex PidRecordRx();
     private static readonly HashSet<string> WantedSections = new(StringComparer.Ordinal)
     {
-        "SYSTEM LOG", "EVENT LOG", "RADIO LOG", "PROCESSES AND THREADS", "VM TRACES AT LAST ANR", "service:adb", "service:appops", "service:dropbox", "service:package",
+        "SYSTEM LOG", "EVENT LOG", "RADIO LOG", "PROCESSES AND THREADS", "VM TRACES AT LAST ANR", "service:adb", "service:appops", "service:dropbox", "service:package", "service:usagestats", "SYSTEM PROPERTIES",
     };
 
     [GeneratedRegex(@"^------ (?<name>.+?)(?: \((?<cmd>.*)\))? ------$")] private static partial Regex HeaderRx();
@@ -156,7 +156,7 @@ internal static partial class AndroidSyslogs
     }
 
     /// <summary>main_entry.txt names the dumpstate text; else the biggest root-level dumpstate*/bugreport*.txt.</summary>
-    private static ZipArchiveEntry? MainEntry(ZipArchive zip)
+    internal static ZipArchiveEntry? MainEntry(ZipArchive zip)
     {
         if (zip.GetEntry("main_entry.txt") is { Length: < 4096 } me)
         {
@@ -361,12 +361,24 @@ internal static partial class AndroidSyslogs
           $"{ps.Truncated:N0} name{(ps.Truncated == 1 ? "" : "s")} of exactly 15 characters could not be extended and carry name_truncated=true (an indicator naming the full process would not match them).");
 
         // 5. Log events.
+        // Older history than the log buffers hold: the usage-statistics event list (24 h) and the boot-reason history.
+        var usage = UsageEvents(moduleId, Sec("service:usagestats"), clock, logs.FirstLocalByEvent);
+        var boots = BootHistory(moduleId, Sec("SYSTEM PROPERTIES"));
         facts.AddRange(logs.Events);
+        facts.AddRange(usage.Rows);
+        facts.AddRange(boots);
         facts.AddRange(logs.Starts);
         D($"{LogEvents}: {logs.Events.Count:N0} act-level row{(logs.Events.Count == 1 ? "" : "s")} from {string.Join(", ", logs.LinesByBuffer.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Value:N0} {k.Key} line{(k.Value == 1 ? "" : "s")}"))} " +
           $"({logs.Unparsed:N0} line{(logs.Unparsed == 1 ? "" : "s")} not in logcat layout). Per rule (lines read → rows): {string.Join("; ", logs.Rules.Where(r => r.Key != "process start (app uids)").OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key} {r.Value.Lines:N0} → {r.Value.Rows:N0}"))}. " +
           "Everything else stays only in the raw bugreport kept in the case folder (nothing a person did: wake locks, network stats, notifications, job and sync traffic). The live 'logcat -d' capture is kept raw and is not parsed: " +
           "it is the same buffer as the bugreport's system log (read just before the bugreport started, which is the later and fuller copy, since taking a bugreport fills the buffer), so parsing both would count one act twice. The bugreport is the single source of rows because it also carries the events and radio buffers.");
+        D($"{LogEvents} coverage window (phone time; a log buffer is a ring that holds only the most recent hours, so nothing older than its start can exist in it): " +
+          string.Join("; ", logs.Spans.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Value.Describe(k.Key + " buffer"))) +
+          (logs.Spans.Count == 0 ? "no dated log lines were found" : "") + ". The 'LAST LOGCAT' (previous boot) section is not parsed: it holds text only on phones with persistent log storage. " +
+          $"Older acts come from two other places in the bugreport: the usage-statistics history ({usage.Rows.Count:N0} row{(usage.Rows.Count == 1 ? "" : "s")}" +
+          (usage.Earliest is { } ue && usage.Latest is { } ul ? $", {ue:yyyy-MM-dd HH:mm:ss} to {ul:yyyy-MM-dd HH:mm:ss}" : "") + $"; {usage.Lines:N0} screen, unlock and shutdown event{(usage.Lines == 1 ? "" : "s")} read, {usage.CoveredByLog:N0} already in the live log and {usage.Duplicates:N0} listed a second time in the dump were not repeated, " +
+          $"{usage.KeyguardShown:N0} lock-screen-shown event{(usage.KeyguardShown == 1 ? "" : "s")} not kept because each only follows a screen-off; app foreground events are in App Usage) and the boot-reason history ({boots.Count:N0} row{(boots.Count == 1 ? "" : "s")}; " +
+          "Android records the last few restarts and shutdowns with a time; it holds no more than that). Installed Applications already carries each app's first-install and update times, and crash entries are in Crash History, so neither is repeated here.");
         D($"{ProcessStarts}: {logs.Starts.Count:N0} distinct app process{(logs.Starts.Count == 1 ? "" : "es")} started, from {logs.Rules.GetValueOrDefault("process start (app uids)")?.Lines ?? 0:N0} am_proc_start line(s); {logs.SystemStartsDropped:N0} start{(logs.SystemStartsDropped == 1 ? "" : "s")} of the platform's own uids (under 10000) removed as system activity. " +
           "These rows exist so a known-bad process name can match; they are an inventory, not an act (the phone starts app processes by itself).");
         D($"parse time {watch.Elapsed.TotalSeconds:N1} s.");

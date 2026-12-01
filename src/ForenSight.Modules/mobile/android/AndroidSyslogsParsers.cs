@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using ForenSight.Core;
 
@@ -427,7 +428,33 @@ internal static partial class AndroidSyslogsParsers
     }
 
     internal sealed record LogResult(List<Fact> Events, List<Fact> Starts, List<(Fact Row, string Process, string? Pid, DateTimeOffset? At)> Crashes,
-        Dictionary<string, LogRule> Rules, Dictionary<string, int> LinesByBuffer, int Unparsed, int SystemStartsDropped, Dictionary<int, string> PidNames);
+        Dictionary<string, LogRule> Rules, Dictionary<string, int> LinesByBuffer, int Unparsed, int SystemStartsDropped, Dictionary<int, string> PidNames,
+        Dictionary<string, LogSpan> Spans, Dictionary<string, DateTime> FirstLocalByEvent);
+
+    /// <summary>Every dated line of one log buffer, to state its earliest and latest time. A phone whose clock was not yet set stamps early lines years back (1970/1971): lines more than 30 days before the latest are counted apart, not used as the start.</summary>
+    internal sealed class LogSpan
+    {
+        private readonly List<DateTime> _times = new();
+        public void Add(DateTime t) => _times.Add(t);
+        public int Count => _times.Count;
+
+        public (DateTime Earliest, DateTime Latest, int ClockUnset)? Range()
+        {
+            if (_times.Count == 0) return null;
+            var max = _times.Max();
+            var floor = max.AddDays(-30);
+            var kept = _times.Where(t => t >= floor).ToList();
+            return (kept.Min(), max, _times.Count - kept.Count);
+        }
+
+        public string Describe(string name)
+        {
+            if (Range() is not { } r) return $"{name}: no dated lines";
+            var span = r.Latest - r.Earliest;
+            return $"{name}: {r.Earliest:yyyy-MM-dd HH:mm:ss} to {r.Latest:yyyy-MM-dd HH:mm:ss} phone time ({(span.TotalHours >= 1 ? $"{(int)span.TotalHours} h {span.Minutes} min" : $"{(int)span.TotalMinutes} min")}, {Count:N0} dated line{(Count == 1 ? "" : "s")}" +
+                   (r.ClockUnset > 0 ? $"; {r.ClockUnset:N0} line{(r.ClockUnset == 1 ? "" : "s")} stamped before the phone's clock was set were left out of the start" : "") + ")";
+        }
+    }
 
     private sealed record Hit(DateTime Local, string Kind, string Key, string? Package, string Detail, string Raw, string Buffer);
 
@@ -438,6 +465,7 @@ internal static partial class AndroidSyslogsParsers
         var rules = RuleNames.ToDictionary(n => n, _ => new LogRule(), StringComparer.Ordinal);
         var pidNames = new Dictionary<int, string>();
         var byBuffer = new Dictionary<string, int>(StringComparer.Ordinal);
+        var spans = new Dictionary<string, LogSpan>(StringComparer.Ordinal);
         LogRule R(string n) => rules.TryGetValue(n, out var r) ? r : rules[n] = new LogRule();
         var hits = new List<Hit>();
         var procs = new Dictionary<string, (string Uid, DateTime First, DateTime Last, int Count, HashSet<string> Kinds, string Raw)>(StringComparer.Ordinal);
@@ -456,6 +484,8 @@ internal static partial class AndroidSyslogsParsers
                 continue;
             DateTime t;
             try { t = new DateTime(year, month, day, h, mi, s); } catch (ArgumentOutOfRangeException) { continue; }
+            if (!spans.TryGetValue(buffer, out var span)) spans[buffer] = span = new LogSpan();
+            span.Add(t);
             var tag = m.Groups["tag"].Value;
             var msg = m.Groups["msg"].Value;
             var rawCapped = Cap(raw, 400);
@@ -523,8 +553,10 @@ internal static partial class AndroidSyslogsParsers
         if (!screenToggled) hits.AddRange(powerStates); // power_screen_state is the same act as screen_toggled: used only when the other is absent
 
         var events = new List<Fact>();
+        var firstByEvent = new Dictionary<string, DateTime>(StringComparer.Ordinal);
         void Emit(string ev, string? package, string detail, List<Hit> group, string rule)
         {
+            firstByEvent[ev] = firstByEvent.TryGetValue(ev, out var fe) && fe < group[0].Local ? fe : group[0].Local;
             var f = new Dictionary<string, string?>
             {
                 ["event"] = ev, ["package"] = package, ["detail"] = detail.Length > 0 ? detail : null,
@@ -602,7 +634,79 @@ internal static partial class AndroidSyslogsParsers
             PutTime(f, "timestamp", c.T, clock);
             crashes.Add((Fact(moduleId, CrashHistory, f, "event log in the bugreport"), c.Process, c.Pid, clock.ToUtc(c.T)));
         }
-        return new LogResult(events, starts, crashes, rules, byBuffer, unparsed, sysStarts, pidNames);
+        return new LogResult(events, starts, crashes, rules, byBuffer, unparsed, sysStarts, pidNames, spans, firstByEvent);
+    }
+
+    // ---------------------------------------------------------------- older history: usage-statistics events and the boot-reason history
+
+    [GeneratedRegex(@"^\s+time=""(?<t>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)""\s+type=(?<type>[A-Z_]+)")] private static partial Regex UsageEventRx();
+
+    internal sealed record UsageResult(List<Fact> Rows, int Lines, int Duplicates, int KeyguardShown, int CoveredByLog, DateTime? Earliest, DateTime? Latest);
+
+    /// <summary>'dumpsys usagestats' keeps the last 24 hours of device-level events with second precision, longer than the log buffers: screen on/off, lock-screen hidden (the phone was unlocked) and device shutdown.
+    /// App foreground events are not read (App Usage owns them); KEYGUARD_SHOWN follows the screen going off, so it is counted, not a row. An event the live log already carries (at or after the log's first such row) is dropped: one act, one row.</summary>
+    internal static UsageResult UsageEvents(string moduleId, IEnumerable<string> lines, Clock clock, IReadOnlyDictionary<string, DateTime> loggedFirst)
+    {
+        var rows = new List<Fact>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int n = 0, dup = 0, shown = 0, covered = 0;
+        DateTime? min = null, max = null;
+        foreach (var line in lines)
+        {
+            var m = UsageEventRx().Match(line);
+            if (!m.Success || !DateTime.TryParseExact(m.Groups["t"].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) continue;
+            var ev = m.Groups["type"].Value switch
+            {
+                "SCREEN_INTERACTIVE" => "Screen turned on", "SCREEN_NON_INTERACTIVE" => "Screen turned off",
+                "KEYGUARD_HIDDEN" => "Phone unlocked", "DEVICE_SHUTDOWN" => "Phone shut down", "KEYGUARD_SHOWN" => "shown", _ => null,
+            };
+            if (ev is null) continue;
+            if (ev == "shown") { shown++; continue; }
+            n++;
+            if (!seen.Add(m.Groups["t"].Value + "|" + ev)) { dup++; continue; } // the dump lists the same device event a second time
+            if (loggedFirst.TryGetValue(ev, out var first) && t >= first) { covered++; continue; }
+            min = min is null || t < min ? t : min;
+            max = max is null || t > max ? t : max;
+            var f = new Dictionary<string, string?>
+            {
+                ["event"] = ev, ["package"] = null, ["detail"] = "From the phone's usage-statistics history (last 24 hours before capture)",
+                ["log_buffer"] = "usagestats", ["record_count"] = "1", ["raw_lines"] = Cap(line.Trim(), 400),
+            };
+            PutTime(f, "timestamp", t, clock);
+            rows.Add(Fact(moduleId, LogEvents, f, "dumpsys usagestats in the bugreport"));
+        }
+        return new UsageResult(rows, n, dup, shown, covered, min, max);
+    }
+
+    /// <summary>persist.sys.boot.reason.history: the last boot reasons Android recorded, each with an epoch-seconds time. Older than any log buffer. Rows are "reason,epoch" (the reason may itself hold commas).</summary>
+    internal static List<Fact> BootHistory(string moduleId, IEnumerable<string> propertyLines)
+    {
+        const string Key = "[persist.sys.boot.reason.history]: [";
+        var rows = new List<Fact>();
+        var block = new StringBuilder();
+        var inside = false;
+        foreach (var l in propertyLines)
+        {
+            if (!inside && l.StartsWith(Key, StringComparison.Ordinal)) { inside = true; block.Append(l[Key.Length..]).Append('\n'); }
+            else if (inside) block.Append(l).Append('\n');
+            if (inside && l.TrimEnd().EndsWith(']')) break;
+            if (block.Length > 8192) break;
+        }
+        foreach (var entry in block.ToString().TrimEnd().TrimEnd(']').Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var cut = entry.LastIndexOf(',');
+            if (cut <= 0 || !long.TryParse(entry[(cut + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var epoch) || epoch < 946684800 || epoch > 4102444800) continue;
+            var reason = entry[..cut];
+            var head = reason.Split(',')[0];
+            var f = new Dictionary<string, string?>
+            {
+                ["event"] = head switch { "shutdown" => "Phone shut down", "reboot" => "Phone restarted", _ => "Phone boot reason recorded" },
+                ["package"] = null, ["detail"] = "Boot reason recorded by Android: " + reason, ["log_buffer"] = "boot reason history", ["record_count"] = "1", ["raw_lines"] = Cap(entry, 400),
+                ["timestamp_utc"] = PhoneFacts.Utc(DateTimeOffset.FromUnixTimeSeconds(epoch)),
+            };
+            rows.Add(Fact(moduleId, LogEvents, f, "persist.sys.boot.reason.history in the bugreport"));
+        }
+        return rows;
     }
 
     internal static readonly string[] RuleNames =

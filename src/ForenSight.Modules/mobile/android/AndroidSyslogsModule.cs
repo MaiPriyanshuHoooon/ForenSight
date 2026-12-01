@@ -167,6 +167,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
             var path = Path.Combine(folder, "logcat.txt");
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long lines = 0, total = 0;
+            var span = new AndroidSyslogsParsers.LogSpan();
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             {
                 var (exit, _, stderr) = await adb.RunAsync("System Log", new[] { "logcat", "-d", "-v", "threadtime", "-v", "UTC", "-v", "year" }, ct, TimeSpan.FromMinutes(2),
@@ -176,6 +177,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
                         sha.AppendData(bytes);
                         file.Write(bytes);
                         lines++;
+                        if (line.Length >= 19 && DateTime.TryParseExact(line.AsSpan(0, 19), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var lt)) span.Add(lt);
                         total += bytes.Length;
                     });
                 if (exit != 0)
@@ -183,6 +185,7 @@ public sealed class AndroidSyslogsModule : ICollectorModule
             }
             var logSha = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
             evidence.Add("logcat buffer (adb logcat -d)", "log text as this computer saved it (re-encoded line by line)", logSha, total, evidence.StoredAs(path), "kept as a raw capture; not parsed (the bugreport's log sections are parsed instead)");
+            Disclose(context, "Syslogs: " + span.Describe("live logcat capture (UTC)") + ". The phone keeps only the most recent hours in this ring buffer, so older log lines no longer exist on the phone.");
             Disclose(context, $"Syslogs: the phone's current log buffer (logcat -d, read-only, the buffer is not cleared) was saved to '{path}' " +
                 $"({lines.ToString("N0", CultureInfo.InvariantCulture)} line(s), SHA-256 {logSha}). It is a raw capture only: it is the same buffer as the bugreport's system log, so parsing both would count one act twice.");
         }
