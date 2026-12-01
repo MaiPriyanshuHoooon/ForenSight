@@ -47,6 +47,11 @@ const FIELD_LABELS = {
   sourceHits: "Each Source",
   is_directory: "Item Type",
   imei: "IMEI",
+  imei_2: "IMEI (SIM 2)",
+  meid: "MEID",
+  imei_source: "IMEI Source",
+  end_rule: "How It Ended",
+  collector_end_utc: "End Reported by Phone",
   mdm_profiles: "Mobile Device Management (MDM) Profiles",
   jailbreak_indicators: "Jailbreak Checks",
   // §4A: raw field names never ship as headers. sha256 is the digest of the one file a row names; source_doc_sha256 is the same
