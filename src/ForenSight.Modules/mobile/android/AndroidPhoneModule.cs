@@ -117,6 +117,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, "Android Phone: warning — airplane mode is off. The phone can receive messages, calls and remote-wipe commands " +
                 "while it is being examined (airplane mode is recommended; this is a warning, not a refusal).");
 
+        await ReadImeiAsync(context, adb, props, deviceFields, cancellationToken);
+
         var selection = context.PhoneCategories;
         bool Wanted(string artifact) => PhoneDataCategories.Selected(selection, CategoryOf(artifact));
         var os = PhoneDataCategories.Selected(selection, PhoneDataCategories.Os);
@@ -153,6 +155,10 @@ public sealed class AndroidPhoneModule : ICollectorModule
 
         // The app streams every artifact (PROTOCOL.md has no per-artifact request), so unselected ones are dropped here; the raw stream keeps them.
         var facts = new List<Fact>(agent?.Facts ?? new List<Fact>());
+        if (AgentStreamParser.CloseUnpairedSessions(facts) is { Slices: > 0 } closure)
+            Disclose(context, $"Android Phone: App Usage — {closure.Slices:N0} foreground slice{(closure.Slices == 1 ? "" : "s")} from the Collector app (RESUMED to PAUSED per app). A lost pause event leaves a slice open for hours, so a slice is closed when another app's slice begins inside it: " +
+                $"{closure.Cut:N0} slice{(closure.Cut == 1 ? "" : "s")} were shortened (the app's own end is kept as collector_end_utc). Total foreground time {closure.HoursBefore:N1} h before, {closure.HoursAfter:N1} h after; longest slice {closure.LongestBeforeSeconds / 3600.0:N1} h before, {closure.LongestAfterSeconds / 3600.0:N1} h after. " +
+                "Screen-off and shutdown events do not close a slice here (the app's stream does not carry them), so a slice that no other app follows is kept as reported and may still be too long.");
         var unselectedFromApp = facts.RemoveAll(f => f.SubArtifact != PhoneFacts.Device && !PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, selection, f.SubArtifact));
         if (unselectedFromApp > 0)
             Disclose(context, $"Android Phone: {unselectedFromApp:N0} row{(unselectedFromApp == 1 ? "" : "s")} the Collector app streamed belong to categories not selected by the operator and were dropped (they remain in the saved raw stream).");
@@ -250,6 +256,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
             "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
         progress.ReportItems(facts.Count);
         return facts;
+    }
+
+    /// <summary>IMEI / MEID into the Device row: service call, maker props, saved bugreport; else the *#06# advice. Read-only.</summary>
+    private async Task ReadImeiAsync(CollectionContext context, AdbClient adb, IReadOnlyDictionary<string, string> props, Dictionary<string, string?> deviceFields, CancellationToken ct)
+    {
+        var (found, trail) = await AndroidImei.ResolveAsync(adb, props, Path.Combine(context.OutputDirectory, "phone"), ct);
+        deviceFields["imei_1"] = found?.Imei1;
+        deviceFields["imei_2"] = found?.Imei2;
+        deviceFields["meid"] = found?.Meid;
+        deviceFields["imei_source"] = found is { Any: true } ? found.Source + "; Luhn check digit valid" : AndroidImei.NotFoundAdvice;
+        Disclose(context, "Android Phone: IMEI/MEID — " + (found is { Any: true } ? $"recovered from {found.Source}" : AndroidImei.NotFoundAdvice) + $" Tried in order: {string.Join("; ", trail)}. " +
+            "Every IMEI shown passed the Luhn check digit. The service-call transaction codes and the maker property names are from AOSP and community sources and are unverified on hardware. " +
+            "The Collector app does not read it: on Android 10 and later TelephonyManager.getImei needs READ_PRIVILEGED_PHONE_STATE, which only system apps hold.");
     }
 
     /// <summary>Posture (OS Artifacts): root indicators, device-owner/MDM status and takeover access on the app rows.</summary>

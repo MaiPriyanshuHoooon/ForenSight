@@ -361,6 +361,48 @@ internal sealed class AgentStreamParser
         });
     }
 
+    /// <summary>Result of <see cref="CloseUnpairedSessions"/>: slices read, slices cut, hours before and after, longest slice before and after (seconds).</summary>
+    internal sealed record SessionClosure(int Slices, int Cut, double HoursBefore, double HoursAfter, long LongestBeforeSeconds, long LongestAfterSeconds);
+
+    /// <summary>The app pairs ACTIVITY_RESUMED with the next ACTIVITY_PAUSED of the same package, so a lost pause event leaves a slice open until that package's next pause, hours or days later
+    /// (and overlapping slices then add to more than 24 h a day). Only one app is in the foreground, so a slice is closed at the first moment another app's slice begins inside it; the app's original end
+    /// is kept as collector_end_utc. A slice with no later foreground event cannot be judged and is left as the phone reported it.</summary>
+    internal static SessionClosure CloseUnpairedSessions(List<Fact> facts)
+    {
+        static DateTimeOffset? T(Fact f, string k) => f.Fields.GetValueOrDefault(k) is { } v && DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+        var idx = new List<(int I, DateTimeOffset B, DateTimeOffset E, string P)>();
+        for (var i = 0; i < facts.Count; i++)
+            if (facts[i].SubArtifact == PhoneFacts.AppUsage && T(facts[i], "start_utc") is { } b && T(facts[i], "end_utc") is { } e && e >= b)
+                idx.Add((i, b, e, facts[i].Fields.GetValueOrDefault("package") ?? ""));
+        idx.Sort((x, y) => x.B.CompareTo(y.B));
+        var begins = idx.Select(x => x.B).ToArray();
+        int cut = 0;
+        double before = 0, after = 0;
+        long maxBefore = 0, maxAfter = 0;
+        foreach (var (i, b, e, p) in idx)
+        {
+            var end = e;
+            var lo = Array.BinarySearch(begins, b);
+            for (var j = lo < 0 ? ~lo : lo; j < idx.Count && idx[j].B < e; j++)
+                if (idx[j].B > b && idx[j].P != p) { end = idx[j].B; break; }
+            before += (e - b).TotalSeconds;
+            after += (end - b).TotalSeconds;
+            maxBefore = Math.Max(maxBefore, (long)(e - b).TotalSeconds);
+            maxAfter = Math.Max(maxAfter, (long)(end - b).TotalSeconds);
+            if (end >= e) continue;
+            cut++;
+            var d = new Dictionary<string, string?>(facts[i].Fields)
+            {
+                ["collector_end_utc"] = facts[i].Fields["end_utc"],
+                ["end_utc"] = PhoneFacts.Utc(end),
+                ["duration_seconds"] = ((long)(end - b).TotalSeconds).ToString(CultureInfo.InvariantCulture),
+                ["end_rule"] = "Closed when another app came to the foreground (the phone's own pause event for this app was not recorded)",
+            };
+            facts[i] = facts[i] with { Fields = d };
+        }
+        return new SessionClosure(idx.Count, cut, before / 3600, after / 3600, maxBefore, maxAfter);
+    }
+
     private Fact Usage(JsonElement o)
     {
         var begin = Long(o, "begin");
