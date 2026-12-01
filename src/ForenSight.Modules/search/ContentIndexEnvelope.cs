@@ -96,7 +96,7 @@ internal static class ContentIndexEnvelope
         else
         {
             if (key.DerivedKey is not { Length: LicenseCrypto.KeyLen })
-                throw new ArgumentException("Licence-bound key source requires a 32-byte derived key.", nameof(key));
+                throw new ArgumentException("License-bound key source requires a 32-byte derived key.", nameof(key));
             salt = Array.Empty<byte>();
             aesKey = key.DerivedKey;
         }
@@ -165,7 +165,7 @@ internal static class ContentIndexEnvelope
         else if (keyClass == IndexKeyClass.LicenceBoundHkdf)
         {
             if (licenceKey is not { Length: LicenseCrypto.KeyLen })
-                return Refuse(disclosures, "this index is licence-bound — supply --license (the same licence + USB that created it).");
+                return Refuse(disclosures, "this index is license-bound — supply --license (the same license + USB that created it).");
             aesKey = licenceKey;
         }
         else
@@ -178,7 +178,7 @@ internal static class ContentIndexEnvelope
             return Refuse(disclosures,
                 keyClass == IndexKeyClass.PassphraseArgon2id
                     ? "decryption failed — wrong passphrase, or the index was tampered with (GCM auth failure)."
-                    : "decryption failed — wrong licence/USB, or the index was tampered with (GCM auth failure).");
+                    : "decryption failed — wrong license/USB, or the index was tampered with (GCM auth failure).");
 
         // GCM already guarantees ciphertext integrity; this re-hash catches a swapped/edited HEADER hash
         // and is the value disclosed in the footprint chain-of-custody (Q8).

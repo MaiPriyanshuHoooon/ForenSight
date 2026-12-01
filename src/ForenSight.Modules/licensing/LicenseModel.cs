@@ -61,7 +61,7 @@ internal static class LicenseCodec
 
     public static LicensePayload ParsePayload(byte[] payloadBytes) =>
         JsonSerializer.Deserialize(payloadBytes, LicensingJsonContext.Default.LicensePayload)
-            ?? throw new JsonException("licence payload deserialised to null");
+            ?? throw new JsonException("license payload deserialised to null");
 
     public static string WriteLicenseFile(LicensePayload payload, byte[] privateSeed)
     {

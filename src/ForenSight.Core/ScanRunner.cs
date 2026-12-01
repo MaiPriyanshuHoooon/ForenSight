@@ -279,14 +279,14 @@ public static class ScanRunner
         // UnenforcedLicenseGate.Instance sentinel; there is no silent default that runs modules.
         if (licenseGate is null)
             throw new InvalidOperationException(
-                "A licence check is required. Pass a verified licence gate. A missing gate blocks the scan and no module runs.");
+                "A license check is required. Pass a verified license gate. A missing gate blocks the scan and no module runs.");
 
         // Second site to the CLI's own launch-time refusal: an invalid gate is a hard stop before
         // ScanRunner ever creates --output, so there is no path where an invalid-gate scan proceeds.
         if (licenseGate.Decision is { IsValid: false })
             throw new InvalidOperationException(
-                $"Licence check failed ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
-                "No module runs under an invalid licence.");
+                $"License check failed ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
+                "No module runs under an invalid license.");
 
         // An output root that is or contains a user area would blind the self-exclusion and write into the evidence.
         if (RunIdentity.RefuseOutput(output) is { } outputRefusal)
@@ -1094,9 +1094,9 @@ public static class ScanRunner
             if (licenseGate.ReVerifyEntitled(module.Id))
                 return true;
             footprint.Record(FootprintKind.Other, module.Id,
-                $"{module.DisplayName} module did not run: the licence does not cover it. This was checked again before it started ('{module.Id}'). Its artifacts are not in this report.");
+                $"{module.DisplayName} module did not run: the license does not cover it. This was checked again before it started ('{module.Id}'). Its artifacts are not in this report.");
             // Credited so the report still names it, with the reason it never ran.
-            slots[index] = new(module.Id, module.DisplayName, ModuleRun.NotRunPrefix + "not covered by the current licence.", NotRun: true);
+            slots[index] = new(module.Id, module.DisplayName, ModuleRun.NotRunPrefix + "not covered by the current license.", NotRun: true);
             return false;
         }
 
@@ -1349,14 +1349,14 @@ public static class ScanRunner
         var detail = HostOsDetector.Current == HostOs.Windows
             ? "Running this program leaves traces on the machine it runs on. Windows records that a program ran; the program does not write them, and they cannot be prevented without changing the target. " +
               "A change-journal check of a full scan on Windows 11 found: 'Windows\\Prefetch\\TRIAGE.EXE-<hash>.pf' created or updated, and the executed file recorded in " +
-              "'Amcache.hve' (with its SHA-1) and in the AppCompat Shimcache at its real path. The licence check's own PowerShell child process adds the entries listed under the 'licensing' module below. " +
+              "'Amcache.hve' (with its SHA-1) and in the AppCompat Shimcache at its real path. The license check's own PowerShell child process adds the entries listed under the 'licensing' module below. " +
               "The same check found no write outside the report output folder by any module. " + where
             : HostOsDetector.Current == HostOs.Linux
             ? "Running this program leaves traces on the machine it runs on. The operating system records that a program ran with elevated privilege; the program does not write them, and they cannot be prevented without changing the target. " +
               "A whole-filesystem check of a full elevated scan on Ubuntu 26.04 (aarch64, sudo-rs) found only the host's own logs recording the session: " +
               "'sudo' writes the full command line (COMMAND=/path/to/triage scan ...) and a 'pam_unix(sudo:session): session opened for user root' pair into '/var/log/auth.log' and journald, " +
               "and systemd records a 'session-N.scope' start and stop with CPU and peak memory in '/var/log/syslog' and journald. No module wrote outside the report output folder. " +
-              "The licence rollback marker ('.forensight-hwm') is written beside the licence file on the tool media, never on the target. " +
+              "The license rollback marker ('.forensight-hwm') is written beside the license file on the tool media, never on the target. " +
               "The launch method changes these entries: a root shell, 'systemd-run' or 'pkexec' produces different records than 'sudo'. " +
               "Target files are read with O_NOATIME (file bodies, browser and other database copies, and document reads), so reading a file does not advance its access time on any mount; where the kernel refuses that flag (a file the process does not own, without CAP_FOWNER) the read falls back to a normal open, and the module states how many reads did. Raw block devices are read directly, which touches no file access time, and /proc and /sys are read as normal files. Listing a directory is not covered by that flag. " + where
             : HostOsDetector.Current == HostOs.MacOS
@@ -1366,7 +1366,7 @@ public static class ScanRunner
               "They stay in the unified-log ring buffer under '/var/db/diagnostics' and can be read with: log show --predicate 'process == \"forensight\"'. " +
               "Every child process the scan starts (system_profiler, ioreg, diskutil, ps, lsof, arp, networksetup, socketfilterfw, dscl, last, mount, fdesetup, df, each listed below) is recorded the same way under its own name. " +
               "The check found no filesystem write outside the report output folder by any module: files changed during the scan, minus files changed in an equal period with no scan, contained nothing named 'triage' or 'forensight' and nothing from a module. " +
-              "The licence rollback marker ('.forensight-hwm') is written beside the licence file on the tool media, never on the target. " +
+              "The license rollback marker ('.forensight-hwm') is written beside the license file on the tool media, never on the target. " +
               "'com.apple.LaunchServices.QuarantineEventsV2' was not changed because this binary was built locally. A copy that arrives with a download quarantine attribute adds a Gatekeeper record on first launch, so copy the program on physical media if that record matters. " +
               "Not verified (the check ran unprivileged): '/private/var/db/analyticsd/', '/private/var/db/SystemPolicyConfiguration/' (Gatekeeper), '/private/var/log/', and the Data volume's '.Spotlight-V100' and '.fseventsd' stores. " +
               "FSEvents on the volume holding the output folder records the report files being written. These five locations are not verified, so none is stated to be clean. " + where

@@ -813,9 +813,9 @@ internal static class MftDeletedCollector
 
         if (licenceNotices > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: deleted licence files were excluded as software files ({licenceNotices:N0}). {licenceNotices:N0} deleted third-party licence/notice file(s) were dropped as software " +
+                $"{Sub}: deleted license files were excluded as software files ({licenceNotices:N0}). {licenceNotices:N0} deleted third-party license/notice file(s) were dropped as software " +
                 $"machinery ({licenceUnlocated:N0} unlocated, {licenceNotices - licenceUnlocated:N0} under AppData, " +
-                "Program Files or ProgramData). A licence file under a user's own Documents, Desktop or Downloads " +
+                "Program Files or ProgramData). A license file under a user's own Documents, Desktop or Downloads " +
                 "is kept — a person may have saved it on purpose.");
 
         if (stateCounts.Count > 0)

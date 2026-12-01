@@ -49,7 +49,7 @@ internal static class SerialReaderWindows
         if (volumeGuidPath is null && driveRoot is null)
             return SerialReadResult.Unreadable("windows volume resolution",
                 $"the volume holding the tool binary ('{toolDir}') could not be resolved (a network share or a " +
-                "removed device?) — the licence binds to the tool's own media, so this is a hard fail.");
+                "removed device?) — the license binds to the tool's own media, so this is a hard fail.");
 
         var powershell = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
         if (!System.IO.File.Exists(powershell))
@@ -96,9 +96,9 @@ internal static class SerialReaderWindows
                 "Get-PnpDeviceProperty (to read a USB medium's own USB serial); that auto-loads the PnpDevice " +
                 "module, and if PowerShell's module-analysis cache ('%LOCALAPPDATA%\\Microsoft\\Windows\\" +
                 "PowerShell\\ModuleAnalysisCache') is stale it may be rewritten too — not yet covered by a " +
-                "change-journal census. This is the licence gate reading the controller serial, so it happens on " +
+                "change-journal census. This is the license gate reading the controller serial, so it happens on " +
                 "EVERY run, before any module is selected, and it cannot be switched off without " +
-                "disabling licence enforcement.");
+                "disabling license enforcement.");
 
             var (exit, stdout, _) = await ProcessRunner.RunAsync(
                 powershell, args, "licensing", "Device Serial", footprint, ct, TimeSpan.FromSeconds(30));
@@ -109,14 +109,14 @@ internal static class SerialReaderWindows
             var (serial, diskNumber, failure, medium, usbDevice) = SelectSerialForToolVolume(stdout, volumeGuidPath, driveRoot);
             return serial is null
                 ? SerialReadResult.Unreadable("windows Win32_DiskDrive",
-                    $"{failure} The licence binds to the medium the tool runs from, so no other disk's serial is " +
+                    $"{failure} The license binds to the medium the tool runs from, so no other disk's serial is " +
                     "substituted — this is a hard fail, never a silent degrade to a weaker anchor.")
                 : new SerialReadResult(serial, usbDevice is null
                         ? $"windows Win32_DiskDrive.SerialNumber (PHYSICALDRIVE{diskNumber})"
                         : $"windows USB device instance ID serial ({usbDevice}, PHYSICALDRIVE{diskNumber})",
                     $"bound to the physical disk holding the tool binary ('{toolDir}' → " +
                     $"{volumeGuidPath ?? driveRoot} → PHYSICALDRIVE{diskNumber}), not merely the first disk the OS " +
-                    "happened to list. One licence = one medium: a USB stick, an external SSD or an internal disk " +
+                    "happened to list. One license = one medium: a USB stick, an external SSD or an internal disk " +
                     "all bind the same way.",
                     medium);
         }

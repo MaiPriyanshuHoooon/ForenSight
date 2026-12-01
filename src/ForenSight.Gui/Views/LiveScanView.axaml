@@ -34,7 +34,7 @@
       <StackPanel Spacing="8">
         <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{DynamicResource DangerBrush}" />
         <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
-        <Button Classes="ghost" Content="Choose Another Licence File…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
+        <Button Classes="ghost" Content="Choose Another License File…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
 

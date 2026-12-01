@@ -59,7 +59,7 @@ internal static class SerialReaderMacOs
         if (wholeDisk is null)
             return SerialReadResult.Unreadable("macOS df",
                 $"the device node backing the tool binary ('{toolDir}') could not be resolved, so the medium the " +
-                "licence binds to is unknown (hard fail).");
+                "license binds to is unknown (hard fail).");
 
         var usbXml = await RunIoregAsync(UsbClass, footprint, ct);
         // A failed USB query must not fall through to the storage-layer serial: USB-ness is then undecidable.
@@ -77,7 +77,7 @@ internal static class SerialReaderMacOs
                     "or other device's serial is substituted (hard fail).")
                 : new SerialReadResult(usbSerial, $"macOS ioreg {UsbClass} USB serial number, bsd_name {wholeDisk}",
                     $"bound to the USB serial number of the medium holding the tool binary ('{toolDir}' → {wholeDisk}), " +
-                    "the same anchor the Windows and Linux readers take for this stick. One licence = one medium.",
+                    "the same anchor the Windows and Linux readers take for this stick. One license = one medium.",
                     Describe(um!, "USB"));
         }
 
@@ -85,7 +85,7 @@ internal static class SerialReaderMacOs
         if (!string.IsNullOrWhiteSpace(blockXml) && ParseMediaByBsdName(blockXml).TryGetValue(wholeDisk, out var m) && !string.IsNullOrWhiteSpace(m.Serial))
             return new SerialReadResult(m.Serial, $"macOS ioreg {BlockClass}, bsd_name {wholeDisk}",
                 $"bound to the physical medium holding the tool binary ('{toolDir}' → {wholeDisk}), never to " +
-                "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk all " +
+                "another disk. One license = one medium: a USB stick, an external SSD or an internal disk all " +
                 "bind the same way.",
                 Describe(m, "internal or direct-attached"));
 

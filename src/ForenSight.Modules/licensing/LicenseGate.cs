@@ -74,10 +74,10 @@ internal sealed class LicenseGate : ILicenseGate
     // A denied read is the OS talking, not the licence — say which knob to turn instead of "corrupt".
     internal static string UnreadableReason(string licensePath, Exception ex)
     {
-        var reason = $"Licence file '{licensePath}' exists but could not be read ({ex.GetType().Name}: {ex.Message}). " +
-                     "The licence itself was not checked.";
+        var reason = $"License file '{licensePath}' exists but could not be read ({ex.GetType().Name}: {ex.Message}). " +
+                     "The license itself was not checked.";
         if (OperatingSystem.IsMacOS() && ex is UnauthorizedAccessException)
-            reason += " macOS privacy protection blocked access to this drive. Use Import licence… to pick the licence " +
+            reason += " macOS privacy protection blocked access to this drive. Use Import license… to pick the license " +
                       "(choosing it grants access), or allow it in System Settings → Privacy & Security → Files & " +
                       "Folders → ForenSight → Removable Volumes. If that switch is already on, an earlier ForenSight " +
                       "build holds the permission: run 'tccutil reset SystemPolicyRemovableVolumes dev.forensight.gui' " +
@@ -97,12 +97,12 @@ internal sealed class LicenseGate : ILicenseGate
         anchor ??= LicenseAnchor.Embedded();
         if (anchor is null)
             return Fatal(LicenseStatus.Malformed,
-                "The build has no embedded licence trust anchor (public key / entitlement blob missing) — " +
+                "The build has no embedded license trust anchor (public key / entitlement blob missing) — " +
                 "this is an unverifiable build, refusing to run (packaging must embed the anchor).", disclosures);
 
         if (string.IsNullOrWhiteSpace(licensePath) || !File.Exists(licensePath))
             return Fatal(LicenseStatus.Missing,
-                "No licence file supplied or found. A forensic tool refuses to run unlicensed: nothing runs, " +
+                "No license file supplied or found. A forensic tool refuses to run unlicensed: nothing runs, " +
                 "no degraded free tier.", disclosures);
 
         string licenseText;
@@ -117,7 +117,7 @@ internal sealed class LicenseGate : ILicenseGate
 
         var file = LicenseCodec.TryParseFile(licenseText);
         if (file is null)
-            return Fatal(LicenseStatus.Malformed, $"Licence file '{licensePath}' is not valid ForenSight licence JSON.", disclosures);
+            return Fatal(LicenseStatus.Malformed, $"License file '{licensePath}' is not valid ForenSight license JSON.", disclosures);
 
         byte[] payloadBytes, signature;
         try
@@ -127,23 +127,23 @@ internal sealed class LicenseGate : ILicenseGate
         }
         catch (FormatException)
         {
-            return Fatal(LicenseStatus.Malformed, "Licence file base64 fields are corrupt.", disclosures);
+            return Fatal(LicenseStatus.Malformed, "License file base64 fields are corrupt.", disclosures);
         }
 
         // (1) Authenticity FIRST — a bad signature means nothing in the payload can be trusted (Q2).
         if (!Ed25519Signing.Verify(anchor.PublicKey, payloadBytes, signature))
             return Fatal(LicenseStatus.InvalidSignature,
-                "Licence Ed25519 signature did not verify against the embedded public key — forged or tampered " +
-                "licence (total rejection).", disclosures);
+                "License Ed25519 signature did not verify against the embedded public key — forged or tampered " +
+                "license (total rejection).", disclosures);
 
         LicensePayload payload;
         try { payload = LicenseCodec.ParsePayload(payloadBytes); }
-        catch (Exception) { return Fatal(LicenseStatus.Malformed, "Signed licence payload is structurally invalid.", disclosures); }
+        catch (Exception) { return Fatal(LicenseStatus.Malformed, "Signed license payload is structurally invalid.", disclosures); }
 
         // (2) Read the tool-media controller serial → fingerprint (Q1). Unreadable = hard fail (Q5).
         var serial = await serialReader();
         footprint.Record(FootprintKind.Other, "licensing",
-            $"Read the device serial number to check the licence. It was read via {serial.Source} and is {(serial.Readable ? "readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged)" : "not readable")}." +
+            $"Read the device serial number to check the license. It was read via {serial.Source} and is {(serial.Readable ? "readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged)" : "not readable")}." +
             (serial.Note is null ? "" : $" Note: {serial.Note}"));
         if (serial.Note is not null)
             disclosures.Add($"Serial read: {serial.Note}");
@@ -160,13 +160,13 @@ internal sealed class LicenseGate : ILicenseGate
         // signature verified above, so it is authentic; a blank row here reads as a corrupt licence.
         if (!string.Equals(fingerprint, payload.BoundFingerprint, StringComparison.OrdinalIgnoreCase))
             return Fatal(LicenseStatus.SerialMismatch,
-                "This licence is bound to a different device fingerprint than the tool media it is running from " +
+                "This license is bound to a different device fingerprint than the tool media it is running from " +
                 "(a copied stick, or the wrong USB). A hard, disclosed failure. " +
                 // Names the anchor that WAS read (never the raw serial) so "wrong stick" can be told apart
                 // from "right stick, read by a different reader" (e.g. a licence minted by an older build).
-                $"This run read {serial.Medium ?? "an unnamed medium"} via {serial.Source}; the licence expects " +
+                $"This run read {serial.Medium ?? "an unnamed medium"} via {serial.Source}; the license expects " +
                 $"fingerprint {payload.BoundFingerprint[..Math.Min(12, payload.BoundFingerprint.Length)]}…, this medium " +
-                $"gives {fingerprint[..12]}…. If this IS the stick the licence was issued for, request a new licence " +
+                $"gives {fingerprint[..12]}…. If this IS the stick the license was issued for, request a new license " +
                 "from this medium.", disclosures, payload, fingerprintBytes);
 
         // (4) Clock-rollback detection (Q4, detect-not-prevent). High-water-mark rides the USB, off-target.
@@ -179,25 +179,25 @@ internal sealed class LicenseGate : ILicenseGate
         // can PROVE without stored state, so it is refused, not just flagged (operator decision 2026-09-27).
         if (now < payload.IssueUtc - IssueClockSkewAllowance)
             return Fatal(LicenseStatus.ClockBeforeIssue,
-                $"The system clock ({now:u}) is earlier than the moment this licence was issued ({payload.IssueUtc:u}). " +
+                $"The system clock ({now:u}) is earlier than the moment this license was issued ({payload.IssueUtc:u}). " +
                 "Set this computer's date and time correctly and try again.", disclosures, payload, fingerprintBytes, rollback);
         if (now > payload.ExpiryUtc)
             return Fatal(LicenseStatus.Expired,
-                $"Licence expired {payload.ExpiryUtc:u} (now {now:u}). Annual lab renewal issues a freshly-signed " +
-                "licence; an expired licence does not run.", disclosures, payload, fingerprintBytes, rollback);
+                $"License expired {payload.ExpiryUtc:u} (now {now:u}). Annual lab renewal issues a freshly-signed " +
+                "license; an expired license does not run.", disclosures, payload, fingerprintBytes, rollback);
 
         // (6) Q8 crypto-load-bearing entitlement decryption. No plaintext module set exists without this.
         var allowed = DecryptEntitlements(payload, fingerprintBytes, anchor, out var reason);
         if (allowed is null)
             return Fatal(LicenseStatus.EntitlementDecryptFailed,
                 $"Entitlement decryption failed ({reason}). The tier→module map is AES-256-GCM-sealed and only a " +
-                "genuine licence's serial-derived key opens it — a patched check finds nothing to fall through to.",
+                "genuine license's serial-derived key opens it — a patched check finds nothing to fall through to.",
                 disclosures, payload, fingerprintBytes, rollback);
 
         disclosures.Add(
             "Residual threat, stated honestly: a LICENSED attacker can memory-dump their own valid install; clock " +
-            "rollback to before the issue date is refused, but rollback within the licence term is only detected, not prevented — and not even detected if .forensight-hwm is deleted; a serial spoofed with a known-legit value remains possible. This " +
-            "scheme stops casual copying, licence reuse across devices, and running a swapped acquirer — not a " +
+            "rollback to before the issue date is refused, but rollback within the license term is only detected, not prevented — and not even detected if .forensight-hwm is deleted; a serial spoofed with a known-legit value remains possible. This " +
+            "scheme stops casual copying, license reuse across devices, and running a swapped acquirer — not a " +
             "determined reverse-engineer. Never marketed as tamper-proof.");
 
         var decision = new LicenseDecision(
@@ -242,7 +242,7 @@ internal sealed class LicenseGate : ILicenseGate
         }
         catch (FormatException)
         {
-            reason = "licence key-material fields are not valid base64";
+            reason = "license key-material fields are not valid base64";
             return null;
         }
 
@@ -312,8 +312,8 @@ internal sealed class LicenseGate : ILicenseGate
             // tool USB, never the target — this refuses to be tricked into writing there.
             if (IsUnder(dir, scanTargetPath))
             {
-                var msg = "The last-run time mark was not written, because the licence file is inside the scan target. The licence file resolves under the scan " +
-                    "target path, and writing there would breach the read-only-target pillar. The licence " +
+                var msg = "The last-run time mark was not written, because the license file is inside the scan target. The license file resolves under the scan " +
+                    "target path, and writing there would breach the read-only-target pillar. The license " +
                     "belongs on the tool media; place it off-target to enable rollback detection.";
                 disclosures.Add(msg);
                 footprint.Record(FootprintKind.Other, "licensing", msg);
@@ -331,7 +331,7 @@ internal sealed class LicenseGate : ILicenseGate
             {
                 File.WriteAllText(hwmPath, now.ToString("u"));
                 footprint.Record(FootprintKind.Other, "licensing",
-                    $"Saved the last-run time mark for licence checks to '{hwmPath}' (the tool media / licence-sidecar " +
+                    $"Saved the last-run time mark for license checks to '{hwmPath}' (the tool media / license-sidecar " +
                     "location, off-target — never the target disk, read-only pillar).");
             }
         }

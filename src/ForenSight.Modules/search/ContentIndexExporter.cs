@@ -143,7 +143,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
         var sealedSha = Convert.ToHexString(SHA256.HashData(envelope)).ToLowerInvariant();
         var keyClassName = _key.Class == IndexKeyClass.PassphraseArgon2id
             ? "operator passphrase (Argon2id KDF — portable, openable on any machine with the passphrase)"
-            : "licence + controller-serial HKDF — unreadable off the creating USB";
+            : "license + controller-serial HKDF — unreadable off the creating USB";
 
         footprint.Record(FootprintKind.Other, "search.contentindex",
             $"The search index was saved, encrypted, to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +

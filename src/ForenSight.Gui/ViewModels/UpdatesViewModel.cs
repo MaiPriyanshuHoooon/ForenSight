@@ -70,7 +70,7 @@ public sealed partial class UpdatesViewModel : ViewModelBase
     public string ConfirmWillWrite =>
         $"Will write: versions/<version in the signed manifest>/ under {_medium}, then the one-line 'current' pointer file. " +
         "The signature and every file hash are checked first. A failed check writes nothing.";
-    public string ConfirmNeverTouched => "Not changed: sidecar/, cases/, the licence and the previously installed version folder.";
+    public string ConfirmNeverTouched => "Not changed: sidecar/, cases/, the license and the previously installed version folder.";
 
     // ---- Rollback --------------------------------------------------------------------------------
     public ObservableCollection<string> RollbackChoices { get; } = new();

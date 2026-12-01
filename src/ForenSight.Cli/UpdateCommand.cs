@@ -51,7 +51,7 @@ public static class UpdateCommand
         var forceOption = new Option<bool>("--force-rollback")
         {
             Description = "Roll back below the signed min_rollback_version limit. The limit exists because an older version can carry a known flaw, " +
-                          "including one in the licence check. A laboratory that must re-run on a validated build can override it. " +
+                          "including one in the license check. A laboratory that must re-run on a validated build can override it. " +
                           "Using this option is written to the medium's update-disclosure log and appears in the Scan Activity Log of every later scan.",
         };
         var toOption = new Option<string?>("--to")
@@ -62,7 +62,7 @@ public static class UpdateCommand
         var rollback = new Command("rollback",
             "Change the 'current' pointer back to the previously installed version, or to --to. Nothing is downloaded or rebuilt, " +
             "and no version folder is deleted. sidecar/ is not rolled back, because an examiner returning to a validated build still needs current " +
-            "malware hashes. The licence is not changed.");
+            "malware hashes. The license is not changed.");
         rollback.Options.Add(toOption);
         rollback.Options.Add(forceOption);
         rollback.Options.Add(mediumOption);

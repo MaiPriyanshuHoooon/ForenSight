@@ -79,7 +79,7 @@ internal static class UsbRegistryCollector
         var memo = DeviceFingerprint.TryGetMemoised();
         if (memo is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: the examiner's own USB drive was not identified. The examiner-media serial was not memoised by the licence gate in this process, so is_examiner_media was not assessed (this module never starts that read, since it spawns PowerShell).");
+                $"{Sub}: the examiner's own USB drive was not identified. The examiner-media serial was not memoised by the license gate in this process, so is_examiner_media was not assessed (this module never starts that read, since it spawns PowerShell).");
         return memo?.Serial;
     }
 

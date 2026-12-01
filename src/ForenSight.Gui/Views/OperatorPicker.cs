@@ -18,8 +18,8 @@ namespace ForenSight.Gui.Views;
 internal static class OperatorPicker
 {
     public static Task<string?> PickLicenceAsync(Visual owner) =>
-        PickFileAsync(owner, "Choose a Licence File",
-            new FilePickerFileType("ForenSight Licence (*.forensight)") { Patterns = new[] { "*.forensight" } });
+        PickFileAsync(owner, "Choose a License File",
+            new FilePickerFileType("ForenSight License (*.forensight)") { Patterns = new[] { "*.forensight" } });
 
     public static async Task<string?> PickFileAsync(Visual owner, string title, params FilePickerFileType[] filters)
     {

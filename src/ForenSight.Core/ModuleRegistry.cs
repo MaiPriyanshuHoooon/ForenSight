@@ -65,7 +65,7 @@ public sealed class ModuleRegistry
     public IReadOnlyList<ICollectorModule> ForHost(HostOs? os, IModuleEntitlement entitlement, TargetKind targetKind = TargetKind.Computer)
     {
         ArgumentNullException.ThrowIfNull(entitlement,
-            "A licence entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
+            "A license entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
             "for the in-process test harness — a null entitlement fails closed.");
         return ForHost(os, targetKind).Where(m => entitlement.Allows(m.Id)).ToArray();
     }

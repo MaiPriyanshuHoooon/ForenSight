@@ -600,7 +600,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             // into ScanRunner so its launch assert + per-dispatch ReVerifyEntitled (Q8) also run.
             var licensePath = _session.EffectiveLicensePath;
             // Reading the medium's serial takes several seconds on Windows; say so rather than show a blank screen.
-            progress.SetPhase("Verifying Licence");
+            progress.SetPhase("Verifying License");
             var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
                 licensePath, footprint, token, scanTargetPath: _session.Device is null ? target : null);
             if (!gate.Decision.IsValid)
@@ -609,7 +609,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 {
                     IsRunning = false;
                     IsCancelling = false;
-                    LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No Licence Found" : "Licence Refused";
+                    LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No License Found" : "License Refused";
                     LicenceRefusalDetail = $"{System.Text.RegularExpressions.Regex.Replace(gate.Decision.Status.ToString(), "(?<=[a-z])(?=[A-Z])", " ")}: {gate.Decision.FailureReason} (checked '{licensePath}')";
                     LicenceRefused = true;
                 });
@@ -627,7 +627,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 if (indexKey is null)
                 {
                     Dispatcher.UIThread.Post(() =>
-                        AppendLog($"Search index skipped. No licence-bound key is available ({keyDecision.Status}). The scan continues."));
+                        AppendLog($"Search index skipped. No license-bound key is available ({keyDecision.Status}). The scan continues."));
                 }
                 else
                 {

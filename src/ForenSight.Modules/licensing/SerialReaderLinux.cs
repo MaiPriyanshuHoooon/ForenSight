@@ -61,7 +61,7 @@ internal static class SerialReaderLinux
                     "SCSI/NVMe or other device's serial is substituted (hard fail).")
                 : new SerialReadResult(usbSerial, $"linux sysfs usb_device serial ({usbDevice})",
                     $"bound to the USB serial number of the medium holding the tool binary ('{toolDir}' → {disk}), the " +
-                    "same anchor the macOS and Windows readers take for this stick. One licence = one medium.",
+                    "same anchor the macOS and Windows readers take for this stick. One license = one medium.",
                     DescribeDisk(disk));
         }
 
@@ -75,7 +75,7 @@ internal static class SerialReaderLinux
                 if (!string.IsNullOrWhiteSpace(serial))
                     return new SerialReadResult(serial, $"linux {candidate}",
                         $"bound to the physical medium holding the tool binary ('{toolDir}' → {disk}), never to " +
-                        "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk " +
+                        "another disk. One license = one medium: a USB stick, an external SSD or an internal disk " +
                         "all bind the same way.",
                         DescribeDisk(disk));
             }

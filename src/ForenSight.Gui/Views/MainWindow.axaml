@@ -23,7 +23,7 @@
             <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Top" DataContext="{Binding $parent[Window].DataContext}">
               <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
                 <StackPanel Spacing="12">
-                  <TextBlock Text="Licence" Classes="microLabel" />
+                  <TextBlock Text="License" Classes="microLabel" />
                   <StackPanel Orientation="Horizontal" Spacing="10">
                     <Border Classes="statusPill" Classes.active="{Binding Licensing.IsActive}" Classes.inactive="{Binding !Licensing.IsActive}" HorizontalAlignment="Left">
                       <TextBlock Text="{Binding Licensing.StatusLabel}" FontWeight="Medium" Classes.pillOk="{Binding Licensing.IsActive}" Classes.pillBad="{Binding !Licensing.IsActive}" />
@@ -32,7 +32,7 @@
                   </StackPanel>
                   <StackPanel Spacing="6" Margin="0,4,0,0"><TextBlock Text="Bound to This Drive" Classes="body" />
                     <Border Classes="wash" Padding="10,8"><TextBlock Text="{Binding Licensing.BoundFingerprint}" Classes="mono caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Licensing.BoundFingerprint}" /></Border></StackPanel>
-                  <Button Classes="link" Content="View Licence" Command="{Binding GoToLicensingCommand}" HorizontalAlignment="Left" Padding="0,2" />
+                  <Button Classes="link" Content="View License" Command="{Binding GoToLicensingCommand}" HorizontalAlignment="Left" Padding="0,2" />
                 </StackPanel>
               </Border>
               <Border Classes="glassCard" Padding="24,20" x:DataType="vm:MainWindowViewModel">
@@ -192,7 +192,7 @@
           <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <views:LineIcon Icon="key" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-              <TextBlock Text="Licence" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
+              <TextBlock Text="License" Classes="fieldLabel" FontWeight="Normal" VerticalAlignment="Center" />
             </StackPanel>
           </Border>
           <Border Classes="navItem" Classes.active="{Binding IsUpdatesSectionActive}" Tapped="OnUpdatesTapped">

@@ -112,7 +112,7 @@ var moduleOption = new Option<string?>("--module", "-m")
 };
 var templateOption = new Option<string?>("--template")
 {
-    Description = "Scan template ID, or the path to a single-template JSON file. It expands to the same --module, --lab and option settings. Looked up in '<sidecar>/templates/triage_profile.json' first, then in the built-in templates (quick-triage, full-forensic-sweep, usb-device-focus), then as a file path. Use either --template or --module. A template module that the licence does not cover or this computer does not support is skipped and recorded in the Scan Activity Log.",
+    Description = "Scan template ID, or the path to a single-template JSON file. It expands to the same --module, --lab and option settings. Looked up in '<sidecar>/templates/triage_profile.json' first, then in the built-in templates (quick-triage, full-forensic-sweep, usb-device-focus), then as a file path. Use either --template or --module. A template module that the license does not cover or this computer does not support is skipped and recorded in the Scan Activity Log.",
 };
 var targetOption = new Option<string?>("--target", "-t") { Description = "Path or volume to read (read-only). Required for a computer scan; leave out with --device." };
 var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-file")
@@ -268,7 +268,7 @@ var workersOption = new Option<int?>("--workers")
 var caseNumberOption = new Option<string?>("--case-number")
 {
     // Required, as in the GUI: every report is attributed to a case. It never changes module selection, entitlement or scope.
-    Description = "Required. Case identifier for the chain of custody (for example '2026-CF-0042'), stamped in the report header. It does not change module selection, licence cover or scope. It cannot contain characters that are not allowed in file names, because it is used in exported file names.",
+    Description = "Required. Case identifier for the chain of custody (for example '2026-CF-0042'), stamped in the report header. It does not change module selection, license cover or scope. It cannot contain characters that are not allowed in file names, because it is used in exported file names.",
     Required = true,
 };
 var timezoneOption = new Option<string?>("--timezone")
@@ -285,7 +285,7 @@ var noDbOption = new Option<bool>("--no-db")
 };
 var licenseOption = new Option<string?>("--license")
 {
-    Description = "Path to the signed licence file bound to this USB medium. Required to run any module. The Ed25519 signature, device binding and entitlements are checked offline against the embedded public key. If any check fails, the scan is refused; there is no reduced free tier.",
+    Description = "Path to the signed license file bound to this USB medium. Required to run any module. The Ed25519 signature, device binding and entitlements are checked offline against the embedded public key. If any check fails, the scan is refused; there is no reduced free tier.",
 };
 
 var exportIndexOption = new Option<bool>("--export-index")
@@ -298,7 +298,7 @@ var indexPassphraseOption = new Option<string?>("--index-passphrase")
 };
 var indexLicenseBoundOption = new Option<bool>("--index-license-bound")
 {
-    Description = "Encrypt the exported index with a key bound to the licence and this USB medium's controller serial (HKDF). Stricter: the index cannot be read away from the creating USB medium. Uses the --license already given. Cannot be combined with --index-passphrase.",
+    Description = "Encrypt the exported index with a key bound to the license and this USB medium's controller serial (HKDF). Stricter: the index cannot be read away from the creating USB medium. Uses the --license already given. Cannot be combined with --index-passphrase.",
 };
 var indexSoftCapOption = new Option<int?>("--index-soft-cap-mb")
 {
@@ -516,10 +516,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine($"LICENCE REFUSED [{decision.Status}]: {decision.FailureReason}");
             foreach (var d in decision.Disclosures)
                 Console.Error.WriteLine($"  - {d}");
-            Console.Error.WriteLine("No module runs without a valid licence. Use 'triage license status --license <file>' to inspect it.");
+            Console.Error.WriteLine("No module runs without a valid license. Use 'triage license status --license <file>' to inspect it.");
             return 2;
         }
-        Console.Error.WriteLine($"Licence accepted: {decision.Licensee} / tier {decision.Tier} / expires {decision.ExpiryUtc:u}" +
+        Console.Error.WriteLine($"License accepted: {decision.Licensee} / tier {decision.Tier} / expires {decision.ExpiryUtc:u}" +
             (decision.ClockRollbackSuspected ? " [Clock rollback suspected. See the report.]" : ""));
 
         // Probed only after the licence passes, so a refused run touches nothing on the host.
@@ -551,7 +551,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             modules = expansion.Runnable.ToList();
             foreach (var skippedId in expansion.SkippedIds)
             {
-                var note = $"Template '{resolvedTemplate.Id}': module '{skippedId}' skipped. The current licence does not cover it, it does not apply to this operating system ({HostOsDetector.Current}), or this build does not recognise it. The scan continues with the remaining modules.";
+                var note = $"Template '{resolvedTemplate.Id}': module '{skippedId}' skipped. The current license does not cover it, it does not apply to this operating system ({HostOsDetector.Current}), or this build does not recognise it. The scan continues with the remaining modules.";
                 footprint.Record(FootprintKind.Other, resolvedTemplate.Id, note);
                 Console.Error.WriteLine($"Note: {note}");
             }
@@ -679,7 +679,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 var (indexKey, keyDecision) = await ForenSight.Modules.Licensing.LicenseService.DeriveIndexKeyAsync(license, footprint, cancellationToken);
                 if (indexKey is null)
                 {
-                    Console.Error.WriteLine($"Unable to derive a licence-bound index key ({keyDecision.Status}: {keyDecision.FailureReason}).");
+                    Console.Error.WriteLine($"Unable to derive a license-bound index key ({keyDecision.Status}: {keyDecision.FailureReason}).");
                     return 2;
                 }
                 indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithLicenceKey(indexKey, softCap);
@@ -798,11 +798,11 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 root.Subcommands.Add(scanCommand);
 
 // ---- triage license -------------------------------------------------------------------
-var licenseCommand = new Command("license", "Inspect licences, or create them for development. Licences are bound to a USB medium and checked offline.");
+var licenseCommand = new Command("license", "Inspect licenses, or create them for development. Licenses are bound to a USB medium and checked offline.");
 
 // triage license status [--license <file>]
-var statusLicenseOption = new Option<string?>("--license") { Description = "Licence file to inspect. Leave out to show only this computer's device fingerprint." };
-var licenseStatusCommand = new Command("status", "Show licence validity, tier, expiry, the bound fingerprint and this computer's current fingerprint.");
+var statusLicenseOption = new Option<string?>("--license") { Description = "License file to inspect. Leave out to show only this computer's device fingerprint." };
+var licenseStatusCommand = new Command("status", "Show license validity, tier, expiry, the bound fingerprint and this computer's current fingerprint.");
 licenseStatusCommand.Options.Add(statusLicenseOption);
 licenseStatusCommand.SetAction(async (parseResult, ct) =>
 {
@@ -816,13 +816,13 @@ licenseStatusCommand.SetAction(async (parseResult, ct) =>
 
     if (string.IsNullOrWhiteSpace(licensePath))
     {
-        Console.WriteLine("No --license given. Showing the host fingerprint only. A licence must be bound to this value.");
+        Console.WriteLine("No --license given. Showing the host fingerprint only. A license must be bound to this value.");
         return 0;
     }
 
     var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(licensePath, footprint, ct);
     var d = gate.Decision;
-    Console.WriteLine($"Licence status          : {d.Status}  ({(d.IsValid ? "Valid" : "Refused. No module runs")})");
+    Console.WriteLine($"License status          : {d.Status}  ({(d.IsValid ? "Valid" : "Refused. No module runs")})");
     if (!d.IsValid)
         Console.WriteLine($"  reason                : {d.FailureReason}");
     Console.WriteLine($"  licensee              : {d.Licensee ?? "—"}");
@@ -842,7 +842,7 @@ licenseCommand.Subcommands.Add(licenseStatusCommand);
 // triage license keygen-dev: development provisioning only.
 var keygenOutOption = new Option<string>("--out-dir") { Description = "Folder to write the two development key pairs, the sealed entitlements and the signed acquirer manifest to. Keep both private bundles out of the repository.", Required = true };
 var keygenAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Folder holding the acquirer programs to pin in the signed manifest: the embedded Linux 'avml' and 'avml-aarch64', and the Windows 'forenram_x64.exe' and 'forenram_arm64.exe' built from native/winram. Only the names present are pinned.", Required = true };
-var keygenCommand = new Command("keygen-dev", "Development: generate the two development Ed25519 key pairs (licence and release), the sealed entitlement file and the release-signed acquirer manifest. These are not the production keys.");
+var keygenCommand = new Command("keygen-dev", "Development: generate the two development Ed25519 key pairs (license and release), the sealed entitlement file and the release-signed acquirer manifest. These are not the production keys.");
 keygenCommand.Options.Add(keygenOutOption);
 keygenCommand.Options.Add(keygenAcquirersOption);
 keygenCommand.SetAction(parseResult =>
@@ -859,7 +859,7 @@ licenseCommand.Subcommands.Add(keygenCommand);
 var resignBundleOption = new Option<string>("--provisioning") { Description = "The dev-release-provisioning.json bundle whose release key signs the manifest.", Required = true };
 var resignAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Folder holding the acquirer programs to pin.", Required = true };
 var resignOutOption = new Option<string>("--out-dir") { Description = "Folder to write forensight-acquirers.manifest(.sig) to.", Required = true };
-var resignCommand = new Command("resign-acquirers", "Development: re-sign the acquirer manifest with the existing key. Licences are not changed.");
+var resignCommand = new Command("resign-acquirers", "Development: re-sign the acquirer manifest with the existing key. Licenses are not changed.");
 foreach (var o in new Option[] { resignBundleOption, resignAcquirersOption, resignOutOption })
     resignCommand.Options.Add(o);
 resignCommand.SetAction(parseResult =>
@@ -867,7 +867,7 @@ resignCommand.SetAction(parseResult =>
     var pinned = ForenSight.Modules.Licensing.LicenseService.ResignAcquirerManifest(
         parseResult.GetValue(resignBundleOption)!, parseResult.GetValue(resignAcquirersOption)!, parseResult.GetValue(resignOutOption)!);
     Console.WriteLine($"Acquirer manifest re-signed with the existing release key. Pinned: {string.Join(", ", pinned)}");
-    Console.WriteLine("Existing licences remain valid. Only the manifest and its signature changed.");
+    Console.WriteLine("Existing licenses remain valid. Only the manifest and its signature changed.");
     return 0;
 });
 licenseCommand.Subcommands.Add(resignCommand);
@@ -875,7 +875,7 @@ licenseCommand.Subcommands.Add(resignCommand);
 // triage license reseal-entitlements-dev: development only. Needed when a module changes tier. It reuses the existing content key and rewrites only entitlements.bin.
 var resealBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle whose content key seals entitlements.bin.", Required = true };
 var resealOutOption = new Option<string>("--out-dir") { Description = "Folder to write the re-sealed entitlements.bin to.", Required = true };
-var resealCommand = new Command("reseal-entitlements-dev", "Development: re-seal entitlements.bin from the current default table, using the existing key. Licences are not changed.");
+var resealCommand = new Command("reseal-entitlements-dev", "Development: re-seal entitlements.bin from the current default table, using the existing key. Licenses are not changed.");
 foreach (var o in new Option[] { resealBundleOption, resealOutOption })
     resealCommand.Options.Add(o);
 resealCommand.SetAction(parseResult =>
@@ -883,18 +883,18 @@ resealCommand.SetAction(parseResult =>
     ForenSight.Modules.Licensing.LicenseService.ResealEntitlementsDev(
         parseResult.GetValue(resealBundleOption)!, parseResult.GetValue(resealOutOption)!);
     Console.WriteLine($"entitlements.bin re-sealed with the existing key in {parseResult.GetValue(resealOutOption)}.");
-    Console.WriteLine("Existing licences remain valid. Only the entitlement table changed.");
+    Console.WriteLine("Existing licenses remain valid. Only the entitlement table changed.");
     return 0;
 });
 licenseCommand.Subcommands.Add(resealCommand);
 
 // triage license issue-dev: development only.
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
-var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };
+var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed license file.", Required = true };
 var issueTierOption = new Option<string>("--tier") { Description = "Feature tier: LIVE or LAB. Default LAB.", DefaultValueFactory = _ => "LAB" };
 var issueLicenseeOption = new Option<string>("--licensee") { Description = "Licensee id.", DefaultValueFactory = _ => "dev-operator" };
 var issueDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365.", DefaultValueFactory = _ => 365 };
-var issueCommand = new Command("issue-dev", "Development: create a signed licence bound to this computer's tool medium fingerprint.");
+var issueCommand = new Command("issue-dev", "Development: create a signed license bound to this computer's tool medium fingerprint.");
 foreach (var o in new Option[] { issueBundleOption, issueOutputOption, issueTierOption, issueLicenseeOption, issueDaysOption })
     issueCommand.Options.Add(o);
 issueCommand.SetAction(async (parseResult, ct) =>
@@ -905,11 +905,11 @@ issueCommand.SetAction(async (parseResult, ct) =>
         parseResult.GetValue(issueLicenseeOption)!, parseResult.GetValue(issueDaysOption), footprint, ct);
     if (json is null)
     {
-        Console.Error.WriteLine("Unable to issue a licence: the controller serial of this medium cannot be read, so the licence cannot be bound.");
+        Console.Error.WriteLine("Unable to issue a license: the controller serial of this medium cannot be read, so the license cannot be bound.");
         return 1;
     }
     await File.WriteAllTextAsync(parseResult.GetValue(issueOutputOption)!, json, ct);
-    Console.WriteLine($"Signed licence written to {parseResult.GetValue(issueOutputOption)} (bound to this computer's current fingerprint).");
+    Console.WriteLine($"Signed license written to {parseResult.GetValue(issueOutputOption)} (bound to this computer's current fingerprint).");
     return 0;
 });
 licenseCommand.Subcommands.Add(issueCommand);
@@ -917,11 +917,11 @@ licenseCommand.Subcommands.Add(issueCommand);
 // triage license request: customer side.
 var requestOutOption = new Option<string>("--out")
 {
-    Description = "Path to write the licence request JSON to (for example forensight-request.json), to email to the vendor.",
+    Description = "Path to write the license request JSON to (for example forensight-request.json), to email to the vendor.",
     Required = true,
 };
 var requestCommand = new Command("request",
-    "Write a licence request for the medium this program is running from, to email to the vendor. " +
+    "Write a license request for the medium this program is running from, to email to the vendor. " +
     "Run it from the USB stick or external drive ForenSight will be kept on, not from a laptop's internal disk.");
 requestCommand.Options.Add(requestOutOption);
 requestCommand.SetAction(async (parseResult, ct) =>
@@ -931,7 +931,7 @@ requestCommand.SetAction(async (parseResult, ct) =>
     var medium = await LicenseService.ReadMediumAsync(footprint, ct);
 
     // The licence binds to the medium the program is running from, so this is stated in full before the file is written.
-    Console.WriteLine("ForenSight licence request");
+    Console.WriteLine("ForenSight license request");
     Console.WriteLine("==========================");
     Console.WriteLine();
     Console.WriteLine($"  Program running from        : {AppContext.BaseDirectory}");
@@ -945,9 +945,9 @@ requestCommand.SetAction(async (parseResult, ct) =>
     {
         Console.Error.WriteLine("Unable to write a request: the controller serial of this device could not be read.");
         Console.Error.WriteLine();
-        Console.Error.WriteLine("A licence is bound to the factory serial of the storage medium the program runs from.");
+        Console.Error.WriteLine("A license is bound to the factory serial of the storage medium the program runs from.");
         Console.Error.WriteLine("Without that serial there is nothing to bind to, and a substitute serial would bind the");
-        Console.Error.WriteLine("licence to the wrong device, so no request is written.");
+        Console.Error.WriteLine("license to the wrong device, so no request is written.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("Copy ForenSight to a different USB stick or external SSD and run this again. Some flash");
         Console.Error.WriteLine("controllers and USB bridges do not publish a serial; such a device cannot be licensed.");
@@ -959,12 +959,12 @@ requestCommand.SetAction(async (parseResult, ct) =>
     Console.WriteLine();
     Console.WriteLine("Check before sending the file");
     Console.WriteLine("-----------------------------");
-    Console.WriteLine("The licence is bound to the storage medium named above and to nothing else: the device this");
+    Console.WriteLine("The license is bound to the storage medium named above and to nothing else: the device this");
     Console.WriteLine("program is on now, not the computer in use, the case folder or an account.");
     Console.WriteLine();
     Console.WriteLine("If the medium above is not the USB stick or external drive that will carry ForenSight, stop.");
     Console.WriteLine("Copy ForenSight to that device, run it from there and generate the request again. A request made");
-    Console.WriteLine("from a laptop's internal disk produces a licence that works only on that laptop.");
+    Console.WriteLine("from a laptop's internal disk produces a license that works only on that laptop.");
     Console.WriteLine();
     Console.WriteLine("The file holds no secret: a one-way fingerprint and a device model. The drive's serial number");
     Console.WriteLine("is not in it and cannot be recovered from it.");
@@ -983,16 +983,16 @@ licenseCommand.Subcommands.Add(requestCommand);
 
 // triage license issue: vendor side.
 // Same signing path as issue-dev, but the fingerprint comes from the customer's request file. The request is untrusted input: it supplies the fingerprint and a description to check, nothing else. Tier and expiry come from these options.
-var issueReqOption = new Option<string>("--request") { Description = "The customer's licence request JSON from 'license request'.", Required = true };
-var issueReqOutOption = new Option<string>("--out") { Description = "Path to write the signed licence file.", Required = true };
+var issueReqOption = new Option<string>("--request") { Description = "The customer's license request JSON from 'license request'.", Required = true };
+var issueReqOutOption = new Option<string>("--out") { Description = "Path to write the signed license file.", Required = true };
 var issueReqBundleOption = new Option<string>("--provisioning") { Description = "The provisioning bundle holding the Ed25519 private seed. For the signing station only; this file must never be on a networked machine.", Required = true };
-var issueReqLicenseeOption = new Option<string>("--licensee") { Description = "Licensee name recorded in the signed licence and the ledger.", Required = true };
+var issueReqLicenseeOption = new Option<string>("--licensee") { Description = "Licensee name recorded in the signed license and the ledger.", Required = true };
 var issueReqTierOption = new Option<string>("--tier") { Description = "Feature tier: LIVE (on-scene triage, including RAM capture) or LAB (LIVE plus every Lab Mode module). Default LAB.", DefaultValueFactory = _ => "LAB" };
-var issueReqDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365. A licence cannot be revoked, so a long term cannot be withdrawn.", DefaultValueFactory = _ => 365 };
+var issueReqDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365. A license cannot be revoked, so a long term cannot be withdrawn.", DefaultValueFactory = _ => 365 };
 var issueReqLedgerOption = new Option<string?>("--ledger") { Description = "Append-only issuance ledger CSV. Default: issuance-ledger.csv beside --out. Point it at the signing station's one ledger." };
 var issueReqYesOption = new Option<bool>("--yes") { Description = "Skip the confirmation prompt. For a scripted signing station only; a wrong tier cannot be revoked offline." };
 var issueReqCommand = new Command("issue",
-    "Vendor signing station: create a signed licence bound to the fingerprint in a customer's request file, and record it in the issuance ledger.");
+    "Vendor signing station: create a signed license bound to the fingerprint in a customer's request file, and record it in the issuance ledger.");
 foreach (var o in new Option[]
          {
              issueReqOption, issueReqOutOption, issueReqBundleOption, issueReqLicenseeOption, issueReqTierOption,
@@ -1021,7 +1021,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     var (request, error) = LicenseService.ParseRequest(requestJson);
     if (request is null)
     {
-        Console.Error.WriteLine($"Unable to issue a licence: the request file is not valid ({error}).");
+        Console.Error.WriteLine($"Unable to issue a license: the request file is not valid ({error}).");
         Console.Error.WriteLine("Nothing was signed or written. Ask the customer to run 'license request' again " +
                                 "from the medium ForenSight will be kept on and to send the file again.");
         return 1;
@@ -1035,8 +1035,8 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     }
     if (days is < 1 or > 3650)
     {
-        Console.Error.WriteLine($"--days must be between 1 and 3650 (got {days}). A licence cannot be revoked, " +
-                                "so a shorter term is the only limit on a misused licence.");
+        Console.Error.WriteLine($"--days must be between 1 and 3650 (got {days}). A license cannot be revoked, " +
+                                "so a shorter term is the only limit on a misused license.");
         return 1;
     }
     if (string.IsNullOrWhiteSpace(licensee))
@@ -1046,7 +1046,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     }
 
     var expiry = DateTimeOffset.UtcNow.AddDays(days);
-    Console.WriteLine("Licence to be signed:");
+    Console.WriteLine("License to be signed:");
     Console.WriteLine($"  licensee              : {licensee}");
     Console.WriteLine($"  feature tier          : {tier}");
     Console.WriteLine($"  validity              : {days} day{(days == 1 ? "" : "s")}, expires {expiry:u}");
@@ -1055,11 +1055,11 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     Console.WriteLine($"  customer host OS      : {request.HostOs}");
     Console.WriteLine($"  customer tool version : {request.ToolVersion}");
     Console.WriteLine($"  request written       : {request.RequestedUtc:u}");
-    Console.WriteLine($"  licence output        : {Path.GetFullPath(outPath)}");
+    Console.WriteLine($"  license output        : {Path.GetFullPath(outPath)}");
     Console.WriteLine();
-    Console.WriteLine("Check the medium description against what the customer said they are using. A licence cannot be");
+    Console.WriteLine("Check the medium description against what the customer said they are using. A license cannot be");
     Console.WriteLine("revoked and is not checked online. Once the file is emailed, a wrong tier or expiry can be");
-    Console.WriteLine("corrected only by issuing a replacement, and the wrong licence works until it expires.");
+    Console.WriteLine("corrected only by issuing a replacement, and the wrong license works until it expires.");
 
     if (!parseResult.GetValue(issueReqYesOption))
     {
@@ -1087,7 +1087,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
 
     // The ledger row is added after the licence exists: it is the only record of issuance, and a row for a licence that was never issued is worse than a missing row.
     var ledgerPath = parseResult.GetValue(issueReqLedgerOption) ?? LicenseService.DefaultLedgerPathFor(outPath);
-    Console.WriteLine($"Signed licence written to {Path.GetFullPath(outPath)}.");
+    Console.WriteLine($"Signed license written to {Path.GetFullPath(outPath)}.");
     try
     {
         LicenseService.AppendLedger(ledgerPath, licensee, tier, request.Fingerprint,
@@ -1097,14 +1097,14 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
     {
         // The licence is already signed and cannot be unsigned, so this warns instead of failing: a licence in the field with no ledger row is what the ledger exists to prevent.
-        Console.Error.WriteLine($"Warning: the licence was signed, but the ledger row could not be written " +
+        Console.Error.WriteLine($"Warning: the license was signed, but the ledger row could not be written " +
                                 $"to '{ledgerPath}' ({ex.GetType().Name}: {ex.Message}).");
-        Console.Error.WriteLine("Record this issuance by hand before sending the file. A licence cannot be revoked, " +
-                                "so the ledger is the only record that this licence exists:");
+        Console.Error.WriteLine("Record this issuance by hand before sending the file. A license cannot be revoked, " +
+                                "so the ledger is the only record that this license exists:");
         Console.Error.WriteLine($"  {DateTimeOffset.UtcNow:u},{licensee},{tier}," +
                                 $"{request.Fingerprint},{request.Medium},{expiry:u},{request.ToolVersion}");
     }
-    Console.WriteLine("Email the licence file to the customer. They save it as license.forensight in the " +
+    Console.WriteLine("Email the license file to the customer. They save it as license.forensight in the " +
                       "ForenSight folder on the same drive the request came from, beside the operating system folders and not " +
                       "inside one, then confirm on the Licensing tab or with " +
                       "'ForenSight-cli license status --license ../../license.forensight' from an operating system folder's cli/ folder.");
@@ -1134,7 +1134,7 @@ var searchSubArtifactOption = new Option<string[]>("--sub-artifact")
     AllowMultipleArgumentsPerToken = false, // as for --module, so the query is not taken as a value
 };
 var searchPassphraseOption = new Option<string?>("--passphrase") { Description = "Passphrase for an index encrypted with a passphrase." };
-var searchLicenseOption = new Option<string?>("--license") { Description = "Licence file for a licence-bound index (the same licence and USB medium that created it)." };
+var searchLicenseOption = new Option<string?>("--license") { Description = "License file for a license-bound index (the same license and USB medium that created it)." };
 var searchLimitOption = new Option<int>("--limit") { Description = "Maximum results per page (1 to 500).", DefaultValueFactory = _ => 20 };
 var searchOffsetOption = new Option<int>("--offset") { Description = "Results to skip before the first one shown.", DefaultValueFactory = _ => 0 };
 var searchEvidenceRootOption = new Option<string?>("--evidence-root")

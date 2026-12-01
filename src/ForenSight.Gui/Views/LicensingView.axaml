@@ -12,7 +12,7 @@
          it, and the bottom padding keeps the last card off the window edge. -->
     <StackPanel Spacing="20" Margin="0,8,8,24">
       <StackPanel Spacing="10">
-        <SelectableTextBlock Text="Licence" Classes="pageHeading" />
+        <SelectableTextBlock Text="License" Classes="pageHeading" />
       </StackPanel>
 
       <!-- Top: the licence itself on the left; what was checked and what it cannot protect on the right. Natural heights, balanced by content. -->
@@ -73,7 +73,7 @@
                   </Panel>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="Bound to This Drive" Classes="cardHeading" />
-                    <TextBlock Text="The drive fingerprint matches the licence." Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="The drive fingerprint matches the license." Classes="caption" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Border>
@@ -87,7 +87,7 @@
                   </Panel>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="Signature Valid" Classes="cardHeading" />
-                    <TextBlock Text="The licence file is unchanged." Classes="caption" TextWrapping="Wrap" />
+                    <TextBlock Text="The license file is unchanged." Classes="caption" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Border>
@@ -118,10 +118,10 @@
         <StackPanel Spacing="14">
           <Border Classes="row" Padding="0,0,0,16">
             <StackPanel Spacing="8">
-              <TextBlock Text="Licence File" Classes="microLabel" />
+              <TextBlock Text="License File" Classes="microLabel" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono caption" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Classes="ghost" Content="Import Licence…" Click="OnImportLicenseClicked"
+                <Button Grid.Column="1" Classes="ghost" Content="Import License…" Click="OnImportLicenseClicked"
                         />
               </Grid>
               <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
@@ -129,7 +129,7 @@
             </StackPanel>
           </Border>
           <StackPanel Spacing="6">
-            <SelectableTextBlock Text="Generate a Licence Request" Classes="cardHeading" />
+            <SelectableTextBlock Text="Generate a License Request" Classes="cardHeading" />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="14">

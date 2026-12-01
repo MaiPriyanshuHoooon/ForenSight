@@ -28,7 +28,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     private LicenseService.MediumIdentity? _lastMedium;
 
     [ObservableProperty] private bool _isActive;
-    [ObservableProperty] private string _statusLabel = "Checking Licence…";
+    [ObservableProperty] private string _statusLabel = "Checking License…";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TierShort))] private string _tier = "—";
     /// <summary>"LAB (Live Triage and Lab modes both available)" shown as "LAB" on compact cards.</summary>
     public string TierShort => Tier.Split(" (")[0];
@@ -50,7 +50,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private string _boundFingerprint = "—";
     [ObservableProperty] private string _licensePath;
     [ObservableProperty] private string _gateNotice =
-        "The licence is bound to the drive ForenSight runs from. Use Import Licence… to select the file. " +
+        "The license is bound to the drive ForenSight runs from. Use Import License… to select the file. " +
         "ForenSight keeps its own copy as 'license.forensight'. The check is local and needs no internet connection.";
 
     // ---- Generate a request (ship plan §2.2 L1) ----------------------------------------------
@@ -97,7 +97,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
             _importedFrom = Path.GetFullPath(sourcePath);
             // No bundle found means LicenseHome is ~/ForenSight on the machine running the GUI: say so when we just made it.
             ImportStatusMessage = createdHome
-                ? $"Created {ScanSession.LicenseHome} on this computer to hold the licence. Do not use a computer under examination for this. " +
+                ? $"Created {ScanSession.LicenseHome} on this computer to hold the license. Do not use a computer under examination for this. " +
                   "Run ForenSight from its own drive instead."
                 : null;
             SetLicensePath(dest);
@@ -105,7 +105,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         catch (Exception ex)
         {
             // Copy failed (read-only media, permissions) — still show status from where it sits.
-            ImportStatusMessage = $"Unable to copy the licence into {ScanSession.LicenseHome} ({ex.Message}). Status is shown from {sourcePath}.";
+            ImportStatusMessage = $"Unable to copy the license into {ScanSession.LicenseHome} ({ex.Message}). Status is shown from {sourcePath}.";
             _importedFrom = null;
             SetLicensePath(sourcePath);
         }
@@ -198,9 +198,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 // Name the directory and the accepted names. "No licence file found" on its own sent
                 // an operator hunting for a fault in a licence that was valid and present, just not
                 // under the one name this screen used to look for.
-                statusLabel = "Unlicensed. No licence file found in " + ScanSession.LicenseHome +
+                statusLabel = "Unlicensed. No license file found in " + ScanSession.LicenseHome +
                               " (expected 'license.forensight' or a single '*.lic'). " +
-                              "Use Import Licence… to select one.";
+                              "Use Import License… to select one.";
             }
             else
             {
@@ -219,7 +219,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            statusLabel = $"Licence check failed: {ex.GetType().Name}";
+            statusLabel = $"License check failed: {ex.GetType().Name}";
             deviceFp = "Unavailable";
         }
 
@@ -247,7 +247,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
             CanGenerateRequest = medium?.Fingerprint is not null;
             RequestRefusalReason = medium?.Fingerprint is not null
                 ? null
-                : "Request not generated. The controller serial of this device could not be read, and a licence needs it. " +
+                : "Request not generated. The controller serial of this device could not be read, and a license needs it. " +
                   "Move ForenSight to a different USB drive or external SSD and try again. " +
                   "Some USB controllers do not report a serial and cannot be licensed.";
             // Assigned LAST: it is the "load finished" sentinel, so a reader off the UI thread never sees it set with the request card still on placeholders.

@@ -65,16 +65,16 @@ internal static class LicenseRequestCodec
         }
         catch (JsonException ex)
         {
-            return (null, $"not valid JSON in the ForenSight licence-request shape ({ex.Message}).");
+            return (null, $"not valid JSON in the ForenSight license-request shape ({ex.Message}).");
         }
         if (r is null)
             return (null, "the request file deserialised to null.");
 
         if (r.Schema != Schema)
             return (null, $"unrecognised schema '{Describe(r.Schema)}' — expected '{Schema}'. This is not a " +
-                          "ForenSight licence request, or it was produced by an incompatible version.");
+                          "ForenSight license request, or it was produced by an incompatible version.");
         if (!IsFingerprint(r.Fingerprint))
-            return (null, "the fingerprint is not 64 lowercase hex characters. A licence must bind to a real " +
+            return (null, "the fingerprint is not 64 lowercase hex characters. A license must bind to a real " +
                           "device fingerprint; nothing else is signed.");
         foreach (var (name, value) in new[]
                  { ("medium", r.Medium), ("host_os", r.HostOs), ("tool_version", r.ToolVersion) })
