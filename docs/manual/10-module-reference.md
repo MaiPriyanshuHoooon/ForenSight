@@ -1824,17 +1824,17 @@ A phone holds the messages, calls, contacts and installed apps of its owner, and
 
 | Sub-artifact | Source | Tells you |
 |---|---|---|
-| `Device` | `getprop`, `adb` serial, root and bootloader signs | Identity, build, security patch, root and unlocked-bootloader signs, device owner |
+| `Device` | `getprop`, `adb` serial, root and bootloader signs | Identity, build, security patch, root and unlocked-bootloader signs, device owner; IMEI from `service call iphonesubinfo`, maker properties or the saved bugreport, accepted only with a valid Luhn digit. Android 10 and later withhold it without root, and the row then tells the examiner to dial `*#06#` |
 | `Messages` | SMS and MMS providers (Collector app) | Messages with direction and counterpart |
 | `Call Log` | Call-log provider | Calls with direction and duration |
 | `Contacts`, `Calendar` | Providers | Address book and calendar entries |
 | `Installed Applications` | `pm`, `dumpsys package` | Sideloaded apps, install and update times |
-| `App Usage` | `dumpsys usagestats` | Foreground use per app |
+| `App Usage` | `UsageStatsManager` events (Collector app), `dumpsys usagestats` fallback | Foreground sessions per app. The Collector ends a session at the app's pause or stop, or for every open app at screen-off or shutdown, and records which in `How It Ended`; a session still open at collection has no end. A session that overlaps the next app's is cut where that app begins |
 | `Media` | MediaStore | A list of photos and videos by name and metadata; the files are not copied |
 | `Accounts` | `dumpsys account` | Accounts signed in on the phone |
 | `Bluetooth Devices` | `dumpsys` | Paired devices |
 | `Android Wi-Fi Networks` | `dumpsys wifi` | Networks the phone has joined |
-| `Crash History`, `Permission Use`, `Trusted ADB Keys`, `Android Log Events`, `Logged Process Starts`, `Running Processes` | `adb bugreport` and `logcat -d` (`mobile.android.syslogs`) | Native crashes and ANRs kept for days, which app actually used the camera, microphone or location and when, which computers the phone trusts for debugging, curated log events, and the processes running at capture |
+| `Crash History`, `Permission Use`, `Trusted ADB Keys`, `Android Log Events`, `Logged Process Starts`, `Running Processes` | `adb bugreport` and `logcat -d` (`mobile.android.syslogs`) | Native crashes and ANRs kept for days, which app actually used the camera, microphone or location and when, which computers the phone trusts for debugging, curated log events, and the processes running at capture. The live log buffers hold hours only; screen, unlock and shutdown events from the bugreport's usage statistics and the boot-reason history reach further back, and the Scan Activity Log states each source's time window |
 
 Takeover-access settings (accessibility services, notification listeners and device administrators, the stalkerware trio) are collected as part of the Android phone scan. App-private databases (`/data/data/<app>/databases`) are not reachable without root.
 
@@ -1846,10 +1846,10 @@ Takeover-access settings (accessibility services, notification listeners and dev
 | `Installed Applications`, `Crash Logs` | Lockdown and the crash-report service | Apps and copies of crash reports (the originals stay on the phone) |
 | `Messages`, `Call Log`, `Contacts`, `Contact Interactions`, `Browsing History`, `Accounts`, `Notes`, `Photos` | Encrypted backup | Messages (SMS), calls including WhatsApp and FaceTime calls where the system logged them, address book, Safari history, accounts, notes, and a list of camera-roll items with their metadata |
 | `WhatsApp Messages`, `WhatsApp Calls`, `WhatsApp Group Summary`, `WhatsApp Group Events` | Encrypted backup | Chats, calls, group rosters and notices, broadcast lists |
-| `iPhone Wi-Fi Networks` | Encrypted backup | Known networks |
+| `iPhone Wi-Fi Networks` | Encrypted backup, including its keychain | Known and removed networks, and each saved password decrypted from `keychain-backup.plist`. Items stored for this device only cannot be decrypted from a backup and are counted as such |
 | `Shutdown Delays`, `Running Processes`, `App Install History`, `Process Activity`, `Activation History`, `iPhone Unified Log Events` | A sysdiagnose bundle (`mobile.ios.sysdiagnose`) | One row per restart with the programs that delayed it (processes under unusual paths are a known sign of some spyware), processes at capture, every app install and removal, per-process activity from the power log, activation and reset events, and security-relevant log entries |
 
-The backup is an **encrypted** backup because only it carries call history and Safari history. A sysdiagnose is created **by the person at the phone** (both volume buttons and the side button together for about a second; the bundle appears after about ten minutes); ForenSight never triggers it and pulls it over USB through the crash-report service. The sysdiagnose unified log is decoded only on a Mac host, because it needs `log show`; on Windows and Linux the archive is kept and hashed, not decoded. The sysdiagnose parsers were checked against one real bundle; the standalone module is not yet verified on hardware.
+The backup is an **encrypted** backup because only it carries call history and Safari history. A sysdiagnose is created **by the person at the phone** (both volume buttons and the side button together for about a second; the bundle appears after about ten minutes); ForenSight never triggers it and pulls it over USB through the crash-report service, before the backup starts. The sysdiagnose unified log is decoded only on a Mac host, because it needs `log show`; on Windows and Linux the archive is kept and hashed, not decoded. The sysdiagnose parsers were checked against one real bundle; the standalone module is not yet verified on hardware.
 
 ### Indicator matching
 
