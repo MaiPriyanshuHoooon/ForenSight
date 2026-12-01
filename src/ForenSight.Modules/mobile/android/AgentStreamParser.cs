@@ -415,6 +415,15 @@ internal sealed class AgentStreamParser
             ["start_utc"] = PhoneFacts.FromUnixMs(begin),
             ["end_utc"] = PhoneFacts.FromUnixMs(end),
             ["duration_seconds"] = begin is { } b && end is { } e && e >= b ? ((e - b) / 1000).ToString(CultureInfo.InvariantCulture) : null,
+            ["end_rule"] = Str(o, "end_reason") switch
+            {
+                "paused" => "The app left the foreground",
+                "stopped" => "The app was closed",
+                "screen_off" => "The screen turned off",
+                "shutdown" => "The phone shut down",
+                "open" => "Still in the foreground when the phone was read, or its end was not recorded",
+                _ => null,
+            },
         });
     }
 
