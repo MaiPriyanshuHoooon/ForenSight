@@ -1122,21 +1122,10 @@ $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} d
     {
         var passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // Opt-in stays (gateway guardrail 2): no default scan decrypts a credential store, even though
-        // this path is now silent. It is no longer INTERACTIVE — the dialogs are gone — but it is still
-        // a deliberate read of secret material and stays behind the explicit flag.
-        if (!context.WifiPasswordsOptIn)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Saved Wi-Fi passwords: not read. The --wifi-passwords option was not supplied; the read decrypts the System keychain, so it is opt-in. " +
-"The 'password' column is empty; all other network columns are collected.");
-            return passwords;
-        }
-
         if (!elevated)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi passwords: not read. They were requested with --wifi-passwords but not attempted. " +
+                "Saved Wi-Fi passwords: not read. They are always collected on an elevated scan, but this scan is unprivileged. " +
 $"Reading {SystemKeyPath} (the System keychain's master key) needs root and this scan is unprivileged. The 'password' column is empty.");
             return passwords;
         }

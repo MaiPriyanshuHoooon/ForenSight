@@ -671,7 +671,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     contentScopeRoots: _session.ContentScopeRoots,
                     deletedScopeRoots: _session.DeletedScopeRoots,
                     hideUnknownLocationDeleted: _session.HideUnknownLocationDeleted,
-                    wifiPasswords: _session.WifiPasswords,
                     allEventIds: _session.AllEventIds,
                     allLogRecords: _session.AllLogRecords,
                     allContainerLogs: _session.AllContainerLogs,

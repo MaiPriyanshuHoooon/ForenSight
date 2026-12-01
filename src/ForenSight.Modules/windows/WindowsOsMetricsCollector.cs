@@ -455,6 +455,8 @@ internal static class WindowsOsMetricsCollector
             return keys;
         }
 
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            "Saved Wi-Fi passwords are read in clear text on every elevated scan. 'netsh wlan show profile ... key=clear' runs as Administrator and the DPAPI-sealed key is unsealed by Windows (as SYSTEM) and returned to this scan.");
         var netsh = Path.Combine(Environment.SystemDirectory, "netsh.exe");
         if (!File.Exists(netsh))
         {

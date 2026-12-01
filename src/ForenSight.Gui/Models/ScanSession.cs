@@ -156,10 +156,6 @@ public sealed class ScanSession
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
 
-    /// <summary>GUI mirror of <c>--wifi-passwords</c>. Reads stored wireless credentials from local
-    /// OS state; it sends nothing, so it sits with the local opt-ins rather than the network ones.</summary>
-    public bool WifiPasswords { get; set; }
-
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment).</summary>
     public bool RecoverFileVaultSnapshots { get; set; }
 
@@ -248,7 +244,6 @@ public sealed class ScanSession
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;
-        WifiPasswords = false;
         RecoverFileVaultSnapshots = false;
         AllEventIds = false;
         AllLogRecords = false;

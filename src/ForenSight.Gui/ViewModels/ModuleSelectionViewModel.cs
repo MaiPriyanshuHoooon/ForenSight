@@ -488,13 +488,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _recoverFileVaultSnapshots;
 
-    /// <summary>GUI mirror of <c>--wifi-passwords</c>. Not Lab-only (same posture as
-    /// <see cref="CaptureRam"/>): it decrypts a credential store, which is a disclosure decision
-    /// rather than a heavy-analysis one. Network names, security type and connection times are
-    /// collected without it; this adds the cleartext PSKs.</summary>
-    [ObservableProperty]
-    private bool _wifiPasswords;
-
     /// <summary>Opt-in Lab-mode flags mirroring the Gateway #18 template flag bag (§6.1) / the CLI's
     /// own opt-in flags. <c>activeNetworkSweep</c>/<c>screenshot</c>/<c>externalIp</c>/<c>reverseDns</c>
     /// remain deliberately excluded — a GUI scan emits nothing onto the network and takes no picture
@@ -928,13 +921,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 "Contacts an internet service. The request leaves this computer.",
                 () => ExternalIp, v => ExternalIp = v, OptionTone.OffHost),
         },
-        "crossplatform.osmetrics" => new[]
-        {
-            new ModuleOptionItem(
-                "Saved Wi-Fi Passwords", "--wifi-passwords",
-                "Includes stored passwords in the report.",
-                () => WifiPasswords, v => WifiPasswords = v),
-        },
         _ => Array.Empty<ModuleOptionItem>(),
     };
 
@@ -995,7 +981,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         CarveUnallocated = IsLabMode && template.Flag("carveUnallocated");
         EncryptionFileTriage = IsLabMode && template.Flag("encryptionFileTriage");
         BitlockerRecoveryKey = IsLabMode && template.Flag("bitlockerRecoveryKey");
-        WifiPasswords = template.Flag("wifiPasswords");
         // Templates may drive the newly-reachable flags too; absent keys stay false, so a template
         // written before these existed behaves exactly as it did.
         AllEventIds = template.Flag("allEventIds");
@@ -1022,7 +1007,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var m in Modules)
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
-        WifiPasswords = false;
         Ocr = true;
         RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;

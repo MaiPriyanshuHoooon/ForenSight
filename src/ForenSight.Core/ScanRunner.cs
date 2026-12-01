@@ -80,7 +80,6 @@ public static class ScanRunner
         string? sidecarBaseDirectory = null,
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
-        bool wifiPasswords = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
@@ -137,7 +136,7 @@ public static class ScanRunner
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
+            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
             externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher);
     }
@@ -172,7 +171,6 @@ public static class ScanRunner
         string? sidecarBaseDirectory = null,
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
-        bool wifiPasswords = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
@@ -479,7 +477,6 @@ public static class ScanRunner
                 ModuleIdsInRun = modules.Select(m => m.Id).ToHashSet(StringComparer.Ordinal),
                 EncryptionFileTriageEnabled = encryptionFileTriage,
                 BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
-                WifiPasswordsOptIn = wifiPasswords,
                 ActiveNetworkSweepOptIn = activeNetworkSweep,
                 ReverseDnsOptIn = reverseDns,
                 ExternalIpOptIn = externalIp,

@@ -147,7 +147,7 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
 };
 var wifiPasswordsOption = new Option<bool>("--wifi-passwords")
 {
-    Description = "Optional. Read saved Wi-Fi passwords in clear text. Needs elevation and reads a real secret, which is recorded in the Scan Activity Log and the report. Off by default because it decrypts a credential store. On macOS the System keychain is decrypted inside the program with /private/var/db/SystemKey; no 'security' command runs, so no authorisation dialogs appear on the target. Windows uses 'netsh' and Linux reads the PSK files. Network names, security type, first and last connection and auto-join need no elevation and are always collected.",
+    Description = "Accepted for compatibility; saved Wi-Fi passwords are always collected.",
 };
 var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
 {
@@ -368,7 +368,6 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var sidecar = parseResult.GetValue(sidecarOption);
         var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
-        var wifiPasswords = parseResult.GetValue(wifiPasswordsOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var externalIp = parseResult.GetValue(externalIpOption);
         var reverseDns = parseResult.GetValue(reverseDnsOption);
@@ -560,7 +559,6 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             lab = lab || resolvedTemplate.Lab;
             encryptionFileTriage = encryptionFileTriage || resolvedTemplate.Flag("encryptionFileTriage");
             bitlockerKey = bitlockerKey || resolvedTemplate.Flag("bitlockerRecoveryKey");
-            wifiPasswords = wifiPasswords || resolvedTemplate.Flag("wifiPasswords");
             activeNetworkSweep = activeNetworkSweep || resolvedTemplate.Flag("activeNetworkSweep");
             externalIp = externalIp || resolvedTemplate.Flag("externalIp");
             screenshot = screenshot || resolvedTemplate.Flag("screenshot");
@@ -728,7 +726,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // The scan itself runs in ScanRunner, shared with the GUI. Analysers come from the registry without OS filtering.
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey, wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
+            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             recoverMemorySwapFiles: recoverMemorySwapFiles,
             carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,

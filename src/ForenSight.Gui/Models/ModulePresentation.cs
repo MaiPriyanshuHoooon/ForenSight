@@ -33,7 +33,7 @@ public static class ModulePresentation
     public static string? OptionTag(string flag, bool slow) => flag switch
     {
         "--external-ip" or "--reverse-dns" or "--active-network-sweep" => "Uses the Network",
-        "--wifi-passwords" or "--bitlocker-recovery-key" => "Reads Stored Passwords",
+        "--bitlocker-recovery-key" => "Reads Stored Passwords",
         _ => slow ? "Slow" : null,
     };
 
