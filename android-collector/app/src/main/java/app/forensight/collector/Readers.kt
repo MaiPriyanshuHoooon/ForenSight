@@ -246,16 +246,25 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
         val open = hashMapOf<String, Long>()
         val e = UsageEvents.Event()
         var n = 0
+        fun close(pkg: String, begin: Long, end: Long?, reason: String) {
+            out.write("usage") { put("package", pkg); put("begin", begin); put("end", end); put("end_reason", reason) }
+            n++
+        }
+        // Event codes as literals: 16, 23 and 26 exist from Android 9/10; older phones simply never emit them.
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             when (e.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> open.putIfAbsent(e.packageName, e.timeStamp)
-                UsageEvents.Event.ACTIVITY_PAUSED -> open.remove(e.packageName)?.let { begin ->
-                    out.write("usage") { put("package", e.packageName); put("begin", begin); put("end", e.timeStamp) }
-                    n++
+                1 -> open.putIfAbsent(e.packageName, e.timeStamp)                                     // ACTIVITY_RESUMED
+                2 -> open.remove(e.packageName)?.let { close(e.packageName, it, e.timeStamp, "paused") }  // ACTIVITY_PAUSED
+                23 -> open.remove(e.packageName)?.let { close(e.packageName, it, e.timeStamp, "stopped") } // ACTIVITY_STOPPED
+                16, 26 -> {                                                                             // SCREEN_NON_INTERACTIVE, DEVICE_SHUTDOWN
+                    val why = if (e.eventType == 16) "screen_off" else "shutdown"
+                    for ((pkg, begin) in open) close(pkg, begin, e.timeStamp, why)
+                    open.clear()
                 }
             }
         }
+        for ((pkg, begin) in open) close(pkg, begin, null, "open")
         return n
     }
 

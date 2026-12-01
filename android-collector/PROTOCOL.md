@@ -43,7 +43,7 @@ never dropped silently.
 | `contact` | `id`, `name`, `numbers` (array), `emails` (array), `organisation`, `account_types` (array), `times_contacted`, `last_contacted`, `starred` | One per aggregate contact. |
 | `calendar` | `id`, `title`, `dtstart`, `dtend`, `all_day`, `location`, `description`, `organizer`, `attendees` (array), `account_name`, `account_type`, `deleted` | |
 | `app` | `package`, `label`, `version_name`, `version_code`, `first_install`, `last_update`, `installer`, `system` (bool), `updated_system` (bool), `launcher` (bool), `enabled` (bool), `granted_permissions` (array), `requested_permissions` (array) | Every package; the host applies the noise rule. |
-| `usage` | `package`, `begin`, `end` | Foreground slices from `UsageStatsManager.queryEvents` (RESUMED→PAUSED), already paired by the agent. |
+| `usage` | `package`, `begin`, `end`, `end_reason` | Foreground slices from `UsageStatsManager.queryEvents`, already paired by the agent. A slice ends at the app's PAUSED or STOPPED event, or for every open app at SCREEN_NON_INTERACTIVE or DEVICE_SHUTDOWN. `end_reason` is `paused`, `stopped`, `screen_off`, `shutdown`, or `open` (no `end`: still open at collection). |
 | `media` | `id`, `path`, `name`, `size`, `mime`, `taken`, `modified_s`, `width`, `height`, `lat`, `lon`, `bucket` | MediaStore listing only (Phase 1). |
 | `bluetooth` | `name`, `address`, `type`, `bond_state` | Bonded devices. |
 | `account` | `name`, `type` | `AccountManager.getAccounts()`. |
