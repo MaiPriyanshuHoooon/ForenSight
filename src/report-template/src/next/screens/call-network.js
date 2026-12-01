@@ -2,7 +2,7 @@
 import ForceGraph from "force-graph";
 import { el, clear, chip, vizCard, tipShow, tipHide, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
 import { load, filters, pageHead, tiles, personRows, openCalls, openPerson, sum } from "./calls.js";
-import { calm } from "./graph-calm.js";
+import { calm, reduced, flowChevrons } from "./graph-calm.js";
 import { FONT_STACK } from "../../modules/font.js";
 import "./dossier.css";
 
@@ -12,7 +12,10 @@ const nCalls = (n) => `${fmt(n)} call${n === 1 ? "" : "s"}`;
 const GROUPS = [{ key: "f", name: "Frequent Contacts", sub: "10 or more calls", ok: (t) => t >= 10 }, { key: "o", name: "Occasional Contacts", sub: "3 to 9 calls", ok: (t) => t >= 3 && t < 10 }, { key: "x", name: "One-Off Contacts", sub: "1 or 2 calls", ok: (t) => t < 3 }];
 
 export function mount(host, app) {
-  let alive = true, G = null, cal = null, ro = null;
+  let alive = true, G = null, cal = null, ro = null, io = null, onScreen = true, printing = false, animating = false;
+  const bp = () => { printing = true; animate(); }, ap = () => { printing = false; animate(); };
+  // edges flow continuously; paused off screen, in print and under reduced motion
+  const animate = () => { const want = onScreen && !printing && !reduced(); if (G && want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal?.redraw(); };
   clear(host);
   host.appendChild(el("div", { class: "card empty" }, "Loading call network…"));
   load(app).then((ds) => {
@@ -114,7 +117,10 @@ export function mount(host, app) {
         .linkCanvasObjectMode(() => "replace")
         .linkCanvasObject((l, g, s) => {
           const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh, z = Math.min(s, 2.5), c = bez(l);
-          g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "cp" ? 0.3 : l.kind === "ca" ? 0.25 : 0.55; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke(); g.globalAlpha = 1;
+          g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "cp" ? 0.3 : l.kind === "ca" ? 0.25 : 0.55; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke();
+          // chevrons run owner to channel to person; the many small person edges flow only when active or when there are few
+          if (!dim && (l.kind === "mc" || hh || links.length <= 120)) { g.globalAlpha = hh ? 1 : 0.8; g.lineWidth = 1.5 / Math.max(0.8, Math.min(s, 2)); flowChevrons(g, c, s, { n: l.kind === "mc" ? 3 : 1, seed: (l.index ?? 0) * 0.31, speed: l.kind === "mc" ? 36 : 30, size: 4.5 }); }
+          g.globalAlpha = 1;
           if (l.kind === "mc" ? !dim : hh) { const mx = (c[0] + c[6]) / 2, my = (c[1] + c[7]) / 2, t = nCalls(l.n); g.font = `${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; g.strokeText(t, mx, my); g.fillStyle = chCol(l.ch); g.fillText(t, mx, my); }
         })
         .nodeCanvasObject((n, g, s) => {
@@ -160,8 +166,10 @@ export function mount(host, app) {
       ro = new ResizeObserver(() => { if (gh.clientWidth) G.width(gh.clientWidth).height(gh.clientHeight); }); ro.observe(gh);
       G.width(gh.clientWidth).height(gh.clientHeight);
       for (const k of ["onNodeHover", "onNodeClick", "onBackgroundClick"]) { const h = G[k](); G[k]((...a) => { h?.(...a); cal.redraw(); }); }
-      cal = calm(G, { settle: () => { if (!fitted) { fitted = true; const m = st.q ? nodes.filter((n) => n.match) : []; m.length ? G.zoomToFit(450, 30, (n) => n.match || n.id === "me") : G.zoomToFit(450, 30); } } });
+      cal = calm(G, { live: true, settle: () => { animate(); if (!fitted) { fitted = true; const m = st.q ? nodes.filter((n) => n.match) : []; m.length ? G.zoomToFit(450, 30, (n) => n.match || n.id === "me") : G.zoomToFit(450, 30); } } });
       G.graphData({ nodes, links });
+      io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }); io.observe(gh);
+      addEventListener("beforeprint", bp); addEventListener("afterprint", ap); animate();
     }
     const top = [...ds.CALLS.filter(f.F.okE).reduce((m, e) => m.set(e.p, (m.get(e.p) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1])[0];
     const head = pageHead("Call Network", top ? `Busiest contact: ${ds.PP[top[0]].l}, ${nCalls(top[1])}.` : "");
@@ -169,5 +177,5 @@ export function mount(host, app) {
     build();
     requestAnimationFrame(() => { ensure(); G.width(gh.clientWidth).height(gh.clientHeight); });
   }).catch((e) => { clear(host); host.appendChild(emptyState("Unable to load this page.", String(e?.message ?? e))); });
-  return { unmount() { alive = false; G?.pauseAnimation(); ro?.disconnect(); tipHide(); } };
+  return { unmount() { alive = false; G?.pauseAnimation(); ro?.disconnect(); io?.disconnect(); removeEventListener("beforeprint", bp); removeEventListener("afterprint", ap); tipHide(); } };
 }

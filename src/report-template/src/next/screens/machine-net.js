@@ -4,7 +4,7 @@ import ForceGraph from "force-graph";
 import { mapNodes, hostOf, placeOf, isListen } from "../../modules/correlation-endpoints.js";
 import { el, vizCard, tipShow, tipHide, rgbVar, TIER_RANK, plural, seg, chip } from "./evkit.js";
 import { clip } from "../../modules/correlation-ui.js";
-import { calm, reduced, flowOffset } from "./graph-calm.js";
+import { calm, reduced, flowOffset, flowChevrons } from "./graph-calm.js";
 import "./graphs.css";
 import { FONT_STACK } from "../../modules/font.js";
 
@@ -41,7 +41,7 @@ export function networkMap(E, flagOf, open) {
   // fit the whole drawing, pill extents included, with padding on every side
   const fit = () => {
     if (!G || !nodes.length) return;
-    const x0 = Math.min(...nodes.map((n) => n.x - n.w / 2)), x1 = Math.max(...nodes.map((n) => n.x + n.w / 2)), y0 = Math.min(...nodes.map((n) => n.y - (n.h ?? PH) / 2)), y1 = Math.max(...nodes.map((n) => n.y + (n.h ?? PH) / 2));
+    const x0 = Math.min(...nodes.map((n) => n.tx - n.w / 2)), x1 = Math.max(...nodes.map((n) => n.tx + n.w / 2)), y0 = Math.min(...nodes.map((n) => n.ty - (n.h ?? PH) / 2)), y1 = Math.max(...nodes.map((n) => n.ty + (n.h ?? PH) / 2));
     const k = Math.max(0.05, Math.min(3, Math.min((host.clientWidth - 48) / (x1 - x0), (host.clientHeight - 48) / (y1 - y0))));
     G.zoom(k, 0); G.centerAt((x0 + x1) / 2, (y0 + y1) / 2, 0);
   };
@@ -94,12 +94,15 @@ export function networkMap(E, flagOf, open) {
         y += hOf(g);
       }
     });
-    nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * 40; n.y = n.ty + (Math.random() - 0.5) * 40; n.vx = n.vy = 0; });
+    const jit = reduced() ? 40 : 120;   // a wider scatter settles visibly; reduced motion lays out unseen
+    nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * jit; n.y = n.ty + (Math.random() - 0.5) * jit; n.vx = n.vy = 0; });
     const progs = groups.length;
     count.textContent = `${plural(progs, "program")}, ${plural(nodes.length - progs, "address", "addresses")}`;
     empty.hidden = nodes.length > 0;
     fitted = false; size();
+    if (!reduced()) G.cooldownTicks(150);   // nodes visibly settle onto their rows
     G.graphData({ nodes, links });
+    if (!reduced() && nodes.length) { fitted = true; fit(); }
   }
   const pill = (g, n, s, k) => {
     const H = n.h ?? PH, x = n.x - n.w / 2, y = n.y - H / 2, col = colour(n.m);
@@ -125,7 +128,7 @@ export function networkMap(E, flagOf, open) {
   const rowsFor = (o) => tipRows(o.fs);
   const related = (n) => hov == null || hov === n || (hov.kind ? links.some((l) => (l.source === hov || l.target === hov) && (l.source === n || l.target === n)) : hov.source === n || hov.target === n);
   const titleFor = (o) => (o.kind ? o.full : `${o.from} → ${o.listen ? "listening" : o.target.full}`);
-  const relayout = () => cal?.relayout(() => nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * 60; n.y = n.ty + (Math.random() - 0.5) * 60; }));
+  const relayout = () => cal?.relayout(() => nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * 120; n.y = n.ty + (Math.random() - 0.5) * 120; }));
 
   function ensure() {
     if (G || dead) return;
@@ -140,6 +143,8 @@ export function networkMap(E, flagOf, open) {
         // dashes march from the program to the remote end; listening edges stay still
         if (l.listen) g.setLineDash([4 / z, 3 / z]); else { g.setLineDash([7 / z, 6 / z]); g.lineDashOffset = flowOffset(26) / z; }
         g.stroke(); g.setLineDash([]);
+        // chevrons travel program to remote end along connected edges
+        if (!l.listen && !dim) { g.globalAlpha = 1; g.lineWidth = 1.6 / z; flowChevrons(g, c, s, { n: hot ? 3 : 2, seed: (l.index ?? 0) * 0.37 }); }
         g.beginPath(); g.moveTo(c[6] + 1, c[7]); g.lineTo(c[6] - 7, c[7] - 3.6); g.lineTo(c[6] - 7, c[7] + 3.6); g.closePath(); g.fillStyle = g.strokeStyle; g.fill();
         g.globalAlpha = 1;
       })
@@ -155,7 +160,7 @@ export function networkMap(E, flagOf, open) {
     const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); };
     pull.initialize = (a) => { ns = a; };
     G.d3Force("pull", pull);
-    cal = calm(G, { settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
+    cal = calm(G, { live: true, warmup: reduced() ? 280 : 0, settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
     io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }); io.observe(host);
     host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); }, sig);
     host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } }, sig);

@@ -52,3 +52,15 @@ export function calm(G, { warmup = 280, settle, live = false } = {}) {
 
 /** Steady dash offset for a flowing edge, in canvas units per second; 0 under reduced motion. */
 export const flowOffset = (speed = 14) => (reduced() ? 0 : -((performance.now() / 1000) * speed));
+
+/** Chevrons travelling along a cubic bezier c = [x0,y0,x1,y1,x2,y2,x3,y3], pointing the way it runs; the caller sets stroke, width and alpha; none drawn under reduced motion. */
+export function flowChevrons(g, c, s, { n = 2, speed = 40, seed = 0, size = 5 } = {}) {
+  if (reduced()) return;
+  const L = Math.hypot(c[6] - c[0], c[7] - c[1]) || 1, t0 = (performance.now() / 1000) * (speed / L) + seed, k = size / Math.max(s, 0.5);
+  for (let i = 0; i < n; i++) {
+    const t = (((t0 + i / n) % 1) + 1) % 1, u = 1 - t;
+    const x = u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6], y = u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7];
+    const dx = 3 * u * u * (c[2] - c[0]) + 6 * u * t * (c[4] - c[2]) + 3 * t * t * (c[6] - c[4]), dy = 3 * u * u * (c[3] - c[1]) + 6 * u * t * (c[5] - c[3]) + 3 * t * t * (c[7] - c[5]), m = Math.hypot(dx, dy) || 1, ux = dx / m, uy = dy / m;
+    g.beginPath(); g.moveTo(x - ux * k - uy * k, y - uy * k + ux * k); g.lineTo(x, y); g.lineTo(x - ux * k + uy * k, y - uy * k - ux * k); g.stroke();
+  }
+}
