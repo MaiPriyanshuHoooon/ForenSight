@@ -4,7 +4,7 @@ namespace ForenSight.Modules.Mobile.Ios;
 
 /// <summary>
 /// Gateway #27 Phase 5: the compromise check on a sysdiagnose, as its own collector so the operator can run it without the backup.
-/// Runs beside the iPhone module: both await the run's ONE crash-report copy (PhoneRun), so the folder is never written twice.
+/// Runs before the iPhone backup: the iPhone module holds the backup until the copy is on disk, and both await the run's ONE crash-report copy (PhoneRun), so the folder is never written twice.
 /// UNVERIFIED ON HARDWARE as a standalone module until the live check; the parsers were verified against one real iOS 26.3.1 bundle.
 /// </summary>
 public sealed class IosSysdiagnoseModule : ICollectorModule
@@ -16,7 +16,7 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
     public string DisplayName => "Sysdiagnose";
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
     public TargetKind TargetKind => TargetKind.IosDevice;
-    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None; // overlaps the backup: the log decode is CPU on this machine while the backup waits on the phone
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None; // the copy finishes before the backup starts (IosPhoneModule.SysdiagnoseFirstAsync); the log decode is CPU and may overlap the backup
 
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
@@ -32,7 +32,7 @@ public sealed class IosSysdiagnoseModule : ICollectorModule
         }
         Disclose(context, "Sysdiagnose: unverified on hardware as a standalone module (the parsers were checked against one real iPhone 15 Pro, iOS 26.3.1 bundle). " +
             "It checks a sysdiagnose the person at the phone creates (press both volume buttons and the side button together for about 1 second, the phone buzzes, then wait about 10 minutes); " +
-            "ForenSight never triggers it. It reads the archive's shutdown log, process list, app install journal, activation log, power log and unified log. The unified log is decoded only on a Mac host " +
+            "ForenSight never triggers it. In a run that includes the iPhone module the sysdiagnose is copied off the phone before the backup starts (copied with -k, never moved or deleted on the phone). It reads the archive's shutdown log, process list, app install journal, activation log, power log and unified log. The unified log is decoded only on a Mac host " +
             "(it needs 'log show'); on Windows and Linux the archive is kept and hashed, not decoded. Writes go only to the case folder.");
 
         var phoneFolder = Path.Combine(context.OutputDirectory, "phone");

@@ -81,7 +81,7 @@ public sealed class IosPhoneModule : ICollectorModule
         if (context.PhoneCategories is { } chosen)
             Disclose(context, "iPhone: " + PhoneDataCategories.Describe(TargetKind.IosDevice, chosen));
 
-        // 4 starts now: crash reports come over their own service (crashreportcopymobile), so they copy while the apps list and the backup run.
+        // 4 starts now: crash reports come over their own service (crashreportcopymobile), so they copy while the apps list runs; with the Sysdiagnose module in the run the backup waits for them.
         var crash = new CrashCopy();
         var crashPull = os ? StartCrashReports(context, idevice, phoneFolder, crash, cancellationToken) : null;
 
@@ -122,6 +122,7 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             if (context.PhoneCategories is { } picked && picked.Count < PhoneDataCategories.For(TargetKind.IosDevice).Count)
                 Disclose(context, "iPhone: the encrypted backup kept in the case folder still holds every category, not only the selected ones — selection limits what is parsed into the report, not what the backup file contains (check the warrant's scope before sharing the folder).");
+            await SysdiagnoseFirstAsync(context, crashPull, crash, cancellationToken);
             try
             {
                 var parsed = await BackupAndParseAsync(context, idevice, device, phoneFolder, posture, facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "").ToList(), evidence, crash, cancellationToken);
@@ -518,6 +519,19 @@ public sealed class IosPhoneModule : ICollectorModule
         Disclose(context, "iPhone backup contents were read: " + string.Join("; ", counts) + $". Databases were decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker{(workers == 1 ? "" : "s")}.");
         if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file{(backup.SizeMismatchCount == 1 ? "" : "s")} had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
+    }
+
+    /// <summary>With the Sysdiagnose module in the run, the backup starts only after the one crash-report copy (sysdiagnose archives included) is on disk; a failed copy is reported later by CrashReportsAsync.</summary>
+    internal static async Task SysdiagnoseFirstAsync(CollectionContext context, Task<(int ExitCode, string StdOut, string StdErr)>? crashPull, CrashCopy crash, CancellationToken ct)
+    {
+        if (crashPull is null || !context.ModuleIdsInRun.Contains(IosSysdiagnoseModule.ModuleId))
+            return;
+        crash.Solo = true;
+        if (crash.Line.Length > 0 && !crashPull.IsCompleted)
+            context.Progress.SetActivity(crash.Line);
+        context.Footprint.Record(FootprintKind.Other, ModuleId, "iPhone: the Sysdiagnose module is in this run, so the backup waits until the sysdiagnose and crash reports are copied off the phone (copied with -k, nothing is moved or deleted on the phone).");
+        try { await crashPull.WaitAsync(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { /* reported by CrashReportsAsync */ }
     }
 
     /// <summary>Where the crash-report copy has got to, so the backup's status line can carry it while both run.</summary>
