@@ -110,7 +110,7 @@ Copy `System.keychain` + `SystemKey` into the output folder on-scene; decrypt at
 With these guardrails, none of which are negotiable:
 
 1. **Root required.** Degrade to an empty column and disclose, exactly as today.
-2. **`--wifi-passwords` opt-in stays.** No default scan reads a credential store.
+2. **Amended by owner decision: saved Wi-Fi passwords are collected by default on every elevated scan, Live Triage included.** `--wifi-passwords` is accepted as a compatibility no-op and the GUI control is removed. The footprint still discloses the clear-text read; an unprivileged scan records that it was not read. (Originally: opt-in, no default scan reads a credential store.)
 3. **Strictly read-only.** Two `FileStream` opens, `FileAccess.Read`, bounded. Never a write, never a
    `security -T` ACL modification, never another process's memory.
 4. **Exports keep masking** the `password` field; the on-screen report keeps showing cleartext, per

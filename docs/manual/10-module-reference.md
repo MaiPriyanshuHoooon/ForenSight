@@ -257,8 +257,10 @@ nothing for a column leaves it null rather than inventing a differently-named on
 formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Linux and blank on
 Windows.
 
-**Saved Wi-Fi passwords (opt-in).** `--wifi-passwords` adds the stored key of each network to
-`Saved Wi-Fi Networks` on Windows and macOS. It is off by default.
+**Saved Wi-Fi passwords (always on when elevated).** Every elevated scan, Live Triage included, adds the
+stored key of each network to `Saved Wi-Fi Networks` on Windows (`netsh`, DPAPI unsealed as SYSTEM), macOS
+(System keychain decrypted in-process) and Linux (NetworkManager connection files). The Scan Activity Log
+states the read; an unprivileged scan records that it was not read. `--wifi-passwords` is accepted and does nothing.
 
 **Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
 with the key's last-write time as an attach-recency proxy — USBSTOR records mass storage only, so a

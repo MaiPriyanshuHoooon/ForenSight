@@ -735,7 +735,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 | Binary self-integrity (self-hash at launch) | Described in project instructions; no implementation found in src | none (searched Cli, Core, licensing) |
 | Volume Shadow Copies enumeration | Catalog file is an empty placeholder on real hosts; collector returns nothing; store-file fallback not built | `src/ForenSight.Modules/windows/VssEnumerationCollector.cs:1-38` |
 | Desktop screenshot on Windows and Linux | Option accepted, no image written | `windows/WindowsLiveIocCollector.cs:78-81`, `linux/LinuxLiveIocCollector.cs:92` |
-| Saved Wi-Fi passwords in clear text (`--wifi-passwords`) | Credential decryption; no real-host entry | `src/ForenSight.Cli/Program.cs:148`, `macos/MacKeychainDecryptor.cs` |
+| Saved Wi-Fi passwords in clear text (always on when elevated; `--wifi-passwords` is a compatibility no-op) | Credential decryption; no real-host entry | `src/ForenSight.Cli/Program.cs:148`, `macos/MacKeychainDecryptor.cs` |
 | QuickLook Thumbnail Cache | Never verified on real hardware | `macos/QuickLookThumbnailCollector.cs:37` |
 | APFS Snapshot (Deleted) recovery | No recovery verification logged | `crossplatform/MacDeletedCollector.cs:128` |
 | Wallet Contents (deep parse) | Fixture only | `common/WalletFileParser.cs:17` |
