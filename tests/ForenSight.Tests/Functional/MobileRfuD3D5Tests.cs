@@ -574,7 +574,7 @@ public sealed class MobileRfuD3D5Tests
         """;
 
     [Fact]
-    public void Wifi_one_row_per_network_across_known_removed_and_private_lists_with_no_password()
+    public void Wifi_one_row_per_network_across_known_removed_and_private_lists_with_empty_password_without_keychain()
     {
         var (facts, line) = ParseAll(true,
             ("SystemPreferencesDomain", "com.apple.wifi.known-networks.plist", Plist(KnownEntry("TestNet-1"))),
@@ -592,7 +592,7 @@ public sealed class MobileRfuD3D5Tests
         Assert.Equal("2022-01-01T00:00:00Z", saved["removed_utc"]);
         var gone = rows["TestNet-2"];
         Assert.Equal(("Removed from the phone's list", "2023-02-01T00:00:00Z", null), (gone["status"], gone["removed_utc"], gone["last_connected_utc"]));
-        Assert.All(facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks"), f => { Assert.Null(f.Severity); Assert.DoesNotContain("password", f.Fields.Keys); });
+        Assert.All(facts.Where(f => f.SubArtifact == "iPhone Wi-Fi Networks"), f => { Assert.Null(f.Severity); Assert.Null(f.Fields.GetValueOrDefault("password")); });
         Assert.Contains("1 saved, 2 removed", line);
         Assert.Contains("keychain", line);
     }
