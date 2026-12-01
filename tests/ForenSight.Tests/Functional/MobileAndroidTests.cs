@@ -21,6 +21,18 @@ public sealed class MobileAndroidTests
     }
 
     [Fact]
+    public void App_usage_slice_carries_how_it_ended_and_an_open_slice_has_no_end()
+    {
+        var p = Parse(
+            """{"t":"usage","package":"org.mozilla.firefox","begin":1761426841000,"end":1761426901000,"end_reason":"screen_off"}""",
+            """{"t":"usage","package":"com.whatsapp","begin":1761426950000,"end_reason":"open"}""");
+        var rows = p.Facts.Where(f => f.SubArtifact == "App Usage").ToDictionary(f => f.Fields["package"]!, f => f.Fields);
+        Assert.Equal(("The screen turned off", "60"), (rows["org.mozilla.firefox"]["end_rule"], rows["org.mozilla.firefox"]["duration_seconds"]));
+        Assert.Null(rows["com.whatsapp"]["end_utc"]);
+        Assert.StartsWith("Still in the foreground", rows["com.whatsapp"]["end_rule"]);
+    }
+
+    [Fact]
     public void Sms_and_calls_decode_into_the_shared_vocabulary()
     {
         var p = Parse(
