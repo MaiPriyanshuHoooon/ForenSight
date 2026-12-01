@@ -192,7 +192,7 @@ export function svgCard(o) {
   const card = vizCard({ title: o.title, sub: o.sub, ctrl: o.ctrl, bodyCls: `panable${o.limit ? " limit" : ""}`, onZoom: (f) => z?.zoom(f), onReset: () => z?.reset(), onExpand: () => card.draw() });
   card.draw = () => {
     clear(card.body);
-    const W = Math.max(480, (card.body.clientWidth || 940) - 8);
+    const cs = getComputedStyle(card.body), W = Math.max(480, (card.body.clientWidth || 940) - 8 - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));   // the panel pads its chart
     const svg = o.draw(W, card);
     if (!svg) { if (o.empty) card.body.appendChild(el("p", { class: "t-subhead c-3", style: "padding:var(--s4)" }, o.empty)); return; }
     svg.dataset.w = svg.getAttribute("width"); svg.dataset.h = svg.getAttribute("height");

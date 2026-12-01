@@ -10,7 +10,7 @@
 .ev-viz .card-head { margin-bottom: var(--s4); }
 .ev-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
 .ev-body { position: relative; overflow: auto; border-radius: var(--r-row); }
-.ev-body.panable { cursor: grab; background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; }
+.ev-body.panable { padding: var(--s3); cursor: grab; background: var(--fill-3); box-shadow: 0 0 0 1px var(--hairline) inset; }
 .ev-body.limit { max-height: 520px; }
 .ev-body.ev-panning { cursor: grabbing; }
 .ev-expanded { position: fixed !important; z-index: 38; inset: 24px 24px 24px calc(var(--sidebar-w, 280px) + var(--sidebar-inset, 12px) * 2 + 12px); overflow: auto; display: flex; flex-direction: column; }
