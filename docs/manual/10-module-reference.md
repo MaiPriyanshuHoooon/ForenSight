@@ -755,7 +755,8 @@ to a known-bad endpoint, maps to Critical-IoC. A dormant on-disk-only match stay
 #### Sub-modules
 
 `Hardware Memory` · `Memory Statistics` · `Memory Pressure` · `Swap Usage` ·
-`Process Memory Footprint` · `Process Memory Map` · `RAM Capture Manifest`
+`Process Memory Footprint` · `Process Memory Map` · `RAM Capture Manifest` ·
+`Recovered Encryption Keys` · `Memory Pattern Hits` · `Memory Key Scan Summary` (the last three only with `--scan-memory-keys`)
 
 #### In plain language
 
@@ -784,6 +785,33 @@ ForenSight collects memory-relevant live state instead (`vm_stat`, `memory_press
 `sysctl vm.swapusage`, `system_profiler SPHardwareDataType`, a memory-sorted process table) **and
 separately emits an explicit "physical unsupported" fact** so the report never implies an image was
 taken when it was not.
+
+#### Memory key and pattern scan (Gateway Review #29, `docs/decisions/ram-analysis-key-recovery.md`)
+
+Opt-in with `--scan-memory-keys` (needs `--capture-ram`; `--lab` with `--capture-ram` turns it on) or the **Scan Memory for Encryption Keys** checkbox under RAM Capture. Windows and Linux only; on macOS the Scan Activity Log states why keys cannot be searched (no physical image, and the FileVault keys never leave the Secure Enclave on Apple Silicon and T2 Macs).
+
+The scan starts after the image is written and hashed and runs beside the other modules (the image is already taken). It reads the image once (raw, LiME, or snappy-compressed AVML LiME) in 64 MiB overlapping slices across the worker threads and skips all-zero pages.
+
+| Recogniser | What it finds | How it is checked |
+|---|---|---|
+| AES key schedules | AES-128, 192 and 256 at 4-byte aligned offsets, exact match of the full schedule | Keys with fewer than 8 distinct bytes or low entropy are refused |
+| XTS pairs | Two schedules of the same size within 1 KiB | Proven by trial decryption (below) |
+| LUKS1 and LUKS2 | Master key as a single schedule or an XTS pair | The header's own master-key digest (PBKDF2): a mathematical proof |
+| BitLocker | AES-XTS volume key | The relocated boot sector decrypts to a filesystem boot sector; without a proof, a Windows pool tag (FVEc, Cngb) beside the pair gives Plausible only |
+| VeraCrypt and TrueCrypt | AES-XTS master key (AES only) | The data area, 131072 bytes in, decrypts to a filesystem boot sector; container files in the user's Desktop, Documents and Downloads folders are tried |
+| RSA private keys | PKCS#1 DER and CNG `RSA2` and `RSA3` blobs | `p * q` equals the modulus exactly |
+
+Trial decryption reads one to three sectors from the selected volume only (`MountBoundary`), decrypts in memory and discards the result. Nothing is mounted and nothing is written. Windows reads the physical drive at the volume's extent, because the volume device returns plaintext. Keys on volumes that were not selected stay unproven and say so.
+
+Confidence: **Weak** (schedule only), **Plausible** (attributed by structure), **Validated** (RSA self-check), **Confirmed** (proven against the volume). Severity is set later by the Encryption Risk analyzer (Confirmed High, attributed Medium, unattributed Low, RSA Medium); never Critical.
+
+Pattern scan: seed phrases (12 or more consecutive BIP-39 words), wallet private keys (WIF and xprv with checksum, 64 hex digits beside the word private or secret), private key blocks and operator keywords from the `keywords` folder, in ASCII and UTF-16. URLs and email addresses are added in Lab Mode. The values go to the existing keyword and PII analyzer, which rates them; seed phrases that pass the checksum appear under **Seed Phrases** with source RAM capture. YARA over memory is not run in this build.
+
+Key files are written only to `<output>/keys/` (BitLocker `.fvek`, LUKS and dm-crypt raw keys, VeraCrypt key pair with a note, RSA `.pem`, `unattributed-aes-keys.txt`), each hashed in the Scan Activity Log. **That folder holds keys that decrypt evidence; handle it as evidence.** `--redact-secrets` masks the values in facts.json and the report and writes no key files.
+
+Self-echo is suppressed: ForenSight's own licence and index AES keys are dropped by fingerprint (the licensing code exposes SHA-256 fingerprints of keys used this run, never the keys), as are runs of the loaded BIP-39 wordlist and copies of the loaded keyword lists. Every drop is counted in the Scan Activity Log and in `Memory Key Scan Summary`.
+
+Disclosed ceilings: AES only (Serpent, Twofish, Camellia and cascades are not searched); VeraCrypt RAM encryption hides keys; AES schedules stored with byte-swapped words (some software AES libraries) are not found; Windows 7 AES-CBC with the Elephant diffuser is found but not proven; a USB 2 destination makes the read slow (the first 256 MiB is timed and the estimate is logged).
 
 #### Data flow
 

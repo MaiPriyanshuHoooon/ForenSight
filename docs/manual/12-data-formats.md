@@ -279,6 +279,7 @@ Each `#forensight-data-mN` island is a bare array of these, all sharing that isl
   `password` (case-insensitive key match) behind a reveal control -- see UI.md's "sensitive
   material" note in the facts explorer. No backend change needed for this; it's a frontend
   rendering rule keyed on field name.
+- **Recovered secrets (Gateway #29).** `key_hex` (Recovered Encryption Keys), `value` where `kind` is Seed phrase, Wallet private key or Private key block (Memory Pattern Hits) are verbatim in `facts.json` and `case.sqlite` (a masked key cannot open evidence) and masked on screen behind a Reveal control; `--redact-secrets` masks them in the data too. Rows carry `key_type`, `algorithm`, `key_bits`, `key_fingerprint` (`sha256:` plus 16 hex), `unlocks`, `unlocks_reason`, `confidence` (Weak, Plausible, Validated, Confirmed), `dump_offset`, `occurrences`, `other_offsets`, `dump_sha256`, `dump_relative_path`, `export_file`, `export_sha256`, `rsa_modulus_bits`, `rsa_public_fingerprint`, `record_count`. Unattributed AES keys are one row with `record_count`; `Memory Key Scan Summary` carries `unattributed_aes_count` and `unattributed_export_file`.
 - `Severity` (`JsonStringEnumConverter<Severity>` string form, `src/ForenSight.Core/Fact.cs`) is
   the real 4-UI-tier field -- **this shipped with Gateways #4-6 (keyword/hash matching,
   encryption/FDE, live IoC)**; the "known schema gap" note that used to live here is stale and
