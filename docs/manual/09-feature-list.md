@@ -307,7 +307,9 @@ Collected rows say which route produced them. A phone scan changes the phone; se
 - WhatsApp chats, group rosters and notices, broadcast lists and calls. `[L3]`
 - Wi-Fi networks with each saved password, decrypted from the encrypted backup's keychain. Passwords
   stored for this device only cannot be read from a backup and are counted. `[L8]`
-- Choose categories with `--phone-data`. An existing backup password can be supplied from a file. `[L4]`
+- Choose categories with `--phone-data` (including `files`). An existing backup password can be supplied from a file. `[L4]`
+- **Phone Documents.** The text of documents saved in the Files app (On My iPhone, with Recently Deleted
+  marked; in Lab Mode also app Documents folders), read from the backup already taken. `[L11]`
 
 **Android** (verified on one Samsung Galaxy M21, Android 12)
 - Device identity, SMS, MMS, Call Log, Contacts, Calendar, installed applications, App Usage, Media list
@@ -315,12 +317,18 @@ Collected rows say which route produced them. A phone scan changes the phone; se
   settings (accessibility services, notification listeners, device administrators). `[L5]`
 - **Syslogs.** From a bugreport and system log: Crash History, Permission Use, Trusted ADB Keys, Android
   Log Events, Logged Process Starts and Running Processes. `[L6]`
+- **Phone Documents.** The text of documents in Download and Documents, listed with a read-only `find` and
+  copied with `adb pull`. Nothing is written to the phone. `[L11]`
 - **IMEI** where the phone allows it, accepted only with a valid check digit. Android 10 and later withhold
   it without root; the Device row then tells the examiner to dial `*#06#`. `[L9]`
 - **App Usage sessions** record how each one ended: the app left or closed, the screen turned off or the
   phone shut down. `[L10]`
 
 **Both**
+- **Keeping files with a find.** After analysis, only the files whose rows fed a Keys & Secrets item or an
+  operator keyword or regex hit are kept. Computer: copied to `files-with-finds/` with SHA-256 taken while
+  copying, an evidence manifest and limits of 50 MB per file and 1 GB in total. Phone: the copy of a document
+  or screenshot with a find is kept and the rest are deleted. The Scan Activity Log states the counts. `[L12]`
 - **Spyware indicator check.** Phone data is matched against indicator lists on the tool medium (several
   STIX2 bundles are shipped). A match is evidence of a match to a list, not proof of compromise. `[L7]`
 
