@@ -66,7 +66,7 @@ echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"
 # The CLI writes into <output>/<case-number>/, not <output>/ -- pull that level so facts.json and
 # report.html land directly in $LOCAL_OUT.
-rsync -az "$VM:${REMOTE_OUT}/${CASE}/" "$LOCAL_OUT/"
+rsync -az --rsync-path="sudo rsync" "$VM:${REMOTE_OUT}/${CASE}/" "$LOCAL_OUT/"
 ssh "$VM" "sudo rm -rf '${REMOTE_OUT}'"
 
 # Fact counts per sub-artifact, so a silently-empty collector is visible in the terminal before
