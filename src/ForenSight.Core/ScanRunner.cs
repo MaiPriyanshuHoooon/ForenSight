@@ -134,14 +134,15 @@ public static class ScanRunner
         NamedFileHashDelegate? namedFileHasher = null,
         bool scanMemoryKeys = false,
         bool redactSecrets = false,
-        bool ocrScreenshots = false)
+        bool ocrScreenshots = false,
+        FindRetentionDelegate? findRetention = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, redactSecrets, ocrScreenshots);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, redactSecrets, ocrScreenshots, findRetention);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -253,7 +254,8 @@ public static class ScanRunner
         NamedFileHashDelegate? namedFileHasher = null,
         bool scanMemoryKeys = false,
         bool redactSecrets = false,
-        bool ocrScreenshots = false)
+        bool ocrScreenshots = false,
+        FindRetentionDelegate? findRetention = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -743,6 +745,21 @@ public static class ScanRunner
             stageClock.Restart();
             allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
             RecordStageTime(footprint, "Exclusion of system activity, artifacts kept", allFacts.Count, stageClock);
+
+            // Keep-only-files-with-a-find (Gateway Review 30): after analysis, copy out the files and phone copies whose rows fed a Keys and Secrets item or an operator list hit.
+            if (findRetention is not null)
+            {
+                stageClock.Restart();
+                try
+                {
+                    allFacts = findRetention(allFacts, new FindRetentionRequest(output, target, device is not null, context, footprint, volumeRule?.Invoke(target, context.HostOs), cancellationToken)).ToList();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    footprint.Record(FootprintKind.Other, "scan", $"Copies of files with keys, secrets or keyword matches could not be kept ({ex.GetType().Name}: {ex.Message}); no copy was made and any phone copy was left to the scratch purge.");
+                }
+                RecordStageTime(footprint, "Keeping files with a find", allFacts.Count, stageClock);
+            }
 
             // Hash Collected Files: after the noise drop, so only files the final results name are read. Never part of a phone scan.
             IReadOnlyList<StoreHash>? collectedStores = null;
