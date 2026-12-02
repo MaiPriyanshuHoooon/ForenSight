@@ -543,6 +543,16 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 - Code: `src/ForenSight.Modules/analyzers/PhoneIndicators.cs:15,246-290`; `src/ForenSight.Modules/analyzers/PhoneChecks.cs:224`; `sidecar/mobile/indicators/*.stix2`
 - Real-host record: iPhone 15 Pro / Galaxy M21: docs/MOBILE-DEVICE-PROGRESS.md (Android: 19 bundles loaded, 0 hits on clean phone). A positive match is fixture-tested only. Flagged.
 
+### L11
+- Claim: - **Phone Documents.** The text of documents saved in the Files app (iPhone, from the backup) and in Download and Documents (Android, `adb find` and `pull`).
+- Code: `src/ForenSight.Modules/mobile/PhoneDocuments.cs`; `src/ForenSight.Modules/mobile/ios/IosPhoneModule.cs` (`ReadDocuments`); `src/ForenSight.Modules/mobile/android/AndroidPhoneModule.cs` (`ReadDocumentsAsync`, `ParseStatLine`); `src/ForenSight.Core/PhoneDataCategories.cs` (`files`); tests `tests/ForenSight.Tests/Functional/PhoneDocumentsTests.cs`
+- Real-host record: none yet. Synthetic candidates and a fake adb script only; not run against a real phone. Step 0 on the kept backup `ios_test2` found the Files storage domain present (4 files, media only) and `Documents/` in about 100 app domains (Gateway Review 30 section 9a). Flagged.
+
+### L12
+- Claim: - **Keeping files with a find.** Only files whose rows fed a Keys & Secrets item or an operator keyword or regex hit are kept: copied to `files-with-finds/` on a computer, kept in `phone/documents/` and `phone/screenshots/` on a phone.
+- Code: `src/ForenSight.Modules/common/FindRetention.cs`; `src/ForenSight.Core/FindRetention.cs`; `src/ForenSight.Core/ScanRunner.cs` (the "Keeping files with a find" stage); `src/ForenSight.Cli/Program.cs` (`findRetention:`); tests `tests/ForenSight.Tests/Functional/FindRetentionTests.cs`
+- Real-host record: none yet. Synthetic files only (caps, links, volume rule, manifest, `export_file`, footprint wording). The Mac, Windows VM and Linux VM copy-out runs are not done. Flagged.
+
 
 ## 9. Search and Detection
 
