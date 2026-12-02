@@ -130,6 +130,7 @@ public static class FindRetention
         var ordered = found.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).ToList();
         var identity = ContentIdentity.For(request.Context);
         var output = System.IO.Path.GetFullPath(request.OutputDirectory).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        var realTarget = RealTarget(request.Target);
         var stored = new Dictionary<string, (string File, string Sha)>(StringComparer.Ordinal);
         var manifest = new List<string[]>();
         var notCopied = new SortedDictionary<string, int>(StringComparer.Ordinal);
@@ -142,7 +143,10 @@ public static class FindRetention
             var full = System.IO.Path.GetFullPath(path);
             if (full.StartsWith(output, StringComparison.Ordinal)) { Skip("inside this scan's own output"); continue; }
             if (full.StartsWith(@"\\", StringComparison.Ordinal) || IsNetwork(full)) { Skip("on a network share"); continue; }
-            if (request.InSelectedVolume is { } rule && !rule(full)) { Skip("outside the selected volume"); continue; }
+            var real = OwnRunPaths.RealPath(full); // every folder link on the way is resolved, so a planted link cannot lead off the volume
+            if (realTarget is not null && !(real + System.IO.Path.DirectorySeparatorChar).StartsWith(realTarget, PathCmp))
+            { Skip((full + System.IO.Path.DirectorySeparatorChar).StartsWith(request.Target.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, PathCmp) ? "reached through a folder link that leaves the selected target" : "outside the selected volume"); continue; }
+            if (request.InSelectedVolume is { } rule && (!rule(full) || !rule(real))) { Skip("outside the selected volume"); continue; }
             FileInfo info;
             try
             {
@@ -168,7 +172,7 @@ public static class FindRetention
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest)!);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 long length;
-                using (var src = UnlockedFileReader.OpenRegular(full))
+                using (var src = UnlockedFileReader.OpenRegular(real))
                 using (var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
                     length = Mobile.Ios.BackupDecryptor.CopyHashed(src, dst, hash);
                 var sha = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
@@ -190,6 +194,19 @@ public static class FindRetention
             "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first.");
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
+    }
+
+    private static readonly StringComparison PathCmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    // The selected target with links resolved and a trailing separator; null when it is not a usable path.
+    private static string? RealTarget(string target)
+    {
+        try
+        {
+            if (target.Length == 2 && target[1] == ':') target += System.IO.Path.DirectorySeparatorChar; // "C:" alone means the current folder of drive C
+            return OwnRunPaths.RealPath(System.IO.Path.GetFullPath(target)).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return null; }
     }
 
     private static bool IsNetwork(string full)
