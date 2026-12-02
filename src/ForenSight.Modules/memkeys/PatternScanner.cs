@@ -27,7 +27,7 @@ internal sealed class PatternScanner
     private readonly List<string> _echoPairs = new();
     private readonly bool _urlsAndEmails;
     public readonly ConcurrentDictionary<(string Kind, string Enc, string Value), PatternAgg> Hits = new();
-    public long WordlistEchoDrops, KeywordListEchoDrops, CapDrops, RunsExamined;
+    public long WordlistEchoDrops, KeywordListEchoDrops, HashListDrops, HeaderOnlyKeyDrops, CapDrops, RunsExamined;
     public int KeywordCount;
 
     public PatternScanner(IReadOnlyList<(string List, bool WholeWord, IReadOnlyList<string> Lines)> keywordLists, bool urlsAndEmails)
@@ -119,6 +119,10 @@ internal sealed class PatternScanner
         var endMark = text.IndexOf("-----END", hdrEnd, StringComparison.Ordinal);
         var close = endMark < 0 ? -1 : text.IndexOf("-----", endMark + 8, StringComparison.Ordinal);
         var block = close >= 0 ? text[..(close + 5)] : text;
+        // A header with no key body (library strings, AV signatures) holds no key material.
+        var body = 0;
+        foreach (var c in block.AsSpan((hdrEnd + 5)..(endMark < 0 ? block.Length : endMark))) if (char.IsAsciiLetterOrDigit(c) || c is '+' or '/') body++;
+        if (body < 64) { Interlocked.Increment(ref HeaderOnlyKeyDrops); return; }
         Add("Private key block", enc, block.Trim(), block[..Math.Min(block.Length, 40)], addr + b, CapSecrets);
     }
 
@@ -168,7 +172,6 @@ internal sealed class PatternScanner
     {
         var text = Encoding.ASCII.GetString(run);
         var i = 0;
-        var hasContext = false;
         while (i < text.Length)
         {
             while (i < text.Length && !char.IsAsciiLetterOrDigit(text[i])) i++;
@@ -179,10 +182,22 @@ internal sealed class PatternScanner
             else if (len == 111 && text.AsSpan(st, 4).SequenceEqual("xprv") && Base58CheckValid(text.AsSpan(st, len), null)) Add("Wallet private key", enc, text.Substring(st, len), "xprv", addr + st, CapSecrets);
             else if (len == 64 && text.AsSpan(st, len).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0)
             {
-                hasContext |= text.Contains("priv", StringComparison.OrdinalIgnoreCase) || text.Contains("secret", StringComparison.OrdinalIgnoreCase);
-                if (hasContext) Add("Wallet private key", enc, text.Substring(st, len), "64 hex digits beside the word private or secret", addr + st, CapSecrets);
+                if (IsHex64Neighbour(text, st - 1, -1) || IsHex64Neighbour(text, i, 1)) { Interlocked.Increment(ref HashListDrops); continue; }
+                var win = string.Concat(text.AsSpan(Math.Max(0, st - 40), st - Math.Max(0, st - 40)), " ", text.AsSpan(i, Math.Min(40, text.Length - i)));
+                if (win.Contains("priv", StringComparison.OrdinalIgnoreCase) || win.Contains("secret", StringComparison.OrdinalIgnoreCase)) Add("Wallet private key", enc, text.Substring(st, len), "64 hex digits beside the word private or secret", addr + st, CapSecrets);
             }
         }
+    }
+
+    // Another 64-hex token within a few separator characters: a hash list line, not a lone key.
+    private static bool IsHex64Neighbour(string text, int from, int dir)
+    {
+        var j = from;
+        for (var k = 0; k < 4 && j >= 0 && j < text.Length && !char.IsAsciiLetterOrDigit(text[j]); k++) j += dir;
+        if (j < 0 || j >= text.Length || !char.IsAsciiHexDigit(text[j])) return false;
+        var n = 0;
+        while (j >= 0 && j < text.Length && char.IsAsciiHexDigit(text[j])) { n++; j += dir; }
+        return n == 64 && (j < 0 || j >= text.Length || !char.IsAsciiLetterOrDigit(text[j]));
     }
 
     private static bool Base58CheckValid(ReadOnlySpan<char> s, byte? version)
