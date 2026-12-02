@@ -35,3 +35,5 @@
   .ks-lock, .ks-conf { background: #f3f4f6; color: #111; }
   .ks-row { break-inside: avoid; }
 }
+.ks-link { all: unset; cursor: pointer; color: var(--tint-strong); } .ks-link:hover { text-decoration: underline; } .ks-link:focus-visible { outline: 2px solid var(--tint-ring); outline-offset: 2px; border-radius: 4px; }
+@media print { .ks-link { display: none; } }

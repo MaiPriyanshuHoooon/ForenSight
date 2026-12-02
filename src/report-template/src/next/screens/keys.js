@@ -5,6 +5,7 @@ import { severityTier } from "../../modules/theme.js";
 import { fmtInstant } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
 import { subRoute } from "../shell/sidebar.js";
+import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
 import "./keys.css";
 
 const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
@@ -67,6 +68,8 @@ function secret(full, label) {
   return el("div", { class: "ks-sec" }, [v, rv, cp]);
 }
 
+const PEM_HEADER = /^-{3,}\s*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{3,}$/; // a header alone holds no secret material
+const MAC_NOTE = "Memory key recovery is not available on macOS, so no encryption keys were recovered from memory.";
 const CONF = { Weak: 0, Plausible: 1, Validated: 2, Confirmed: 3 };
 const conf = (c) => (c ? el("span", { class: "ks-conf", "data-c": String(CONF[c] ?? 0), title: "How sure the scan is that this key is what it appears to be" }, c) : null);
 const dot = (...p) => p.filter(has).join(" · ");
@@ -82,7 +85,7 @@ export function mount(host, app) {
 
   function build(facts) {
     clear(host); resets = [];
-    const m = keysModel(facts, app.isPhone), vols = [...m.volumes.values()], keysIn = (v) => v.ram.length + v.disk.length;
+    const mac = !app.isPhone && isMac(app.meta?.HostOs), m = keysModel(facts, app.isPhone), vols = [...m.volumes.values()], keysIn = (v) => v.ram.length + v.disk.length;
     const n = (v) => (typeof v === "number" ? fmt(v) : v);
     const tile = (v, l, d) => el("div", { class: "card ks-tile" }, [el("div", { class: `v${v ? "" : " zero"}` }, n(v)), el("div", { class: "l" }, l), d ? el("div", { class: "d" }, d) : null]);
     const lead = !m.rows
@@ -90,19 +93,19 @@ export function mount(host, app) {
       : `${fmt(m.rows)} ${m.rows === 1 ? "item" : "items"} found, grouped by what each one unlocks. Values are masked until revealed.`;
     host.appendChild(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Keys & Secrets"), el("p", {}, lead)])]));
     if (!m.rows) {
-      const mem = app.isPhone ? "" : m.summary ? "Memory was scanned for keys and none were recovered. " : "Memory was not scanned for keys: the option was not selected. ";
+      const mem = app.isPhone ? "" : mac ? MAC_NOTE + " " : m.summary ? "Memory was scanned for keys and none were recovered. " : "Memory was not scanned for keys: the option was not selected. ";
       host.appendChild(emptyState("No keys or secrets recorded.", `${mem}No saved Wi-Fi password, wallet recovery phrase or private key was found in the other artifacts.`));
       return;
     }
-    const tiles = [...(app.isPhone ? [] : [tile(vols.length, vols.length === 1 ? "Drive or Container" : "Drives and Containers", vols.length ? plural(vols.reduce((a, v) => a + keysIn(v), 0), "key") + " that unlock them" : "")]),
+    const tiles = [...(app.isPhone ? [] : [tile(vols.length, vols.length === 1 ? "Drive or Container" : "Drives and Containers", vols.length ? `${plural(vols.reduce((a, v) => a + keysIn(v), 0), "key")} found` : "")]),
       tile(m.wallets.length, "Wallet Items"), tile(m.passwords.length, "Saved Passwords"), ...(app.isPhone ? [] : [tile(m.privates.length, "Private Keys")])];
     host.appendChild(el("div", { class: "stage-grid ks-tiles" }, tiles));
 
     const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
-    const row = (f, { title, detail, meta, sec, secLabel, noConf }) => el("div", { class: "ks-row" }, [
+    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink }) => el("div", { class: "ks-row" }, [
       el("div", { class: "ks-l" }, [
         el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
-        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, src(f)])]),
+        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, src(f)])]),
       sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
       el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]);
 
@@ -114,7 +117,7 @@ export function mount(host, app) {
     const volCard = (v) => {
       const st = v.state?.Fields ?? {}, prov = dot(st.os_provider, has(st.encryption_method) ? st.encryption_method : "", has(st.protection_status) ? st.protection_status : "");
       return el("section", { class: "card ks-vol", "aria-label": `Keys for ${v.name}` }, [
-        el("div", { class: "ks-vh" }, [el("span", { class: "ks-lock" }, icon("lock")), el("div", { class: "ks-vt" }, [el("div", { class: "t" }, ct(v.name)), el("div", { class: "d" }, [prov || "Encryption state not recorded", " · ", `${fmt(keysIn(v))} ${keysIn(v) === 1 ? "key" : "keys"} that unlock it`].join(""))]), v.crit ? sevPill(v.crit) : null]),
+        el("div", { class: "ks-vh" }, [el("span", { class: "ks-lock" }, icon("lock")), el("div", { class: "ks-vt" }, [el("div", { class: "t" }, ct(volumeLabel(v.name, app.meta?.HostOs))), el("div", { class: "d" }, [prov || "Encryption state not recorded", " · ", `${fmt(keysIn(v))} ${keysIn(v) === 1 ? "key unlocks" : "keys unlock"} it`].join(""))]), v.crit ? sevPill(v.crit) : null]),
         el("div", {}, [...v.ram.map(ramRow), ...v.disk.map(diskRow)])]);
     };
 
@@ -135,12 +138,13 @@ export function mount(host, app) {
     const privRow = (f) => { const F = f.Fields ?? {};
       return f.SubArtifact === REC
         ? row(f, { title: F.key_type ?? "RSA private key", detail: dot(has(F.rsa_modulus_bits) ? `${F.rsa_modulus_bits}-bit` : "", has(F.rsa_public_fingerprint) ? `Public fingerprint ${F.rsa_public_fingerprint}` : ""), sec: F.key_hex, secLabel: "private key", meta: dot(F.unlocks_reason, has(F.export_file) ? `Saved as ${F.export_file}` : "") })
-        : row(f, { title: "Private key block", detail: F.path ?? "", sec: F.matchedValue, secLabel: "private key", meta: "Found in a file" }); };
+        : row(f, { title: "Private key block", detail: F.path ?? "", sec: PEM_HEADER.test(String(F.matchedValue ?? "").trim()) ? "" : F.matchedValue, secLabel: "private key", meta: "Found in a file", openLink: true }); };
     const otherRow = () => { const f = m.other[0] ?? m.summary, F = m.other[0]?.Fields ?? {}, file = has(F.export_file) ? F.export_file : m.summary?.Fields?.unattributed_export_file;
       return row(f, { title: `${fmt(m.otherN)} further ${m.otherN === 1 ? "key" : "keys"} found in memory`, detail: "Not matched to any drive on the selected volume", noConf: true, meta: has(file) ? `Saved as ${file}` : "" }); };
 
     const list = el("div", { class: "stack gap5" });
     host.appendChild(list);
+    if (mac) host.appendChild(el("p", { class: "t-footnote c-3", style: "margin-top:var(--s5)" }, MAC_NOTE));
     function render() {
       clear(list);
       const parts = [
