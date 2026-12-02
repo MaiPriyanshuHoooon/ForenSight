@@ -720,6 +720,13 @@ internal static class PiiPatterns
         }
     }
 
+    /// <summary>The words as written; when list counters sit between them ("1. legal 2. winner") only the words, one space apart, so the word count and the shown value are the phrase.</summary>
+    private static string MnemonicText(string text, List<(int Start, int End, int Index)> words)
+    {
+        var slice = text[words[0].Start..words[^1].End];
+        return slice.Any(char.IsAsciiDigit) ? string.Join(' ', words.Select(w => text[w.Start..w.End].Trim(',', ';', '.', '"', '\''))) : slice;
+    }
+
     /// <summary>One or two digits with at most one trailing '.', ')' or ':' — the counter beside a numbered word.</summary>
     private static bool IsListNumber(ReadOnlySpan<char> token)
     {
@@ -742,7 +749,7 @@ internal static class PiiPatterns
                 var window = run.GetRange(offset, length);
                 if (!MnemonicChecksumValid(window))
                     continue;
-                hits.Add(new PiiHit(PiiKind.SeedPhrase, text[window[0].Start..window[^1].End], window[0].Start, ChecksumValid: true, PartialRun: window.Count < run.Count)); // 4-bit check passes by chance 1 in 16 per window
+                hits.Add(new PiiHit(PiiKind.SeedPhrase, MnemonicText(text, window), window[0].Start, ChecksumValid: true, PartialRun: window.Count < run.Count)); // 4-bit check passes by chance 1 in 16 per window
                 return; // one mnemonic per run — a valid window is the reading, not one of several
             }
         }
@@ -758,7 +765,7 @@ internal static class PiiPatterns
         // anywhere in a document. A run that is exactly 12/15/18/21/24 words long, with non-wordlist
         // text on both sides, is somebody having written a phrase down; a 40-word run is prose.
         if (Array.IndexOf(MnemonicWordCounts, run.Count) >= 0)
-            hits.Add(new PiiHit(PiiKind.SeedPhrase, text[run[0].Start..run[^1].End], run[0].Start, ChecksumValid: false));
+            hits.Add(new PiiHit(PiiKind.SeedPhrase, MnemonicText(text, run), run[0].Start, ChecksumValid: false));
     }
 
     /// <summary>
