@@ -256,6 +256,19 @@ Also: an env-gated tripwire test asserts on the kept backup that every candidate
 
 ---
 
+### 9a. Step 0 outcome (2026-12-02): keyboard learned words are not in the backup
+
+Probe on the kept encrypted backup `ios_test2` (counts and relative paths only, no content; scratch deleted):
+
+| Query | Result |
+|---|---|
+| `Library/Keyboard/` in `HomeDomain` and every other domain except one | 0 files |
+| `Library/Keyboard/` in `KeyboardDomain` | 5 files: `LocalDictionary`, `TextEffectPhrases_en.dat`, `emoji_adaptation.db`, `langlikelihood.dat`, `user_model_database.sqlite`. **No `*-dynamic.lm/dynamic-lexicon.dat`, no `dynamic-text.dat`, no `AutocorrectionRejections.db`** |
+| `File Provider Storage/` in `AppDomainGroup-group.com.apple.FileProvider.LocalStorage` | 4 files (this phone holds only media there); domain name confirmed. The `AppDomainPlugin-*` FileProvider domains hold 0 files under that prefix |
+| `Documents/` per `AppDomain-*` | present in about 100 app domains (largest 10,188, 3,660, 724 and 458 files) |
+
+**Decision:** the learned-words lexicon, the artifact §5.2 is built on, is absent, so the **Keyboard Learned Words half is declined for this method and no code is written for it** (§9 rule). The report coverage line states: "The keyboard's learned words are not included in an iPhone backup; they are read only from a full file system extraction, which this scan does not make." `LocalDictionary` is present but is a Q5 optional store (words added by hand); it is **not built** until the operator asks for it as an amendment. Q9 (Keys & Secrets line) and the keyboard analyzer guard fall with it.
+
 ## 10. Open questions, each with a recommended answer
 
 1. **Option:** approve Option A (shared `PhoneDocuments` step and an iPhone keyboard reader inside `mobile.ios` / `mobile.android`, no new module id)?
