@@ -268,4 +268,24 @@ public sealed class FindRetentionTests
         Assert.Contains(result, f => f.Fields["path"] == good && f.Fields.ContainsKey("export_file"));
         Assert.Contains("1 unreadable", Footprint(ctx));
     }
+
+    [Fact]
+    public async Task Laptop_file_that_changed_since_its_digest_is_copied_and_flagged_not_counted_as_not_copied()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var f = Path.Combine(target, "moved.txt"); File.WriteAllText(f, "aaaa");
+        var stamp = File.GetLastWriteTimeUtc(f);
+        var ctx = Ctx(target, output);
+        await ContentIdentity.For(ctx).Sha256Async(f, CancellationToken.None);
+        File.WriteAllText(f, "bbbb"); File.SetLastWriteTimeUtc(f, stamp); // same size and time, other bytes
+
+        FindRetention.Apply(new List<Fact> { Row(f), Finding("Keyword Hit", f) }, Req(t, output, ctx, rule: _ => true));
+
+        var fp = Footprint(ctx);
+        Assert.Contains("1 file with keys, secrets or keyword matches was copied", fp);
+        Assert.Contains("; 0 not copied (none)", fp);
+        Assert.Contains("flagged in the manifest as changed while copying", fp);
+    }
 }
