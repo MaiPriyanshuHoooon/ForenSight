@@ -7,6 +7,7 @@ using Xunit;
 namespace ForenSight.Tests.Functional;
 
 /// <summary>Find retention (Gateway Review 30, Q7 and §10b) on synthetic files only; one class so the shared ledger and total cap are never raced.</summary>
+[Collection("PhoneCopyLedger")]
 public sealed class FindRetentionTests
 {
     private static CollectionContext Ctx(string target, string output) => new()
