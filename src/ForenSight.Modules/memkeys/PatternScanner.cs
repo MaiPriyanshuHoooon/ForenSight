@@ -116,7 +116,7 @@ internal sealed class PatternScanner
         var text = Encoding.ASCII.GetString(run[b..]);
         var hdrEnd = text.IndexOf("-----", 10, StringComparison.Ordinal);
         if (hdrEnd < 0 || !text[..(hdrEnd + 5)].Contains("PRIVATE KEY", StringComparison.Ordinal)) return;
-        var endMark = text.IndexOf("-----END", hdrEnd, StringComparison.Ordinal);
+        var endMark = text.IndexOf("-----END", hdrEnd + 5, StringComparison.Ordinal);
         var close = endMark < 0 ? -1 : text.IndexOf("-----", endMark + 8, StringComparison.Ordinal);
         var block = close >= 0 ? text[..(close + 5)] : text;
         // A header with no key body (library strings, AV signatures) holds no key material.
