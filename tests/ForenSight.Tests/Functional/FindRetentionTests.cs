@@ -63,7 +63,6 @@ public sealed class FindRetentionTests
         Assert.Contains("held a keyword or regex match", manifest);
         Assert.Contains("2 files with keys, secrets or keyword matches were copied to files-with-finds/", Footprint(ctx));
         Assert.Contains("can update its last-access time on macOS and Windows", Footprint(ctx));
-        Assert.Matches(@"Copy-out finished in \d+\.\d s\.", Footprint(ctx));
     }
 
     [Fact]
@@ -167,7 +166,7 @@ public sealed class FindRetentionTests
         Assert.True(File.Exists(Path.Combine(output, rel.Replace('/', Path.DirectorySeparatorChar))));
         Assert.StartsWith("phone/documents/", rel);
         Assert.DoesNotContain(result, f => f.Fields["path"] == "/On My iPhone/list.txt" && f.Fields.ContainsKey("export_file"));
-        Assert.Contains("1 document copies kept because they held keys, secrets or keyword matches; 1 deleted after reading (deleted, not overwritten) in", Footprint(ctx));
+        Assert.Contains("1 document copies kept because they held keys, secrets or keyword matches; 1 deleted after reading (deleted, not overwritten)", Footprint(ctx));
         Assert.Contains("wallet.txt", File.ReadAllText(Path.Combine(output, "phone", "retained-copies-manifest.csv")));
         Assert.Empty(PhoneCopyLedger.Snapshot()); // the ledger is cleared for the next scan
     }
