@@ -4,7 +4,7 @@ import { el, clear, sevPill, fmt, plural, ct, emptyState } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { fmtInstant } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
-import { thumbSrc } from "../views/ui.js";
+import { thumbSrc, icon as vIcon } from "../views/ui.js";
 import { hueOf } from "../views/archetypes/shared.js";
 import { relativeHref } from "../../modules/ram-manifest.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -90,7 +90,7 @@ function keptIndex(facts) {
 /** Preview tile of the kept copy, drawn like a Gallery tile; an image stays blurred until Reveal because it may show a secret in full. */
 function keptTile(src) {
   const F = src.Fields, file = F.export_file, name = file.split(/[\\/]/).pop(), ext = extOf(name), href = relativeHref(file), img = thumbSrc(F) ?? (IMG.test(ext) ? href : null);
-  const ty = el("div", { class: "ct-type" }, [icon("file", 22), el("b", {}, ext || "File")]);
+  const ty = el("div", { class: "ct-type" }, [vIcon("file", 22), el("b", {}, ext || "File")]);
   const im = img ? el("img", { src: img, alt: "", loading: "lazy" }) : null; im?.addEventListener("error", () => im.replaceWith(ty), { once: true });
   const pv = el("div", { class: `ct-pv ks-pv ${img ? "has" : ""}`, style: `--c:${hueOf(ext || "File")}` }, [im ?? ty]);
   const open = el("a", { class: "ct-tile ks-kept-a", href, target: "_blank", rel: "noopener", title: name, "aria-label": `Open kept copy ${name}` }, pv);
