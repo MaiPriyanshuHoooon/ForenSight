@@ -89,6 +89,7 @@ internal static class HitRater
         [PiiKind.PaymentGatewayKey] = new[] { "stripe", "razorpay", "payment", "secret" },
         [PiiKind.BankAccount] = new[] { "ifsc", "beneficiary", "payee", "holder" },
         [PiiKind.GpsCoordinates] = new[] { "lat", "lon", "latitude", "longitude" },
+        [PiiKind.Imei] = new[] { "meid", "esn" },
         [PiiKind.Jwt] = new[] { "bearer", "authorization", "token", "auth" },
     };
 
@@ -122,6 +123,7 @@ internal static class HitRater
     {
         var sens = SensOf(hit.Kind);
         if (knownPublic) return new(Severity.Low, HitConf.Weak, "weak: known public value (token contract, test card, example)", "known public value");
+        if (NoiseReason(hit, text) is { } machinery) return new(Severity.Low, HitConf.Weak, "weak: " + machinery, $"{Label(sens)} · failed check · {Where(userFile, outsideHome)}");
         var v = hit.MatchedValue; var win = Window(text, hit.Offset, v.Length);
         var p = new Pts();
         var lab = Labelled(hit.Kind, win);
@@ -211,6 +213,29 @@ internal static class HitRater
             default: Secret(hit, v, text, win, lab, path, fieldName, p); break;
         }
         return Finish(sens, p, userFile, CapOf(hit.Kind), outsideHome);
+    }
+
+    /// <summary>Why a hit is machinery rather than a person's data (a decimal's fraction digits, a URL id, an unlabelled counter, a coordinate-shaped slice of a number list); null when it may be real. Drives the weak rating and the noise stamp.</summary>
+    internal static string? NoiseReason(PiiHit hit, string text)
+    {
+        var o = hit.Offset; var v = hit.MatchedValue;
+        if (o < 0 || o > text.Length) return null;
+        switch (hit.Kind)
+        {
+            case PiiKind.CreditCard:
+                if (o >= 2 && text[o - 1] == '.' && char.IsAsciiDigit(text[o - 2])) return "digits are the fractional part of a decimal number";
+                if (o >= 1 && text[o - 1] is '/' or '=' && !v.Any(c => c is ' ' or '-') && !Labelled(hit.Kind, Window(text, o, v.Length))) return "digits are an identifier inside a URL or query string";
+                return null;
+            case PiiKind.Imei:
+                if (v.Contains("imei", StringComparison.OrdinalIgnoreCase) || Labelled(hit.Kind, Window(text, o, v.Length))) return null;
+                return Regex.IsMatch(Digits(v), @"^(?:0\d|10|30|33|35|44|45|49|5[0-4]|86|91|98|99)") ? null : "15-digit number with no IMEI label and no valid device-type prefix";
+            case PiiKind.GpsCoordinates:
+                if (Regex.Matches(v, @"-?\d+\.\d+").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList() is { Count: >= 2 } n && Math.Abs(n[0]) < 1 && Math.Abs(n[1]) < 1) return "pair of values near zero, not a position";
+                var end = o + v.Length;
+                if (Regex.IsMatch(text[end..Math.Min(text.Length, end + 4)], @"^\s*,\s*-?\d") || Regex.IsMatch(text[Math.Max(0, o - 4)..o], @"\d\s*,\s*$")) return "pair is part of a longer list of numbers";
+                return null;
+            default: return null;
+        }
     }
 
     private static string Digits(string v) => new(v.Where(char.IsAsciiDigit).ToArray());

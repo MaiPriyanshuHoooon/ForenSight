@@ -1290,12 +1290,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 // sweep, 643 of 768 hits failed it, mostly timestamps and id fragments inside URLs.
                 // Classified, never dropped: OCR can mangle a real number's check digit, so the row
                 // stays in facts.json and sits one click away behind the report's noise toggle.
-                [NoiseClassifier.NoiseClassField] = FailingAadhaar(hit) ? NoiseClassifier.ClassSystemNoise : null,
-                [NoiseClassifier.NoiseReasonField] = FailingAadhaar(hit)
-                    ? "Aadhaar check digit (Verhoeff) failed — the shape matched but the number is not valid"
-                    : null,
+                [NoiseClassifier.NoiseClassField] = PiiNoise(hit, sourceText) is null ? null : NoiseClassifier.ClassSystemNoise,
+                [NoiseClassifier.NoiseReasonField] = PiiNoise(hit, sourceText),
             },
             severity);
+
+    private static string? PiiNoise(PiiHit hit, string sourceText) =>
+        FailingAadhaar(hit) ? "Aadhaar check digit (Verhoeff) failed — the shape matched but the number is not valid" : HitRater.NoiseReason(hit, sourceText);
 
     /// <summary>An Aadhaar-shaped hit whose checksum does not validate.</summary>
     private static bool FailingAadhaar(PiiHit hit) =>

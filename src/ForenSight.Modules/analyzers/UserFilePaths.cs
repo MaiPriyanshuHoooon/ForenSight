@@ -7,7 +7,7 @@ internal static class UserFilePaths
 {
     private static readonly string[] SystemRoots = { "tmp", "private", "etc", "var", "usr", "bin", "sbin", "opt", "lib", "lib64", "proc", "sys", "dev", "boot", "srv", "run", "snap", "cores", "System", "Library", "Applications" };
     private static readonly string[] WinSystemDirs = { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "$WINDOWS.~BT", "System Volume Information", "Recovery" };
-    private static readonly string[] ToolDirs = { ".cache", ".config", ".mozilla", ".thunderbird", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".claude", ".vscode", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
+    private static readonly string[] ToolDirs = { ".cache", ".config", ".mozilla", ".thunderbird", ".npm", ".cargo", ".rustup", ".gradle", ".m2", ".nuget", ".dotnet", ".pyenv", ".rbenv", ".nvm", ".conda", ".claude", ".vscode", ".antigravity", ".gemini", ".cursor", ".windsurf", ".codeium", ".gem", ".bundle", ".node-gyp", ".cocoapods", ".oh-my-zsh", ".zsh_sessions" };
     private static readonly string[] ProjectToolDirs = { ".git", ".tox", ".venv" };   // tool bookkeeping wherever a project sits
     private static readonly string[] AppDataVendors = { "Temp", "Packages", "Microsoft", "Google", "Mozilla", "Programs", "Adobe", "npm", "Code", "pip", "JetBrains", "Apple", "Apple Computer", "Discord", "Slack", "Zoom", "Dropbox", "Spotify", "Nuitka", "NuGet", "Docker", "Postman", "Opera Software", "BraveSoftware", "Comms", "ConnectedDevices", "CrashDumps", "D3DSCache", "VirtualStore" };
 
