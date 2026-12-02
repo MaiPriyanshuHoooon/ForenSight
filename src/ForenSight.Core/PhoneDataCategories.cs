@@ -7,17 +7,17 @@ public static class PhoneDataCategories
     /// <summary>One selectable category: its id (CLI <c>--phone-data</c>) and the label the report shows.</summary>
     public sealed record Category(string Id, string Label);
 
-    public const string Os = "os", Browser = "browser", Comms = "comms", WhatsApp = "whatsapp", Photos = "photos", Notes = "notes";
+    public const string Os = "os", Browser = "browser", Comms = "comms", WhatsApp = "whatsapp", Photos = "photos", Notes = "notes", Files = "files";
 
     private static readonly Category[] IosCategories =
     {
         new(Os, "OS Artifacts"), new(Browser, "Browser Data"), new(Comms, "Messages & Calls"),
-        new(WhatsApp, "WhatsApp"), new(Photos, "Photos"), new(Notes, "Notes"),
+        new(WhatsApp, "WhatsApp"), new(Photos, "Photos"), new(Notes, "Notes"), new(Files, "Files"),
     };
 
     private static readonly Category[] AndroidCategories =
     {
-        new(Os, "OS Artifacts"), new(Comms, "Messages & Calls"), new(Photos, "Photos"), // no WhatsApp: Android's sandbox keeps its databases from a non-root reader
+        new(Os, "OS Artifacts"), new(Comms, "Messages & Calls"), new(Photos, "Photos"), new(Files, "Files"), // no WhatsApp: Android's sandbox keeps its databases from a non-root reader
     };
 
     // Sub-artifact → category: the report-groups.json "map" for what each phone module actually emits.
@@ -27,14 +27,14 @@ public static class PhoneDataCategories
         ["Browsing History"] = Browser,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Contact Interactions"] = Comms,
         ["WhatsApp Messages"] = WhatsApp, ["WhatsApp Calls"] = WhatsApp, ["WhatsApp Group Events"] = WhatsApp, ["WhatsApp Group Summary"] = WhatsApp,
-        ["Photos"] = Photos, ["Screenshot Text"] = Photos, ["Notes"] = Notes,
+        ["Photos"] = Photos, ["Screenshot Text"] = Photos, ["Notes"] = Notes, ["Phone Documents"] = Files,
     };
 
     private static readonly Dictionary<string, string> AndroidMap = new(StringComparer.Ordinal)
     {
         ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os, ["Android Wi-Fi Networks"] = Os,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Calendar"] = Comms,
-        ["Media"] = Photos, ["Screenshot Text"] = Photos,
+        ["Media"] = Photos, ["Screenshot Text"] = Photos, ["Phone Documents"] = Files,
     };
 
     /// <summary>The ordered categories for a phone kind; empty for a computer.</summary>

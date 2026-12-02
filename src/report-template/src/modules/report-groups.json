@@ -6,10 +6,12 @@
   "mobile.ios/whatsapp": "WhatsApp",
   "mobile.ios/photos": "Photos",
   "mobile.ios/notes": "Notes",
+  "mobile.ios/files": "Files",
   "mobile.android/os": "OS Artifacts",
   "mobile.android/comms": "Messages & Calls",
   "mobile.android/whatsapp": "WhatsApp",
-  "mobile.android/photos": "Photos"
+  "mobile.android/photos": "Photos",
+  "mobile.android/files": "Files"
  },
  "map": {
   "mobile.ios": {
@@ -29,7 +31,8 @@
    "WhatsApp Group Summary": "mobile.ios/whatsapp",
    "Photos": "mobile.ios/photos",
    "Screenshot Text": "mobile.ios/photos",
-   "Notes": "mobile.ios/notes"
+   "Notes": "mobile.ios/notes",
+   "Phone Documents": "mobile.ios/files"
   },
   "mobile.android": {
    "Device": "mobile.android/os",
@@ -47,7 +50,8 @@
    "WhatsApp Group Events": "mobile.android/whatsapp",
    "WhatsApp Group Summary": "mobile.android/whatsapp",
    "Media": "mobile.android/photos",
-   "Screenshot Text": "mobile.android/photos"
+   "Screenshot Text": "mobile.android/photos",
+   "Phone Documents": "mobile.android/files"
   }
  }
 }
