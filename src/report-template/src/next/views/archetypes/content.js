@@ -4,7 +4,7 @@ import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
 
-const READER = new Set(["Notes", "Document Content", "Screenshot Text"]);
+const READER = new Set(["Notes", "Document Content", "Screenshot Text", "Phone Documents"]);
 const base = (p) => String(p ?? "").split(/[\\/]/).pop();
 const extOf = (n) => (/\.([A-Za-z0-9]{1,6})$/.exec(n ?? "")?.[1] ?? "").toUpperCase();
 const VIDEO = /^(MOV|MP4|M4V|AVI|MKV|3GP|WEBM)$/, IMAGE = /^(JPG|JPEG|PNG|HEIC|HEIF|GIF|WEBP|BMP|TIF|TIFF|DNG)$/;

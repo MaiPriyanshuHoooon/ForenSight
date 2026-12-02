@@ -1717,6 +1717,15 @@
    ],
    "why": "Text is read: list of notes/documents beside a reading pane with entity hits highlighted."
   },
+  "Phone Documents": {
+   "archetype": "content",
+   "secondary": null,
+   "os": [
+    "ios",
+    "android"
+   ],
+   "why": "Text is read: the words in a document saved on the phone, beside a reading pane with seed-phrase and entity hits highlighted."
+  },
   "Screenshot Text": {
    "archetype": "content",
    "secondary": null,

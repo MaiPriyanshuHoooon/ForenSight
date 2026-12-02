@@ -1769,6 +1769,17 @@
     ],
     "matters": "Identifies which phone this report describes and how it was read."
   },
+  "Phone Documents": {
+    "summary": "The text of files saved on the phone: the Files app's On My iPhone folder and its Recently Deleted folder, and Android's Download and Documents folders. In Lab Mode on an iPhone, documents inside app folders too. One row for each file; a byte-identical copy is listed at its own path but read once.",
+    "shows": [
+      "File name, phone path and where it was saved",
+      "Size, last-changed time and, on an iPhone, the time it was created",
+      "The text read from the file, or why it was not read",
+      "Whether the file is password-protected or holds encrypted data",
+      "SHA-256, identical across copies, and whether a copy was kept in the report folder"
+    ],
+    "matters": "A recovery phrase, key or password list is often kept as a saved note, PDF or text file. A saved or downloaded file is an act a person performed; a file moved to Recently Deleted or trashed is shown as such. File times are times of the file, not proof of when the person acted. Files stored only in iCloud Drive are not in an iPhone backup and are not listed. A copy of a file is kept in the report folder only when its text held a key, secret or keyword match."
+  },
   "Screenshot Text": {
     "summary": "The words found in the phone's screenshots by text recognition (OCR). One row for each screenshot that held text. On an iPhone these are the pictures Photos marks as screenshots; on Android, the Screenshots folders.",
     "shows": [
@@ -1777,7 +1788,7 @@
       "The text OCR read, which may contain mistakes",
       "OCR tool and a SHA-256 of the picture"
     ],
-    "matters": "People photograph a seed phrase, password or account number instead of typing it. A recovery phrase shown here is also listed under Matches in Context."
+    "matters": "People photograph a seed phrase, password or account number instead of typing it. A recovery phrase shown here is also listed under Matches in Context. A copy of the picture is kept in the report folder only when its text held a key, secret or keyword match."
   },
   "Media": {
     "summary": "A list of the photos and videos stored on the phone. The files are not copied, except the screenshots when text reading is on (see Screenshot Text).",
