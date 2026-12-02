@@ -145,6 +145,9 @@ public sealed class ScanSession
     /// <summary>Gateway #29: the GUI mirror of <c>--scan-memory-keys</c>.</summary>
     public bool ScanMemoryKeys { get; set; }
 
+    /// <summary>The GUI mirror of <c>--ocr-screenshots</c> (phone scans).</summary>
+    public bool OcrScreenshots { get; set; }
+
     /// <summary>Opt-in Gateway #18 template flags (§6.1) mirroring the CLI's own opt-in flags,
     /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>/
     /// <c>externalIp</c>/<c>reverseDns</c> are deliberately not carried here — ScanRunner's defaults
@@ -243,6 +246,7 @@ public sealed class ScanSession
         SidecarPath = null;
         CaptureRam = false;
         ScanMemoryKeys = false;
+        OcrScreenshots = false;
         ContentExtraction = false;
         Ocr = true;
         CarveUnallocated = false;

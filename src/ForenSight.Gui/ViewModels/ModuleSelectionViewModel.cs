@@ -488,6 +488,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _recoverFileVaultSnapshots;
 
+    /// <summary>GUI mirror of <c>--ocr-screenshots</c> on the phone modules. Lab Mode reads screenshot text without it ticked.</summary>
+    [ObservableProperty]
+    private bool _ocrScreenshots;
+
     /// <summary>GUI mirror of <c>--scan-memory-keys</c> (Gateway #29), nested under RAM Capture. Lab Mode scans without it ticked.</summary>
     [ObservableProperty]
     private bool _scanMemoryKeys;
@@ -892,6 +896,13 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 () => Ocr, v => Ocr = v, OptionTone.Slow,
                 isAvailable: () => IsLabMode && ContentExtraction),
         },
+        "mobile.ios" or "mobile.android" => new[]
+        {
+            new ModuleOptionItem(
+                "Read Text in Screenshots", "--ocr-screenshots",
+                "Finds seed phrases and other text shown in the phone's screenshots. Needs Photos.",
+                () => OcrScreenshots, v => OcrScreenshots = v, OptionTone.Slow),
+        },
         "crossplatform.ramacquisition" => new[]
         {
             new ModuleOptionItem(
@@ -1018,7 +1029,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
         Ocr = true;
-        RecoverFileVaultSnapshots = ScanMemoryKeys = false;
+        RecoverFileVaultSnapshots = ScanMemoryKeys = OcrScreenshots = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";
         AllEventIds = AllLogRecords = AllContainerLogs = AllFilesystemRecords = false;
