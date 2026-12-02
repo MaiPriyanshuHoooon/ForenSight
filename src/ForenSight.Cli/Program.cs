@@ -184,7 +184,7 @@ var scanMemoryKeysOption = new Option<bool>("--scan-memory-keys")
 };
 var redactSecretsOption = new Option<bool>("--redact-secrets")
 {
-    Description = "Optional. Mask recovered secret values (encryption keys, private keys, seed phrases) in facts.json, case.sqlite and the report, and do not write the keys folder. For reports shared beyond the case team. Off by default, because a masked key cannot open evidence.",
+    Description = "Optional. Mask recovered secret values (encryption keys, private keys, seed phrases) in facts.json, case.sqlite and the report, and do not write the keys folder. Files kept in files-with-finds/ and phone/ are the original files and are not redacted. For reports shared beyond the case team. Off by default, because a masked key cannot open evidence.",
 };
 var contentExtractionOption = new Option<bool>("--content-extraction")
 {
