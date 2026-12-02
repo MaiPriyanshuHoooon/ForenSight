@@ -134,6 +134,11 @@ public static class FindRetention
 
     private static IReadOnlyList<Fact> CopyLaptopFiles(IReadOnlyList<Fact> facts, Dictionary<string, int> found, FindRetentionRequest request)
     {
+        if (request.InSelectedVolume is null)
+        {
+            request.Footprint.Record(FootprintKind.Other, "scan", $"No file with keys, secrets or keyword matches was copied to {LaptopFolder}/: the selected volume could not be determined, and a copy is never made without knowing it stays on that volume.");
+            return facts;
+        }
         var ordered = found.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).ToList();
         var identity = ContentIdentity.For(request.Context);
         var own = new OwnRunPaths(request.OutputDirectory);
