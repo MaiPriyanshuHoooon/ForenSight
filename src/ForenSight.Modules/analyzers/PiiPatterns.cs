@@ -672,8 +672,12 @@ internal static class PiiPatterns
     {
         if (text.Length < 40)
             return;
-        if (TryNumberedPhrase(text, hits))
-            return;
+        if (TryNumberedPhrase(text, hits, out var blanked))
+        {
+            text = blanked!; // keep scanning: a second, unnumbered phrase may sit in the same text
+            if (text.Length < 40)
+                return;
+        }
 
         // Collect maximal runs of consecutive wordlist words first, then search inside each one.
         // The naive "the whole run must be exactly 12/15/18/21/24 words" rule looked right and was
@@ -740,8 +744,9 @@ internal static class PiiPatterns
     private static readonly System.Text.RegularExpressions.Regex NumberedWord = new(@"(?<![\w.])(\d{1,2})\s?[.)]\s*([a-z]{3,8})\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     // A wallet backup screen in two columns OCRs column by column (1,3,5… then 2,4,6…); the numbers give the true order.
-    private static bool TryNumberedPhrase(string text, List<PiiHit> hits)
+    private static bool TryNumberedPhrase(string text, List<PiiHit> hits, out string? blanked)
     {
+        blanked = null;
         var byNumber = new Dictionary<int, (int Start, int End, int Index)>();
         foreach (System.Text.RegularExpressions.Match m in NumberedWord.Matches(text))
         {
@@ -756,6 +761,9 @@ internal static class PiiPatterns
         if (!MnemonicChecksumValid(ordered))
             return false;
         hits.Add(new PiiHit(PiiKind.SeedPhrase, string.Join(' ', ordered.Select(w => text[w.Start..w.End])), ordered.Min(w => w.Start), ChecksumValid: true));
+        var chars = text.ToCharArray();
+        foreach (var w in ordered) Array.Fill(chars, ' ', w.Start, w.End - w.Start);
+        blanked = new string(chars);
         return true;
     }
 
