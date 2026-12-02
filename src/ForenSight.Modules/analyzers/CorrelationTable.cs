@@ -1257,6 +1257,10 @@ internal static class CorrelationTable
             EndFields: F("end_utc"), Group: Triage.Internet));
         Add(Ph, "Media", new Projection(ActKind.Captured, TimeKind.Exact, F("taken_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "file_name")),
             Item: F("path", "file_name"), Detail: F("Camera|camera", "Size (bytes)|size_bytes"), Group: Triage.Matches));
+        // A saved or downloaded file on the phone: a file-seen step (no act time of its own); modified_utc is a file time, so it only bounds, as for Document Content.
+        Add(Ph, "Phone Documents", new Projection(ActKind.FileSeen, TimeKind.Bound, F("modified_utc"),
+            Keys: Ks(K(JoinKind.Path, Norm.Path, "path"), K(JoinKind.Sha1, Norm.Sha256, "source_doc_sha256", "sha256")),
+            Item: F("path"), Detail: F("Same content as|same_content_as", "Location|location"), Group: Triage.Matches, NoCount: true));
         // timestamp_utc is the capture time for a Camera shot and the time it reached the library otherwise; an asset with an origin (shared library or album, another iCloud user) is not this person's act.
         Add(new[] { "mobile.ios" }, "Photos", new Projection(ActKind.Captured, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.FileName, "original_file_name", "file_name")),
             Item: F("file_name"), Detail: F("Kind|kind", "Type|type", "Saved by|saved_by", "Deleted|deleted"), Group: Triage.Matches,

@@ -1099,7 +1099,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (g.Seen.Add(path)) g.Paths.Add(path);
             if (sev >= Severity.Medium && g.ScoredSet.Add(path)) g.Scored.Add(path);
             if (!g.PathSev.TryGetValue(path, out var ps) || sev > ps) g.PathSev[path] = sev;
-            if (user && g.UserTextPath is null && fieldName == "text_content" && src.SubArtifact == "Document Content") g.UserTextPath = path;
+            if (user && g.UserTextPath is null && fieldName == "text_content" && src.SubArtifact is "Document Content" or "Phone Documents") g.UserTextPath = path;
         }
         if (!g.Places.TryGetValue(where, out var place))
             g.Places[where] = place = new Place { Path = path, Record = path is null ? RecordRef(src) : null };
@@ -1129,7 +1129,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var f in facts)
         {
-            if (f.SubArtifact != "Document Content" || !f.Fields.ContainsKey("same_content_as")) continue;
+            if (f.SubArtifact is not ("Document Content" or "Phone Documents") || !f.Fields.ContainsKey("same_content_as")) continue;
             if (f.Fields.GetValueOrDefault("source_doc_sha256") is not { Length: > 0 } sha || SourcePath(f) is not { } path) continue;
             if (!map.TryGetValue(sha, out var list)) map[sha] = list = new List<string>();
             list.Add(path);
@@ -1158,7 +1158,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         foreach (var (key, g) in groups)
         {
             // Content Extraction reads one file per content: its copies carry no text, so a hit in that text is also a hit at each copy's path.
-            if (key.SubArtifact == "Document Content")
+            if (key.SubArtifact is "Document Content" or "Phone Documents")
                 foreach (var (where, place) in g.Places)
                     if (where.StartsWith("sha:", StringComparison.Ordinal) && copyPaths.TryGetValue(where[4..], out var copyList))
                         foreach (var copyPath in copyList)
