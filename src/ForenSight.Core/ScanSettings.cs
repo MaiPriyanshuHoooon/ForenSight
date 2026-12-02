@@ -224,6 +224,17 @@ public static class ScanSettings
                     : $"Loops that scale with the core count were also capped at {workers.Cap}.") +
                 " The number of threads does not change what a module collects."));
 
+        if (context.Device is not null)
+            settings.Add((context.OcrScreenshotsOptIn || context.LabMode, context.OcrEnabled) switch
+            {
+                (true, true) => On("Phone Screenshot Text",
+                    "The screenshots on the phone were read for text with the bundled OCR, and the text was searched for seed phrases and other sensitive values. Counts and any skipped screenshot are in the Scan Activity Log."),
+                (true, false) => Off("Phone Screenshot Text",
+                    "OCR was turned off by the operator (--no-ocr), so no screenshot was read for text."),
+                (false, _) => Off("Phone Screenshot Text",
+                    "The phone's screenshots were listed but not read for text. A seed phrase or password shown only in a screenshot was not searched for."),
+            });
+
         return settings;
     }
 }

@@ -190,9 +190,13 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
 {
     Description = "Optional. Document and image content extraction. Needs --lab as well. Reads the text of PDF, Office, RTF, text, EML and MSG files (and attachments to a limited depth) under --target, and runs OCR on images and scanned PDFs with the bundled tesseract and pdfium tools. Off by default; no extra file bodies are read without it.",
 };
+var ocrScreenshotsOption = new Option<bool>("--ocr-screenshots")
+{
+    Description = "Optional. Phone scans only (--device). Read the text out of the screenshots on the phone with the bundled OCR and search it for seed phrases, keys, card and ID numbers. iPhone: only the pictures Photos marks as screenshots, taken from the backup; one that Photos keeps in iCloud only is not in the backup and is counted as skipped. Android: only the Screenshots folders (DCIM/Screenshots, Pictures/Screenshots), copied read-only to this computer's scratch folder; nothing is written to the phone. Results are the Screenshot Text artifact. --lab turns it on. Needs the Photos category (--phone-data). Off by default in Live Triage.",
+};
 var noOcrOption = new Option<bool>("--no-ocr")
 {
-    Description = "Turn OCR off. Applies only with --lab --content-extraction. Documents, emails and PDFs with a text layer are still read in full. Images and scanned PDF pages are not read for text, and the OCR tool is not started. OCR is the slowest part of a Lab scan. The Scan Activity Log counts what was skipped.",
+    Description = "Turn OCR off. Applies with --lab --content-extraction and to phone screenshot text (--ocr-screenshots, --lab). Documents, emails and PDFs with a text layer are still read in full. Images and scanned PDF pages are not read for text, and the OCR tool is not started. OCR is the slowest part of a Lab scan. The Scan Activity Log counts what was skipped.",
 };
 var allEventIdsOption = new Option<bool>("--all-event-ids")
 {
@@ -334,6 +338,7 @@ scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(scanMemoryKeysOption);
+scanCommand.Options.Add(ocrScreenshotsOption);
 scanCommand.Options.Add(redactSecretsOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(noOcrOption);
@@ -386,6 +391,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var scanMemoryKeys = parseResult.GetValue(scanMemoryKeysOption);
+        var ocrScreenshots = parseResult.GetValue(ocrScreenshotsOption);
         var redactSecrets = parseResult.GetValue(redactSecretsOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var noOcr = parseResult.GetValue(noOcrOption);
@@ -643,8 +649,13 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine("--scan-memory-keys needs --capture-ram. There is no memory image to search without it.");
             return 1;
         }
+        if (ocrScreenshots && device is null)
+        {
+            Console.Error.WriteLine("--ocr-screenshots applies only to a phone scan (--device). A computer scan reads image text with --lab --content-extraction.");
+            return 1;
+        }
         // Accepted, but says so when there is no OCR to turn off; the report's scan settings mark it as having no effect.
-        if (noOcr && !(lab && contentExtraction))
+        if (noOcr && !(lab && contentExtraction) && device is null)
             Console.Error.WriteLine("Note: --no-ocr has no effect without --lab --content-extraction. It is recorded as having no effect.");
 
         if (hashAll && !lab)
@@ -776,6 +787,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             evidenceSource: evidenceSource,
             iosBackupPassword: iosBackupPassword,
             ocr: !noOcr,
+            ocrScreenshots: ocrScreenshots,
             phoneCategories: phoneCategories,
             hashCollectedFiles: hashCollected,
             namedFileHasher: ForenSight.Modules.Common.NamedFileHasher.Run);

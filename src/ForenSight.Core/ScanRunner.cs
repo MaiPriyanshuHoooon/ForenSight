@@ -133,14 +133,15 @@ public static class ScanRunner
         bool hashCollectedFiles = false,
         NamedFileHashDelegate? namedFileHasher = null,
         bool scanMemoryKeys = false,
-        bool redactSecrets = false)
+        bool redactSecrets = false,
+        bool ocrScreenshots = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, redactSecrets);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, redactSecrets, ocrScreenshots);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -251,7 +252,8 @@ public static class ScanRunner
         bool hashCollectedFiles = false,
         NamedFileHashDelegate? namedFileHasher = null,
         bool scanMemoryKeys = false,
-        bool redactSecrets = false)
+        bool redactSecrets = false,
+        bool ocrScreenshots = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -488,6 +490,7 @@ public static class ScanRunner
                 CaptureRamOptIn = captureRam,
                 ScanMemoryKeysOptIn = captureRam && (scanMemoryKeys || labMode),
                 RedactSecretsOptIn = redactSecrets,
+                OcrScreenshotsOptIn = ocrScreenshots,
                 ContentExtractionEnabled = contentExtraction,
                 OcrEnabled = ocr,
                 // Whole-disk carving turns carving on by itself; --no-carve vetoes both upstream.
