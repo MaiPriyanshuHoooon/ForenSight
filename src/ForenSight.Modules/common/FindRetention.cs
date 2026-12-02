@@ -129,7 +129,7 @@ public static class FindRetention
     {
         var ordered = found.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).ToList();
         var identity = ContentIdentity.For(request.Context);
-        var output = System.IO.Path.GetFullPath(request.OutputDirectory).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        var own = new OwnRunPaths(request.OutputDirectory);
         var realTarget = RealTarget(request.Target);
         var stored = new Dictionary<string, (string File, string Sha)>(StringComparer.Ordinal);
         var manifest = new List<string[]>();
@@ -141,9 +141,9 @@ public static class FindRetention
             request.Ct.ThrowIfCancellationRequested();
             if (!System.IO.Path.IsPathFullyQualified(path)) { Skip("not a file path on this volume"); continue; }
             var full = System.IO.Path.GetFullPath(path);
-            if (full.StartsWith(output, StringComparison.Ordinal)) { Skip("inside this scan's own output"); continue; }
             if (full.StartsWith(@"\\", StringComparison.Ordinal) || IsNetwork(full)) { Skip("on a network share"); continue; }
             var real = OwnRunPaths.RealPath(full); // every folder link on the way is resolved, so a planted link cannot lead off the volume
+            if (own.IsOwn(full, count: false) || own.IsOwn(real, count: false) || SystemPathExclusions.IsOwnReportOutput(real)) { Skip("inside this scan's own output"); continue; } // alias- and case-safe
             if (realTarget is not null && !(real + System.IO.Path.DirectorySeparatorChar).StartsWith(realTarget, PathCmp))
             { Skip((full + System.IO.Path.DirectorySeparatorChar).StartsWith(request.Target.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, PathCmp) ? "reached through a folder link that leaves the selected target" : "outside the selected volume"); continue; }
             if (request.InSelectedVolume is { } rule && (!rule(full) || !rule(real))) { Skip("outside the selected volume"); continue; }
