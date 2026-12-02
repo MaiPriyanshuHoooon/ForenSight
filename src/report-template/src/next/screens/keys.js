@@ -4,6 +4,9 @@ import { el, clear, sevPill, fmt, plural, ct, emptyState } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { fmtInstant } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
+import { thumbSrc } from "../views/ui.js";
+import { hueOf } from "../views/archetypes/shared.js";
+import { relativeHref } from "../../modules/ram-manifest.js";
 import { subRoute } from "../shell/sidebar.js";
 import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
 import "./keys.css";
@@ -57,15 +60,46 @@ function legacyCopy(t) {
 }
 
 /** A masked value with a Reveal and a Copy control; only textContent ever carries the secret, and only while revealed. */
-function secret(full, label) {
+function secret(full, label, onShow) {
   const v = el("span", { class: "ks-v num" }, mask(full)); let shown = false;
   const rv = el("button", { type: "button", class: "btn ghost ks-act", "aria-pressed": "false", "aria-label": `Reveal ${label}` }, "Reveal");
-  const set = (on) => { shown = on; v.textContent = on ? ct(String(full)) : mask(full); rv.textContent = on ? "Hide" : "Reveal"; rv.setAttribute("aria-pressed", String(on)); rv.setAttribute("aria-label", `${on ? "Hide" : "Reveal"} ${label}`); };
+  const set = (on) => { shown = on; v.textContent = on ? ct(String(full)) : mask(full); rv.textContent = on ? "Hide" : "Reveal"; rv.setAttribute("aria-pressed", String(on)); rv.setAttribute("aria-label", `${on ? "Hide" : "Reveal"} ${label}`); onShow?.(on); };
   rv.addEventListener("click", () => set(!shown));
   const cp = el("button", { type: "button", class: "btn ghost ks-act", "aria-label": `Copy ${label}` }, "Copy");
   cp.addEventListener("click", () => copyText(String(full)).then(() => { cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1400); }));
   resets.push(() => set(false));
   return el("div", { class: "ks-sec" }, [v, rv, cp]);
+}
+
+const PATH_FIELDS = ["path", "file_path", "full_path", "source_file", "original_path", "image_path"];
+const IMG = /^(JPG|JPEG|PNG|HEIC|HEIF|GIF|WEBP|BMP|TIF|TIFF)$/;
+const extOf = (n) => (/\.([A-Za-z0-9]{1,6})$/.exec(n ?? "")?.[1] ?? "").toUpperCase();
+const pathOf = (F) => PATH_FIELDS.map((k) => F[k]).find((v) => has(v));
+/** Source rows by path, so a finding's path and alsoFoundAt places reach the row that carries export_file (an attachment uses its container's copy). */
+function keptIndex(facts) {
+  const by = new Map();
+  for (const f of facts) { if (f.ModuleId?.startsWith("analyzers.")) continue; const p = pathOf(f.Fields ?? {}); if (p) (by.get(p) ?? by.set(p, []).get(p)).push(f); }
+  const kept = (rows) => { for (const r of rows ?? []) { const F = r.Fields ?? {}; if (has(F.export_file)) return r; const c = by.get(F.container_path)?.find((x) => has(x.Fields?.export_file)); if (c) return c; } return null; };
+  return (f) => {
+    const F = f.Fields ?? {}, cands = [F.path, ...String(F.alsoFoundAt ?? "").split("; ")].filter(has), seen = new Set();
+    for (const raw of cands) for (const c of [raw, /^(.*) \([^()]*\)$/.exec(raw)?.[1]]) { const r = c && kept(by.get(c)); if (r && !seen.has(r)) { seen.add(r); return r; } }
+    return null;
+  };
+}
+
+/** Preview tile of the kept copy, drawn like a Gallery tile; an image stays blurred until Reveal because it may show a secret in full. */
+function keptTile(src) {
+  const F = src.Fields, file = F.export_file, name = file.split(/[\\/]/).pop(), ext = extOf(name), href = relativeHref(file), img = thumbSrc(F) ?? (IMG.test(ext) ? href : null);
+  const ty = el("div", { class: "ct-type" }, [icon("file", 22), el("b", {}, ext || "File")]);
+  const im = img ? el("img", { src: img, alt: "", loading: "lazy" }) : null; im?.addEventListener("error", () => im.replaceWith(ty), { once: true });
+  const pv = el("div", { class: `ct-pv ks-pv ${img ? "has" : ""}`, style: `--c:${hueOf(ext || "File")}` }, [im ?? ty]);
+  const open = el("a", { class: "ct-tile ks-kept-a", href, target: "_blank", rel: "noopener", title: name, "aria-label": `Open kept copy ${name}` }, pv);
+  let on = false;
+  const btn = el("button", { type: "button", class: "btn ghost ks-act", "aria-pressed": "false", "aria-label": `Reveal preview of ${name}` }, "Reveal Preview");
+  const set = (v) => { on = v; pv.classList.toggle("shown", v); btn.textContent = v ? "Hide Preview" : "Reveal Preview"; btn.setAttribute("aria-pressed", String(v)); btn.setAttribute("aria-label", `${v ? "Hide" : "Reveal"} preview of ${name}`); };
+  btn.addEventListener("click", () => set(!on)); resets.push(() => set(false));
+  const cap = el("div", { class: "ks-kept-t" }, [el("span", { class: "d" }, "Kept copy"), el("a", { class: "ks-src", href, target: "_blank", rel: "noopener" }, name), img ? btn : null]);
+  const node = el("div", { class: "ks-kept" }, [open, cap]); node.ksSet = set; return node;
 }
 
 const PEM_HEADER = /^-{3,}\s*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{3,}$/; // a header alone holds no secret material
@@ -102,12 +136,13 @@ export function mount(host, app) {
     host.appendChild(el("div", { class: "stage-grid ks-tiles" }, tiles));
 
     const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
-    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink }) => el("div", { class: "ks-row" }, [
+    const findKept = keptIndex(facts);
+    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptTile(sf) : null; return el("div", { class: "ks-row" }, [
       el("div", { class: "ks-l" }, [
         el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
-        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, src(f)])]),
-      sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
-      el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]);
+        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, src(f)]), kt]),
+      sec != null && sec !== "" ? secret(sec, secLabel ?? title, kt ? (on) => kt.ksSet(on) : undefined) : null,
+      el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]); };
 
     const ramRow = (f) => { const F = f.Fields ?? {};
       return row(f, { title: F.key_type ?? "Encryption key", detail: dot(F.algorithm, has(F.key_bits) ? `${F.key_bits}-bit` : ""), sec: F.key_hex, secLabel: "encryption key",
@@ -131,14 +166,14 @@ export function mount(host, app) {
         rows.length > lim ? el("div", { class: "ks-more" }, el("button", { type: "button", class: "btn ghost", onClick: () => { cap.add(id); render(); } }, `Show ${fmt(rows.length - lim)} More`)) : null]);
     };
     const seedRow = (f) => { const F = f.Fields ?? {}, memHit = f.SubArtifact !== SEED;
-      return row(f, { title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
+      return row(f, { withKept: true, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
         meta: dot(has(F.sourceApp) ? `In ${F.sourceApp}` : "", has(F.locationCount) ? `${fmt(F.locationCount)} ${F.locationCount === "1" ? "place" : "places"}` : "", has(F.occurrenceCount) ? `${fmt(F.occurrenceCount)} ${F.occurrenceCount === "1" ? "occurrence" : "occurrences"}` : "", has(F.timestamp_utc) ? fmtInstant(F.timestamp_utc) : "") }); };
     const wifiRow = (f) => { const F = f.Fields ?? {};
       return row(f, { title: F.ssid ?? "Saved network", detail: dot(has(F.security_type) ? F.security_type : "", F.status), sec: F.password, secLabel: "network password", meta: dot(has(F.last_connected_utc) ? `Last connected ${fmtInstant(F.last_connected_utc)}` : "") }); };
     const privRow = (f) => { const F = f.Fields ?? {};
       return f.SubArtifact === REC
         ? row(f, { title: F.key_type ?? "RSA private key", detail: dot(has(F.rsa_modulus_bits) ? `${F.rsa_modulus_bits}-bit` : "", has(F.rsa_public_fingerprint) ? `Public fingerprint ${F.rsa_public_fingerprint}` : ""), sec: F.key_hex, secLabel: "private key", meta: dot(F.unlocks_reason, has(F.export_file) ? `Saved as ${F.export_file}` : "") })
-        : row(f, { title: "Private key block", detail: F.path ?? "", sec: PEM_HEADER.test(String(F.matchedValue ?? "").trim()) ? "" : F.matchedValue, secLabel: "private key", meta: "Found in a file", openLink: true }); };
+        : row(f, { withKept: true, title: "Private key block", detail: F.path ?? "", sec: PEM_HEADER.test(String(F.matchedValue ?? "").trim()) ? "" : F.matchedValue, secLabel: "private key", meta: "Found in a file", openLink: true }); };
     const otherRow = () => { const f = m.other[0] ?? m.summary, F = m.other[0]?.Fields ?? {}, file = has(F.export_file) ? F.export_file : m.summary?.Fields?.unattributed_export_file;
       return row(f, { title: `${fmt(m.otherN)} further ${m.otherN === 1 ? "key" : "keys"} found in memory`, detail: "Not matched to any drive on the selected volume", noConf: true, meta: has(file) ? `Saved as ${file}` : "" }); };
 
