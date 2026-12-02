@@ -1896,5 +1896,32 @@
       "Files holding binary data"
     ],
     "matters": "Records that a file was read with no match, and which files could not be opened, such as password-protected documents."
+  },
+  "Recovered Encryption Keys": {
+    "summary": "Encryption keys and private keys found in the memory capture of the running machine.",
+    "shows": [
+      "What each key opens, such as a drive or container, and how that was checked",
+      "The key's fingerprint and where it sat in memory",
+      "The file the key was saved to in the report folder"
+    ],
+    "matters": "A recovered key can open an encrypted drive or container that cannot be read without it."
+  },
+  "Memory Pattern Hits": {
+    "summary": "Text found in the memory capture that looks like a recovery phrase, a wallet key, a private key or a search term.",
+    "shows": [
+      "The value and what kind it is",
+      "How many times and where in memory it appeared",
+      "The text around it"
+    ],
+    "matters": "Text held only in memory can show what the person was doing even when nothing was saved to disk."
+  },
+  "Memory Key Scan Summary": {
+    "summary": "How the search of the memory capture for keys and patterns went.",
+    "shows": [
+      "How much memory was read and how long it took",
+      "How many keys were found, proven and left unmatched",
+      "What the search could not look for"
+    ],
+    "matters": "Explains what the key search covered, so a missing key is not read as proof that none existed."
   }
 }
