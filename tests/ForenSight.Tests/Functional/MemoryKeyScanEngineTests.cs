@@ -254,12 +254,13 @@ public sealed class MemoryKeyScanEngineTests
         Put(4000, "\0{\"privateKey\": \"" + key + "\"}\0");
         Put(8000, "\0some text with private in it and far away from the value padded out" + new string('.', 60) + "c34d5901f2fbc511b45bf5f763e9bc65bd50748300aa82fdbc054296ad9a22bf\0");
         Put(12000, "\0-----BEGIN RSA PRIVATE KEY-----Trojan:Win64/AbuseCommMain.KG\0");
+        Put(14000, "\0-----BEGIN RSA PRIVATE KEY-----END RSA PRIVATE KEY-----\0");   // empty block: END abuts the header
         var scanner = new PatternScanner(Array.Empty<(string, bool, IReadOnlyList<string>)>(), false);
         await new MemoryScanEngine { Patterns = scanner }.RunAsync(Write(dir, image), 1, CancellationToken.None);
         var keys = scanner.Hits.Values.Where(x => x.Kind == "Wallet private key").Select(x => x.Value).ToList();
         Assert.Equal(new[] { key }, keys);
         Assert.Equal(4, scanner.HashListDrops);
         Assert.DoesNotContain(scanner.Hits.Values, x => x.Kind == "Private key block");
-        Assert.Equal(1, scanner.HeaderOnlyKeyDrops);
+        Assert.Equal(2, scanner.HeaderOnlyKeyDrops);
     }
 }
