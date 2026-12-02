@@ -243,4 +243,29 @@ public sealed class FindRetentionTests
         src.Position = 0; dst.SetLength(0);
         Assert.Equal(1000, FindRetention.CopyLimited(src, dst, hash, 1000));
     }
+
+    [Theory]
+    [InlineData("CON", "_CON")]
+    [InlineData("nul.txt", "_nul.txt")]
+    [InlineData("Com1.tar.gz", "_Com1.tar.gz")]
+    [InlineData("report. ", "report")]
+    [InlineData("notes.txt", "notes.txt")]
+    [InlineData("console.txt", "console.txt")]
+    public void Copy_out_names_avoid_windows_device_names_and_trailing_dots(string name, string expected) => Assert.Equal(expected, FindRetention.SafeName(name));
+
+    [Fact]
+    public void Laptop_one_bad_path_does_not_stop_the_step()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var good = Path.Combine(target, "good.txt"); File.WriteAllText(good, "ok");
+        var bad = Path.Combine(target, "bad\0name.txt");
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(new List<Fact> { Row(bad), Finding("Keyword Hit", bad), Row(good), Finding("Keyword Hit", good) }, Req(t, output, ctx, rule: _ => true));
+
+        Assert.Contains(result, f => f.Fields["path"] == good && f.Fields.ContainsKey("export_file"));
+        Assert.Contains("1 unreadable", Footprint(ctx));
+    }
 }
