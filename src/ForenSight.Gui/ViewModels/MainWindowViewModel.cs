@@ -276,6 +276,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.HashCollectedFiles = TemplateStep.HashCollectedFiles;
             _session.TemplateId = TemplateStep.Selected.Template.Id;
             _session.CaptureRam = ModuleStep.CaptureRam;
+            _session.ScanMemoryKeys = ModuleStep.ScanMemoryKeys && ModuleStep.CaptureRam;
             _session.RecoverFileVaultSnapshots = ModuleStep.RecoverFileVaultSnapshots;
             _session.ContentExtraction = ModuleStep.ContentExtraction;
             _session.Ocr = ModuleStep.Ocr;

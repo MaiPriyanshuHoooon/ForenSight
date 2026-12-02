@@ -142,6 +142,9 @@ public sealed class ScanSession
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
     public bool CaptureRam { get; set; }
 
+    /// <summary>Gateway #29: the GUI mirror of <c>--scan-memory-keys</c>.</summary>
+    public bool ScanMemoryKeys { get; set; }
+
     /// <summary>Opt-in Gateway #18 template flags (§6.1) mirroring the CLI's own opt-in flags,
     /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>/
     /// <c>externalIp</c>/<c>reverseDns</c> are deliberately not carried here — ScanRunner's defaults
@@ -239,6 +242,7 @@ public sealed class ScanSession
         WorkerThreads = null;
         SidecarPath = null;
         CaptureRam = false;
+        ScanMemoryKeys = false;
         ContentExtraction = false;
         Ocr = true;
         CarveUnallocated = false;

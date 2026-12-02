@@ -488,6 +488,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _recoverFileVaultSnapshots;
 
+    /// <summary>GUI mirror of <c>--scan-memory-keys</c> (Gateway #29), nested under RAM Capture. Lab Mode scans without it ticked.</summary>
+    [ObservableProperty]
+    private bool _scanMemoryKeys;
+
     /// <summary>Opt-in Lab-mode flags mirroring the Gateway #18 template flag bag (§6.1) / the CLI's
     /// own opt-in flags. <c>activeNetworkSweep</c>/<c>screenshot</c>/<c>externalIp</c>/<c>reverseDns</c>
     /// remain deliberately excluded — a GUI scan emits nothing onto the network and takes no picture
@@ -894,6 +898,11 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 "RAM Capture", "--capture-ram",
                 "Memory image, written to the report folder only. Very large file.",
                 () => CaptureRam, v => CaptureRam = v, OptionTone.Slow),
+            new ModuleOptionItem(
+                "Scan Memory for Encryption Keys", "--scan-memory-keys",
+                "Searches the captured image for drive and container keys. Keys are saved to the report folder.",
+                () => ScanMemoryKeys, v => ScanMemoryKeys = v, OptionTone.Slow,
+                isAvailable: () => CaptureRam && HostOsDetector.Current != HostOs.MacOS),
         },
         "crossplatform.encryption" => new[]
         {
@@ -971,6 +980,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             item.IsEnabled = template.ModuleIdsOrEmpty.Contains(item.Id, StringComparer.OrdinalIgnoreCase);
 
         CaptureRam = template.Flag("captureRam");
+        ScanMemoryKeys = template.Flag("scanMemoryKeys");
         RecoverFileVaultSnapshots = template.Flag("recoverFileVaultSnapshots");
         // Lab-only flags: never set true while Live mode is active, no matter what the template's own
         // flag bag says — closes the gap a misconfigured/USB-override template could otherwise smuggle
@@ -1008,7 +1018,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
         Ocr = true;
-        RecoverFileVaultSnapshots = false;
+        RecoverFileVaultSnapshots = ScanMemoryKeys = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";
         AllEventIds = AllLogRecords = AllContainerLogs = AllFilesystemRecords = false;

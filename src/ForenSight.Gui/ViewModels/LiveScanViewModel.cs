@@ -644,6 +644,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     encryptionFileTriage: encryptionFileTriage,
                     bitLockerRecoveryKey: bitlockerRecoveryKey,
                     captureRam: captureRam,
+                    scanMemoryKeys: _session.ScanMemoryKeys,
                     contentExtraction: contentExtraction,
                     ocr: _session.Ocr,
                     licenseGate: gate,
