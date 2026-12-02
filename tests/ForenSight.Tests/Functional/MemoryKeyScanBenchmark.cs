@@ -29,4 +29,16 @@ public sealed class MemoryKeyScanBenchmark
         }
         finally { File.Delete(path); }
     }
+
+    // Replays a real capture through the pattern scan; skips unless FORENSIGHT_MEMSCAN_REPLAY names an image.
+    [Fact]
+    public async Task Replay_pattern_scan_over_a_real_image()
+    {
+        var path = Environment.GetEnvironmentVariable("FORENSIGHT_MEMSCAN_REPLAY");
+        if (string.IsNullOrEmpty(path)) return;
+        var p = new PatternScanner(Array.Empty<(string, bool, IReadOnlyList<string>)>(), false);
+        await new MemoryScanEngine { Patterns = p }.RunAsync(path, Math.Min(Environment.ProcessorCount, 8), CancellationToken.None);
+        foreach (var g in p.Hits.Values.GroupBy(h => h.Kind)) Console.WriteLine($"REPLAY {g.Key}: {g.Count()} at {string.Join(",", g.Take(10).Select(h => h.Offsets[0].ToString("X")))}");
+        Console.WriteLine($"REPLAY drops: hash-list {p.HashListDrops}, header-only {p.HeaderOnlyKeyDrops}, wordlist {p.WordlistEchoDrops}");
+    }
 }
