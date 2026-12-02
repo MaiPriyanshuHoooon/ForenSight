@@ -127,6 +127,7 @@ internal static class PhoneDocuments
         }
         var workers = Math.Max(1, context.CapWorkers(Math.Min(Math.Max(work.Count, 1), Environment.ProcessorCount)));
         var leaderRows = new ConcurrentDictionary<string, Fact>(StringComparer.Ordinal);
+        var leaderNotRead = new ConcurrentDictionary<string, string>(StringComparer.Ordinal); // a copy row says why its leader was not read
         await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, async (w, token) =>
         {
             IReadOnlyList<Fact> facts;
@@ -142,8 +143,8 @@ internal static class PhoneDocuments
             var isPicture = Pictures.Contains(System.IO.Path.GetExtension(w.C.FileName));
             if (main is null || (isPicture && string.IsNullOrWhiteSpace(main.Fields.GetValueOrDefault("text_content"))))
             {
-                if (isPicture) { Interlocked.Increment(ref t.OcrPicturesNoText); Interlocked.Increment(ref t.Pictures); TryDelete(w.Local); }
-                else { Interlocked.Increment(ref t.Failed); lock (metadataOnly) metadataOnly.Add((w.C, "not read: the extractor returned nothing")); }
+                if (isPicture) { Interlocked.Increment(ref t.OcrPicturesNoText); Interlocked.Increment(ref t.Pictures); TryDelete(w.Local); if (w.Sha is not null) leaderNotRead[w.Sha] = "not read: OCR found no text in the first copy of this content"; }
+                else { Interlocked.Increment(ref t.Failed); lock (metadataOnly) metadataOnly.Add((w.C, "not read: the extractor returned nothing")); if (w.Sha is not null) leaderNotRead[w.Sha] = "not read: the extractor returned nothing for the first copy of this content"; }
                 return;
             }
             Interlocked.Increment(ref t.Read);
@@ -162,6 +163,7 @@ internal static class PhoneDocuments
             fields["format"] = ContentExtraction.FormatFor(c.FileName) ?? "text";
             fields["same_content_as"] = leader.Path;
             fields["extraction_method"] = ContentExtraction.CopyExtractionMethod;
+            if (leaderNotRead.TryGetValue(sha, out var why)) fields["not_read_reason"] = why;
             if (leaderRows.TryGetValue(sha, out var lr))
                 foreach (var k in new[] { "extraction_error", "content_class", "content_class_reason" })
                     if (lr.Fields.GetValueOrDefault(k) is { Length: > 0 } v && !(k == "extraction_error" && ContentExtraction.IsTransientError(v))) fields[k] = v;
