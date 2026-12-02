@@ -15,6 +15,7 @@ namespace ForenSight.Modules.Common;
 public static class FindRetention
 {
     public const string LaptopFolder = "files-with-finds";
+    private const string ManifestName = "evidence-manifest.csv";
     internal const long LaptopPerFileBytes = 50L * 1024 * 1024;
     internal static long LaptopTotalBytes = 1024L * 1024 * 1024; // tests lower it to prove the total cap without writing 1 GB
 
@@ -131,6 +132,7 @@ public static class FindRetention
         var identity = ContentIdentity.For(request.Context);
         var own = new OwnRunPaths(request.OutputDirectory);
         var realTarget = RealTarget(request.Target);
+        var used = new HashSet<string>(PathCmp == StringComparison.Ordinal ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase) { System.IO.Path.Combine(request.OutputDirectory, LaptopFolder, ManifestName) };
         var stored = new Dictionary<string, (string File, string Sha)>(StringComparer.Ordinal);
         var manifest = new List<string[]>();
         var notCopied = new SortedDictionary<string, int>(StringComparer.Ordinal);
@@ -167,15 +169,19 @@ public static class FindRetention
             var rel = LaptopFolder + "/" + string.Join("/", segs);
             var dest = System.IO.Path.Combine(request.OutputDirectory, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
             var before = identity.CachedSha256(full);
+            var temp = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dest)!, ".copying-" + Guid.NewGuid().ToString("N"));
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest)!);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 long length;
                 using (var src = UnlockedFileReader.OpenRegular(real))
-                using (var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var dst = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     length = Mobile.Ios.BackupDecryptor.CopyHashed(src, dst, hash);
                 var sha = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                dest = UniqueDestination(dest, sha, used); // two sources never share a destination; a clash gets the digest in its name
+                File.Move(temp, dest);
+                rel = System.IO.Path.GetRelativePath(request.OutputDirectory, dest).Replace(System.IO.Path.DirectorySeparatorChar, '/');
                 total += length; copied++;
                 var note = before is not null && before != sha ? "changed while copying (differs from the digest taken earlier in the scan)" : before is not null ? "matches the digest taken earlier in the scan" : "";
                 if (note.StartsWith("changed", StringComparison.Ordinal)) Skip("changed while copying (kept, flagged in the manifest)");
@@ -184,16 +190,25 @@ public static class FindRetention
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                try { File.Delete(dest); } catch (Exception) { /* partial copy removal is best effort */ }
+                try { File.Delete(temp); } catch (Exception) { /* partial copy removal is best effort */ }
                 Skip("could not be read");
             }
         }
-        if (copied > 0) WriteManifest(request, System.IO.Path.Combine(request.OutputDirectory, LaptopFolder, "evidence-manifest.csv"), manifest);
+        if (copied > 0) WriteManifest(request, System.IO.Path.Combine(request.OutputDirectory, LaptopFolder, ManifestName), manifest);
         request.Footprint.Record(FootprintKind.Other, "scan",
             $"{copied:N0} file{(copied == 1 ? "" : "s")} with keys, secrets or keyword matches {(copied == 1 ? "was" : "were")} copied to {LaptopFolder}/ ({total / (1024.0 * 1024):N1} MB); {notCopied.Values.Sum():N0} not copied ({(notCopied.Count == 0 ? "none" : string.Join(", ", notCopied.Select(kv => $"{kv.Value:N0} {kv.Key}")))}). " +
             "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first.");
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
+    }
+
+    private static string UniqueDestination(string dest, string sha, HashSet<string> used)
+    {
+        var candidate = dest;
+        for (var n = 0; used.Contains(candidate) || File.Exists(candidate); n++)
+            candidate = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dest)!, System.IO.Path.GetFileNameWithoutExtension(dest) + "-" + sha[..8] + (n == 0 ? "" : "-" + n) + System.IO.Path.GetExtension(dest));
+        used.Add(candidate);
+        return candidate;
     }
 
     private static readonly StringComparison PathCmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
