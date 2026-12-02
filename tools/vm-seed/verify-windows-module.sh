@@ -80,7 +80,7 @@ esac
 echo "==> scanning module '${MODULE}' on the real host"
 # The SSH session already carries a High Mandatory Level token with SeBackup/SeDebug (sshd runs as
 # SYSTEM), so the raw-volume reader works without any elevation dance.
-ssh "$VM" "& '${REMOTE}/bin/forensight.exe' scan ${MODULE_ARG} --target C: --output '${REMOTE_OUT}' --case-number '${CASE}' --license '${LICENSE}' $*"
+ssh "$VM" "& '${REMOTE}/bin/forensight.exe' scan ${MODULE_ARG} --target ${WIN_VM_TARGET:-C:} --output '${REMOTE_OUT}' --case-number '${CASE}' --license '${LICENSE}' $*"
 
 # One report per module: stale browser tabs of an old run are how a fixed schema gets reported as
 # still broken.
