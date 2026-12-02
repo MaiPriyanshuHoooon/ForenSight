@@ -4,12 +4,12 @@ import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
 
-const READER = new Set(["Notes", "Document Content"]);
+const READER = new Set(["Notes", "Document Content", "Screenshot Text"]);
 const base = (p) => String(p ?? "").split(/[\\/]/).pop();
 const extOf = (n) => (/\.([A-Za-z0-9]{1,6})$/.exec(n ?? "")?.[1] ?? "").toUpperCase();
 const VIDEO = /^(MOV|MP4|M4V|AVI|MKV|3GP|WEBM)$/, IMAGE = /^(JPG|JPEG|PNG|HEIC|HEIF|GIF|WEBP|BMP|TIF|TIFF|DNG)$/;
 const PAGE = 240;
-export const viable = (facts) => facts.length >= 6 && (!READER.has(facts[0]?.SubArtifact) || facts.filter((f) => f.Fields?.body || f.Fields?.text_content).length >= facts.length * 0.25);
+export const viable = (facts) => facts.length >= 6 && (!READER.has(facts[0]?.SubArtifact) || facts.filter((f) => f.Fields?.body || f.Fields?.text_content || f.Fields?.ocr_text).length >= facts.length * 0.25);
 
 function kindOf(x, name) {
   if (x.type === "Screenshot" || /screenshot/i.test(name)) return "Screenshot";
@@ -81,8 +81,8 @@ function grid(host, app, ctx) {
 function reader(host, app, ctx) {
   const open = opener(app), notes = ctx.subArtifact === "Notes";
   const items = ctx.facts.map((f) => {
-    const x = f.Fields, body = fx(f, "body", "text_content"), locked = String(x.locked) === "true", deleted = String(x.deleted) === "true";
-    return { f, x, title: fx(f, "title") ?? (base(fx(f, "path")) || "No name recorded"), body: locked ? null : body, locked, deleted, folder: deleted ? "Recently Deleted" : (fx(f, "folder", "source_root") ?? "Documents"), t: msOf(fx(f, "modified_utc", "created_utc")), hits: fx(f, "entity_hits") === "yes" || !!x.finding_refs };
+    const x = f.Fields, body = fx(f, "body", "text_content", "ocr_text"), locked = String(x.locked) === "true", deleted = String(x.deleted) === "true";
+    return { f, x, title: fx(f, "title") ?? (base(fx(f, "path")) || "No name recorded"), body: locked ? null : body, locked, deleted, folder: deleted ? "Recently Deleted" : (fx(f, "folder", "source_root") ?? "Documents"), t: msOf(fx(f, "modified_utc", "created_utc", "taken_utc")), hits: fx(f, "entity_hits") === "yes" || !!x.finding_refs };
   }).sort((a, b) => (!!b.body - !!a.body) || (b.t ?? 0) - (a.t ?? 0) || a.title.localeCompare(b.title));
   const folders = [...items.reduce((m, i) => m.set(i.folder, (m.get(i.folder) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const st = { folders: new Set(), hits: false, locked: false, q: "", sel: null, lim: 120, full: false };

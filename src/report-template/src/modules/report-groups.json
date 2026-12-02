@@ -28,6 +28,7 @@
    "WhatsApp Group Events": "mobile.ios/whatsapp",
    "WhatsApp Group Summary": "mobile.ios/whatsapp",
    "Photos": "mobile.ios/photos",
+   "Screenshot Text": "mobile.ios/photos",
    "Notes": "mobile.ios/notes"
   },
   "mobile.android": {
@@ -45,7 +46,8 @@
    "WhatsApp Calls": "mobile.android/whatsapp",
    "WhatsApp Group Events": "mobile.android/whatsapp",
    "WhatsApp Group Summary": "mobile.android/whatsapp",
-   "Media": "mobile.android/photos"
+   "Media": "mobile.android/photos",
+   "Screenshot Text": "mobile.android/photos"
   }
  }
 }

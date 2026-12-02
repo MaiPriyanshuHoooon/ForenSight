@@ -1616,7 +1616,7 @@
     "matters": "Covers apps whose own chat database is not in the backup, and can name a contact after the messages are deleted. One row stands for many contacts."
   },
   "Photos": {
-    "summary": "The photos and videos in the iPhone camera roll, listed from the Photos database. The pictures themselves are not opened or copied.",
+    "summary": "The photos and videos in the iPhone camera roll, listed from the Photos database. The pictures themselves are not opened, except the screenshots when text reading is on (see Screenshot Text).",
     "shows": [
       "File name, folder and type",
       "Time taken and added",
@@ -1769,8 +1769,18 @@
     ],
     "matters": "Identifies which phone this report describes and how it was read."
   },
+  "Screenshot Text": {
+    "summary": "The words found in the phone's screenshots by text recognition (OCR). One row for each screenshot that held text. On an iPhone these are the pictures Photos marks as screenshots; on Android, the Screenshots folders.",
+    "shows": [
+      "File name and where it sits on the phone",
+      "Time taken",
+      "The text OCR read, which may contain mistakes",
+      "OCR tool and a SHA-256 of the picture"
+    ],
+    "matters": "People photograph a seed phrase, password or account number instead of typing it. A recovery phrase shown here is also listed under Matches in Context."
+  },
   "Media": {
-    "summary": "A list of the photos and videos stored on the phone. The files themselves are not copied in this phase.",
+    "summary": "A list of the photos and videos stored on the phone. The files are not copied, except the screenshots when text reading is on (see Screenshot Text).",
     "shows": [
       "File name, folder and size",
       "Time taken, and camera location where recorded",
