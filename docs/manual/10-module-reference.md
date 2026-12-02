@@ -1911,6 +1911,7 @@ After analysis ForenSight keeps only the files that matter. A file matters when 
 - **Limits (computer).** 50 MB per file, 1 GB in total, files with Keys & Secrets items first. A file past a limit is listed in the Scan Activity Log as not copied.
 - **Safety.** The file is opened read-only (`O_NOATIME` on Linux) and never through a link. A network share, a cloud-only placeholder, a file outside the selected volume and this scan's own output are not read.
 - **Evidence.** SHA-256 is taken while copying and checked against the digest already taken in the scan when one exists; a file that changed in between is flagged in the manifest. Every row of a kept file carries `export_file` and `export_sha256`.
+- **Redaction.** `--redact-secrets` masks values in `facts.json`, `case.sqlite` and the report. It does not touch kept copies, which are the original files; the Scan Activity Log says so. Handle `files-with-finds/` and `phone/documents/` as evidence.
 - **Containers.** A find inside an archive or document container keeps the container file, since that is the file on disk.
 - **Disclosed.** The Scan Activity Log states how many files were copied, their size, how many were not copied and why, and, on a computer, that reading a file to copy it can update its last-access time on macOS and Windows. For phones it states how many copies were kept and how many were deleted after reading (deleted, not overwritten).
 
