@@ -398,4 +398,15 @@ public sealed class PiiExpandedEntityTests
                 Assert.NotEqual(kind.ToString().ToUpperInvariant(), name);
         }
     }
+
+    [Fact]
+    public void A_second_phrase_is_still_found_after_a_numbered_phrase_in_the_same_text()
+    {
+        var text = "wallet backup\n1. legal\n2. winner\n3. thank\n4. year\n5. wave\n6. sausage\n7. worth\n8. useful\n9. legal\n10. winner\n11. thank\n12. yellow\n" +
+            "second copy on paper: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        var phrases = PiiEngine.FindMatches("text_content", text).Where(h => h.Kind == PiiKind.SeedPhrase).Select(h => h.MatchedValue).ToList();
+        Assert.Equal(2, phrases.Count);
+        Assert.Contains(phrases, p => p.StartsWith("legal winner", StringComparison.Ordinal));
+        Assert.Contains(phrases, p => p.StartsWith("abandon abandon", StringComparison.Ordinal));
+    }
 }
