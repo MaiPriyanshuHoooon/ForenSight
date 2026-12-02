@@ -78,7 +78,7 @@ public sealed class PhoneChromeTests
 
         Cat(vm, "browser").IsOn = false;
         Cat(vm, "notes").IsOn = false;
-        Assert.Equal(new[] { "comms", "os", "photos", "whatsapp" }, vm.PhoneCategories!.Order().ToArray());
+        Assert.Equal(new[] { "comms", "files", "os", "photos", "whatsapp" }, vm.PhoneCategories!.Order().ToArray());
 
         foreach (var c in vm.Modules.Single(m => m.HasCategories).Categories)
             c.IsOn = false;
