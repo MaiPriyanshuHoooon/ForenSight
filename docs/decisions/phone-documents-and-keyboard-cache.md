@@ -308,6 +308,17 @@ Option A approved. Q1 to Q6 and Q8 to Q11 approved as recommended in §10.
 - Core must not reference Modules, so the keep decision runs as a post-analysis step handed in as a delegate, the same seam style as `NoiseClassifierDelegate`.
 - Every row keeps its name, phone path, times, SHA-256 and extracted text whether or not its copy is kept.
 
+## 10b. Laptop extension of the Q7 rule (operator, 2026-12-02)
+
+The operator extended the keep-only-files-with-a-find rule to laptops (Windows, macOS, Linux).
+
+- Laptop files are read where they sit; no copies exist. So this is a new step after analysis: copy out each **regular file on the selected volume** whose row fed a **Keys & Secrets** item or an **operator keyword or regex list** hit, into `<output>/files-with-finds/`, keeping the original folder path under it.
+- On by default in Live Triage and Lab Mode. Caps: 50 MB per file and 1 GB in total, files with Keys & Secrets items first; past a cap a file is named in the footprint as "not copied: limit".
+- Same seam as the phone retention step (a post-analysis delegate; Core does not reference Modules). Read with `ReadOnlyOpen` (`O_NOATIME` on Linux); never follows links; never reads outside `MountBoundary`, network shares, cloud-only placeholders or this scan's own output.
+- Each copy is SHA-256 hashed while copying (checked against the digest `ContentIdentity` already took, when one exists), listed in the evidence manifest, and `export_file` is set on its rows.
+- Footprint: "N files with keys, secrets or keyword matches were copied to files-with-finds/ (M MB); K not copied (by reason). Reading a file to copy it can update its last-access time on macOS and Windows." The same disclosure posture as `--hash-collected`.
+- Edge case kept: a hit found only inside an archive or document container copies the container file, since that is the file on disk.
+
 ## 11. Build estimate (after approval)
 
 | Work | Sessions |
