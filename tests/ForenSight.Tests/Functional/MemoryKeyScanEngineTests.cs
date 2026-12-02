@@ -210,7 +210,7 @@ public sealed class MemoryKeyScanEngineTests
         Put(10_000, "\0" + seed + "\0");
         var u16 = Encoding.Unicode.GetBytes("zebra " + seed + " tail"); u16.CopyTo(image, 300_000);
         Put(50_000, "\0key=5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ\0");
-        Put(80_000, "\0-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\n-----END PRIVATE KEY-----\0");
+        Put(80_000, "\0-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\nu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0/IzW7yWR7QkrmBL7jTKEn5u+qKhbwKfBstIs+bMY2Zkp18gnTxKLxoS2tFczGkPLPgizskuemMghRniWaoLcyehkd3qqGElvW/VDL5AaWTg0nLVkjRo9z+40RQzuVaE8AkAFmxZzow3x+VJYKdjykkJ0iT9wCS0DRTXu269V264Vf/3jvredZiKRkgwlL9xNAwxXFg0x/XFw005UWVRIkdgcKWTjpBP2dPwVZ4WWC+9aGVd+Gyn1o0CLelf4rEjGoXbAAEgAqeGUxrcIlbjXfbcmw\n-----END PRIVATE KEY-----\0");
         Put(120_000, "\0meeting at the usual place about the shipment\0");
         Put(150_000, "\0" + string.Join(' ', Wordlist().Take(30)) + "\0");
         var scanner = new PatternScanner(new[] { ("Operatives", false, (IReadOnlyList<string>)new[] { "the usual place" }) }, urlsAndEmails: false);
@@ -240,5 +240,26 @@ public sealed class MemoryKeyScanEngineTests
         await new MemoryScanEngine { Patterns = on }.RunAsync(path, 1, CancellationToken.None);
         Assert.Contains(on.Hits.Values, h => h.Kind == "URL" && h.Value == "https://example.org/path?q=1");
         Assert.Contains(on.Hits.Values, h => h.Kind == "Email address" && h.Value == "jo.doe@example.org");
+    }
+
+    [Fact]
+    public async Task Hash_list_lines_and_bare_key_headers_are_dropped_but_a_labelled_key_is_kept()
+    {
+        using var dir = new TempDirectory();
+        var image = Random(512 * 1024, 61);
+        void Put(int at, string s) => Encoding.ASCII.GetBytes(s).CopyTo(image, at);
+        var h = Enumerable.Range(0, 4).Select(k => new string((char)('a' + k), 63) + "1").ToArray();
+        Put(1000, "\0private hashes follow\n" + string.Join("\n", h) + "\0");
+        const string key = "86071f75bb07bb1b50df3fe82860d9a6f5f55f2808384e86100e3546dd8504a8";
+        Put(4000, "\0{\"privateKey\": \"" + key + "\"}\0");
+        Put(8000, "\0some text with private in it and far away from the value padded out" + new string('.', 60) + "c34d5901f2fbc511b45bf5f763e9bc65bd50748300aa82fdbc054296ad9a22bf\0");
+        Put(12000, "\0-----BEGIN RSA PRIVATE KEY-----Trojan:Win64/AbuseCommMain.KG\0");
+        var scanner = new PatternScanner(Array.Empty<(string, bool, IReadOnlyList<string>)>(), false);
+        await new MemoryScanEngine { Patterns = scanner }.RunAsync(Write(dir, image), 1, CancellationToken.None);
+        var keys = scanner.Hits.Values.Where(x => x.Kind == "Wallet private key").Select(x => x.Value).ToList();
+        Assert.Equal(new[] { key }, keys);
+        Assert.Equal(4, scanner.HashListDrops);
+        Assert.DoesNotContain(scanner.Hits.Values, x => x.Kind == "Private key block");
+        Assert.Equal(1, scanner.HeaderOnlyKeyDrops);
     }
 }
