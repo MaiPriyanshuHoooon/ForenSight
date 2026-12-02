@@ -227,12 +227,12 @@ public static class ScanSettings
         if (context.Device is not null)
             settings.Add((context.OcrScreenshotsOptIn || context.LabMode, context.OcrEnabled) switch
             {
-                (true, true) => On("Phone Screenshot Text",
-                    "The screenshots on the phone were read for text with the bundled OCR, and the text was searched for seed phrases and other sensitive values. Counts and any skipped screenshot are in the Scan Activity Log."),
-                (true, false) => Off("Phone Screenshot Text",
-                    "OCR was turned off by the operator (--no-ocr), so no screenshot was read for text."),
-                (false, _) => Off("Phone Screenshot Text",
-                    "The phone's screenshots were listed but not read for text. A seed phrase or password shown only in a screenshot was not searched for."),
+                (true, true) => On("Phone Screenshot and Document Text",
+                    "Screenshots, scanned documents and pictures saved on the phone were read for text with the bundled OCR, and the text was searched for seed phrases and other sensitive values. Counts and any skipped screenshot are in the Scan Activity Log."),
+                (true, false) => Off("Phone Screenshot and Document Text",
+                    "OCR was turned off by the operator (--no-ocr), so no screenshot or scanned document was read for text."),
+                (false, _) => Off("Phone Screenshot and Document Text",
+                    "The phone's screenshots and scanned documents were not read for text. A seed phrase or password shown only in a screenshot or a scanned page was not searched for."),
             });
 
         return settings;

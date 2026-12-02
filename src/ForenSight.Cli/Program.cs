@@ -121,7 +121,7 @@ var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-fil
 };
 var phoneDataOption = new Option<string?>("--phone-data")
 {
-    Description = "Phone only. Comma-separated data categories to collect. iPhone: os, browser, comms, whatsapp, photos, notes. Android: os, comms, photos. Default: all. 'none' collects the Device row only, which is always collected. On an iPhone, any category uses the encrypted backup.",
+    Description = "Phone only. Comma-separated data categories to collect. iPhone: os, browser, comms, whatsapp, photos, notes, files. Android: os, comms, photos, files. 'files' reads the text of documents saved on the phone (the Files app's On My iPhone, Android Download and Documents). Default: all. 'none' collects the Device row only, which is always collected. On an iPhone, any category uses the encrypted backup.",
 };
 var deviceOption = new Option<string?>("--device")
 {
@@ -192,7 +192,7 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
 };
 var ocrScreenshotsOption = new Option<bool>("--ocr-screenshots")
 {
-    Description = "Optional. Phone scans only (--device). Read the text out of the screenshots on the phone with the bundled OCR and search it for seed phrases, keys, card and ID numbers. iPhone: only the pictures Photos marks as screenshots, taken from the backup; one that Photos keeps in iCloud only is not in the backup and is counted as skipped. Android: only the Screenshots folders (DCIM/Screenshots, Pictures/Screenshots), copied read-only to this computer's scratch folder; nothing is written to the phone. Results are the Screenshot Text artifact. --lab turns it on. Needs the Photos category (--phone-data). Off by default in Live Triage.",
+    Description = "Optional. Phone scans only (--device). Read the text in screenshots and scanned documents on the phone with the bundled OCR (screenshots, image-only PDFs and pictures saved in Files) and search it for seed phrases, keys, card and ID numbers. iPhone: only the pictures Photos marks as screenshots, taken from the backup; one that Photos keeps in iCloud only is not in the backup and is counted as skipped. Android: only the Screenshots folders (DCIM/Screenshots, Pictures/Screenshots), copied read-only to this computer's scratch folder; nothing is written to the phone. Results are the Screenshot Text artifact. --lab turns it on. Needs the Photos category (screenshots) or the Files category (documents) of --phone-data. Off by default in Live Triage.",
 };
 var noOcrOption = new Option<bool>("--no-ocr")
 {

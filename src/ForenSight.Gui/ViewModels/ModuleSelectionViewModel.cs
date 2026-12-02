@@ -899,8 +899,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         "mobile.ios" or "mobile.android" => new[]
         {
             new ModuleOptionItem(
-                "Read Text in Screenshots", "--ocr-screenshots",
-                "Finds seed phrases and other text shown in the phone's screenshots. Needs Photos.",
+                "Read Text in Screenshots and Scanned Documents", "--ocr-screenshots",
+                "Finds seed phrases and other text shown in the phone's screenshots, and in scanned documents and pictures saved in its Files. Needs Photos or Files.",
                 () => OcrScreenshots, v => OcrScreenshots = v, OptionTone.Slow),
         },
         "crossplatform.ramacquisition" => new[]
