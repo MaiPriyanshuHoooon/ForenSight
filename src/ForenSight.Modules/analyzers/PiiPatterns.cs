@@ -672,6 +672,8 @@ internal static class PiiPatterns
     {
         if (text.Length < 40)
             return;
+        if (TryNumberedPhrase(text, hits))
+            return;
 
         // Collect maximal runs of consecutive wordlist words first, then search inside each one.
         // The naive "the whole run must be exactly 12/15/18/21/24 words" rule looked right and was
@@ -733,6 +735,28 @@ internal static class PiiPatterns
         if (token.Length > 1 && token[^1] is '.' or ')' or ':')
             token = token[..^1];
         return token.Length is 1 or 2 && char.IsAsciiDigit(token[0]) && (token.Length == 1 || char.IsAsciiDigit(token[1]));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex NumberedWord = new(@"(?<![\w.])(\d{1,2})\s?[.)]\s*([a-z]{3,8})\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // A wallet backup screen in two columns OCRs column by column (1,3,5… then 2,4,6…); the numbers give the true order.
+    private static bool TryNumberedPhrase(string text, List<PiiHit> hits)
+    {
+        var byNumber = new Dictionary<int, (int Start, int End, int Index)>();
+        foreach (System.Text.RegularExpressions.Match m in NumberedWord.Matches(text))
+        {
+            var n = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var idx = Common.JsonHelpers.Bip39Index(m.Groups[2].Value);
+            if (idx < 0 || n < 1 || n > MnemonicWordCounts[0] || !byNumber.TryAdd(n, (m.Groups[2].Index, m.Groups[2].Index + m.Groups[2].Length, idx)))
+                return false;   // a non-wordlist word or a repeated number: not one numbered phrase
+        }
+        if (Array.IndexOf(MnemonicWordCounts, byNumber.Count) < 0 || Enumerable.Range(1, byNumber.Count).Any(k => !byNumber.ContainsKey(k)))
+            return false;
+        var ordered = Enumerable.Range(1, byNumber.Count).Select(k => byNumber[k]).ToList();
+        if (!MnemonicChecksumValid(ordered))
+            return false;
+        hits.Add(new PiiHit(PiiKind.SeedPhrase, string.Join(' ', ordered.Select(w => text[w.Start..w.End])), ordered.Min(w => w.Start), ChecksumValid: true));
+        return true;
     }
 
     private static void EmitFromRun(string text, List<(int Start, int End, int Index)> run, List<PiiHit> hits)
