@@ -143,7 +143,7 @@ public static class FindRetention
         var manifest = new List<string[]>();
         var notCopied = new SortedDictionary<string, int>(StringComparer.Ordinal);
         void Skip(string why) => notCopied[why] = notCopied.GetValueOrDefault(why) + 1;
-        long total = 0; var copied = 0;
+        long total = 0; var copied = 0; var flagged = 0;
         foreach (var path in ordered)
         {
             request.Ct.ThrowIfCancellationRequested();
@@ -197,7 +197,7 @@ public static class FindRetention
                 rel = System.IO.Path.GetRelativePath(request.OutputDirectory, dest).Replace(System.IO.Path.DirectorySeparatorChar, '/');
                 total += length; copied++;
                 var note = before is not null && before != sha ? "changed while copying (differs from the digest taken earlier in the scan)" : before is not null ? "matches the digest taken earlier in the scan" : "";
-                if (note.StartsWith("changed", StringComparison.Ordinal)) Skip("changed while copying (kept, flagged in the manifest)");
+                if (note.StartsWith("changed", StringComparison.Ordinal)) flagged++;
                 stored[full] = (rel, sha);
                 manifest.Add(new[] { full, "copy of the file as it sits on the volume", sha, length.ToString(CultureInfo.InvariantCulture), rel, (found[path] == Secret ? "held a key or secret" : "held a keyword or regex match") + (note.Length > 0 ? "; " + note : "") });
             }
@@ -220,6 +220,7 @@ public static class FindRetention
         if (copied > 0) WriteManifest(request, System.IO.Path.Combine(request.OutputDirectory, LaptopFolder, ManifestName), manifest);
         request.Footprint.Record(FootprintKind.Other, "scan",
             $"{copied:N0} file{(copied == 1 ? "" : "s")} with keys, secrets or keyword matches {(copied == 1 ? "was" : "were")} copied to {LaptopFolder}/ ({total / (1024.0 * 1024):N1} MB); {notCopied.Values.Sum():N0} not copied ({(notCopied.Count == 0 ? "none" : string.Join(", ", notCopied.Select(kv => $"{kv.Value:N0} {kv.Key}")))}). " +
+            (flagged > 0 ? $"{flagged:N0} copied file{(flagged == 1 ? " was" : "s were")} flagged in the manifest as changed while copying (copied, but the bytes differ from the digest taken earlier in the scan). " : "") +
             "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first.");
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
