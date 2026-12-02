@@ -44,7 +44,7 @@ public sealed class FindRetentionTests
         };
         var ctx = Ctx(target, output);
 
-        var result = FindRetention.Apply(facts, Req(t, output, ctx));
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: _ => true));
 
         var copy = Path.Combine(output, FindRetention.LaptopFolder, secret.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
         if (OperatingSystem.IsWindows()) copy = Path.Combine(output, FindRetention.LaptopFolder, Path.GetPathRoot(secret)!.Replace(":", "").Replace("\\", ""), secret[Path.GetPathRoot(secret)!.Length..]);
@@ -110,7 +110,7 @@ public sealed class FindRetentionTests
         try
         {
             FindRetention.LaptopTotalBytes = 150; // room for one 100-byte file
-            FindRetention.Apply(facts, Req(t, output, ctx));
+            FindRetention.Apply(facts, Req(t, output, ctx, rule: _ => true));
         }
         finally { FindRetention.LaptopTotalBytes = saved; }
 
@@ -131,7 +131,7 @@ public sealed class FindRetentionTests
         var facts = new List<Fact> { Row(zip), member, Finding("Keyword Hit", zip + "!/inner.txt") };
         var ctx = Ctx(target, output);
         // the finding's path is the member; it only resolves when a row carries exactly that path
-        var result = FindRetention.Apply(facts, Req(t, output, ctx));
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: _ => true));
         Assert.Contains(result, f => f.Fields["path"] == zip && f.Fields.ContainsKey("export_file"));
 
         var ctx2 = Ctx(target, output);
@@ -287,5 +287,21 @@ public sealed class FindRetentionTests
         Assert.Contains("1 file with keys, secrets or keyword matches was copied", fp);
         Assert.Contains("; 0 not copied (none)", fp);
         Assert.Contains("flagged in the manifest as changed while copying", fp);
+    }
+
+    [Fact]
+    public void Laptop_makes_no_copy_and_says_so_when_the_selected_volume_is_unknown()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var f = Path.Combine(target, "a.txt"); File.WriteAllText(f, "x");
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(new List<Fact> { Row(f), Finding("Keyword Hit", f) }, Req(t, output, ctx, rule: null));
+
+        Assert.DoesNotContain(result, r => r.Fields.ContainsKey("export_file"));
+        Assert.False(Directory.Exists(Path.Combine(output, FindRetention.LaptopFolder)));
+        Assert.Contains("selected volume could not be determined", Footprint(ctx));
     }
 }
