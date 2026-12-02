@@ -190,4 +190,22 @@ public sealed class FindRetentionTests
         Assert.False(Directory.Exists(Path.Combine(output, FindRetention.LaptopFolder)) && Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "secret.txt", SearchOption.AllDirectories).Any());
         Assert.Contains("1 reached through a folder link", Footprint(ctx));
     }
+
+    [Fact]
+    public void Laptop_own_output_is_skipped_under_another_spelling_of_its_path()
+    {
+        if (!OperatingSystem.IsMacOS()) return; // /var and /private/var, and a case-insensitive volume
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(target, "out")).FullName;
+        File.WriteAllText(Path.Combine(output, "report.txt"), "c");
+        var alias = (output.StartsWith("/private/", StringComparison.Ordinal) ? output : "/private" + output).ToUpperInvariant().Replace("/PRIVATE/", "/private/");
+        var viaAlias = Path.Combine(alias, "report.txt");
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(new List<Fact> { Row(viaAlias), Finding("Keyword Hit", viaAlias) }, Req(t, output, ctx, rule: _ => true));
+
+        Assert.DoesNotContain(result, f => f.Fields.ContainsKey("export_file"));
+        Assert.Contains("1 inside this scan's own output", Footprint(ctx));
+    }
 }
