@@ -126,7 +126,7 @@ public sealed class PhonePlainChecksTests
     {
         using var t = new TempDirectory();
         var (f, log) = await Run(t.Path, Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", $"my backup: {Mnemonic} dont share")));
-        var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
+        var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases" && x.Fields["matchKind"] == "pii:SeedPhrase");
         Assert.Equal(Severity.High, hit.Severity);
         Assert.Equal("legal … yellow (12 words, middle withheld)", hit.Fields["matchedValue"]);
         Assert.DoesNotContain("sausage", string.Join("|", hit.Fields.Values));
@@ -200,7 +200,7 @@ public sealed class PhonePlainChecksTests
         using var t = new TempDirectory();
         var body = $"my backup: {Mnemonic} dont share";
         var (f, log) = await Run(t.Path, Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", body)));
-        var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
+        var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases" && x.Fields["matchKind"] == "pii:SeedPhrase");
         Assert.Equal(Mnemonic, body.Substring(int.Parse(hit.Fields["offset"]!), int.Parse(hit.Fields["matchLength"]!)));
         Assert.Equal("1", hit.Fields["record_id"]);
         Assert.Contains("keeps the full phrase", Footprint(log));
@@ -213,9 +213,10 @@ public sealed class PhonePlainChecksTests
         var (f, _) = await Run(t.Path,
             Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", $"zzq {Mnemonic} mirror zzq pad pad pad")),
             Phone("mobile.android", "Messages", ("record_id", "2"), ("body", $"my recovery phrase zzq {Mnemonic} mirror zzq pad pad")));
-        var hits = f.Where(x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase").ToDictionary(x => x.Fields["record_id"]!);
-        Assert.Equal(Severity.Medium, hits["1"].Severity);
-        Assert.Equal(Severity.High, hits["2"].Severity);
+        var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases");   // the same phrase in both records is one row at its strongest rating
+        Assert.Equal(Severity.High, hit.Severity);
+        Assert.Equal("2", hit.Fields["locationCount"]);
+        Assert.DoesNotContain(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
     }
 
     [Fact]

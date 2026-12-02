@@ -30,8 +30,9 @@ public sealed class PhoneSeedPhraseTests
     public async Task Valid_phrase_is_a_High_checksum_validated_hit(string module, string sub, string field, string phrase)
     {
         var f = await Run(module, sub, field, $"wallet backup: {phrase} keep safe");
-        var hit = Assert.Single(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase");
+        var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases");
         Assert.Equal(Severity.High, hit.Severity);
+        Assert.Equal((phrase.Split(' ').Length).ToString(), hit.Fields["wordCount"]);
         Assert.Equal("True", hit.Fields["checksumValid"]);
         Assert.Equal(sub, hit.Fields["sourceSubArtifact"]);
     }
@@ -44,5 +45,23 @@ public sealed class PhoneSeedPhraseTests
     {
         var f = await Run(module, sub, "body", $"backup: {BadTwelve} end");
         Assert.DoesNotContain(f, x => x.SubArtifact == "PII Hit" && x.Fields["matchKind"] == "pii:SeedPhrase" && x.Severity >= Severity.Medium);
+    }
+
+    [Fact]
+    public async Task Same_phrase_in_a_note_and_a_laptop_file_is_one_row_listing_both_places()
+    {
+        using var t = new TempDirectory();
+        var facts = new[]
+        {
+            new Fact("mobile.ios", "Notes", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["record_id"] = "3", ["modified_utc"] = "2026-01-02T03:04:05Z", ["body"] = $"backup {Twelve} end" }),
+            new Fact("crossplatform.contentextraction", "Document Content", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["path"] = "/home/a/seed.txt", ["text_content"] = $"recovery phrase: {Twelve}" }),
+        };
+        var ctx = new AnalysisContext { Facts = facts, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), SidecarBaseDirectory = t.Path };
+        var f = await new KeywordHashAnalyzerModule().AnalyzeAsync(ctx, CancellationToken.None);
+        var row = Assert.Single(f, x => x.SubArtifact == "Seed Phrases");
+        Assert.Equal("2", row.Fields["locationCount"]);
+        Assert.Equal("12", row.Fields["wordCount"]);
+        Assert.NotNull(row.Fields["alsoFoundAt"]);
+        Assert.DoesNotContain("sausage", string.Join("|", row.Fields.Values));
     }
 }
