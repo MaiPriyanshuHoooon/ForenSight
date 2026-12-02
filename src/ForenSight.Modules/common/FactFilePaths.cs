@@ -41,6 +41,7 @@ internal static class FactFilePaths
         ["Firewall"] = new[] { "app_path" },
         ["Keyword Hit"] = new[] { "path" },
         ["PII Hit"] = new[] { "path" },
+        ["Seed Phrases"] = new[] { "path" },
         ["Regex Hit"] = new[] { "path" },
         ["YARA Hit"] = new[] { "path" },
         ["Crypto Address Watchlist Hit"] = new[] { "path" },

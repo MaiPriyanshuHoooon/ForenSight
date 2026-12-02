@@ -487,6 +487,15 @@
     ],
     "matters": "Locates stored financial or identity data."
   },
+  "Seed Phrases": {
+    "summary": "A cryptocurrency recovery phrase (12 to 24 words) found written as text, with a valid built-in checksum.",
+    "shows": [
+      "First and last word of the phrase and its length",
+      "Every place the same phrase was found",
+      "Source app and time, where known"
+    ],
+    "matters": "Anyone holding the full phrase can move the funds of the wallet it belongs to."
+  },
   "Regex Hit": {
     "summary": "Text matching a supplied search pattern in files or records on the machine.",
     "shows": [

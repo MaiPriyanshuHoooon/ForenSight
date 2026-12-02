@@ -1356,7 +1356,7 @@ internal static class CorrelationTable
         var MediaHash = new Projection(ActKind.Flagged, TimeKind.Exact, F("timestamp_utc"), Keys: Ks(K(JoinKind.Name, Norm.Counterpart, "counterpart"), K(JoinKind.Code, Norm.AttachHash, "sha256")),
             When: f => f.Fields.GetValueOrDefault("sourceSubArtifact") is "Messages" or "WhatsApp Messages" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal),
             Item: F("sha256", "counterpart"), Group: Triage.Matches, Tag: "mediahash", NoCount: true);   // a flagged message attachment; the Hash Match row stays its own signal
-        foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
+        foreach (var sub in new[] { "Keyword Hit", "PII Hit", "Seed Phrases", "Regex Hit", "YARA Hit", "YARA Scan Result", "Hash Match", "Hash Match (Conflict)",
                      "Known-Bad Process Image", "Known-Bad Image (Conflict)" })
         {
             var p = Fl(Triage.Matches, true, "path", "matchedValue", "ruleName");
@@ -1559,7 +1559,9 @@ internal static class CorrelationTable
             "com.anydesk.AnyDesk", "com.teamviewer.rc", "com.teamviewer.teamviewerQS", "com.carriez.flutterHbb", "com.sandstudio.airdroid.iphone" }),
         (Family.Anonymity, new[] { "org.torproject.android", "org.torproject.torbrowser", "org.torproject.torbrowser_alpha", "org.torproject.orbot", "com.miketigas.OnionBrowser" }),
         (Family.Crypto, new[] { "io.metamask", "com.wallet.crypto.trustapp", "exodusmovement.exodus", "org.toshi",
-            "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "app.phantom" }),
+            "io.metamask.MetaMask", "com.sixdays.trust", "exodus-movement.exodus", "org.toshi.distribution", "app.phantom",
+            "com.coinbase.android", "com.binance.dev", "com.ledger.live", "io.bluewallet.bluewallet", "org.electrum.electrum", "com.okinc.okex.gp",
+            "com.vilcsak.bitcoin2", "com.czzhao.binance" }),
         (Family.AntiForensic, new[] { "com.cbinnovations.androideraser", "com.ekyoulabs.zerofill", "com.summersoft.datashredder", "com.alshibraini.secureshred" }),
         (Family.Vault, new[] { "com.enchantedcloud.photovault", "com.kii.safe", "com.macymind.calculatorlock",
             "net.newsoftwares.NSVault", "com.keepsafe.KeepSafe", "com.smartanuj.hideitpro", "com.nq.vault" }),

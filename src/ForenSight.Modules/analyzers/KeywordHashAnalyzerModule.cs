@@ -617,6 +617,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             timings.Add($"serial loop {phase.Elapsed.TotalSeconds:0.00}s");
             phase.Restart();
             CoalesceHits(findings, hitGroups, CopyPathsBySha(context.Facts), context);
+            FoldSeedPhrases(findings, hitGroups);
 
             // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
             // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
@@ -691,6 +692,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 if (seedRecords > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
                         $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artifact contains" : "artifacts contain")} a recovery phrase. The finding shows the first and last word only; the source artifact (Messages or another field) keeps the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    "Seed phrase coverage: only recovery phrases written as text in collected Messages, WhatsApp, Notes and similar records are checked. A phrase held inside a wallet app is not reachable: it sits in the iPhone Keychain or Secure Enclave, the Android Keystore or the app's private storage, which a phone that is not jailbroken or rooted does not release. No seed phrase found means none was found in the text collected, not that no wallet is held.");
                 context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
                     ? $"Phone attachment hashes: {attachmentHashes:N0} message-attachment SHA-256 values checked against the loaded hashsets; {attachmentHits} known-bad."
                     : "Phone attachment hashes: not run. No hashset is loaded on the sidecar, so message attachments were not checked. No match means not checked.");
@@ -1029,6 +1032,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         public int Index, Count;
         public Severity Sev;
         public HitConf Conf;
+        public Fact? Source;   // the fact the headline occurrence came from
         public string? Shown, ShownWhere;   // path and place of the occurrence the surviving finding was built from
         public readonly List<string> Paths = new();   // every distinct path, in order, uncapped
         public readonly HashSet<string> Seen = new(StringComparer.Ordinal);
@@ -1080,12 +1084,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         first = !groups.TryGetValue(key, out var g);
         if (first)
         {
-            groups[key] = g = new HitAgg { Index = findings.Count, Sev = sev, Conf = conf, Shown = path, ShownWhere = where, User = user, HeadText = fieldName == "text_content" };
+            groups[key] = g = new HitAgg { Source = src, Index = findings.Count, Sev = sev, Conf = conf, Shown = path, ShownWhere = where, User = user, HeadText = fieldName == "text_content" };
             findings.Add(build());
         }
         else if (sev > g.Sev || (sev == g.Sev && (conf > g.Conf || (conf == g.Conf && ((user && !g.User) || (user == g.User && fieldName == "text_content" && !g.HeadText))))))
         {
-            g.Sev = sev; g.Conf = conf; g.Shown = path; g.ShownWhere = where; g.User = user; g.HeadText = fieldName == "text_content";
+            g.Sev = sev; g.Conf = conf; g.Source = src; g.Shown = path; g.ShownWhere = where; g.User = user; g.HeadText = fieldName == "text_content";
             findings[g.Index] = build();
         }
         if (path is not null)
@@ -1190,6 +1194,51 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Keyword, Regex and PII hits: {groups.Count:N0} finding{(groups.Count == 1 ? "" : "s")} reported, one per distinct value per artifact — {collapsed + groups.Count:N0} occurrence(s) across {groups.Values.Sum(g => g.Places.Count):N0} place(s) are carried on them as 'occurrenceCount' (with pages and the first {MaxOccurrences} occurrences per place as 'occurrences'), every file in 'alsoFoundAt' ({copies:N0} other path{(copies == 1 ? "" : "s")}, uncapped) and every pathless record in 'recordCount'/'records'. " +
                 "Every place a value was seen is listed on its one finding, and the strongest occurrence sets the severity.");
+    }
+
+    private static readonly string[] SeedTimeFields = { "timestamp_utc", "modified_utc", "created_utc", "sent_utc", "date_utc" };
+
+    /// <summary>Folds every checksum-valid seed-phrase hit into one "Seed Phrases" row per distinct phrase across the scan (replacing its per-artifact PII Hits, so nothing counts twice); every place is on alsoFoundAt.</summary>
+    private static void FoldSeedPhrases(List<Fact> findings, Dictionary<HitKey, HitAgg> groups)
+    {
+        var byPhrase = groups.Where(kv => kv.Key.Kind == "pii:SeedPhrase" && findings[kv.Value.Index].Fields.GetValueOrDefault("checksumValid") == "True")
+            .GroupBy(kv => string.Join(' ', kv.Key.Value.Split(MnemonicWhitespace, StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim(',', ';', '.', '"', '\'').ToLowerInvariant()))).ToList();
+        if (byPhrase.Count == 0) return;
+        var drop = new HashSet<int>();
+        var rows = new List<Fact>();
+        foreach (var grp in byPhrase)
+        {
+            var head = grp.OrderByDescending(kv => kv.Value.Sev).ThenBy(kv => kv.Value.Index).First();
+            var places = new List<string>();
+            foreach (var (key, g) in grp)
+            {
+                drop.Add(g.Index);
+                foreach (var pl in g.Places.Values)
+                {
+                    var at = pl.Path ?? $"{key.SubArtifact} {pl.Record}".TrimEnd();
+                    var label = pl.Path is null ? at : $"{at} ({key.SubArtifact})";
+                    if (!places.Contains(label)) places.Add(label);
+                }
+                foreach (var path in g.Paths)
+                    if (!places.Any(x => x.StartsWith(path, StringComparison.Ordinal))) places.Add($"{path} ({key.SubArtifact})");
+            }
+            var src = head.Value.Source!;
+            var f = new Dictionary<string, string?>(findings[head.Value.Index].Fields)
+            {
+                ["phraseId"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(grp.Key)))[..16].ToLowerInvariant(),
+                ["wordCount"] = grp.Key.Split(' ').Length.ToString(CultureInfo.InvariantCulture),
+                ["occurrenceCount"] = grp.Sum(kv => kv.Value.Count).ToString(CultureInfo.InvariantCulture),
+                ["locationCount"] = places.Count.ToString(CultureInfo.InvariantCulture),
+                ["sourceApp"] = src.SubArtifact switch { "WhatsApp Messages" => "WhatsApp", "Notes" => "Notes", "Messages" => "Messages", var other => other },
+                ["timestamp_utc"] = SeedTimeFields.Select(k => src.Fields.GetValueOrDefault(k)).FirstOrDefault(v => !string.IsNullOrEmpty(v)),
+                ["alsoFoundAt"] = places.Count > 1 ? string.Join("; ", places.Skip(1)) : null,
+                ["pathCount"] = null, ["alsoFoundSev"] = null, ["occurrences"] = null, ["records"] = null, ["recordCount"] = null,
+                ["summary"] = "A recovery phrase that passes the BIP-39 checksum. The phrase is shown as first and last word only.",
+            };
+            rows.Add(new Fact(findings[head.Value.Index].ModuleId, "Seed Phrases", FactClassification.ThreatAnomaly, f, grp.Max(kv => kv.Value.Sev)));
+        }
+        foreach (var i in drop.OrderDescending()) findings.RemoveAt(i);
+        findings.AddRange(rows);
     }
 
     // A seed phrase is a spendable secret: show first and last word only, in the value and in the snippet.
