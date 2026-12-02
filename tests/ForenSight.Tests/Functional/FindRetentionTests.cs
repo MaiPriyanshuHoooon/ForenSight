@@ -1,0 +1,172 @@
+using System.Security.Cryptography;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+using ForenSight.Modules.Mobile;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>Find retention (Gateway Review 30, Q7 and §10b) on synthetic files only; one class so the shared ledger and total cap are never raced.</summary>
+public sealed class FindRetentionTests
+{
+    private static CollectionContext Ctx(string target, string output) => new()
+    {
+        TargetPath = target, OutputDirectory = output, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(),
+    };
+
+    private static Fact Row(string path, string module = "crossplatform.contentextraction", string sub = "Document Content", string? sha = null) =>
+        new(module, sub, FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["path"] = path, ["sha256"] = sha });
+
+    private static Fact Finding(string sub, string path, string? matchKind = null) =>
+        new("analyzers.keywordhash", sub, FactClassification.ThreatAnomaly, new Dictionary<string, string?> { ["path"] = path, ["matchKind"] = matchKind });
+
+    private static FindRetentionRequest Req(TempDirectory root, string out_, CollectionContext ctx, bool phone = false, Func<string, bool>? rule = null) =>
+        new(out_, root.Path, phone, ctx, ctx.Footprint, rule, CancellationToken.None);
+
+    private static string Hex(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
+
+    private static string Footprint(CollectionContext c) => string.Join("\n", c.Footprint.Snapshot().Select(e => e.Detail));
+
+    [Fact]
+    public void Laptop_copies_only_files_with_a_secret_or_list_hit_hashes_them_and_sets_export_file()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var secret = Path.Combine(target, "docs", "wallet.txt"); Directory.CreateDirectory(Path.GetDirectoryName(secret)!);
+        var kw = Path.Combine(target, "kw.txt"); var plain = Path.Combine(target, "plain.txt"); var pii = Path.Combine(target, "phone.txt");
+        File.WriteAllText(secret, "legal winner thank year"); File.WriteAllText(kw, "keyword body"); File.WriteAllText(plain, "nothing"); File.WriteAllText(pii, "x");
+        var facts = new List<Fact>
+        {
+            Row(secret), Row(kw, sub: "Document Content"), Row(plain), Row(pii),
+            Finding("Seed Phrases", secret), Finding("Keyword Hit", kw), Finding("PII Hit", pii, "pii:Phone"),
+        };
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(facts, Req(t, output, ctx));
+
+        var copy = Path.Combine(output, FindRetention.LaptopFolder, secret.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+        if (OperatingSystem.IsWindows()) copy = Path.Combine(output, FindRetention.LaptopFolder, Path.GetPathRoot(secret)!.Replace(":", "").Replace("\\", ""), secret[Path.GetPathRoot(secret)!.Length..]);
+        Assert.True(File.Exists(copy));
+        Assert.Equal("legal winner thank year", File.ReadAllText(copy));
+        Assert.Equal(2, Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "*", SearchOption.AllDirectories).Count(f => !f.EndsWith("evidence-manifest.csv")));
+        Assert.False(Directory.EnumerateFiles(output, "plain.txt", SearchOption.AllDirectories).Any());
+        Assert.False(Directory.EnumerateFiles(output, "phone.txt", SearchOption.AllDirectories).Any()); // a non-secret PII hit is not a keep reason
+
+        var exported = result.Where(f => f.Fields.ContainsKey("export_file")).Select(f => f.Fields["path"]).ToHashSet();
+        Assert.Equal(new[] { kw, secret }.ToHashSet(), exported);
+        Assert.Equal(Hex(File.ReadAllBytes(secret)), result.First(f => f.Fields["path"] == secret && f.ModuleId.StartsWith("crossplatform")).Fields["export_sha256"]);
+        var manifest = File.ReadAllText(Path.Combine(output, FindRetention.LaptopFolder, "evidence-manifest.csv"));
+        Assert.Contains(Hex(File.ReadAllBytes(secret)), manifest);
+        Assert.Contains("held a key or secret", manifest);
+        Assert.Contains("held a keyword or regex match", manifest);
+        Assert.Contains("2 files with keys, secrets or keyword matches were copied to files-with-finds/", Footprint(ctx));
+        Assert.Contains("can update its last-access time on macOS and Windows", Footprint(ctx));
+    }
+
+    [Fact]
+    public void Laptop_never_follows_links_and_skips_outside_volume_and_own_output()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(t.Path, "other")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(target, "out")).FullName; // output inside the volume, as a real scan can be
+        var real = Path.Combine(target, "real.txt"); File.WriteAllText(real, "a");
+        var outside = Path.Combine(elsewhere, "outside.txt"); File.WriteAllText(outside, "b");
+        var own = Path.Combine(output, "report.txt"); File.WriteAllText(own, "c");
+        var paths = new List<string> { real, outside, own };
+        if (!OperatingSystem.IsWindows())
+        {
+            var link = Path.Combine(target, "link.txt"); File.CreateSymbolicLink(link, real); paths.Add(link);
+        }
+        var facts = paths.SelectMany(p => new[] { Row(p), Finding("Keyword Hit", p) }).ToList();
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: p => p.StartsWith(target, StringComparison.Ordinal)));
+
+        var stored = Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "*", SearchOption.AllDirectories).Where(f => !f.EndsWith("evidence-manifest.csv")).ToList();
+        Assert.Single(stored); // only real.txt
+        var fp = Footprint(ctx);
+        Assert.Contains("1 outside the selected volume", fp);
+        Assert.Contains("1 inside this scan's own output", fp);
+        if (!OperatingSystem.IsWindows()) Assert.Contains("1 a link (not followed)", fp);
+        Assert.DoesNotContain(result, f => f.Fields["path"] == outside && f.Fields.ContainsKey("export_file"));
+    }
+
+    [Fact]
+    public void Laptop_per_file_cap_and_total_cap_take_secret_files_first()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var big = Path.Combine(target, "big.bin");
+        using (var fs = File.Create(big)) fs.SetLength(FindRetention.LaptopPerFileBytes + 1); // sparse: over the 50 MB per-file cap
+        var kw = Path.Combine(target, "a-keyword.txt"); var sec = Path.Combine(target, "z-secret.txt");
+        File.WriteAllBytes(kw, new byte[100]); File.WriteAllBytes(sec, new byte[100]);
+        var facts = new List<Fact> { Row(big), Row(kw), Row(sec), Finding("Keyword Hit", big), Finding("Keyword Hit", kw), Finding("Seed Phrases", sec) };
+        var ctx = Ctx(target, output);
+        var saved = FindRetention.LaptopTotalBytes;
+        try
+        {
+            FindRetention.LaptopTotalBytes = 150; // room for one 100-byte file
+            FindRetention.Apply(facts, Req(t, output, ctx));
+        }
+        finally { FindRetention.LaptopTotalBytes = saved; }
+
+        var stored = Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "*", SearchOption.AllDirectories).Where(f => !f.EndsWith("evidence-manifest.csv")).Select(Path.GetFileName).ToList();
+        Assert.Equal(new[] { "z-secret.txt" }, stored); // the secret file wins the budget though it sorts last by name
+        Assert.Contains("2 limit", Footprint(ctx));
+    }
+
+    [Fact]
+    public void Laptop_names_a_container_not_the_member_and_writes_nothing_when_no_finds()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var zip = Path.Combine(target, "box.zip"); File.WriteAllText(zip, "zip bytes");
+        var member = new Fact("crossplatform.contentextraction", "Document Content", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["path"] = zip + "!/inner.txt", ["container_path"] = zip });
+        var facts = new List<Fact> { Row(zip), member, Finding("Keyword Hit", zip + "!/inner.txt") };
+        var ctx = Ctx(target, output);
+        // the finding's path is the member; it only resolves when a row carries exactly that path
+        var result = FindRetention.Apply(facts, Req(t, output, ctx));
+        Assert.Contains(result, f => f.Fields["path"] == zip && f.Fields.ContainsKey("export_file"));
+
+        var ctx2 = Ctx(target, output);
+        FindRetention.Apply(new List<Fact> { Row(zip) }, Req(t, Path.Combine(t.Path, "out2"), ctx2));
+        Assert.False(Directory.Exists(Path.Combine(t.Path, "out2", FindRetention.LaptopFolder)));
+    }
+
+    [Fact]
+    public void Phone_copy_is_kept_only_when_its_row_fed_a_secret_or_list_hit()
+    {
+        using var t = new TempDirectory();
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var scratch = Directory.CreateDirectory(Path.Combine(output, "scratch")).FullName;
+        var kept = Path.Combine(scratch, "k.bin"); var gone = Path.Combine(scratch, "g.bin");
+        File.WriteAllText(kept, "seed words"); File.WriteAllText(gone, "shopping list");
+        PhoneCopyLedger.Clear();
+        PhoneCopyLedger.Register("aa" + new string('1', 62), kept, PhoneCopyLedger.DocumentsFolder, "wallet.txt");
+        PhoneCopyLedger.Register("bb" + new string('2', 62), gone, PhoneCopyLedger.DocumentsFolder, "list.txt");
+        var facts = new List<Fact>
+        {
+            Row("/On My iPhone/wallet.txt", "mobile.ios", PhoneDocuments.SubArtifact, "aa" + new string('1', 62)),
+            Row("/On My iPhone/list.txt", "mobile.ios", PhoneDocuments.SubArtifact, "bb" + new string('2', 62)),
+            Finding("Seed Phrases", "/On My iPhone/wallet.txt"),
+        };
+        var ctx = Ctx(t.Path, output);
+
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, phone: true));
+
+        Assert.False(File.Exists(gone));
+        Assert.False(File.Exists(kept)); // moved, not copied
+        var rel = result.Single(f => f.Fields["path"] == "/On My iPhone/wallet.txt" && f.ModuleId == "mobile.ios").Fields["export_file"]!;
+        Assert.True(File.Exists(Path.Combine(output, rel.Replace('/', Path.DirectorySeparatorChar))));
+        Assert.StartsWith("phone/documents/", rel);
+        Assert.DoesNotContain(result, f => f.Fields["path"] == "/On My iPhone/list.txt" && f.Fields.ContainsKey("export_file"));
+        Assert.Contains("1 document copies kept because they held keys, secrets or keyword matches; 1 deleted after reading (deleted, not overwritten)", Footprint(ctx));
+        Assert.Contains("wallet.txt", File.ReadAllText(Path.Combine(output, "phone", "retained-copies-manifest.csv")));
+        Assert.Empty(PhoneCopyLedger.Snapshot()); // the ledger is cleared for the next scan
+    }
+}
