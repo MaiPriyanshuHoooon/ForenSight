@@ -208,4 +208,27 @@ public sealed class FindRetentionTests
         Assert.DoesNotContain(result, f => f.Fields.ContainsKey("export_file"));
         Assert.Contains("1 inside this scan's own output", Footprint(ctx));
     }
+
+    [Fact]
+    public void Laptop_sources_that_map_to_one_destination_are_both_kept_and_the_manifest_name_is_reserved()
+    {
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var a = Path.Combine(target, "a:b.txt"); var b = Path.Combine(target, "a_b.txt"); var m = Path.Combine(target, "evidence-manifest.csv");
+        var files = new[] { (a, "first"), (b, "second"), (m, "third") };
+        foreach (var (p, text) in files) File.WriteAllText(p, text);
+        var facts = files.SelectMany(f => new[] { Row(f.Item1), Finding("Keyword Hit", f.Item1) }).ToList();
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: _ => true));
+
+        var copies = Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "*", SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
+        foreach (var (_, text) in files) Assert.Contains(text, copies); // none was overwritten
+        var manifest = File.ReadAllText(Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "evidence-manifest.csv", SearchOption.AllDirectories).First(f => File.ReadAllText(f).StartsWith("Original Path")));
+        Assert.Equal(3, result.Count(f => f.Fields.ContainsKey("export_file") && f.ModuleId.StartsWith("crossplatform")));
+        Assert.Equal(3, result.Where(f => f.Fields.ContainsKey("export_file")).Select(f => f.Fields["export_file"]).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Contains("first", string.Join("", copies));
+        Assert.Equal(3, manifest.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length - 1);
+    }
 }
