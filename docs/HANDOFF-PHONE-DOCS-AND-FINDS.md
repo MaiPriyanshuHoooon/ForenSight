@@ -55,6 +55,26 @@ failed before this work too; it is not caused by it.
 6. RAM key scan leftovers (Gateway #29): VeraCrypt and plain dm-crypt on a real host; YARA over memory;
    Live URL/email/PII checkbox; `also_on_disk`; RSA High-on-match; feature list and evidence appendix.
 
+## 3a. RAM Capture Manifest screen: operator-requested layout change (not started)
+
+The operator wants the RAM Capture Manifest view simplified on Windows and Linux alike. File:
+`src/report-template/src/next/views/archetypes/ram-manifest.js` (`render`, lines ~14-37).
+
+- **Remove the Mechanism card** (the `group("Mechanism", …)` built from `f.mechanism`) and the plain
+  `row("Mechanism", f.mechanism)` fallback inside Acquisition. The method used is not shown on this
+  screen.
+- **Remove the Scan Activity Log card** at the bottom (`f.footprint_disclosure`). The full log stays
+  where it already lives in the report; only this card goes.
+- **Move the "Download memory image" button to the top of the screen**, directly under the status
+  header (title and Captured pill), so it is visible without scrolling.
+- **Keep only:** the status header (with the degraded note and partial-dump list when they apply), the
+  **Acquisition** card and the **Image** card.
+- Keep the collector's facts unchanged (`mechanism` and `footprint_disclosure` stay in facts.json for
+  the record); this is a report-view change only. Touch only these named items (memory: don't redesign
+  unasked).
+- Rebuild the template and open the Windows, Linux and Mac reports in Brave to check (memory: open all
+  three). A RAM-capture report for each OS can be regenerated with the VM runners in section 4.
+
 ## 4. Verification setup that exists
 
 - Windows VM: `Priyanshu@172.16.247.133` (DHCP moves it; sweep `172.16.247.0/24` port 22; the ED25519
@@ -85,6 +105,17 @@ failed before this work too; it is not caused by it.
 > messages, author Priyanshu Malik only, no Co-Authored-By or Claude attribution, named paths only,
 > tests in separate commits. Targeted test filters only. Do not push. Report: table of pieces and
 > commits, tests, what is unverified.
+
+### Brief C: RAM Capture Manifest layout (Sonnet, report-frontend)
+
+> Repo as above. Read CLAUDE.md and section 3a of docs/HANDOFF-PHONE-DOCS-AND-FINDS.md, and apply exactly
+> that change to `src/report-template/src/next/views/archetypes/ram-manifest.js`: remove the Mechanism
+> card and the Mechanism row, remove the Scan Activity Log card, move the Download memory image button
+> directly under the status header, keep only the header, Acquisition and Image cards. Change nothing
+> else. Rebuild (`cd src/report-template && npm run build:next && cp dist-next/template.html
+> ../ForenSight.Core/Resources/template.html`), commit the view and the template as two commits (author
+> Priyanshu Malik only, no attribution, named paths), and report back so the operator can see the
+> Windows, Linux and Mac reports.
 
 ### Brief B: one review and audit over the batch (Sonnet, code-reviewer then security-auditor)
 
