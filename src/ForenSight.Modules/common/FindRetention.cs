@@ -38,6 +38,7 @@ public static class FindRetention
 
     public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, FindRetentionRequest request)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var rows = facts.Where(f => !IsFinding(f)).ToList();
         var byPath = new Dictionary<string, List<Fact>>(StringComparer.Ordinal);
         foreach (var r in rows)
@@ -61,7 +62,7 @@ public static class FindRetention
             if (f.Fields.GetValueOrDefault("alsoFoundAt") is { Length: > 0 } also)
                 foreach (var a in also.Split("; ", StringSplitOptions.RemoveEmptyEntries)) Note(a, rank);
         }
-        return request.IsPhone ? KeepPhoneCopies(facts, rows, found, request) : CopyLaptopFiles(facts, found, request);
+        return request.IsPhone ? KeepPhoneCopies(facts, rows, found, request, clock) : CopyLaptopFiles(facts, found, request, clock);
     }
 
     private static IReadOnlyList<Fact> WithExport(IReadOnlyList<Fact> facts, Func<Fact, (string File, string Sha)?> pick)
@@ -86,7 +87,7 @@ public static class FindRetention
 
     // ---- phone: scratch copies ----
 
-    private static IReadOnlyList<Fact> KeepPhoneCopies(IReadOnlyList<Fact> facts, List<Fact> rows, Dictionary<string, int> found, FindRetentionRequest request)
+    private static IReadOnlyList<Fact> KeepPhoneCopies(IReadOnlyList<Fact> facts, List<Fact> rows, Dictionary<string, int> found, FindRetentionRequest request, System.Diagnostics.Stopwatch clock)
     {
         var ledger = PhoneCopyLedger.Snapshot();
         PhoneCopyLedger.Clear();
@@ -125,7 +126,7 @@ public static class FindRetention
         void Line(string what, int kept, int gone)
         {
             if (kept + gone == 0) return;
-            request.Footprint.Record(FootprintKind.Other, "scan", $"{kept:N0} {what} copies kept because they held keys, secrets or keyword matches; {gone:N0} deleted after reading (deleted, not overwritten)." +
+            request.Footprint.Record(FootprintKind.Other, "scan", $"{kept:N0} {what} copies kept because they held keys, secrets or keyword matches; {gone:N0} deleted after reading (deleted, not overwritten) in {clock.Elapsed.TotalSeconds:F1} s." +
                 (kept > 0 ? $" Kept copies are in phone/{(what == "document" ? "documents" : "screenshots")}/, hashed with SHA-256 and listed in phone/retained-copies-manifest.csv, and their rows carry export_file." : "") +
                 (failed > 0 ? $" {failed:N0} could not be kept and were deleted." : ""));
         }
@@ -136,7 +137,7 @@ public static class FindRetention
 
     // ---- laptop: copy out of the volume ----
 
-    private static IReadOnlyList<Fact> CopyLaptopFiles(IReadOnlyList<Fact> facts, Dictionary<string, int> found, FindRetentionRequest request)
+    private static IReadOnlyList<Fact> CopyLaptopFiles(IReadOnlyList<Fact> facts, Dictionary<string, int> found, FindRetentionRequest request, System.Diagnostics.Stopwatch clock)
     {
         if (request.InSelectedVolume is null)
         {
@@ -230,7 +231,7 @@ public static class FindRetention
         request.Footprint.Record(FootprintKind.Other, "scan",
             $"{copied:N0} file{(copied == 1 ? "" : "s")} with keys, secrets or keyword matches {(copied == 1 ? "was" : "were")} copied to {LaptopFolder}/ ({total / (1024.0 * 1024):N1} MB); {notCopied.Values.Sum():N0} not copied ({(notCopied.Count == 0 ? "none" : string.Join(", ", notCopied.Select(kv => $"{kv.Value:N0} {kv.Key}")))}). " +
             (flagged > 0 ? $"{flagged:N0} copied file{(flagged == 1 ? " was" : "s were")} flagged in the manifest as changed while copying (copied, but the bytes differ from the digest taken earlier in the scan). " : "") +
-            "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first." +
+            $"Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + $"/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first. Copy-out finished in {clock.Elapsed.TotalSeconds:F1} s." +
             (copied > 0 && request.Context.RedactSecretsOptIn ? " --redact-secrets covers facts.json, case.sqlite and the report only: the kept copies are the original, unredacted files." : ""));
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
