@@ -101,9 +101,34 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
                 return Finding(fact, "Potential Encrypted Container (heuristic — not confirmable)", Severity.Medium,
                     "High-entropy file with no file signature; possible encrypted container.");
 
+            // Gateway #29 §10a Q8: a key that opens a selected volume is High, an attributed one Medium, the unattributed summary Low, RSA Medium (High on a match with a collected key or certificate). Never Critical.
+            case "Recovered Encryption Keys":
+                return KeyFinding(fact);
+
             default:
                 return null;
         }
+    }
+
+    private Fact? KeyFinding(Fact fact)
+    {
+        var f = fact.Fields;
+        var type = f.GetValueOrDefault("key_type") ?? "";
+        var conf = f.GetValueOrDefault("confidence");
+        var (sev, label, note) = type switch
+        {
+            "RSA private key" => (Severity.Medium, "RSA Private Key in Memory", "A valid RSA private key was held in memory."),
+            "AES key (unattributed)" => (Severity.Low, "Unmatched Encryption Keys in Memory", "AES key schedules were found in memory and not matched to any drive or container."),
+            _ when conf == "Confirmed" => (Severity.High, "Encryption Key Opens a Selected Volume", "The key decrypts the selected volume or container."),
+            _ => (Severity.Medium, "Likely Volume Key in Memory", "The key was attributed by its structure but not proven against a selected volume."),
+        };
+        return new Fact(Id, label, FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?>
+            {
+                ["sourceModuleId"] = fact.ModuleId, ["sourceSubArtifact"] = fact.SubArtifact, ["findingClass"] = sev.ToString(),
+                ["key_type"] = type, ["key_fingerprint"] = f.GetValueOrDefault("key_fingerprint"), ["unlocks"] = f.GetValueOrDefault("unlocks"),
+                ["confidence"] = conf, ["export_file"] = f.GetValueOrDefault("export_file"), ["note"] = note,
+            }, sev);
     }
 
     /// <summary>Both sides of this comparison are raw strings from different sources — a walk path

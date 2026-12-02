@@ -105,6 +105,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     {
         "publisher", "vendor", "maintainer", "signer",
         "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
+        // Memory key scan (Gateway #29): digests, fingerprints and the key row's own hex are the artifact itself, never text to judge.
+        "dump_sha256", "export_sha256", "key_fingerprint", "rsa_public_fingerprint", "key_hex",
         // Fields naming a FILE FORENSIGHT ITSELF READ OR BUILT, never content recovered from it.
         // Measured on the 2026-09-13 macOS sweep: 1,527 of 1,603 PII findings were "IMEIs" carved out
         // of source_log_files, which joins the FSEvents log paths a scan consumed — and an .fseventsd
@@ -1229,7 +1231,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["wordCount"] = grp.Key.Split(' ').Length.ToString(CultureInfo.InvariantCulture),
                 ["occurrenceCount"] = grp.Sum(kv => kv.Value.Count).ToString(CultureInfo.InvariantCulture),
                 ["locationCount"] = places.Count.ToString(CultureInfo.InvariantCulture),
-                ["sourceApp"] = src.SubArtifact switch { "WhatsApp Messages" => "WhatsApp", "Notes" => "Notes", "Messages" => "Messages", var other => other },
+                ["sourceApp"] = src.SubArtifact switch { "WhatsApp Messages" => "WhatsApp", "Notes" => "Notes", "Messages" => "Messages", "Memory Pattern Hits" => "RAM capture", var other => other },
                 ["timestamp_utc"] = SeedTimeFields.Select(k => src.Fields.GetValueOrDefault(k)).FirstOrDefault(v => !string.IsNullOrEmpty(v)),
                 ["alsoFoundAt"] = places.Count > 1 ? string.Join("; ", places.Skip(1)) : null,
                 ["pathCount"] = null, ["alsoFoundSev"] = null, ["occurrences"] = null, ["records"] = null, ["recordCount"] = null,

@@ -1490,6 +1490,7 @@ internal static class CorrelationTable
         ["QuickLook Thumbnail Cache"] = "system thumbnail cache", ["Cache (Metadata)"] = "browser cache bookkeeping written by the browser itself",
         ["Cookies (Metadata)"] = "set by sites automatically as pages load", ["Top Sites"] = "ranking computed by the browser",
         ["Extensions"] = Inventory, ["Browser Wallet Extensions"] = Inventory, ["Recoverability Disclosure"] = Diag, ["Collection Blocked"] = Diag, ["RAM Capture Manifest"] = Diag,
+        ["Recovered Encryption Keys"] = "a key held in memory has no time of act; memory carries no timestamps", ["Memory Pattern Hits"] = "a string held in memory has no time of act; memory carries no timestamps", ["Memory Key Scan Summary"] = Diag,
         ["External IP"] = "lookup started by the operator", ["Desktop Screenshot"] = "captured by the scan",
         ["Log Integrity"] = Diag,
         ["Phone Watchlist Hit"] = "single-record signal; the call, message or device row it names is projected on its own", ["Known Stalkerware Package"] = "single-record signal; the Installed Applications row it names is projected on its own",

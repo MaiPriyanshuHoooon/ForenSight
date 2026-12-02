@@ -88,7 +88,7 @@ internal static class FactFilePaths
             "Shell Command History", "UserAssist", "BAM/DAM", "Prefetch", "Persistence Path Evasion", "Suspicious Command Behaviour", "Binary Integrity Heuristic", "Account Changes", "Log Tampering" }),
         (Deleted, new[] { "NTFS $MFT (Deleted)", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)", "APFS Snapshot (Deleted)",
             "Deleted History (Recovered)", "Podman Deleted File (Whiteout)", "Recoverability Disclosure", "Sites Missing From History" }),
-        (Scan, new[] { "RAM Capture Manifest", "Page & Hibernation Files — Export", "Carved File Naming", "Carving Summary", "Recovered Archives", "Recovered Databases", "Recovered Documents",
+        (Scan, new[] { "RAM Capture Manifest", "Recovered Encryption Keys", "Memory Pattern Hits", "Memory Key Scan Summary", "Page & Hibernation Files — Export", "Carved File Naming", "Carving Summary", "Recovered Archives", "Recovered Databases", "Recovered Documents",
             "Recovered Media", "Recovered Pictures", "Desktop Screenshot", "Document Extraction", "Files With No Findings", "Collection Blocked" }),
         (Inside, new[] { "Docker Container", "Docker Container Log", "Docker Daemon Socket", "Docker Registry Credentials", "Podman Container Changes", "Podman Container Log", "Podman Image Baseline",
             "Podman Upper Layer", "Podman Volume Content", "Container Log Summary", "Volume Shadow Copies", "APFS Recovery Volume" }),

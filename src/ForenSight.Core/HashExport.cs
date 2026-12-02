@@ -58,6 +58,8 @@ internal static class HashExport
             "Amcache" when Hex(Get("sha1"), 40) is { } sha1 =>
                 new Row("SHA-1 recorded by Windows Amcache (first 31,457,280 bytes of the file, not computed by this scan)",
                     Get("path"), Get("size_bytes"), null, null, null, null, sha1),
+            "Recovered Encryption Keys" when Hex(Get("export_sha256"), 64) is { } keySha && Get("export_file") is { } keyFile =>
+                new Row("key file written into this output folder by the memory key scan", keyFile, null, null, keySha, null, null),
             "RAM Capture Manifest" => Obj("RAM image written by this scan", Get("destination_path"), Get("byte_count")),
             "Page & Hibernation Files — Export" => Obj("copy of a page or hibernation file, exported into this output folder", Get("exported_relative_path"),
                 Get("byte_count"), Get("source_path") is { } src ? $"copy of {src}" : null),
