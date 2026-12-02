@@ -54,7 +54,7 @@ echo "==> scanning module '${MODULE}' on the real host"
 # Elevated: most collectors read root-owned artifacts, and an unprivileged run degrades to empty --
 # which is exactly the result this gate cannot distinguish from a broken filter.
 ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Release --no-build -- \
-  scan ${MODULE_ARG} --target / --output '${REMOTE_OUT}' \
+  scan ${MODULE_ARG} --target ${LINUX_VM_TARGET:-/} --output '${REMOTE_OUT}' \
   --case-number '${CASE}' --license '${LICENSE}' $*"
 
 # Old runs are deleted before this one lands. Each run opens a browser tab, and four stale tabs of
