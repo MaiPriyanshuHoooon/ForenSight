@@ -15,7 +15,8 @@ namespace ForenSight.Modules.Common;
 public static class FindRetention
 {
     public const string LaptopFolder = "files-with-finds";
-    internal const long LaptopPerFileBytes = 50L * 1024 * 1024, LaptopTotalBytes = 1024L * 1024 * 1024;
+    internal const long LaptopPerFileBytes = 50L * 1024 * 1024;
+    internal static long LaptopTotalBytes = 1024L * 1024 * 1024; // tests lower it to prove the total cap without writing 1 GB
 
     private static readonly HashSet<string> SecretKinds = new(StringComparer.Ordinal)
     {
