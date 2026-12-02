@@ -3,7 +3,7 @@
 > **Type:** Planning.md §0.1 Mandatory Gateway Architectural Gate. Two new phone artifact families.
 > **Parents:** Gateway #27 `ios-phone-triage.md` (encrypted backup route; its RFU d3/d4 amendment of 2026-10-29 already named "the keyboard learned-words file", to be checked present in a real backup before it is built) and Gateway #26 `android-phone-triage.md` (agent + ADB route). Gateway #9 `doc-ocr-content-extraction.md` supplies the text parsers. Gateway #29 `ram-analysis-key-recovery.md` supplies the **Keys & Secrets** screen the seed phrases land on.
 > **Module:** new sub-artifacts of the existing `mobile.ios` and `mobile.android` modules (recommended). No new module id.
-> **Status:** 📝 **DRAFTED 2026-12-02, awaiting approval.** Option A recommended; questions in §10.
+> **Status:** ✅ **APPROVED 2026-12-02.** Option A; answers locked in §10a (Q7 changed by the operator).
 > **Sourcing:** web-checked items cite a source (§12). Items resting on training knowledge or untested on a real backup are marked **[verify]**.
 
 ## 0. The request, and what exists today
@@ -282,6 +282,18 @@ Also: an env-gated tripwire test asserts on the kept backup that every candidate
     **Recommended: yes.** A root route is a full-file-system acquisition, which Gateway #26 placed outside phone triage.
 
 ---
+
+## 10a. Approved answers (operator, 2026-12-02)
+
+Option A approved. Q1 to Q6 and Q8 to Q11 approved as recommended in §10.
+
+**Q7, changed by the operator:** keep only the copies that matter, in Live and Lab alike, on both phones.
+
+- Copies stay in the run's scratch folder until analysis has finished, because only the analyzers know which file held what.
+- After analysis, a copy is **kept** in `<output>/phone/documents/` (hashed, listed in the evidence manifest, `export_file` set on its row) when its row fed a **Keys & Secrets** item (seed phrase, wallet or private key, password or other secret) or an **operator keyword or regex list** hit. Every other copy is deleted.
+- The footprint discloses the count: "N document copies kept because they held keys, secrets or keyword matches; M deleted after reading (deleted, not overwritten)."
+- Core must not reference Modules, so the keep decision runs as a post-analysis step handed in as a delegate, the same seam style as `NoiseClassifierDelegate`.
+- Every row keeps its name, phone path, times, SHA-256 and extracted text whether or not its copy is kept.
 
 ## 11. Build estimate (after approval)
 
