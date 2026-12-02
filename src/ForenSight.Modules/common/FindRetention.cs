@@ -72,10 +72,16 @@ public static class FindRetention
         return list;
     }
 
-    private static string SafeName(string name)
+    private static readonly HashSet<string> DeviceNames = new(StringComparer.OrdinalIgnoreCase)
+        { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+
+    internal static string SafeName(string name)
     {
-        var clean = new string(System.IO.Path.GetFileName(name.Replace('\\', '/')).Select(c => char.IsControl(c) || System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).TrimStart('.');
-        return clean.Length == 0 ? "file" : clean.Length > 120 ? clean[^120..] : clean;
+        var clean = new string(System.IO.Path.GetFileName(name.Replace('\\', '/')).Select(c => char.IsControl(c) || System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).TrimStart('.').TrimEnd('.', ' ');
+        if (clean.Length > 120) clean = clean[^120..].TrimStart('.');
+        if (clean.Length == 0) return "file";
+        var stem = clean.Split('.')[0].TrimEnd(' ');
+        return DeviceNames.Contains(stem) ? "_" + clean : clean; // Windows opens CON, NUL, COM1... (with any extension) as devices
     }
 
     // ---- phone: scratch copies ----
@@ -142,13 +148,19 @@ public static class FindRetention
         {
             request.Ct.ThrowIfCancellationRequested();
             if (!System.IO.Path.IsPathFullyQualified(path)) { Skip("not a file path on this volume"); continue; }
-            var full = System.IO.Path.GetFullPath(path);
+            string full, real;
+            try
+            {
+            full = System.IO.Path.GetFullPath(path);
             if (full.StartsWith(@"\\", StringComparison.Ordinal) || IsNetwork(full)) { Skip("on a network share"); continue; }
-            var real = OwnRunPaths.RealPath(full); // every folder link on the way is resolved, so a planted link cannot lead off the volume
+            real = OwnRunPaths.RealPath(full); // every folder link on the way is resolved, so a planted link cannot lead off the volume
             if (own.IsOwn(full, count: false) || own.IsOwn(real, count: false) || SystemPathExclusions.IsOwnReportOutput(real)) { Skip("inside this scan's own output"); continue; } // alias- and case-safe
             if (realTarget is not null && !(real + System.IO.Path.DirectorySeparatorChar).StartsWith(realTarget, PathCmp))
             { Skip((full + System.IO.Path.DirectorySeparatorChar).StartsWith(request.Target.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, PathCmp) ? "reached through a folder link that leaves the selected target" : "outside the selected volume"); continue; }
             if (request.InSelectedVolume is { } rule && (!rule(full) || !rule(real))) { Skip("outside the selected volume"); continue; }
+            }
+            catch (PathTooLongException) { Skip("path too long for this system"); continue; }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException) { Skip("unreadable"); continue; }
             FileInfo info;
             try
             {
@@ -158,7 +170,8 @@ public static class FindRetention
                 if ((int)info.Attributes != -1 && ((int)info.Attributes & (0x40000 | 0x400000 | 0x1000)) != 0 && OperatingSystem.IsWindows()) { Skip("a cloud placeholder (reading it would download it)"); continue; }
                 if (!OperatingSystem.IsWindows() && HostFileStat.IsDataless(full)) { Skip("a cloud placeholder (reading it would download it)"); continue; }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { Skip("unreadable"); continue; }
+            catch (PathTooLongException) { Skip("path too long for this system"); continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { Skip("unreadable"); continue; }
             if (info.Length > LaptopPerFileBytes || total + info.Length > LaptopTotalBytes) { Skip("limit"); continue; }
             var root = System.IO.Path.GetPathRoot(full) ?? "";
             var rest = full[root.Length..].Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
@@ -193,7 +206,12 @@ public static class FindRetention
                 try { File.Delete(temp); } catch (Exception) { /* partial copy removal is best effort */ }
                 Skip("limit");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (PathTooLongException)
+            {
+                try { File.Delete(temp); } catch (Exception) { /* partial copy removal is best effort */ }
+                Skip("path too long for this system");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 try { File.Delete(temp); } catch (Exception) { /* partial copy removal is best effort */ }
                 Skip("could not be read");
