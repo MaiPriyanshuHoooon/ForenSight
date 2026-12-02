@@ -47,6 +47,7 @@ internal static class LicenseCrypto
     /// <summary>AES-256-GCM seal → <c>nonce(12) ‖ ciphertext ‖ tag(16)</c>, a single self-contained blob.</summary>
     public static byte[] Seal(byte[] key, byte[] plaintext)
     {
+        RunKeyFingerprints.Note(key);   // fingerprint only, for self-key suppression in a memory key scan
         var nonce = RandomNumberGenerator.GetBytes(NonceLen);
         var ct = new byte[plaintext.Length];
         var tag = new byte[TagLen];
@@ -64,6 +65,7 @@ internal static class LicenseCrypto
     /// failure (Q8: no plaintext to fall through to).</summary>
     public static byte[]? Open(byte[] key, byte[] blob)
     {
+        RunKeyFingerprints.Note(key);   // fingerprint only, for self-key suppression in a memory key scan
         if (blob.Length < NonceLen + TagLen)
             return null;
         var nonce = blob[..NonceLen];
