@@ -790,7 +790,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             ocrScreenshots: ocrScreenshots,
             phoneCategories: phoneCategories,
             hashCollectedFiles: hashCollected,
-            namedFileHasher: ForenSight.Modules.Common.NamedFileHasher.Run);
+            namedFileHasher: ForenSight.Modules.Common.NamedFileHasher.Run,
+            findRetention: ForenSight.Modules.Common.FindRetention.Apply);
 
         Console.WriteLine($"Done: {result.Facts.Count:N0} artifacts, {progress.Snapshot.Hits:N0} matches.");
         Console.WriteLine($"  {result.FactsPath}");

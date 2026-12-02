@@ -691,6 +691,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     saveCaseDatabase: _session.SaveCaseDatabase,
                     hashCollectedFiles: _session.HashCollectedFiles,
                     namedFileHasher: ForenSight.Modules.Common.NamedFileHasher.Run,
+                    findRetention: ForenSight.Modules.Common.FindRetention.Apply,
                     device: _session.Device,
                     evidenceSource: _session.EvidenceSource,
                     iosBackupPassword: _session.IosBackupPassword,
