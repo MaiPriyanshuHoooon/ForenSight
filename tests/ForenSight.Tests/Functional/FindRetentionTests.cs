@@ -22,7 +22,7 @@ public sealed class FindRetentionTests
         new("analyzers.keywordhash", sub, FactClassification.ThreatAnomaly, new Dictionary<string, string?> { ["path"] = path, ["matchKind"] = matchKind });
 
     private static FindRetentionRequest Req(TempDirectory root, string out_, CollectionContext ctx, bool phone = false, Func<string, bool>? rule = null) =>
-        new(out_, root.Path, phone, ctx, ctx.Footprint, rule, CancellationToken.None);
+        new(out_, ctx.TargetPath, phone, ctx, ctx.Footprint, rule, CancellationToken.None);
 
     private static string Hex(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
 
@@ -83,7 +83,7 @@ public sealed class FindRetentionTests
         var facts = paths.SelectMany(p => new[] { Row(p), Finding("Keyword Hit", p) }).ToList();
         var ctx = Ctx(target, output);
 
-        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: p => p.StartsWith(target, StringComparison.Ordinal)));
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, rule: p => p.Contains(Path.DirectorySeparatorChar + "vol" + Path.DirectorySeparatorChar)));
 
         var stored = Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "*", SearchOption.AllDirectories).Where(f => !f.EndsWith("evidence-manifest.csv")).ToList();
         Assert.Single(stored); // only real.txt
@@ -169,5 +169,25 @@ public sealed class FindRetentionTests
         Assert.Contains("1 document copies kept because they held keys, secrets or keyword matches; 1 deleted after reading (deleted, not overwritten)", Footprint(ctx));
         Assert.Contains("wallet.txt", File.ReadAllText(Path.Combine(output, "phone", "retained-copies-manifest.csv")));
         Assert.Empty(PhoneCopyLedger.Snapshot()); // the ledger is cleared for the next scan
+    }
+
+    [Fact]
+    public void Laptop_refuses_a_file_reached_through_a_linked_parent_folder()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating a directory link needs a privilege there
+        using var t = new TempDirectory();
+        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
+        var other = Directory.CreateDirectory(Path.Combine(t.Path, "other")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        File.WriteAllText(Path.Combine(other, "secret.txt"), "not on the selected volume");
+        Directory.CreateSymbolicLink(Path.Combine(target, "Docs"), other);
+        var viaLink = Path.Combine(target, "Docs", "secret.txt");
+        var ctx = Ctx(target, output);
+
+        var result = FindRetention.Apply(new List<Fact> { Row(viaLink), Finding("Seed Phrases", viaLink) }, Req(t, output, ctx, rule: _ => true));
+
+        Assert.DoesNotContain(result, f => f.Fields.ContainsKey("export_file"));
+        Assert.False(Directory.Exists(Path.Combine(output, FindRetention.LaptopFolder)) && Directory.EnumerateFiles(Path.Combine(output, FindRetention.LaptopFolder), "secret.txt", SearchOption.AllDirectories).Any());
+        Assert.Contains("1 reached through a folder link", Footprint(ctx));
     }
 }
