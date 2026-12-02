@@ -1,0 +1,158 @@
+// Keys & Secrets: what each key or secret unlocks, as a cross-module view over existing facts (links back to the source row, never a second copy).
+import { moduleLabel, displayName } from "../shell/names.js";
+import { el, clear, sevPill, fmt, plural, ct, emptyState } from "./evkit.js";
+import { severityTier } from "../../modules/theme.js";
+import { fmtInstant } from "../../modules/dom.js";
+import { icon } from "../shell/icons.js";
+import { subRoute } from "../shell/sidebar.js";
+import "./keys.css";
+
+const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
+const WIFI = new Set(["Saved Wi-Fi Networks", "iPhone Wi-Fi Networks", "Android Wi-Fi Networks"]);
+const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
+const volKey = (s) => String(s ?? "").split(" (")[0].trim().replace(/[\\/]+$/, "").toLowerCase() || "/";
+const volName = (s) => String(s ?? "").split(" (")[0].trim() || "/";
+const has = (v) => v != null && v !== "" && v !== "None";
+
+/** Groups the facts by what they unlock; phone reports keep wallets and passwords only. */
+export function keysModel(facts, phone) {
+  const m = { volumes: new Map(), wallets: [], passwords: [], privates: [], other: [], summary: null, rows: 0, worst: null };
+  const state = new Map(), crit = new Map(), vol = (name) => { const k = volKey(name); if (!m.volumes.has(k)) m.volumes.set(k, { name: volName(name), ram: [], disk: [] }); return m.volumes.get(k); };
+  for (const f of facts) {
+    const F = f.Fields ?? {}, s = f.SubArtifact;
+    if (s === "FDE Volume State") state.set(volKey(F.volume), f);
+    else if (s === "Active Full-Disk Encryption" && F.volume) crit.set(volKey(F.volume), f);
+    else if (phone && !(s === SEED || WIFI.has(s))) continue;
+    else if (s === REC) { if (/rsa/i.test(F.key_type ?? "")) m.privates.push(f); else if (has(F.unlocks)) vol(F.unlocks).ram.push(f); else m.other.push(f); }
+    else if (s === RECOV && F.recovery_password_present === "true") vol(F.volume).disk.push(f);
+    else if (s === SEED) m.wallets.push(f);
+    else if (s === "Memory Pattern Hits" && /wallet/i.test(F.kind ?? "")) m.wallets.push(f);
+    else if (WIFI.has(s) && has(F.password)) m.passwords.push(f);
+    else if (s === "PII Hit" && F.entityType === "PRIVATE_KEY") m.privates.push(f);
+    else if (s === SUMMARY) m.summary = f;
+  }
+  for (const [k, v] of m.volumes) { v.state = state.get(k); v.crit = crit.get(k); }
+  const otherN = m.other.length || Number(m.summary?.Fields?.unattributed_aes_count) || 0;
+  m.otherN = otherN;
+  const keyFacts = [...[...m.volumes.values()].flatMap((v) => [...v.ram, ...v.disk]), ...m.wallets, ...m.passwords, ...m.privates, ...m.other];
+  m.rows = keyFacts.length - m.other.length + (otherN ? 1 : 0); // the unmatched keys are one summary row
+  for (const f of keyFacts) { if (!f.Severity) continue; const t = severityTier(f); if (m.worst == null || RANK[t] > RANK[m.worst]) m.worst = t; }
+  return m;
+}
+
+// secret masks: first and last 4 characters only; a revealed value is put back before any print
+const mask = (v) => { const s = String(v); return s.length > 12 ? `${s.slice(0, 4)}${"•".repeat(8)}${s.slice(-4)}` : "•".repeat(8); };
+let resets = [];
+const printing = () => !!document.documentElement.dataset.printMode || printNow;
+let printNow = false;
+
+function copyText(t) {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(t).catch(() => legacyCopy(t));
+  legacyCopy(t); return Promise.resolve();
+}
+function legacyCopy(t) {
+  const a = el("textarea", { style: "position:fixed;opacity:0", readonly: "" }); a.value = t; document.body.appendChild(a); a.select();
+  try { document.execCommand("copy"); } catch { /* no clipboard in this browser */ } a.remove();
+}
+
+/** A masked value with a Reveal and a Copy control; only textContent ever carries the secret, and only while revealed. */
+function secret(full, label) {
+  const v = el("span", { class: "ks-v num" }, mask(full)); let shown = false;
+  const rv = el("button", { type: "button", class: "btn ghost ks-act", "aria-pressed": "false", "aria-label": `Reveal ${label}` }, "Reveal");
+  const set = (on) => { shown = on; v.textContent = on ? ct(String(full)) : mask(full); rv.textContent = on ? "Hide" : "Reveal"; rv.setAttribute("aria-pressed", String(on)); rv.setAttribute("aria-label", `${on ? "Hide" : "Reveal"} ${label}`); };
+  rv.addEventListener("click", () => set(!shown));
+  const cp = el("button", { type: "button", class: "btn ghost ks-act", "aria-label": `Copy ${label}` }, "Copy");
+  cp.addEventListener("click", () => copyText(String(full)).then(() => { cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1400); }));
+  resets.push(() => set(false));
+  return el("div", { class: "ks-sec" }, [v, rv, cp]);
+}
+
+const CONF = { Weak: 0, Plausible: 1, Validated: 2, Confirmed: 3 };
+const conf = (c) => (c ? el("span", { class: "ks-conf", "data-c": String(CONF[c] ?? 0), title: "How sure the scan is that this key is what it appears to be" }, c) : null);
+const dot = (...p) => p.filter(has).join(" · ");
+
+export function mount(host, app) {
+  let alive = true, redraw = null;
+  resets = [];
+  const before = () => { printNow = true; resets.forEach((r) => r()); redraw?.(); }, after = () => { printNow = false; redraw?.(); };
+  window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
+  clear(host);
+  host.appendChild(el("div", { class: "card empty" }, "Loading keys and secrets…"));
+  app.allFacts().then((facts) => { if (alive) build(facts); }).catch((e) => { if (alive) { clear(host); host.appendChild(el("div", { class: "card" }, [el("h3", {}, "Unable to load keys and secrets"), el("p", { class: "t-subhead c-2" }, `The report data is damaged. The full record is in facts.json. ${e?.message ?? ""}`)])); } });
+
+  function build(facts) {
+    clear(host); resets = [];
+    const m = keysModel(facts, app.isPhone), vols = [...m.volumes.values()], keysIn = (v) => v.ram.length + v.disk.length;
+    const n = (v) => (typeof v === "number" ? fmt(v) : v);
+    const tile = (v, l, d) => el("div", { class: "card ks-tile" }, [el("div", { class: `v${v ? "" : " zero"}` }, n(v)), el("div", { class: "l" }, l), d ? el("div", { class: "d" }, d) : null]);
+    const lead = !m.rows
+      ? "Nothing recorded that unlocks a drive, a wallet, a network or a private key."
+      : `${fmt(m.rows)} ${m.rows === 1 ? "item" : "items"} found, grouped by what each one unlocks. Values are masked until revealed.`;
+    host.appendChild(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Keys & Secrets"), el("p", {}, lead)])]));
+    if (!m.rows) {
+      const mem = app.isPhone ? "" : m.summary ? "Memory was scanned for keys and none were recovered. " : "Memory was not scanned for keys: the option was not selected. ";
+      host.appendChild(emptyState("No keys or secrets recorded.", `${mem}No saved Wi-Fi password, wallet recovery phrase or private key was found in the other artifacts.`));
+      return;
+    }
+    const tiles = [...(app.isPhone ? [] : [tile(vols.length, vols.length === 1 ? "Drive or Container" : "Drives and Containers", vols.length ? plural(vols.reduce((a, v) => a + keysIn(v), 0), "key") + " that unlock them" : "")]),
+      tile(m.wallets.length, "Wallet Items"), tile(m.passwords.length, "Saved Passwords"), ...(app.isPhone ? [] : [tile(m.privates.length, "Private Keys")])];
+    host.appendChild(el("div", { class: "stage-grid ks-tiles" }, tiles));
+
+    const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
+    const row = (f, { title, detail, meta, sec, secLabel, noConf }) => el("div", { class: "ks-row" }, [
+      el("div", { class: "ks-l" }, [
+        el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
+        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, src(f)])]),
+      sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
+      el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]);
+
+    const ramRow = (f) => { const F = f.Fields ?? {};
+      return row(f, { title: F.key_type ?? "Encryption key", detail: dot(F.algorithm, has(F.key_bits) ? `${F.key_bits}-bit` : ""), sec: F.key_hex, secLabel: "encryption key",
+        meta: dot(F.unlocks_reason, has(F.key_fingerprint) ? `Fingerprint ${F.key_fingerprint}` : "", has(F.dump_offset) ? `Memory offset ${F.dump_offset}` : "", has(F.export_file) ? `Saved as ${F.export_file}` : "") }); };
+    const diskRow = (f) => { const F = f.Fields ?? {};
+      return row(f, { title: "BitLocker Recovery Key", detail: has(F.key_id) ? `Key ID ${F.key_id}` : "Read from the drive's key protectors", sec: F.recovery_password, secLabel: "recovery key", meta: "Found on the system" }); };
+    const volCard = (v) => {
+      const st = v.state?.Fields ?? {}, prov = dot(st.os_provider, has(st.encryption_method) ? st.encryption_method : "", has(st.protection_status) ? st.protection_status : "");
+      return el("section", { class: "card ks-vol", "aria-label": `Keys for ${v.name}` }, [
+        el("div", { class: "ks-vh" }, [el("span", { class: "ks-lock" }, icon("lock")), el("div", { class: "ks-vt" }, [el("div", { class: "t" }, ct(v.name)), el("div", { class: "d" }, [prov || "Encryption state not recorded", " · ", `${fmt(keysIn(v))} ${keysIn(v) === 1 ? "key" : "keys"} that unlock it`].join(""))]), v.crit ? sevPill(v.crit) : null]),
+        el("div", {}, [...v.ram.map(ramRow), ...v.disk.map(diskRow)])]);
+    };
+
+    const cap = new Set(), group = (id, title, rows, note) => {
+      if (!rows.length) return null;
+      const lim = cap.has(id) || printing() ? rows.length : 8;
+      return el("section", { class: "card gcard", "aria-label": title }, [
+        el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, title), el("span", { class: "c-3 t-subhead num" }, fmt(rows.length))]),
+        note ? el("p", { class: "t-footnote c-3 ks-note" }, note) : null,
+        el("div", {}, rows.slice(0, lim)),
+        rows.length > lim ? el("div", { class: "ks-more" }, el("button", { type: "button", class: "btn ghost", onClick: () => { cap.add(id); render(); } }, `Show ${fmt(rows.length - lim)} More`)) : null]);
+    };
+    const seedRow = (f) => { const F = f.Fields ?? {}, memHit = f.SubArtifact !== SEED;
+      return row(f, { title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
+        meta: dot(has(F.sourceApp) ? `In ${F.sourceApp}` : "", has(F.locationCount) ? `${fmt(F.locationCount)} ${F.locationCount === "1" ? "place" : "places"}` : "", has(F.occurrenceCount) ? `${fmt(F.occurrenceCount)} ${F.occurrenceCount === "1" ? "occurrence" : "occurrences"}` : "", has(F.timestamp_utc) ? fmtInstant(F.timestamp_utc) : "") }); };
+    const wifiRow = (f) => { const F = f.Fields ?? {};
+      return row(f, { title: F.ssid ?? "Saved network", detail: dot(has(F.security_type) ? F.security_type : "", F.status), sec: F.password, secLabel: "network password", meta: dot(has(F.last_connected_utc) ? `Last connected ${fmtInstant(F.last_connected_utc)}` : "") }); };
+    const privRow = (f) => { const F = f.Fields ?? {};
+      return f.SubArtifact === REC
+        ? row(f, { title: F.key_type ?? "RSA private key", detail: dot(has(F.rsa_modulus_bits) ? `${F.rsa_modulus_bits}-bit` : "", has(F.rsa_public_fingerprint) ? `Public fingerprint ${F.rsa_public_fingerprint}` : ""), sec: F.key_hex, secLabel: "private key", meta: dot(F.unlocks_reason, has(F.export_file) ? `Saved as ${F.export_file}` : "") })
+        : row(f, { title: "Private key block", detail: F.path ?? "", sec: F.matchedValue, secLabel: "private key", meta: "Found in a file" }); };
+    const otherRow = () => { const f = m.other[0] ?? m.summary, F = m.other[0]?.Fields ?? {}, file = has(F.export_file) ? F.export_file : m.summary?.Fields?.unattributed_export_file;
+      return row(f, { title: `${fmt(m.otherN)} further ${m.otherN === 1 ? "key" : "keys"} found in memory`, detail: "Not matched to any drive on the selected volume", noConf: true, meta: has(file) ? `Saved as ${file}` : "" }); };
+
+    const list = el("div", { class: "stack gap5" });
+    host.appendChild(list);
+    function render() {
+      clear(list);
+      const parts = [
+        vols.length && !app.isPhone ? el("section", { class: "ks-group", "aria-label": "Unlocks a Drive or Container" }, [el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, "Unlocks a Drive or Container"), el("span", { class: "c-3 t-subhead num" }, fmt(vols.length))]), el("div", { class: "stack gap4" }, vols.map(volCard))]) : null,
+        group("wallets", "Wallets", m.wallets.map(seedRow), "Recovery phrases are stored with the middle words withheld."),
+        group("passwords", "Network and Device Passwords", m.passwords.map(wifiRow)),
+        group("privates", "Private Keys", m.privates.map(privRow)),
+        m.otherN ? group("other", "Other Keys in Memory", [otherRow()]) : null,
+      ];
+      for (const p of parts) if (p) list.appendChild(p);
+    }
+    render(); redraw = render;
+  }
+  return { unmount() { alive = false; window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); } };
+}

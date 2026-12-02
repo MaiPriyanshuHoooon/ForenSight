@@ -51,7 +51,7 @@ export async function printExhibit(app, mode) {
   };
   pr.appendChild(el("div", { class: "page" }, [el("h1", {}, `ForenSight Triage Report${app.meta.CaseNumber ? `, Case ${app.meta.CaseNumber}` : ""}`), mode === "complete" ? null : stamp(app, mode)].filter(Boolean))); // the complete record carries no omission stamp, as main
   root.dataset.printMode = mode;
-  const names = app.isPhone ? ["dashboard", "correlation", "device", "modules", "critical", "malware", "integrity"] : ["dashboard", "correlation", "story", "machine", "activity", "modules", "critical", "malware", "integrity"];
+  const names = app.isPhone ? ["dashboard", "correlation", "device", "modules", "critical", "malware", "keys", "integrity"] : ["dashboard", "correlation", "story", "machine", "activity", "modules", "critical", "malware", "keys", "integrity"];
   let i = 0;
   for (const n of names) { prog.set(`Preparing exhibit: ${SCREEN_NAMES[n] ?? n} (${++i} of ${names.length})`); const l = screens[`../screens/${n}.js`]; if (l) await section(SCREEN_NAMES[n] ?? n, async (h) => (await l()).mount(h, app, { args: [] })); }
   if (mode === "complete" && pageMods["../views/page.js"]) {

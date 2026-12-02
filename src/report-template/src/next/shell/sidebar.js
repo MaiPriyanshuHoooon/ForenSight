@@ -28,7 +28,7 @@ export const screenList = (app, corr) => {
     ["#/correlation", "Correlated Findings", "link", corr ? [corr.count, worstTier(corr)] : null],
     ["#/gallery", "Media Gallery", "gallery", null, true],
   ];
-  const findings = [["#/critical", "Critical Findings", "alert"], ["#/malware", "Malware Detection", "shield"], ["#/search", "Search", "search"]];
+  const findings = [["#/critical", "Critical Findings", "alert"], ["#/malware", "Malware Detection", "shield"], ["#/keys", "Keys & Secrets", "lock"], ["#/search", "Search", "search"]];
   return { top, findings };
 };
 
@@ -64,6 +64,11 @@ export function buildSidebar(app) {
     nav,
     el("div", { class: "sb-foot" }, [link("#/integrity", "Scan Integrity", "shield")]),
   ]);
+  // the Keys & Secrets entry carries its row count and worst tier, read from the same grouping the page draws
+  import("../screens/keys.js").then(({ keysModel }) => app.allFacts().then((fs) => {
+    const m = keysModel(fs, app.isPhone), a = aside.querySelector('[data-route="#/keys"]');
+    if (a && m.rows) a.append(el("span", { class: "pip" }, [m.worst ? el("i", { class: `sevdot ${m.worst}` }) : null, fmtN(m.rows)]));
+  })).catch(() => {});
   // the sidebar shows the page's own count: the single-signals listing is not a finding, and a finding reported twice is one row
   if (corr) app.cardCount?.().then((n) => {
     const pip = aside.querySelector('[data-route="#/correlation"] .pip');

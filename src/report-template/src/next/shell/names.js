@@ -16,7 +16,7 @@ const ALIAS = {
 export const displayName = (sub) => ALIAS[sub] ?? String(sub);
 
 /** Screen names by route key (docs/manual/23-writing-and-design-standard.md, 23.4); the router, print sections and not-built notices read it. */
-export const SCREEN_NAMES = { constellation: "Evidence Map", dashboard: "Dashboard", correlation: "Correlated Findings", gallery: "Media Gallery", story: "Timeline", machine: "System Summary", activity: "User Activity", network: "Network Activity", critical: "Critical Findings", malware: "Malware Detection", integrity: "Scan Integrity", search: "Search", device: "Device Summary", calls: "Call Logs", "call-network": "Call Network", money: "Financial Activity", modules: "Modules" };
+export const SCREEN_NAMES = { constellation: "Evidence Map", dashboard: "Dashboard", correlation: "Correlated Findings", gallery: "Media Gallery", story: "Timeline", machine: "System Summary", activity: "User Activity", network: "Network Activity", critical: "Critical Findings", malware: "Malware Detection", keys: "Keys & Secrets", integrity: "Scan Integrity", search: "Search", device: "Device Summary", calls: "Call Logs", "call-network": "Call Network", money: "Financial Activity", modules: "Modules" };
 
 const COVERED = /covered by '([^']+)' which was also selected/i, INCLUDED = /^\s*(?:Not run:\s*)?included in (.+?)\.?\s*$/i; // old and new wording
 const coveredBy = (r) => (COVERED.exec(r) ?? INCLUDED.exec(r))?.[1];
