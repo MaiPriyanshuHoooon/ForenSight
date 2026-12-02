@@ -197,6 +197,8 @@ public sealed class PhoneDataCategoryTests
         var offered = PhoneDataCategories.For(TargetKind.AndroidDevice).Select(c => c.Id).Where(id => id != PhoneDataCategories.Files).ToHashSet(); // Files is read over adb find/pull, not by the app
         foreach (var artifact in AndroidPhoneModule.FallbackArtifacts.Concat(AndroidPhoneModule.AppOnly.Select(a => a.Artifact)))
             Assert.Contains(AndroidPhoneModule.CategoryOf(artifact), offered); // an unlisted artifact throws instead of silently landing in OS Artifacts
+        Assert.True(PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, new HashSet<string> { "files" }, "Phone Documents")); // Phone Documents rides the Files category
+        Assert.False(PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, new HashSet<string> { "os" }, "Phone Documents"));
         Assert.Throws<ArgumentOutOfRangeException>(() => AndroidPhoneModule.CategoryOf("not-an-artifact"));
         Assert.Equal(offered, AndroidPhoneModule.FallbackArtifacts.Concat(AndroidPhoneModule.AppOnly.Select(a => a.Artifact)).Select(AndroidPhoneModule.CategoryOf).ToHashSet()); // so "any category selected" means the app is needed
     }
