@@ -3,7 +3,7 @@
 > **Type:** Planning.md §0.1 Mandatory Gateway Architectural Gate. New artifact family.
 > **Parent:** Gateway #7 `ram-acquisition.md` §6 Q7 ("capture in Live, parse in Lab / a future §8-analysis gateway"). This is that gateway, narrowed to key recovery and pattern scan.
 > **Module:** a new stage and new sub-artifacts of the existing `crossplatform.ramacquisition` (recommended), plus a new report screen **Keys & Secrets**.
-> **Status:** ☐ **DRAFTED — awaiting approval. No code.**
+> **Status:** ✅ **APPROVED 2026-12-02.** Option B, answers locked in §10a.
 > **Sourcing:** web-checked items cite a source (§9). Items resting on training knowledge that the build must re-verify are marked **[verify]**.
 
 ## 0. Settled by the operator (not re-argued here)
@@ -305,6 +305,24 @@ Also: a tripwire test asserts every raw-device path used for proof resolves on t
 11. **Entitlement:** is RAM key recovery available to every licence that has RAM capture, or LE-only? LE-only means a module-id split or a licensing change plus `entitlements.bin` reseal.
 12. **Screen name and contents:** "Keys & Secrets" in the findings group, laptop and phone, grouped as §6.2 (drives/containers, wallets, network and device passwords, private keys, other keys in memory), pulling in the existing BitLocker Recovery Key, Saved Wi-Fi Passwords, iPhone Wi-Fi passwords, Android Wi-Fi keys, Seed Phrases and private-key blocks by reference. Approve the name, the groups, and the inclusion of the existing on-disk secrets? Icon: `lock` (phone already uses `key` for Financial Activity)?
 13. **Self-key suppression:** approve licensing exposing per-run fingerprints (never keys) of the keys it derives, so the engine can drop ForenSight's own key material from reports? (Security change in `licensing/`.)
+
+## 10a. Approval (2026-12-02)
+
+> **Status: ✅ APPROVED.** Operator approved Option B and the recommended answer to every question.
+
+1. Option B; Option C deferred as a later opt-in.
+2. `--scan-memory-keys` (requires `--capture-ram`, implied by `--lab`); GUI checkbox under RAM Capture.
+3. Recognisers v1 as listed (AES, BitLocker FVEK, VeraCrypt/TrueCrypt AES only, LUKS1/2, dm-crypt, RSA).
+4. Trial decryption in memory approved as an exception to Gateway #5.
+5. Live: keys, seeds, wallet keys, keywords, private-key blocks; URLs, emails, general PII and YARA default in Lab, tickable in Live.
+6. Proof only on selected volumes (`MountBoundary`).
+7. Unattributed AES keys: one summary row plus export file.
+8. Severity as proposed; Critical not used.
+9. Secrets verbatim at rest, masked on screen with Reveal, masked in print; add `--redact-secrets`.
+10. Key export files approved; hibernation/pagefile scan is a later amendment.
+11. Every licence with RAM capture. Not LE-only; no `entitlements.bin` reseal.
+12. "Keys & Secrets" screen, §6.2 groups, existing on-disk secrets by reference, icon `lock`.
+13. Licensing exposes per-run key fingerprints (never keys) for self-key suppression.
 
 ## 11. Build estimate (after approval)
 
