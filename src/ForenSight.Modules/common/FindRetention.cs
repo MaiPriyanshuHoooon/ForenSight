@@ -177,7 +177,7 @@ public static class FindRetention
                 long length;
                 using (var src = UnlockedFileReader.OpenRegular(real))
                 using (var dst = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    length = Mobile.Ios.BackupDecryptor.CopyHashed(src, dst, hash);
+                    length = CopyLimited(src, dst, hash, Math.Min(LaptopPerFileBytes, LaptopTotalBytes - total));
                 var sha = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
                 dest = UniqueDestination(dest, sha, used); // two sources never share a destination; a clash gets the digest in its name
                 File.Move(temp, dest);
@@ -187,6 +187,11 @@ public static class FindRetention
                 if (note.StartsWith("changed", StringComparison.Ordinal)) Skip("changed while copying (kept, flagged in the manifest)");
                 stored[full] = (rel, sha);
                 manifest.Add(new[] { full, "copy of the file as it sits on the volume", sha, length.ToString(CultureInfo.InvariantCulture), rel, (found[path] == Secret ? "held a key or secret" : "held a keyword or regex match") + (note.Length > 0 ? "; " + note : "") });
+            }
+            catch (LimitExceededException)
+            {
+                try { File.Delete(temp); } catch (Exception) { /* partial copy removal is best effort */ }
+                Skip("limit");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -200,6 +205,24 @@ public static class FindRetention
             "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first.");
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
+    }
+
+    private sealed class LimitExceededException : Exception { }
+
+    // Copies and hashes at most max bytes: a file that grew past its size check is stopped mid-copy, not trusted to its earlier length.
+    internal static long CopyLimited(Stream input, Stream output, IncrementalHash hash, long max)
+    {
+        var buf = new byte[81920];
+        long total = 0;
+        int r;
+        while ((r = input.Read(buf, 0, buf.Length)) > 0)
+        {
+            total += r;
+            if (total > max) throw new LimitExceededException();
+            output.Write(buf, 0, r);
+            hash.AppendData(buf.AsSpan(0, r));
+        }
+        return total;
     }
 
     private static string UniqueDestination(string dest, string sha, HashSet<string> used)
