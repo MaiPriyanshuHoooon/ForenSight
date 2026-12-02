@@ -231,4 +231,16 @@ public sealed class FindRetentionTests
         Assert.Contains("first", string.Join("", copies));
         Assert.Equal(3, manifest.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length - 1);
     }
+
+    [Fact]
+    public void Laptop_copy_stops_at_the_cap_even_when_the_file_is_longer_than_its_size_check_said()
+    {
+        using var src = new MemoryStream(new byte[1000]);
+        using var dst = new MemoryStream();
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+
+        Assert.ThrowsAny<Exception>(() => FindRetention.CopyLimited(src, dst, hash, 600));
+        src.Position = 0; dst.SetLength(0);
+        Assert.Equal(1000, FindRetention.CopyLimited(src, dst, hash, 1000));
+    }
 }
