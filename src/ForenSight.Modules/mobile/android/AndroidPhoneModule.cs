@@ -241,6 +241,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
         // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
         facts = ApplyNoiseRules(context, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values));
 
+        if (Wanted("media"))
+            facts.AddRange(await ReadScreenshotsAsync(context, adb, facts, cancellationToken));
+
         Disclose(context, PhoneCoverage.ApplyAndroid(facts));
 
         // 5. Name the other party from the phone's own address book.
@@ -256,6 +259,55 @@ public sealed class AndroidPhoneModule : ICollectorModule
             "Collector app included. Their absence here is a limit of the method, not evidence that they are empty.");
         progress.ReportItems(facts.Count);
         return facts;
+    }
+
+    /// <summary>Only these folders count as the phone's screenshots; the match is on the whole folder name, so a look-alike such as "Screenshots2" is not read.</summary>
+    internal static bool IsScreenshotPath(string? path) =>
+        path is { Length: > 0 } && path.StartsWith("/", StringComparison.Ordinal) && !path.Any(char.IsControl) && !path.Split('/').Contains("..")
+        && (path.Contains("/DCIM/Screenshots/", StringComparison.OrdinalIgnoreCase) || path.Contains("/Pictures/Screenshots/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Copies each screenshot from the Media listing to scratch with <c>adb pull</c> (a read; nothing is written to the phone) and reads it with OCR; empty when the step is off.</summary>
+    private async Task<List<Fact>> ReadScreenshotsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    {
+        if (ScreenshotOcr.WhyOff(context) is { } why)
+        {
+            Disclose(context, $"Android Phone: Screenshot Text — screenshots were not read for text: {why}.");
+            return new List<Fact>();
+        }
+        var listing = facts.Where(f => f.SubArtifact == PhoneFacts.Media && IsScreenshotPath(f.Fields.GetValueOrDefault("path")) && f.Fields.GetValueOrDefault("mime_type") is null or { Length: 0 } or ['i', 'm', 'a', 'g', 'e', ..]).ToList();
+        if (listing.Count == 0)
+            Disclose(context, "Android Phone: Screenshot Text — the Media listing named no picture in DCIM/Screenshots or Pictures/Screenshots" +
+                (facts.Any(f => f.SubArtifact == PhoneFacts.Media) ? "." : " (the Media listing needs the Collector app, which did not deliver it), so there was nothing to read."));
+        if (listing.Count == 0)
+            return new List<Fact>();
+        var scratch = context.NewScratchPath("android-screenshots");
+        Directory.CreateDirectory(scratch);
+        var shots = new List<ScreenshotOcr.Shot>();
+        var uncopied = 0;
+        foreach (var f in listing)
+        {
+            var remote = f.Fields["path"]!;
+            var ext = Path.GetExtension(remote).ToLowerInvariant();
+            var local = Path.Combine(scratch, Guid.NewGuid().ToString("N") + (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" ? ext : ".img"));
+            try
+            {
+                // the phone path is one argument, never a shell string, and is the phone's own record of a file under its Screenshots folder
+                var (exit, _, _) = await adb.RunAsync("Screenshot Text", new[] { "pull", remote, local }, ct, TimeSpan.FromMinutes(2));
+                if (exit == 0 && File.Exists(local))
+                    shots.Add(new ScreenshotOcr.Shot(local, f.Fields.GetValueOrDefault("file_name") ?? Path.GetFileName(remote), remote, f.Fields.GetValueOrDefault("taken_utc"), "adb pull (copy read from the phone)"));
+                else
+                    uncopied++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                uncopied++;
+            }
+        }
+        var (rows, line) = await ScreenshotOcr.RunAsync(Id, "Android Phone", context, shots, 0, "", uncopied, ct);
+        try { Directory.Delete(scratch, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* scratch is purged at the end of the run anyway */ }
+        Disclose(context, line + " Copying a file with adb reads it on the phone, which can update that file's last-accessed time there; nothing is written to the phone.");
+        return rows;
     }
 
     /// <summary>IMEI / MEID into the Device row: service call, maker props, saved bugreport; else the *#06# advice. Read-only.</summary>

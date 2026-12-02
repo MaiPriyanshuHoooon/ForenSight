@@ -103,7 +103,7 @@ internal static class FactFilePaths
             "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Event Record",
             "EFS Encrypted File", "Archive Encryption", "BitLocker Recovery Key", "FDE Volume State", "Volume Header Signature" }),
         (Unverified, new[] { "Download Provenance (Quarantine)", "Downloads Without Source URL" }),
-        (Phone, new[] { "Accounts", "Contact Interactions", "Photos", "iPhone Wi-Fi Networks", "Notes", "Android Wi-Fi Networks", "Bluetooth Devices", "Calendar", "Call Log", "Contacts", "Crash Logs",
+        (Phone, new[] { "Accounts", "Contact Interactions", "Photos", "iPhone Wi-Fi Networks", "Notes", "Android Wi-Fi Networks", "Bluetooth Devices", "Calendar", "Call Log", "Contacts", "Crash Logs", "Screenshot Text",
             "Shutdown Delays", "Running Processes", "App Install History", "Activation History", "Process Activity", "iPhone Unified Log Events", "Device", "Media", "Messages", "Crash History",
             "Permission Use", "Trusted ADB Keys", "Android Log Events", "Logged Process Starts", "WhatsApp Group Events", "WhatsApp Group Summary", "WhatsApp Messages", "WhatsApp Calls" }));
 

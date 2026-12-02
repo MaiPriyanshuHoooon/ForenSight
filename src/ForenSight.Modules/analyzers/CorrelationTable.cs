@@ -1493,6 +1493,7 @@ internal static class CorrelationTable
         ["Recovered Encryption Keys"] = "a key held in memory has no time of act; memory carries no timestamps", ["Memory Pattern Hits"] = "a string held in memory has no time of act; memory carries no timestamps", ["Memory Key Scan Summary"] = Diag,
         ["External IP"] = "lookup started by the operator", ["Desktop Screenshot"] = "captured by the scan",
         ["Log Integrity"] = Diag,
+        ["Screenshot Text"] = "text read from a screenshot the Photos or Media row already records; the act of capturing it is projected on its own",
         ["Phone Watchlist Hit"] = "single-record signal; the call, message or device row it names is projected on its own", ["Known Stalkerware Package"] = "single-record signal; the Installed Applications row it names is projected on its own",
         ["Phone Indicator Match"] = "single-record signal; the phone row it names is projected on its own where it records an act", ["Phone Indicator Heuristic"] = "single-record signal; the Shutdown Delays row it names records no act",
         [FindingSub] = "correlation output; not read back", [ActivitySub] = "correlation output; not read back", [CoverageSub] = "correlation output; not read back",

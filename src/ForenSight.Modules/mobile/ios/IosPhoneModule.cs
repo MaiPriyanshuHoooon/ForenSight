@@ -477,6 +477,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, $"iPhone: {mergedCalls:N0} WhatsApp call{(mergedCalls == 1 ? "" : "s")} were in both the system call log and WhatsApp's own call history; each is one row (WhatsApp's, with record_count 2, both sources named and the system log's direction, counterpart and answered kept as system_* fields).");
         if (callConflicts > 0)
             Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call{(callConflicts == 1 ? "" : "s")} matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
+        facts.AddRange(ReadScreenshots(context, backup, facts, ct));
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (!os)
             Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artifacts).");
@@ -519,6 +520,47 @@ public sealed class IosPhoneModule : ICollectorModule
         Disclose(context, "iPhone backup contents were read: " + string.Join("; ", counts) + $". Databases were decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker{(workers == 1 ? "" : "s")}.");
         if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file{(backup.SizeMismatchCount == 1 ? "" : "s")} had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
+    }
+
+    /// <summary>The iPhone's screenshots (Photos rows typed Screenshot) decrypted from the backup into scratch and read with OCR; empty when the step is off.</summary>
+    private List<Fact> ReadScreenshots(CollectionContext context, IosBackup backup, List<Fact> facts, CancellationToken ct)
+    {
+        var rows = new List<Fact>();
+        if (!PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Photos))
+            return rows;
+        if (ScreenshotOcr.WhyOff(context) is { } why)
+        {
+            Disclose(context, $"iPhone: Screenshot Text — screenshots were not read for text: {why}.");
+            return rows;
+        }
+        var shots = new List<ScreenshotOcr.Shot>();
+        int notInBackup = 0, uncopied = 0;
+        foreach (var f in facts.Where(f => f.SubArtifact == PhoneFacts.Photos && f.Fields.GetValueOrDefault("type") is { } t && t.StartsWith("Screenshot", StringComparison.Ordinal)
+                     && f.Fields.GetValueOrDefault("kind") is null or "Photo"))
+        {
+            if (f.Fields.GetValueOrDefault("folder") is not { Length: > 0 } folder || f.Fields.GetValueOrDefault("file_name") is not { Length: > 0 } name)
+            {
+                notInBackup++;
+                continue;
+            }
+            var relative = "Media/" + folder.Trim('/') + "/" + name;
+            try
+            {
+                if (backup.Extract("CameraRollDomain", relative, "screenshot text (OCR)", ct: ct) is not { } plain)
+                    notInBackup++;
+                else
+                    shots.Add(new ScreenshotOcr.Shot(plain, name, "CameraRollDomain/" + relative, f.Fields.GetValueOrDefault("taken_utc"), "iPhone backup (decrypted copy)"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                uncopied++;
+            }
+        }
+        // ponytail: ParseBackup is synchronous, so the async OCR is waited on here; the caller already blocks on the database parsers beside it.
+        var (ocrRows, line) = Task.Run(() => ScreenshotOcr.RunAsync(Id, "iPhone", context, shots, notInBackup,
+            "the picture is not in the backup (Photos keeps it in iCloud only, or the file was removed)", uncopied, ct), ct).GetAwaiter().GetResult();
+        Disclose(context, line);
+        return ocrRows;
     }
 
     /// <summary>With the Sysdiagnose module in the run, the backup starts only after the one crash-report copy (sysdiagnose archives included) is on disk; a failed copy is reported later by CrashReportsAsync.</summary>

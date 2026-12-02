@@ -27,14 +27,14 @@ public static class PhoneDataCategories
         ["Browsing History"] = Browser,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Contact Interactions"] = Comms,
         ["WhatsApp Messages"] = WhatsApp, ["WhatsApp Calls"] = WhatsApp, ["WhatsApp Group Events"] = WhatsApp, ["WhatsApp Group Summary"] = WhatsApp,
-        ["Photos"] = Photos, ["Notes"] = Notes,
+        ["Photos"] = Photos, ["Screenshot Text"] = Photos, ["Notes"] = Notes,
     };
 
     private static readonly Dictionary<string, string> AndroidMap = new(StringComparer.Ordinal)
     {
         ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os, ["Android Wi-Fi Networks"] = Os,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Calendar"] = Comms,
-        ["Media"] = Photos,
+        ["Media"] = Photos, ["Screenshot Text"] = Photos,
     };
 
     /// <summary>The ordered categories for a phone kind; empty for a computer.</summary>
