@@ -691,7 +691,13 @@ internal static class PiiPatterns
                 i++;
 
             var index = start == i ? -1 : Common.JsonHelpers.Bip39Index(text[start..i].Trim(',', ';', '.', '"', '\''));
-            if (index >= 0)
+            // A wallet's numbered backup screen ("1. abandon 2. ability", as OCR reads it) keeps the run going; the counters are not words.
+            if (index < 0 && run.Count > 0 && start < i && IsListNumber(text.AsSpan(start, i - start)))
+            {
+                if (i < text.Length)
+                    continue;
+            }
+            else if (index >= 0)
             {
                 // Past the ceiling this is a word LIST, not a phrase. The run is poisoned for its
                 // whole remaining length — searching windows inside a dictionary finds a
@@ -712,6 +718,14 @@ internal static class PiiPatterns
             if (start == i)
                 break;
         }
+    }
+
+    /// <summary>One or two digits with at most one trailing '.', ')' or ':' — the counter beside a numbered word.</summary>
+    private static bool IsListNumber(ReadOnlySpan<char> token)
+    {
+        if (token.Length > 1 && token[^1] is '.' or ')' or ':')
+            token = token[..^1];
+        return token.Length is 1 or 2 && char.IsAsciiDigit(token[0]) && (token.Length == 1 || char.IsAsciiDigit(token[1]));
     }
 
     private static void EmitFromRun(string text, List<(int Start, int End, int Index)> run, List<PiiHit> hits)
