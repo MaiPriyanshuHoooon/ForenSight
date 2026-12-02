@@ -68,7 +68,7 @@ public sealed class PhoneDocumentsTests
         Assert.Contains("1 byte-identical copies", outcome.Line);
         // the read copies wait in the ledger for the retention step; the dropped ones are not there
         var ledger = PhoneCopyLedger.Snapshot();
-        Assert.Contains(rows["On My iPhone/Backup/wallet-copy.txt"].Fields["sha256"]!, ledger.Keys);
+        Assert.Contains("documents|" + rows["On My iPhone/Backup/wallet-copy.txt"].Fields["sha256"], ledger.Keys);
         Assert.DoesNotContain(ledger.Values, c => c.Name == "blob.dat");
         PhoneCopyLedger.Clear();
     }

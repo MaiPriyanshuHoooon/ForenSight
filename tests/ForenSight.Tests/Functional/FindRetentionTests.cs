@@ -144,7 +144,7 @@ public sealed class FindRetentionTests
     {
         using var t = new TempDirectory();
         var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
-        var scratch = Directory.CreateDirectory(Path.Combine(output, "scratch")).FullName;
+        var scratch = Directory.CreateDirectory(Path.Combine(CollectionContext.ScratchRootFor(output), "phone-documents-x")).FullName;
         var kept = Path.Combine(scratch, "k.bin"); var gone = Path.Combine(scratch, "g.bin");
         File.WriteAllText(kept, "seed words"); File.WriteAllText(gone, "shopping list");
         PhoneCopyLedger.Clear();
@@ -317,5 +317,50 @@ public sealed class FindRetentionTests
         FindRetention.Apply(new List<Fact> { Row(f), Finding("Keyword Hit", f) }, Req(t, output, ctx, rule: _ => true));
 
         Assert.Contains("the kept copies are the original, unredacted files", Footprint(ctx));
+    }
+
+    [Fact]
+    public void Phone_ledger_entry_outside_this_scans_scratch_is_never_moved_or_deleted()
+    {
+        using var t = new TempDirectory();
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var earlierCase = Directory.CreateDirectory(Path.Combine(t.Path, "earlier-case")).FullName;
+        var stale = Path.Combine(earlierCase, "k.bin"); File.WriteAllText(stale, "previous case evidence");
+        PhoneCopyLedger.Clear();
+        PhoneCopyLedger.Register("cc" + new string('3', 62), stale, PhoneCopyLedger.DocumentsFolder, "old.txt");
+        var ctx = Ctx(t.Path, output);
+
+        FindRetention.Apply(new List<Fact> { Row("/On My iPhone/x.txt", "mobile.ios", PhoneDocuments.SubArtifact, "cc" + new string('3', 62)), Finding("Seed Phrases", "/On My iPhone/x.txt") }, Req(t, output, ctx, phone: true));
+
+        Assert.True(File.Exists(stale));
+        Assert.Equal("previous case evidence", File.ReadAllText(stale));
+        Assert.False(Directory.Exists(Path.Combine(output, "phone")));
+    }
+
+    [Fact]
+    public void Phone_document_and_screenshot_sharing_a_digest_are_kept_or_deleted_on_their_own_rows()
+    {
+        using var t = new TempDirectory();
+        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
+        var scratch = Directory.CreateDirectory(Path.Combine(CollectionContext.ScratchRootFor(output), "x")).FullName;
+        var doc = Path.Combine(scratch, "d.bin"); var shot = Path.Combine(scratch, "s.bin");
+        File.WriteAllText(doc, "same"); File.WriteAllText(shot, "same");
+        var sha = "dd" + new string('4', 62);
+        PhoneCopyLedger.Clear();
+        PhoneCopyLedger.Register(sha, doc, PhoneCopyLedger.DocumentsFolder, "d.txt");
+        PhoneCopyLedger.Register(sha, shot, PhoneCopyLedger.ScreenshotsFolder, "s.png");
+        var facts = new List<Fact>
+        {
+            Row("/On My iPhone/d.txt", "mobile.ios", PhoneDocuments.SubArtifact, sha),
+            Row("/DCIM/s.png", "mobile.ios", ScreenshotOcr.SubArtifact, sha),
+            Finding("Seed Phrases", "/On My iPhone/d.txt"), // only the document has a find
+        };
+        var ctx = Ctx(t.Path, output);
+
+        var result = FindRetention.Apply(facts, Req(t, output, ctx, phone: true));
+
+        Assert.StartsWith("phone/documents/", result.Single(f => f.SubArtifact == PhoneDocuments.SubArtifact).Fields["export_file"]);
+        Assert.False(result.Single(f => f.SubArtifact == ScreenshotOcr.SubArtifact).Fields.ContainsKey("export_file"));
+        Assert.False(File.Exists(shot));
     }
 }
