@@ -149,6 +149,15 @@ public sealed record CollectionContext
     /// honest footprint disclosure governs it (CLI <c>--capture-ram</c>).</summary>
     public bool CaptureRamOptIn { get; init; }
 
+    /// <summary>Gateway #29: after a RAM capture, scan the image for encryption keys and secret patterns (CLI <c>--scan-memory-keys</c>, implied by <c>--lab</c> with <c>--capture-ram</c>). Never true without <see cref="CaptureRamOptIn"/>.</summary>
+    public bool ScanMemoryKeysOptIn { get; init; }
+
+    /// <summary>Gateway #29 Q9 (CLI <c>--redact-secrets</c>): recovered secret values are masked in facts.json, case.sqlite and the report; the key export files are not written.</summary>
+    public bool RedactSecretsOptIn { get; init; }
+
+    /// <summary>Gateway #29 seam: a module that finishes its volatile work early hands ScanRunner the rest as a hot task here; it runs beside siblings and ScanRunner awaits it before analysis. Shared by every per-module copy of this context.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<(string ModuleId, string DisplayName, Task<IReadOnlyList<Fact>> Work)> Continuations { get; } = new();
+
     /// <summary>Opt-in for the §9 Document + OCR Content Extraction module (docs/decisions/
     /// doc-ocr-content-extraction.md §6, LOCKED). OFF by default — even in Lab Mode, this module is
     /// a no-op unless explicitly enabled: it opens every supported document/image body under

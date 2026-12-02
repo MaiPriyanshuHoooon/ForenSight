@@ -178,6 +178,14 @@ var captureRamOption = new Option<bool>("--capture-ram")
 {
     Description = "Optional. Capture physical RAM. Never part of the default scan: it is slow (several GB), loads a kernel driver or module on Windows and Linux (recorded in the Scan Activity Log), and writes the image only to --output or external media. macOS on Apple Silicon has no physical image, so logical volatile state is collected instead. Off by default.",
 };
+var scanMemoryKeysOption = new Option<bool>("--scan-memory-keys")
+{
+    Description = "Optional. After --capture-ram, search the captured image for encryption keys (BitLocker, VeraCrypt and TrueCrypt AES, LUKS and dm-crypt, other AES key schedules, RSA private keys) and for secret patterns such as seed phrases, in one read of the image. Needs --capture-ram; --lab with --capture-ram turns it on. Keys are checked in memory against the selected volumes only; nothing is mounted. Recovered keys are written to --output/keys/ (handle that folder as evidence). Not available on macOS. Off by default.",
+};
+var redactSecretsOption = new Option<bool>("--redact-secrets")
+{
+    Description = "Optional. Mask recovered secret values (encryption keys, private keys, seed phrases) in facts.json, case.sqlite and the report, and do not write the keys folder. For reports shared beyond the case team. Off by default, because a masked key cannot open evidence.",
+};
 var contentExtractionOption = new Option<bool>("--content-extraction")
 {
     Description = "Optional. Document and image content extraction. Needs --lab as well. Reads the text of PDF, Office, RTF, text, EML and MSG files (and attachments to a limited depth) under --target, and runs OCR on images and scanned PDFs with the bundled tesseract and pdfium tools. Off by default; no extra file bodies are read without it.",
@@ -325,6 +333,8 @@ scanCommand.Options.Add(sinceOption);
 scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
+scanCommand.Options.Add(scanMemoryKeysOption);
+scanCommand.Options.Add(redactSecretsOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(noOcrOption);
 scanCommand.Options.Add(hashAllOption);
@@ -375,6 +385,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var reportFactCap = parseResult.GetValue(reportCapOption) ?? ReportBudget.DefaultPerSubArtifactCap;
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
+        var scanMemoryKeys = parseResult.GetValue(scanMemoryKeysOption);
+        var redactSecrets = parseResult.GetValue(redactSecretsOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var noOcr = parseResult.GetValue(noOcrOption);
         var hashAll = parseResult.GetValue(hashAllOption);
@@ -563,6 +575,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             externalIp = externalIp || resolvedTemplate.Flag("externalIp");
             screenshot = screenshot || resolvedTemplate.Flag("screenshot");
             captureRam = captureRam || resolvedTemplate.Flag("captureRam");
+            scanMemoryKeys = scanMemoryKeys || resolvedTemplate.Flag("scanMemoryKeys");
             contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
             hashAll = hashAll || resolvedTemplate.Flag("hashAll");
             carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
@@ -625,6 +638,11 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             .OrderBy(m => canonicalOrder.TryGetValue(m.Id, out var at) ? at : int.MaxValue)
             .ToList();
 
+        if (scanMemoryKeys && !captureRam)
+        {
+            Console.Error.WriteLine("--scan-memory-keys needs --capture-ram. There is no memory image to search without it.");
+            return 1;
+        }
         // Accepted, but says so when there is no OCR to turn off; the report's scan settings mark it as having no effect.
         if (noOcr && !(lab && contentExtraction))
             Console.Error.WriteLine("Note: --no-ocr has no effect without --lab --content-extraction. It is recorded as having no effect.");
@@ -729,6 +747,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             recoverMemorySwapFiles: recoverMemorySwapFiles,
+            scanMemoryKeys: scanMemoryKeys, redactSecrets: redactSecrets,
             carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,

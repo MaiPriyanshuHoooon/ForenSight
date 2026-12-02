@@ -131,14 +131,16 @@ public static class ScanRunner
         TargetVolumeRuleDelegate? volumeRule = null,
         // Hash Collected Files: read every file the final results name (plus each artifact store) once, MD5 + SHA-256. Off here so in-process callers opt in; the CLI and GUI pass the operator's choice.
         bool hashCollectedFiles = false,
-        NamedFileHashDelegate? namedFileHasher = null)
+        NamedFileHashDelegate? namedFileHasher = null,
+        bool scanMemoryKeys = false,
+        bool redactSecrets = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, redactSecrets);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -247,7 +249,9 @@ public static class ScanRunner
         TargetVolumeRuleDelegate? volumeRule = null,
         // Hash Collected Files: read every file the final results name (plus each artifact store) once, MD5 + SHA-256. Off here so in-process callers opt in; the CLI and GUI pass the operator's choice.
         bool hashCollectedFiles = false,
-        NamedFileHashDelegate? namedFileHasher = null)
+        NamedFileHashDelegate? namedFileHasher = null,
+        bool scanMemoryKeys = false,
+        bool redactSecrets = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -482,6 +486,8 @@ public static class ScanRunner
                 ExternalIpOptIn = externalIp,
                 ScreenshotOptIn = screenshot,
                 CaptureRamOptIn = captureRam,
+                ScanMemoryKeysOptIn = captureRam && (scanMemoryKeys || labMode),
+                RedactSecretsOptIn = redactSecrets,
                 ContentExtractionEnabled = contentExtraction,
                 OcrEnabled = ocr,
                 // Whole-disk carving turns carving on by itself; --no-carve vetoes both upstream.
@@ -536,6 +542,18 @@ public static class ScanRunner
 
             var ran = await RunCollectorsAsync(
                 modules, context, factStore, progress, footprint, licenseGate, skipControl, parallel.Cap, cancellationToken, StartAnalyzerPrep);
+            // Gateway #29 seam: post-volatile stages (RAM key scan) ran beside the siblings; they finish before analysis reads the store.
+            while (context.Continuations.TryDequeue(out var stage))
+            {
+                progress.SetPhase(stage.DisplayName + ": finishing memory scan");
+                try { factStore.AddRange(await stage.Work); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    footprint.Record(FootprintKind.Other, stage.ModuleId,
+                        $"{stage.DisplayName}: the memory key and pattern scan stopped after an error and produced no artifacts ({ex.GetType().Name}). The memory image itself is unaffected.");
+                }
+            }
             // Every selected collector is credited, in selected order — superseded ones say which module covered them.
             var ranById = ran.DistinctBy(r => r.Id).ToDictionary(r => r.Id, StringComparer.Ordinal);
             var modulesRun = selectedModules.DistinctBy(m => m.Id).Select(m => ranById.TryGetValue(m.Id, out var r) ? r

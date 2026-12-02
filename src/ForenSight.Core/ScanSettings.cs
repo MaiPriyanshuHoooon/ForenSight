@@ -113,6 +113,14 @@ public static class ScanSettings
                     "No memory was acquired and no acquisition driver or kernel module was loaded on the target."),
             },
 
+            (context.ScanMemoryKeysOptIn, mac) switch
+            {
+                (true, false) => On("Memory Key Scan",
+                    "The captured memory image was searched for encryption keys and secret patterns after capture. Recovered keys are in the report in full and in the keys folder of the output; handle that folder as evidence. Results and any skipped step are in the Scan Activity Log."),
+                (true, true) => Inert("Memory Key Scan", "The option was set but macOS gives no physical memory image, so no key search was possible."),
+                (false, _) => Off("Memory Key Scan", "The memory image, if any, was not searched for encryption keys."),
+            },
+
             (context.ContentExtractionEnabled, context.LabMode) switch
             {
                 (true, true) => On("Document Content Extraction",
