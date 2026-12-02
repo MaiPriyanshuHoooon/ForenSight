@@ -126,7 +126,7 @@ internal static class MemoryKeyScanStage
             ["pattern_values"] = patterns.Hits.Count.ToString(Inv), ["keywords_loaded"] = patterns.KeywordCount.ToString(Inv),
             ["pattern_scope"] = ctx.LabMode ? "seed phrases, wallet keys, private key blocks, operator keywords, URLs and email addresses" : "seed phrases, wallet keys, private key blocks and operator keywords",
             ["volumes_tried_for_proof"] = sources.Count == 0 ? null : string.Join("; ", sources.Select(s => s.Label)),
-            ["luks_devices_checked"] = attr.LuksDevices.ToString(Inv), ["bitlocker_volumes_checked"] = attr.BitLockerVolumes.ToString(Inv), ["container_files_tried"] = attr.ContainersTried.ToString(Inv),
+            ["volumes_opened_for_proof"] = attr.ProofReads.ToString(Inv), ["luks_devices_checked"] = attr.LuksDevices.ToString(Inv), ["bitlocker_volumes_checked"] = attr.BitLockerVolumes.ToString(Inv), ["container_files_tried"] = attr.ContainersTried.ToString(Inv),
             ["ceilings"] = string.Join("; ", ceilings), ["secrets_redacted"] = redact ? "true" : "false",
             ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel, ["record_count"] = "1",
         }));
@@ -136,6 +136,8 @@ internal static class MemoryKeyScanStage
             $"{confirmed:N0} key{(confirmed == 1 ? "" : "s")} proven against the selected volume, {unattributed.Count:N0} unattributed. {stats.ZeroBytesSkipped / 1048576.0:N0} MiB of zero pages were skipped.");
         fp.Record(FootprintKind.Other, moduleId,
             $"Self-echo suppression: {own.Count} of this program's own AES key{(own.Count == 1 ? "" : "s")} dropped by fingerprint (never printed), {patterns.WordlistEchoDrops} BIP-39 wordlist run{(patterns.WordlistEchoDrops == 1 ? "" : "s")} and {patterns.KeywordListEchoDrops} keyword-list echo{(patterns.KeywordListEchoDrops == 1 ? "" : "es")}, {patterns.HashListDrops} line{(patterns.HashListDrops == 1 ? "" : "s")} of 64-digit hash lists and {patterns.HeaderOnlyKeyDrops} private key header{(patterns.HeaderOnlyKeyDrops == 1 ? "" : "s")} with no key body dropped. A rule that dropped none still ran.");
+        if (attr.ProofReads < sources.Count)
+            fp.Record(FootprintKind.Other, moduleId, $"{sources.Count - attr.ProofReads} of {sources.Count} volume{(sources.Count == 1 ? "" : "s")} selected for key proof could not be opened for reading, so keys could not be proven against {(sources.Count - attr.ProofReads == 1 ? "it" : "them")}.");
         fp.Record(FootprintKind.Other, moduleId, sources.Count == 0
             ? $"No volume was available to prove keys against ({(sourceNote.Length > 0 ? sourceNote : "no encrypted layer or container file was found on the selected volume")}). Keys stay unproven."
             : $"Trial decryption read a few sectors (read-only, decrypted in memory, nothing mounted or written) from {sources.Count} source{(sources.Count == 1 ? "" : "s")} on the selected volume: {string.Join(", ", sources.Select(s => s.Label))}.");

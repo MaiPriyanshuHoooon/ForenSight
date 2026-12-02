@@ -67,7 +67,8 @@ internal static class ProofSources
         }
         Walk(Path.GetFileName(real), 0);
         if (!sawDm) { note = "the selected volume is not on a device-mapper device, so no encrypted layer was available to prove keys against"; return Array.Empty<ProofSource>(); }
-        return leaves.Distinct().Select(d => new ProofSource(d, () => Safe(() => ReadOnlyOpen.Open(d))));
+        // A block device: ReadOnlyOpen refuses non-regular files, so open it read-only directly (a device node's access time is not evidence).
+        return leaves.Distinct().Select(d => new ProofSource(d, () => Safe(() => new FileStream(d, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))));
     }
 
     // ---- Windows: the volume's disk extent, opened as the physical drive because the volume device would return plaintext ----
