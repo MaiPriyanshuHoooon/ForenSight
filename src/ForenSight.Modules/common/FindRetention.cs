@@ -92,14 +92,18 @@ public static class FindRetention
         PhoneCopyLedger.Clear();
         if (ledger.Count == 0) return facts;
         bool IsCopyRow(Fact f) => f.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) && f.SubArtifact is PhoneDocuments.SubArtifact or ScreenshotOcr.SubArtifact;
-        var keptShas = rows.Where(r => IsCopyRow(r) && PathOf(r) is { } p && found.ContainsKey(p) && r.Fields.GetValueOrDefault("sha256") is { Length: > 0 }).Select(r => r.Fields["sha256"]!).ToHashSet(StringComparer.Ordinal);
+        string FolderOf(Fact f) => f.SubArtifact == PhoneDocuments.SubArtifact ? PhoneCopyLedger.DocumentsFolder : PhoneCopyLedger.ScreenshotsFolder;
+        var keptShas = rows.Where(r => IsCopyRow(r) && PathOf(r) is { } p && found.ContainsKey(p) && r.Fields.GetValueOrDefault("sha256") is { Length: > 0 }).Select(r => FolderOf(r) + "|" + r.Fields["sha256"]).ToHashSet(StringComparer.Ordinal);
+        var scratchRoot = System.IO.Path.GetFullPath(CollectionContext.ScratchRootFor(request.OutputDirectory)).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
         var stored = new Dictionary<string, string>(StringComparer.Ordinal);
         var manifest = new List<string[]>();
         int keptDocs = 0, goneDocs = 0, keptShots = 0, goneShots = 0, failed = 0;
-        foreach (var (sha, copy) in ledger)
+        foreach (var (key, copy) in ledger)
         {
+            var sha = copy.Sha;
             var isDoc = copy.Folder == PhoneCopyLedger.DocumentsFolder;
-            if (keptShas.Contains(sha) && File.Exists(copy.LocalFile))
+            if (!System.IO.Path.GetFullPath(copy.LocalFile).StartsWith(scratchRoot, PathCmp)) continue; // not this scan's scratch: never moved or deleted
+            if (keptShas.Contains(key) && File.Exists(copy.LocalFile))
             {
                 try
                 {
@@ -107,7 +111,7 @@ public static class FindRetention
                     var dest = System.IO.Path.Combine(request.OutputDirectory, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest)!);
                     File.Move(copy.LocalFile, dest, overwrite: true);   // scratch is under the output folder, so this is a rename, not a second write
-                    stored[sha] = rel;
+                    stored[key] = rel;
                     manifest.Add(new[] { copy.Name, "kept copy (the decrypted or pulled bytes ForenSight read)", sha, new FileInfo(dest).Length.ToString(CultureInfo.InvariantCulture), rel, "held keys, secrets or keyword matches" });
                     if (isDoc) keptDocs++; else keptShots++;
                     continue;
@@ -127,7 +131,7 @@ public static class FindRetention
         }
         Line("document", keptDocs, goneDocs);
         Line("screenshot", keptShots, goneShots);
-        return WithExport(facts, f => IsCopyRow(f) && f.Fields.GetValueOrDefault("sha256") is { } s && stored.TryGetValue(s, out var rel) ? (rel, s) : null);
+        return WithExport(facts, f => IsCopyRow(f) && f.Fields.GetValueOrDefault("sha256") is { } s && stored.TryGetValue(FolderOf(f) + "|" + s, out var rel) ? (rel, s) : null);
     }
 
     // ---- laptop: copy out of the volume ----

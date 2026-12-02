@@ -46,6 +46,7 @@ public sealed class IosPhoneModule : ICollectorModule
             Disclose(context, "iPhone: this run's target is not an iPhone, so nothing was collected.");
             return Array.Empty<Fact>();
         }
+        PhoneCopyLedger.Clear(); // a copy left by an earlier or cancelled scan in this process is never this scan's to keep or delete
         Disclose(context, VerificationNote);
 
         var idevice = IdeviceClient.Create(context.SidecarBaseDirectory, device.Identifier, context.Footprint, Id);

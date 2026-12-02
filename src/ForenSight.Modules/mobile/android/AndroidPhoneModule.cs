@@ -50,6 +50,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             Disclose(context, "Android Phone: this run's target is not an Android phone, so nothing was collected.");
             return Array.Empty<Fact>();
         }
+        PhoneCopyLedger.Clear(); // a copy left by an earlier or cancelled scan in this process is never this scan's to keep or delete
         Disclose(context, VerificationNote);
         Disclose(context, "Changes made to this phone: USB debugging was enabled by the operator; this " +
             "computer's ADB public key is stored on the phone. When the Collector app runs, installing it writes to the phone: its APK and " +
