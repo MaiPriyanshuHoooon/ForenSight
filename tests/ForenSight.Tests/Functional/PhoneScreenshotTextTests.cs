@@ -101,6 +101,7 @@ public sealed class PhoneScreenshotTextTests : IDisposable
     [InlineData("backup:\n1 legal 2 winner 3 thank 4 year 5 wave 6 sausage 7 worth 8 useful 9 legal 10 winner 11 thank 12 yellow\nend", true)]
     [InlineData("backup:\r\n01) legal\r\n02) winner\r\n03) thank\r\n04) year\r\n05) wave\r\n06) sausage\r\n07) worth\r\n08) useful\r\n09) legal\r\n10) winner\r\n11) thank\r\n12) yellow\r\n", true)]
     [InlineData("legal winner thank year wave sausage worth useful legal winner thank yellow and 2026 invoices\n", true)]
+    [InlineData("Your Recovery Phrase\n\n1. legal\n\n3. thank\n\n5. wave\n\n7. worth\n\n9. legal\n\n11. thank\n\n2. winner\n\n4. year\n\n6. sausage\n\n8. useful\n\n10. winner\n\n12. yellow\n", true)]   // real tesseract output of a two-column wallet screen
     [InlineData("1. legal\n2. winner\n3. thank\n4. year\n5. wave\n6. sausage\n7. worth\n8. useful\n9. legal\n10. winner\n11. thank\n12. zoo\nwallet backup", false)]
     public void Seed_phrase_walk_tolerates_newlines_and_list_numbers(string text, bool valid)
     {
