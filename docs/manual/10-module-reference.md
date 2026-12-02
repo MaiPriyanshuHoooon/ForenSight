@@ -1860,6 +1860,7 @@ A phone holds the messages, calls, contacts and installed apps of its owner, and
 | `App Usage` | `UsageStatsManager` events (Collector app), `dumpsys usagestats` fallback | Foreground sessions per app. The Collector ends a session at the app's pause or stop, or for every open app at screen-off or shutdown, and records which in `How It Ended`; a session still open at collection has no end. A session that overlaps the next app's is cut where that app begins |
 | `Media` | MediaStore | A list of photos and videos by name and metadata; the files are not copied |
 | `Screenshot Text` | `adb pull` of DCIM/Screenshots and Pictures/Screenshots (Live: `--ocr-screenshots`; Lab: on) | The words OCR read in each screenshot, one row per screenshot that held text |
+| `Phone Documents` | `adb shell find` with `stat` on `Download` and `Documents`, then `adb pull` per file (the `files` category) | The text of documents a person saved, with phone path, times and SHA-256; trashed files are flagged |
 | `Accounts` | `dumpsys account` | Accounts signed in on the phone |
 | `Bluetooth Devices` | `dumpsys` | Paired devices |
 | `Android Wi-Fi Networks` | `dumpsys wifi` | Networks the phone has joined |
@@ -1877,6 +1878,7 @@ Takeover-access settings (accessibility services, notification listeners and dev
 | `WhatsApp Messages`, `WhatsApp Calls`, `WhatsApp Group Summary`, `WhatsApp Group Events` | Encrypted backup | Chats, calls, group rosters and notices, broadcast lists |
 | `iPhone Wi-Fi Networks` | Encrypted backup, including its keychain | Known and removed networks, and each saved password decrypted from `keychain-backup.plist`. Items stored for this device only cannot be decrypted from a backup and are counted as such |
 | `Screenshot Text` | The backup's camera-roll files for Photos rows typed Screenshot (Live: `--ocr-screenshots`; Lab: on) | The words OCR read in each screenshot, one row per screenshot that held text |
+| `Phone Documents` | The backup's Files app storage (`On My iPhone`, with Recently Deleted); in Lab Mode also app `Documents` folders (the `files` category) | The text of documents a person saved, with phone path, times and SHA-256 |
 | `Shutdown Delays`, `Running Processes`, `App Install History`, `Process Activity`, `Activation History`, `iPhone Unified Log Events` | A sysdiagnose bundle (`mobile.ios.sysdiagnose`) | One row per restart with the programs that delayed it (processes under unusual paths are a known sign of some spyware), processes at capture, every app install and removal, per-process activity from the power log, activation and reset events, and security-relevant log entries |
 
 The backup is an **encrypted** backup because only it carries call history and Safari history. A sysdiagnose is created **by the person at the phone** (both volume buttons and the side button together for about a second; the bundle appears after about ten minutes); ForenSight never triggers it and pulls it over USB through the crash-report service, before the backup starts. The sysdiagnose unified log is decoded only on a Mac host, because it needs `log show`; on Windows and Linux the archive is kept and hashed, not decoded. The sysdiagnose parsers were checked against one real bundle; the standalone module is not yet verified on hardware.
@@ -1884,6 +1886,33 @@ The backup is an **encrypted** backup because only it carries call history and S
 ### Screenshot Text
 
 People photograph a seed phrase, password or account number instead of typing it, and a screenshot is the usual way. With `--ocr-screenshots` (the **Read Text in Screenshots** checkbox; on by itself in Lab Mode; off with `--no-ocr`) the phone modules read the screenshots with the bundled tesseract and write one `Screenshot Text` row for each that held text (`file_name`, `path`, `taken_utc`, `ocr_text`, `ocr_engine`, `sha256`). On an iPhone the files are the pictures Photos marks as screenshots, decrypted from the backup into the run's scratch folder; one Photos keeps only in iCloud is not in the backup and is counted as skipped. On Android they are the pictures in DCIM/Screenshots and Pictures/Screenshots, copied with `adb pull` (nothing is written to the phone, but reading a file can update its last-accessed time). The Scan Activity Log counts screenshots found, read, held text, skipped and failed. The seed-phrase and PII checks read `ocr_text` like any other text, including a phrase that OCR broke across lines or numbered; OCR can misread a word, so a phrase that fails its checksum is shown as unvalidated. Formats the OCR tool cannot open (HEIC) count as failed.
+
+### Phone Documents
+
+A phone holds files a person saved on purpose: a recovery phrase in a text file, a wallet backup, a scanned ID. The `files` category (`--phone-data files`; the **Files** tick box in the GUI; on by default) reads them.
+
+- **iPhone.** Files listed in the encrypted backup that the Files app shows under On My iPhone, with Recently Deleted marked. In Lab Mode, document formats in app `Documents` folders are read as well. Files stored only in iCloud Drive are not in a backup and are not read.
+- **Android.** One read-only `find` with `stat` over `Download` and `Documents`, then `adb pull` of each file into scratch. A file the phone trashed is marked. Pulling a file can update its last-accessed time on the phone; nothing is written to the phone.
+- **What is read.** The same readers as Document Text: text, Office, PDF and e-mail files; a small file with an unknown extension is read when it is text; an image is read with OCR only when OCR is on (`--ocr-screenshots`, or Lab Mode). Each row has `file_name`, `path`, `location`, `modified_utc`, `size_bytes`, `sha256`, `format` and `text_content`. A byte-identical copy is not read again; it is a row with `same_content_as`.
+- **Dropped by rule and counted in the Scan Activity Log.** Empty files, `.nomedia` and `.DS_Store` markers, audio and video, pictures (when OCR is off), app state files and non-documents in app folders, and names with control characters or `..`.
+- **Live caps.** 50 MB per file, 1 GB in total and 2,000 files, newest first; a file past a cap keeps a row that says "not read". Lab Mode has the 200 MB per-file limit of Document Text only.
+- **What it feeds.** The text goes through the same analysis as every other artifact, so a seed phrase in a document becomes a Seed Phrases item and a keyword or regex list match becomes a hit. A document with a find keeps its copy (see Keeping files with a find).
+- **Ceiling.** Times from a backup or `stat` are file times, not proof of when a person acted. The keyboard's learned words are not in an iPhone backup and Android keeps them in the keyboard app's private storage, so they are not read.
+
+### Keeping files with a find
+
+After analysis ForenSight keeps only the files that matter. A file matters when its row fed a Keys & Secrets item or an operator keyword or regex list hit. This runs on every scan.
+
+| Target | What is kept | Where |
+|---|---|---|
+| Computer | A copy of each regular file with a find, under its original folder path | `<output>/files-with-finds/`, with `evidence-manifest.csv` |
+| iPhone and Android | The scratch copy of a document or screenshot with a find; the rest are deleted | `<output>/phone/documents/`, `<output>/phone/screenshots/`, with `retained-copies-manifest.csv` |
+
+- **Limits (computer).** 50 MB per file, 1 GB in total, files with Keys & Secrets items first. A file past a limit is listed in the Scan Activity Log as not copied.
+- **Safety.** The file is opened read-only (`O_NOATIME` on Linux) and never through a link. A network share, a cloud-only placeholder, a file outside the selected volume and this scan's own output are not read.
+- **Evidence.** SHA-256 is taken while copying and checked against the digest already taken in the scan when one exists; a file that changed in between is flagged in the manifest. Every row of a kept file carries `export_file` and `export_sha256`.
+- **Containers.** A find inside an archive or document container keeps the container file, since that is the file on disk.
+- **Disclosed.** The Scan Activity Log states how many files were copied, their size, how many were not copied and why, and, on a computer, that reading a file to copy it can update its last-access time on macOS and Windows. For phones it states how many copies were kept and how many were deleted after reading (deleted, not overwritten).
 
 ### Indicator matching
 
@@ -1893,7 +1922,7 @@ Phone data is matched against indicator lists on the tool medium (`sidecar/mobil
 
 - iPhone: verified on one iPhone 15 Pro (iOS 26.3.1). Android: verified on one Samsung Galaxy M21 (Android 12). Other models, makers and versions may return partial or empty results, and a scan says so. iPhone iMessage rows have not been checked against a real phone.
 - Backups of large phones take tens of minutes over USB 2.
-- Android reaches the same data as a full-file-system image only where a provider, `dumpsys`, `pm`, `logcat` or `bugreport` exposes it. Gmail, Chrome, Maps, WhatsApp (`bugle_db`), vendor galleries, keyboard dictionaries and `locksettings.db` are app-private and need root or a lab image.
+- Android reaches the same data as a full-file-system image only where a provider, `dumpsys`, `pm`, `logcat` or `bugreport` exposes it. Gmail, Chrome, Maps, WhatsApp (`bugle_db`), vendor galleries, keyboard dictionaries (and so the keyboard's learned words) and `locksettings.db` are app-private and need root or a lab image.
 - iPhone data that exists only in a full file system (`knowledgeC.db`, `routined`, data usage, Mail, keyboard lexicon) is not reachable at triage.
 
 ### Coverage against the SANS FOR585 reference
