@@ -73,6 +73,10 @@ internal sealed class ContentIdentity
         }
     }
 
+    /// <summary>The digest already taken for this file, if one finished and the file still has the size and mtime it had then; never reads the file.</summary>
+    public string? CachedSha256(string path) =>
+        _byPath.TryGetValue(path, out var lazy) && lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully && lazy.Value.Result is { Sha256: { } sha } e && StampOf(path) == e.Stamp ? sha : null;
+
     private async Task<Entry> HashAsync(string path, Stamp stamp, CancellationToken ct)
     {
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
