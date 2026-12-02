@@ -67,6 +67,7 @@ internal static class ScreenshotOcr
                 return;
             }
             var sha = await ContentIdentity.For(context).Sha256Async(shot.LocalFile, token);
+            if (sha is not null) PhoneCopyLedger.Register(sha, shot.LocalFile, PhoneCopyLedger.ScreenshotsFolder, shot.FileName);
             rows.Add(PhoneFacts.Make(moduleId, SubArtifact, new Dictionary<string, string?>
             {
                 ["file_name"] = shot.FileName,
@@ -84,7 +85,7 @@ internal static class ScreenshotOcr
         var found = shots.Count + notAvailable + failedToCopy;
         var line = $"{label}: Screenshot Text — {found:N0} screenshot{(found == 1 ? "" : "s")} found; {read:N0} read with OCR, {ordered.Count:N0} held text (one row each) and {noText:N0} held none; " +
             $"{notAvailable:N0} not read because {notAvailableWhy}; {failed + failedToCopy:N0} could not be read ({failedToCopy:N0} could not be copied, {failed:N0} failed in the OCR tool or ran past {PerImageBudget.TotalSeconds:0} seconds, " +
-            "for example a format the tool cannot open). Screenshots were read from copies in this run's scratch folder, which is deleted when the run ends; each is hashed once with SHA-256." +
+            "for example a format the tool cannot open). Screenshots were read from copies in this run's scratch folder and hashed once with SHA-256. After analysis, the copy of a screenshot whose text held keys, secrets or keyword matches is kept in phone/screenshots/; every other copy is deleted (deleted, not overwritten; see the retention line)." +
             (toolMissing == 1 ? " The OCR tool is not on the sidecar, so no screenshot could be read for text." : "") +
             " The text is searched for seed phrases and other sensitive values by the analyzers; OCR can misread characters, so a phrase that fails its checksum is still shown, marked unvalidated.";
         return (ordered, line);

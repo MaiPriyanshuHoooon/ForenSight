@@ -130,7 +130,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var session = new CollectorSession(adb, context, Id);
         var evidence = new PhoneEvidenceManifest(context.OutputDirectory);
         AgentStreamParser? agent = null;
-        var appNeeded = selection is not { Count: 0 }; // every Android category has an artifact the app streams
+        var appNeeded = selection is null || selection.Any(c => c != PhoneDataCategories.Files); // every Android category has an artifact the app streams
         if (!appNeeded)
             Disclose(context, "Android Phone: the Collector app was not installed — no selected category needs it, so the install/uninstall changes listed above did not happen.");
         else
@@ -243,6 +243,8 @@ public sealed class AndroidPhoneModule : ICollectorModule
 
         if (Wanted("media"))
             facts.AddRange(await ReadScreenshotsAsync(context, adb, facts, cancellationToken));
+        if (PhoneDataCategories.Selected(selection, PhoneDataCategories.Files))
+            facts.AddRange(await ReadDocumentsAsync(context, adb, cancellationToken));
 
         Disclose(context, PhoneCoverage.ApplyAndroid(facts));
 
@@ -304,10 +306,68 @@ public sealed class AndroidPhoneModule : ICollectorModule
             }
         }
         var (rows, line) = await ScreenshotOcr.RunAsync(Id, "Android Phone", context, shots, 0, "", uncopied, ct);
-        try { Directory.Delete(scratch, recursive: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* scratch is purged at the end of the run anyway */ }
         Disclose(context, line + " Copying a file with adb reads it on the phone, which can update that file's last-accessed time there; nothing is written to the phone.");
         return rows;
+    }
+
+    private static readonly string[] DocumentRoots = { "/storage/emulated/0/Download", "/storage/emulated/0/Documents" };
+
+    /// <summary>One line of <c>stat -c %s:%Y:%n</c> (size, mtime, path); null for a line that is not that shape or names a path outside the two folders.</summary>
+    internal static (long Size, long Modified, string Path)? ParseStatLine(string line)
+    {
+        var parts = line.TrimEnd('\r').Split(':', 3);
+        if (parts.Length != 3 || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var size) || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var mtime))
+            return null;
+        var path = parts[2];
+        return PhoneDocuments.IsSafePhonePath(path) && path.StartsWith("/", StringComparison.Ordinal) && DocumentRoots.Any(r => path.StartsWith(r + "/", StringComparison.Ordinal)) ? (size, mtime, path) : null;
+    }
+
+    /// <summary>Files in the phone's Download and Documents folders: one read-only <c>find</c> with <c>stat</c>, then <c>adb pull</c> per file to scratch (a read; nothing is written to the phone).</summary>
+    private async Task<List<Fact>> ReadDocumentsAsync(CollectionContext context, AdbClient adb, CancellationToken ct)
+    {
+        string stdout;
+        try
+        {
+            // constant paths and format only; the phone's names come back as untrusted text
+            var (exit, so, _) = await adb.RunAsync("Phone Documents", new[] { "shell", "find", DocumentRoots[0], DocumentRoots[1], "-type", "f", "-exec", "stat", "-c", "%s:%Y:%n", "{}", "+" }, ct, TimeSpan.FromMinutes(2));
+            stdout = so;
+            if (exit != 0 && string.IsNullOrWhiteSpace(so))
+            {
+                Disclose(context, $"Android Phone: Phone Documents — the folder listing failed (exit {exit}); Download and Documents could not be read.");
+                return new List<Fact>();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"Android Phone: Phone Documents — the folder listing could not run ({ex.GetType().Name}: {ex.Message}).");
+            return new List<Fact>();
+        }
+        var scratch = context.NewScratchPath("android-documents");
+        Directory.CreateDirectory(scratch);
+        var items = new List<PhoneDocuments.Candidate>();
+        int refused = 0, trashed = 0;
+        foreach (var line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (ParseStatLine(line) is not { } st) { refused++; continue; }
+            var name = st.Path[(st.Path.LastIndexOf('/') + 1)..];
+            var isTrash = name.StartsWith(".trashed-", StringComparison.Ordinal);
+            if (isTrash) trashed++;
+            var folder = st.Path.StartsWith(DocumentRoots[0] + "/", StringComparison.Ordinal) ? "Download" : "Documents";
+            var remote = st.Path;
+            var ext = Path.GetExtension(name).ToLowerInvariant();
+            items.Add(new PhoneDocuments.Candidate(name, remote, isTrash ? folder + " (trashed)" : folder, null, st.Size, PhoneFacts.FromUnixSeconds(st.Modified), null, "adb pull (copy read from the phone)", false,
+                async token =>
+                {
+                    var local = Path.Combine(scratch, Guid.NewGuid().ToString("N") + (ext.Length is > 0 and <= 8 && ext.All(c => char.IsAsciiLetterOrDigit(c) || c == '.') ? ext : ""));
+                    var (code, _, _) = await adb.RunAsync("Phone Documents", new[] { "pull", remote, local }, token, TimeSpan.FromMinutes(5));
+                    return code == 0 && File.Exists(local) ? local : null;
+                }));
+        }
+        var note = $"{items.Count:N0} file{(items.Count == 1 ? "" : "s")} listed in Download and Documents ({trashed:N0} trashed){(refused > 0 ? $", {refused:N0} lines refused as not a file record" : "")}";
+        var outcome = await PhoneDocuments.RunAsync(Id, "Android Phone", context, items, note, ct);
+        Disclose(context, outcome.Line + " Copying a file with adb reads it on the phone, which can update that file's last-accessed time there; nothing is written to the phone.");
+        Disclose(context, "Android Phone: Keyboard learned words and typed-text caches (Gboard, Samsung Keyboard) sit in the keyboard app's private storage, which Android does not open to a non-root USB reader. They were not read; their absence here is a limit of the method.");
+        return outcome.Rows;
     }
 
     /// <summary>IMEI / MEID into the Device row: service call, maker props, saved bugreport; else the *#06# advice. Read-only.</summary>

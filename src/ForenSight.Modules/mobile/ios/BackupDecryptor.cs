@@ -232,9 +232,7 @@ internal sealed class BackupDecryptor
         return total;
     }
 
-    /// <summary>The protection class and wrapped key from a Manifest.db <c>Files.file</c> blob (an
-    /// NSKeyedArchiver <c>MBFile</c>), plus the recorded size. Null key = the file is not encrypted.</summary>
-    public static (uint ProtectionClass, byte[]? WrappedKey, long? Size) ReadFileRecord(byte[] fileBlob)
+    private static (Dictionary<string, object?> File, List<object?> Objects) MbFile(byte[] fileBlob)
     {
         if (BinaryPlist.Parse(fileBlob, decodeUids: true) is not Dictionary<string, object?> root
             || root.GetValueOrDefault("$objects") is not List<object?> objects
@@ -243,7 +241,22 @@ internal sealed class BackupDecryptor
             || rootUid.Value < 0 || rootUid.Value >= objects.Count
             || objects[(int)rootUid.Value] is not Dictionary<string, object?> file)
             throw new InvalidDataException("Manifest.db file record is not an MBFile keyed archive.");
+        return (file, objects);
+    }
 
+    /// <summary>The recorded size, last-modified and birth instants (Unix seconds, null when absent) from a Manifest.db <c>Files.file</c> blob.</summary>
+    public static (long? Size, long? Modified, long? Birth) ReadFileTimes(byte[] fileBlob)
+    {
+        var (file, _) = MbFile(fileBlob);
+        long? L(string k) => file.GetValueOrDefault(k) is long v ? v : null;
+        return (L("Size"), L("LastModified"), L("Birth"));
+    }
+
+    /// <summary>The protection class and wrapped key from a Manifest.db <c>Files.file</c> blob (an
+    /// NSKeyedArchiver <c>MBFile</c>), plus the recorded size. Null key = the file is not encrypted.</summary>
+    public static (uint ProtectionClass, byte[]? WrappedKey, long? Size) ReadFileRecord(byte[] fileBlob)
+    {
+        var (file, objects) = MbFile(fileBlob);
         var cls = file.GetValueOrDefault("ProtectionClass") is long pc ? (uint)pc : 0u;
         long? size = file.GetValueOrDefault("Size") is long sz ? sz : null;
         byte[]? wrapped = null;

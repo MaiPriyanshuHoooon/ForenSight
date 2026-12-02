@@ -478,6 +478,7 @@ public sealed class IosPhoneModule : ICollectorModule
         if (callConflicts > 0)
             Disclose(context, $"iPhone: {callConflicts:N0} WhatsApp call{(callConflicts == 1 ? "" : "s")} matched a system call-log row in time and duration but disagreed in direction or counterpart; both rows are kept, not merged.");
         facts.AddRange(ReadScreenshots(context, backup, facts, ct));
+        facts.AddRange(ReadDocuments(context, backup, domainFiles ?? new Dictionary<string, int>(), ct));
         var os = PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Os);
         if (!os)
             Disclose(context, $"iPhone Wi-Fi networks: {NotSelected} (OS Artifacts).");
@@ -520,6 +521,53 @@ public sealed class IosPhoneModule : ICollectorModule
         Disclose(context, "iPhone backup contents were read: " + string.Join("; ", counts) + $". Databases were decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker{(workers == 1 ? "" : "s")}.");
         if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file{(backup.SizeMismatchCount == 1 ? "" : "s")} had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
+    }
+
+    private const string LocalStorageDomain = "AppDomainGroup-group.com.apple.FileProvider.LocalStorage";
+
+    /// <summary>Files saved on the iPhone ("On My iPhone" in the Files app; in Lab Mode also app Documents folders), read from the backup and searched for text; empty when the Files category is not selected.</summary>
+    private List<Fact> ReadDocuments(CollectionContext context, IosBackup backup, IReadOnlyDictionary<string, int> domainFiles, CancellationToken ct)
+    {
+        if (!PhoneDataCategories.Selected(context.PhoneCategories, PhoneDataCategories.Files))
+            return new List<Fact>();
+        var items = new List<PhoneDocuments.Candidate>();
+        int onPhone = 0, trashed = 0, inApps = 0;
+        PhoneDocuments.Candidate Make(string domain, IosBackup.Entry e, string phonePath, string location, bool app) =>
+            new(Path.GetFileName(e.RelativePath), phonePath, location, domain + "/" + e.RelativePath, e.Size, e.ModifiedUtc, e.CreatedUtc, "iPhone backup (decrypted copy)", app,
+                token => Task.FromResult(backup.Extract(domain, e.RelativePath, "phone documents", ct: token)));
+        try
+        {
+            const string root = "File Provider Storage/";
+            foreach (var e in backup.ListEntries(LocalStorageDomain, root))
+            {
+                var rest = e.RelativePath[root.Length..];
+                var isTrash = rest.StartsWith(".Trash/", StringComparison.Ordinal);
+                if (isTrash) { trashed++; rest = "Recently Deleted/" + rest[".Trash/".Length..]; } else onPhone++;
+                items.Add(Make(LocalStorageDomain, e, "On My iPhone/" + rest, isTrash ? "On My iPhone (Recently Deleted)" : "On My iPhone", false));
+            }
+            if (context.LabMode)
+                foreach (var domain in domainFiles.Keys.Where(d => d.StartsWith("AppDomain-", StringComparison.Ordinal)).OrderBy(d => d, StringComparer.Ordinal))
+                {
+                    var bundle = domain["AppDomain-".Length..];
+                    foreach (var e in backup.ListEntries(domain, "Documents/"))
+                    {
+                        inApps++;
+                        items.Add(Make(domain, e, bundle + "/" + e.RelativePath, "App documents: " + bundle, true));
+                    }
+                }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"iPhone: Phone Documents — the backup's file list could not be read ({ex.GetType().Name}: {ex.Message}).");
+            return new List<Fact>();
+        }
+        var note = $"{onPhone:N0} file{(onPhone == 1 ? "" : "s")} listed in On My iPhone ({trashed:N0} in Recently Deleted) and {inApps:N0} in app document folders" + (context.LabMode ? "" : " (app document folders are read only in Lab Mode)");
+        // ponytail: ParseBackup is synchronous, so the async step is waited on here, as for screenshots.
+        var outcome = Task.Run(() => PhoneDocuments.RunAsync(Id, "iPhone", context, items, note, ct), ct).GetAwaiter().GetResult();
+        Disclose(context, outcome.Line);
+        Disclose(context, "iPhone: iCloud Drive files that are stored only in iCloud are not in a backup and were not read.");
+        Disclose(context, "iPhone: The keyboard's learned words are not included in an iPhone backup; they are read only from a full file system extraction, which this scan does not make.");
+        return outcome.Rows;
     }
 
     /// <summary>The iPhone's screenshots (Photos rows typed Screenshot) decrypted from the backup into scratch and read with OCR; empty when the step is off.</summary>

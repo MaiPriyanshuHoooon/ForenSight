@@ -137,6 +137,37 @@ internal sealed class IosBackup
         return list;
     }
 
+    /// <summary>One backup file's phone path (relative to its domain), recorded size and times, from Manifest.db alone (nothing is decrypted).</summary>
+    internal sealed record Entry(string RelativePath, long? Size, string? ModifiedUtc, string? CreatedUtc);
+
+    /// <summary>Like <see cref="List"/>, with the size and times Manifest.db records for each file.</summary>
+    public List<Entry> ListEntries(string domain, string prefix)
+    {
+        var list = new List<Entry>();
+        using var conn = OpenReadOnly(_manifestDbPath, immutable: true);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT relativePath, file FROM Files WHERE domain = $d AND flags = 1 AND substr(relativePath, 1, $n) = $p ORDER BY relativePath";
+        cmd.Parameters.AddWithValue("$d", domain);
+        cmd.Parameters.AddWithValue("$p", prefix);
+        cmd.Parameters.AddWithValue("$n", prefix.Length);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            long? size = null; string? modified = null, created = null;
+            try
+            {
+                if (!r.IsDBNull(1))
+                {
+                    var (sz, m, b) = BackupDecryptor.ReadFileTimes((byte[])r.GetValue(1));
+                    (size, modified, created) = (sz, PhoneFacts.FromUnixSeconds(m), PhoneFacts.FromUnixSeconds(b));
+                }
+            }
+            catch (InvalidDataException) { /* a record that is not a readable MBFile still lists by name */ }
+            list.Add(new Entry(r.GetString(0), size, modified, created));
+        }
+        return list;
+    }
+
     /// <summary>File count per domain (regular files only), read once from Manifest.db; nothing is decrypted.</summary>
     public Dictionary<string, int> DomainFileCounts()
     {
