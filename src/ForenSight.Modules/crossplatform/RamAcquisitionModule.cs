@@ -87,16 +87,34 @@ public sealed class RamAcquisitionModule : ICollectorModule
             case HostOs.Linux:
             {
                 var outcome = await AcquireLinuxAsync(context, cancellationToken);
+                ScheduleKeyScan(context, outcome, cancellationToken);
                 return new List<Fact> { ManifestFact(outcome, start, DateTimeOffset.UtcNow, context.OutputDirectory) };
             }
             case HostOs.Windows:
             {
                 var outcome = await AcquireWindowsAsync(context, cancellationToken);
+                ScheduleKeyScan(context, outcome, cancellationToken);
                 return new List<Fact> { ManifestFact(outcome, start, DateTimeOffset.UtcNow, context.OutputDirectory) };
             }
             default:
                 return Array.Empty<Fact>();
         }
+    }
+
+    // Gateway #29: the key and pattern scan reads the finished image once, beside sibling modules (the image is already taken, so they can no longer disturb it).
+    private void ScheduleKeyScan(CollectionContext context, AcquireOutcome outcome, CancellationToken ct)
+    {
+        if (!context.ScanMemoryKeysOptIn) return;
+        if (outcome.Degraded || outcome.DestinationPath is null || outcome.Sha256 is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id, "The memory key scan did not run because no complete, hashed memory image was written.");
+            return;
+        }
+        var path = outcome.DestinationPath;
+        var sha = outcome.Sha256;
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "The memory key scan runs after the image is written and hashed, beside the other modules. It reads the image once, reads only the selected volume for key proof, and writes only to the report output folder.");
+        context.Continuations.Enqueue((Id, DisplayName, Task.Run(() => MemKeys.MemoryKeyScanStage.RunAsync(Id, context, path, sha, ct), ct)));
     }
 
     // The acquirer attestation, resolved through the SAME per-OS spec the real capture path uses.
@@ -119,6 +137,9 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "leave no user-loadable memory driver (OSXPmem is dead). This matches industry (Volexity Surge, " +
             "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported artifact + " +
             "the logical volatile-state collection; no kext attempted, no fake image (locked).");
+
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "Encryption keys were not searched for: macOS gives no physical memory image, and on Apple Silicon and T2 Macs the FileVault keys never leave the Secure Enclave.");
 
         var unsupported = new AcquireOutcome(HostOs.MacOS,
             Mechanism: "none — a physical memory image is not supported on this hardware and operating system",
