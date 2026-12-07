@@ -285,8 +285,8 @@ public sealed class ReportGeneratorTests
     /// <summary>
     /// End-to-end proof (not just a string-level bundle check) that a document-content field and
     /// a credential field both survive into the server-injected data island VERBATIM — the report
-    /// never redacts anything server-side; masking (credential-only) is entirely a client-side
-    /// EXPORT-time concern layered on top of this same raw payload, per the locked product policy.
+    /// redacts nothing, on screen or in the CSV/JSON exports: ForenSight shows every value it
+    /// collects, per the locked product policy.
     /// </summary>
     [Fact]
     public async Task Text_content_and_credential_fields_are_both_present_unmasked_in_the_data_island()

@@ -122,15 +122,13 @@ public sealed class PhonePlainChecksTests
 
     // ---- 3. BIP-39 ----
     [Fact]
-    public async Task Checksummed_seed_phrase_is_High_and_masked_everywhere()
+    public async Task Checksummed_seed_phrase_is_High_and_shown_in_full()
     {
         using var t = new TempDirectory();
         var (f, log) = await Run(t.Path, Phone("mobile.ios", "Messages", ("record_id", "1"), ("body", $"my backup: {Mnemonic} dont share")));
         var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases" && x.Fields["matchKind"] == "pii:SeedPhrase");
         Assert.Equal(Severity.High, hit.Severity);
-        Assert.Equal("legal … yellow (12 words, middle withheld)", hit.Fields["matchedValue"]);
-        Assert.DoesNotContain("sausage", string.Join("|", hit.Fields.Values));
-        Assert.DoesNotContain("sausage", Footprint(log));
+        Assert.Equal(Mnemonic, hit.Fields["matchedValue"]);
     }
 
     [Fact]
@@ -203,7 +201,7 @@ public sealed class PhonePlainChecksTests
         var hit = Assert.Single(f, x => x.SubArtifact == "Seed Phrases" && x.Fields["matchKind"] == "pii:SeedPhrase");
         Assert.Equal(Mnemonic, body.Substring(int.Parse(hit.Fields["offset"]!), int.Parse(hit.Fields["matchLength"]!)));
         Assert.Equal("1", hit.Fields["record_id"]);
-        Assert.Contains("keeps the full phrase", Footprint(log));
+        Assert.Contains("keep the full phrase", Footprint(log));
     }
 
     [Fact]

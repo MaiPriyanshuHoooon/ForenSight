@@ -306,20 +306,6 @@ public sealed class FindRetentionTests
     }
 
     [Fact]
-    public void Laptop_footprint_says_kept_copies_are_unredacted_when_redact_secrets_is_on()
-    {
-        using var t = new TempDirectory();
-        var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
-        var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
-        var f = Path.Combine(target, "a.txt"); File.WriteAllText(f, "x");
-        var ctx = new CollectionContext { TargetPath = target, OutputDirectory = output, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), RedactSecretsOptIn = true };
-
-        FindRetention.Apply(new List<Fact> { Row(f), Finding("Keyword Hit", f) }, Req(t, output, ctx, rule: _ => true));
-
-        Assert.Contains("the kept copies are the original, unredacted files", Footprint(ctx));
-    }
-
-    [Fact]
     public void Phone_ledger_entry_outside_this_scans_scratch_is_never_moved_or_deleted()
     {
         using var t = new TempDirectory();

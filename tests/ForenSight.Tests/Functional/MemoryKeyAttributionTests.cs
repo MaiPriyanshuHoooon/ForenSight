@@ -139,10 +139,10 @@ public sealed class MemoryKeyAttributionTests
         return p;
     }
 
-    private static CollectionContext Ctx(TempDirectory target, TempDirectory output, FootprintLog fp, bool redact = false, bool lab = false) => new()
+    private static CollectionContext Ctx(TempDirectory target, TempDirectory output, FootprintLog fp, bool lab = false) => new()
     {
         TargetPath = target.Path, OutputDirectory = output.Path, Progress = new ProgressBroadcaster(), Footprint = fp, SidecarBaseDirectory = output.Path,
-        HostOs = ForenSight.Core.HostOsDetector.Current, CaptureRamOptIn = true, ScanMemoryKeysOptIn = true, RedactSecretsOptIn = redact, LabMode = lab,
+        HostOs = ForenSight.Core.HostOsDetector.Current, CaptureRamOptIn = true, ScanMemoryKeysOptIn = true, LabMode = lab,
     };
 
     private static async Task<IReadOnlyList<Fact>> Run(CollectionContext ctx, string image) =>
@@ -177,16 +177,6 @@ public sealed class MemoryKeyAttributionTests
         Assert.Single(Directory.GetFileSystemEntries(memdir.Path));
         Assert.Empty(Directory.GetFileSystemEntries(target.Path));
         Assert.Equal(new[] { "keys" }, Directory.GetFileSystemEntries(output.Path).Select(Path.GetFileName).ToArray());
-    }
-
-    [Fact]
-    public async Task Redact_secrets_masks_values_and_writes_no_keys_folder()
-    {
-        using var target = new TempDirectory(); using var output = new TempDirectory(); using var memdir = new TempDirectory();
-        var key = Rnd(32, 81);
-        var facts = await Run(Ctx(target, output, new FootprintLog(), redact: true), Image(memdir, key));
-        Assert.DoesNotContain(facts, f => f.Fields.Values.Any(v => v is not null && v.Contains(Convert.ToHexString(key), StringComparison.OrdinalIgnoreCase)));
-        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
 
     [Fact]
