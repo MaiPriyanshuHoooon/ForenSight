@@ -22,7 +22,6 @@ internal static class MemoryKeyScanStage
         var info = new FileInfo(imagePath);
         if (!info.Exists) { fp.Record(FootprintKind.Other, moduleId, "The memory key scan did not run: the memory image file could not be found."); return facts; }
         var workers = ctx.CapWorkers(Math.Min(Environment.ProcessorCount, 8));
-        var redact = ctx.RedactSecretsOptIn;
         var clock = Stopwatch.StartNew();
 
         // Pre-flight: time the first 256 MiB so a slow destination is stated before the full read, not discovered after.
@@ -56,7 +55,7 @@ internal static class MemoryKeyScanStage
             });
 
         var unattributed = engine.Aes.Values.Where(k => !used.Contains(k)).OrderBy(k => k.Offsets.FirstOrDefault()).ToList();
-        var exports = redact ? new Dictionary<string, (string Rel, string Sha)>() : WriteExports(ctx, moduleId, recovered, unattributed, rel);
+        var exports = WriteExports(ctx, moduleId, recovered, unattributed, rel);
 
         foreach (var r in recovered.OrderByDescending(r => r.Confidence == "Confirmed").ThenBy(r => r.KeyType))
         {
@@ -64,7 +63,7 @@ internal static class MemoryKeyScanStage
             var f = new Dictionary<string, string?>
             {
                 ["key_type"] = r.KeyType, ["algorithm"] = r.Algorithm, ["key_bits"] = r.KeyBits.ToString(Inv),
-                ["key_hex"] = redact ? Mask(Convert.ToHexString(r.Material).ToLowerInvariant()) : Convert.ToHexString(r.Material).ToLowerInvariant(),
+                ["key_hex"] = Convert.ToHexString(r.Material).ToLowerInvariant(),
                 ["key_fingerprint"] = r.Fingerprint, ["unlocks"] = r.Unlocks, ["unlocks_reason"] = r.UnlocksReason, ["confidence"] = r.Confidence,
                 ["dump_offset"] = r.Offsets.Count > 0 ? Hex(r.Offsets[0]) : null,
                 ["occurrences"] = r.Occurrences.ToString(Inv),
@@ -72,7 +71,7 @@ internal static class MemoryKeyScanStage
                 ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel,
                 ["export_file"] = ex.Rel, ["export_sha256"] = ex.Sha,
                 ["rsa_modulus_bits"] = r.RsaBits > 0 ? r.RsaBits.ToString(Inv) : null, ["rsa_public_fingerprint"] = r.RsaPublicFingerprint,
-                ["record_count"] = "1", ["secrets_redacted"] = redact ? "true" : "false",
+                ["record_count"] = "1",
             };
             facts.Add(new Fact(moduleId, Keys, FactClassification.SystemContextMetric, f));
         }
@@ -83,18 +82,17 @@ internal static class MemoryKeyScanStage
                 ["key_type"] = "AES key (unattributed)", ["algorithm"] = "AES", ["unlocks_reason"] = $"{unattributed.Count:N0} further AES key schedule{(unattributed.Count == 1 ? "" : "s")} found in memory and not matched to any drive or container on the selected volume",
                 ["confidence"] = "Weak", ["dump_offset"] = Hex(unattributed[0].Offsets.FirstOrDefault()), ["occurrences"] = unattributed.Sum(k => k.Count).ToString(Inv),
                 ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel, ["export_file"] = uaExport.Rel, ["export_sha256"] = uaExport.Sha,
-                ["record_count"] = unattributed.Count.ToString(Inv), ["secrets_redacted"] = redact ? "true" : "false",
+                ["record_count"] = unattributed.Count.ToString(Inv),
             }));
 
         foreach (var h in patterns.Hits.Values.OrderBy(h => h.Kind).ThenByDescending(h => h.Count))
         {
-            var secret = h.Kind is "Seed phrase" or "Wallet private key" or "Private key block";
             facts.Add(new Fact(moduleId, Hits, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
-                ["value"] = redact && secret ? Mask(h.Value) : h.Value, ["kind"] = h.Kind, ["encoding"] = h.Encoding,
-                ["context_snippet"] = redact && secret ? "" : h.Snippet, ["dump_offset"] = Hex(h.Offsets.FirstOrDefault()),
+                ["value"] = h.Value, ["kind"] = h.Kind, ["encoding"] = h.Encoding,
+                ["context_snippet"] = h.Snippet, ["dump_offset"] = Hex(h.Offsets.FirstOrDefault()),
                 ["occurrences"] = h.Count.ToString(Inv), ["other_offsets"] = h.Offsets.Count > 1 ? string.Join("; ", h.Offsets.Skip(1).Select(Hex)) : null,
-                ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel, ["record_count"] = "1", ["secrets_redacted"] = redact && secret ? "true" : "false",
+                ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel, ["record_count"] = "1",
             }));
         }
 
@@ -127,7 +125,7 @@ internal static class MemoryKeyScanStage
             ["pattern_scope"] = ctx.LabMode ? "seed phrases, wallet keys, private key blocks, operator keywords, URLs and email addresses" : "seed phrases, wallet keys, private key blocks and operator keywords",
             ["volumes_tried_for_proof"] = sources.Count == 0 ? null : string.Join("; ", sources.Select(s => s.Label)),
             ["volumes_opened_for_proof"] = attr.ProofReads.ToString(Inv), ["luks_devices_checked"] = attr.LuksDevices.ToString(Inv), ["bitlocker_volumes_checked"] = attr.BitLockerVolumes.ToString(Inv), ["container_files_tried"] = attr.ContainersTried.ToString(Inv),
-            ["ceilings"] = string.Join("; ", ceilings), ["secrets_redacted"] = redact ? "true" : "false",
+            ["ceilings"] = string.Join("; ", ceilings),
             ["dump_sha256"] = dumpSha256, ["dump_relative_path"] = rel, ["record_count"] = "1",
         }));
 
@@ -142,14 +140,10 @@ internal static class MemoryKeyScanStage
             ? $"No volume was available to prove keys against ({(sourceNote.Length > 0 ? sourceNote : "no encrypted layer or container file was found on the selected volume")}). Keys stay unproven."
             : $"Trial decryption read a few sectors (read-only, decrypted in memory, nothing mounted or written) from {sources.Count} source{(sources.Count == 1 ? "" : "s")} on the selected volume: {string.Join(", ", sources.Select(s => s.Label))}.");
         fp.Record(FootprintKind.Other, moduleId, "Not searched: Serpent, Twofish, Camellia and cascaded volumes; VeraCrypt RAM encryption hides keys; YARA over memory was not run; URLs and email addresses are collected only in Lab Mode.");
-        if (redact)
-            fp.Record(FootprintKind.Other, moduleId, "--redact-secrets was set: recovered key, seed phrase, wallet key and private key values are masked in this report and no keys folder was written. A masked key cannot open evidence.");
         return facts;
     }
 
     private static string Hex(long v) => "0x" + v.ToString("X", Inv);
-
-    private static string Mask(string s) => s.Length <= 8 ? "****" : $"{s[..4]}…{s[^4..]} ({s.Length} characters, middle withheld)";
 
     private static async Task<double> MeasureReadRateAsync(string path, CancellationToken ct)
     {

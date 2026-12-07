@@ -182,10 +182,6 @@ var scanMemoryKeysOption = new Option<bool>("--scan-memory-keys")
 {
     Description = "Optional. After --capture-ram, search the captured image for encryption keys (BitLocker, VeraCrypt and TrueCrypt AES, LUKS and dm-crypt, other AES key schedules, RSA private keys) and for secret patterns such as seed phrases, in one read of the image. Needs --capture-ram; --lab with --capture-ram turns it on. Keys are checked in memory against the selected volumes only; nothing is mounted. Recovered keys are written to --output/keys/ (handle that folder as evidence). Not available on macOS. Off by default.",
 };
-var redactSecretsOption = new Option<bool>("--redact-secrets")
-{
-    Description = "Optional. Mask recovered secret values (encryption keys, private keys, seed phrases) in facts.json, case.sqlite and the report, and do not write the keys folder. Files kept in files-with-finds/ and phone/ are the original files and are not redacted. For reports shared beyond the case team. Off by default, because a masked key cannot open evidence.",
-};
 var contentExtractionOption = new Option<bool>("--content-extraction")
 {
     Description = "Optional. Document and image content extraction. Needs --lab as well. Reads the text of PDF, Office, RTF, text, EML and MSG files (and attachments to a limited depth) under --target, and runs OCR on images and scanned PDFs with the bundled tesseract and pdfium tools. Off by default; no extra file bodies are read without it.",
@@ -339,7 +335,6 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(scanMemoryKeysOption);
 scanCommand.Options.Add(ocrScreenshotsOption);
-scanCommand.Options.Add(redactSecretsOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(noOcrOption);
 scanCommand.Options.Add(hashAllOption);
@@ -392,7 +387,6 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var scanMemoryKeys = parseResult.GetValue(scanMemoryKeysOption);
         var ocrScreenshots = parseResult.GetValue(ocrScreenshotsOption);
-        var redactSecrets = parseResult.GetValue(redactSecretsOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var noOcr = parseResult.GetValue(noOcrOption);
         var hashAll = parseResult.GetValue(hashAllOption);
@@ -758,7 +752,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             recoverMemorySwapFiles: recoverMemorySwapFiles,
-            scanMemoryKeys: scanMemoryKeys, redactSecrets: redactSecrets,
+            scanMemoryKeys: scanMemoryKeys,
             carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             pdfRenderer: ForenSight.Modules.Common.PdfPageRender.Render,

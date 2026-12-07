@@ -24,8 +24,8 @@ const CONTENT_MODULE_ID = "crossplatform.contentextraction";
 export const CONTENT_VIEWER_FIELDS = new Set(["text_content", "hex_preview", "content_class_reason"]);
 
 /** Key names whose VALUE is a credential, so the tree can put the eye on the pair that matters.
- * Widened from data.js's CREDENTIAL_KEY_PATTERN for the config-file vocabulary this viewer meets
- * (jwt, bearer, connection strings).
+ * This only highlights the pair (it never hides the value); covers the config-file vocabulary
+ * this viewer meets (jwt, bearer, connection strings).
  *
  * "key" is matched as a whole word inside a snake/kebab/camel name rather than as a bare substring:
  * `\b` cannot do that job here because `_` is a word character, so `\bkey\b` missed

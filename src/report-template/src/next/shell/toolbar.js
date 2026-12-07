@@ -62,7 +62,7 @@ export function buildToolbar(app) {
       [`Complete Record (about ${fmtN(completePages(app))} pages)`, () => printExhibit(app, "complete")],
       ...(v ? [["-", `This view: ${v.label}`], [`Rows Shown as CSV (${fmtN(v.rows())})`, v.csv], [`Rows Shown as JSON (${fmtN(v.rows())})`, v.json]] : []),
       ["-", "Whole Report"],
-      ["All Artifacts as CSV (credentials masked)", async () => exportCsv(await app.verbatimFacts(), meta)],
+      ["All Artifacts as CSV", async () => exportCsv(await app.verbatimFacts(), meta)],
       ["Full Report Data as JSON", async () => exportJson(await app.loadPayload(), meta)],
       ["-", "Share"],
       ["Copy Link to This View", copyLink],

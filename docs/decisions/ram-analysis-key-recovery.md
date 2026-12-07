@@ -227,10 +227,14 @@ An empty group is hidden; an empty screen says what was looked for and why nothi
 
 ### 6.3 Masking and reveal
 
-- On screen, every secret value (`key_hex`, passwords, seed words, private-key blocks) is **masked by default**: fingerprint plus first and last 4 characters (seeds: first and last word, as `12-data-formats.md` already does for `pii:SeedPhrase`). A per-row **Reveal** control shows the value; **Copy** copies it. Reveal state is not persisted.
-- This extends the existing rule in `docs/manual/12-data-formats.md` (fields named `password` masked behind a reveal) to `key_hex`, `private_key`, `seed_phrase`, rendered with `textContent` only.
-- `@media print`: always masked.
-- `facts.json`, `case.sqlite` and the data inside `report.html` keep values **verbatim**, matching the approved BitLocker recovery-key precedent (Gateway #5 Q2: a masked key is operationally worthless). Q9 asks whether a `--redact-secrets` export variant is wanted for reports shared beyond the case team.
+> **Superseded 2026-12-08** (see `file-category.md` amendment of that date). ForenSight now shows
+> every secret in full, everywhere: on screen, in print, and in the CSV/JSON exports. There is no
+> mask, no Reveal control, and the `--redact-secrets` flag was removed. The text below records the
+> original design.
+
+- ~~On screen, every secret value (`key_hex`, passwords, seed words, private-key blocks) is **masked by default**: fingerprint plus first and last 4 characters (seeds: first and last word). A per-row **Reveal** control shows the value; **Copy** copies it.~~ Now shown in full; **Copy** remains.
+- `key_hex`, `private_key`, `seed_phrase` are rendered with `textContent` only (unchanged — untrusted text is never `innerHTML`).
+- `facts.json`, `case.sqlite` and the data inside `report.html` keep values **verbatim**, matching the approved BitLocker recovery-key precedent (Gateway #5 Q2: a masked key is operationally worthless). The Q9 `--redact-secrets` export variant was built, then removed on the 2026-12-08 decision.
 
 ### 6.4 Export of key material
 

@@ -807,7 +807,7 @@ Confidence: **Weak** (schedule only), **Plausible** (attributed by structure), *
 
 Pattern scan: seed phrases (12 or more consecutive BIP-39 words), wallet private keys (WIF and xprv with checksum, 64 hex digits beside the word private or secret), private key blocks and operator keywords from the `keywords` folder, in ASCII and UTF-16. URLs and email addresses are added in Lab Mode. The values go to the existing keyword and PII analyzer, which rates them; seed phrases that pass the checksum appear under **Seed Phrases** with source RAM capture. YARA over memory is not run in this build.
 
-Key files are written only to `<output>/keys/` (BitLocker `.fvek`, LUKS and dm-crypt raw keys, VeraCrypt key pair with a note, RSA `.pem`, `unattributed-aes-keys.txt`), each hashed in the Scan Activity Log. **That folder holds keys that decrypt evidence; handle it as evidence.** `--redact-secrets` masks the values in facts.json and the report and writes no key files.
+Key files are written only to `<output>/keys/` (BitLocker `.fvek`, LUKS and dm-crypt raw keys, VeraCrypt key pair with a note, RSA `.pem`, `unattributed-aes-keys.txt`), each hashed in the Scan Activity Log. **That folder holds keys that decrypt evidence; handle it as evidence.** Recovered values are shown in full, in facts.json, case.sqlite and the report — ForenSight surfaces every secret it collects.
 
 Self-echo is suppressed: ForenSight's own licence and index AES keys are dropped by fingerprint (the licensing code exposes SHA-256 fingerprints of keys used this run, never the keys), as are runs of the loaded BIP-39 wordlist and copies of the loaded keyword lists. Every drop is counted in the Scan Activity Log and in `Memory Key Scan Summary`.
 
@@ -1911,7 +1911,7 @@ After analysis ForenSight keeps only the files that matter. A file matters when 
 - **Limits (computer).** 50 MB per file, 1 GB in total, files with Keys & Secrets items first. A file past a limit is listed in the Scan Activity Log as not copied.
 - **Safety.** The file is opened read-only (`O_NOATIME` on Linux) and never through a link. A network share, a cloud-only placeholder, a file outside the selected volume and this scan's own output are not read.
 - **Evidence.** SHA-256 is taken while copying and checked against the digest already taken in the scan when one exists; a file that changed in between is flagged in the manifest. Every row of a kept file carries `export_file` and `export_sha256`.
-- **Redaction.** `--redact-secrets` masks values in `facts.json`, `case.sqlite` and the report. It does not touch kept copies, which are the original files; the Scan Activity Log says so. Handle `files-with-finds/` and `phone/documents/` as evidence.
+- **No redaction.** Every value is shown in full in `facts.json`, `case.sqlite` and the report, and kept copies are the original files. Handle `files-with-finds/` and `phone/documents/` as evidence.
 - **Containers.** A find inside an archive or document container keeps the container file, since that is the file on disk.
 - **Disclosed.** The Scan Activity Log states how many files were copied, their size, how many were not copied and why, and, on a computer, that reading a file to copy it can update its last-access time on macOS and Windows. For phones it states how many copies were kept and how many were deleted after reading (deleted, not overwritten).
 

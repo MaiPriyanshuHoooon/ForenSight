@@ -48,10 +48,9 @@
     <EmbeddedResource Include="Resources\iana-tlds.txt" />
   </ItemGroup>
 
-  <!-- A3 wallet-secret shape guard (JsonHelpers.LooksLikeSecret round-3 audit fix): the canonical
-       BIP-39 English wordlist (2048 words, public domain, github.com/bitcoin/bips), ~13KB, so a
-       seed-phrase check can require real wordlist membership instead of "any 8 lowercase words"
-       (which false-positived on ordinary free-text evidence labels). -->
+  <!-- The canonical BIP-39 English wordlist (2048 words, public domain, github.com/bitcoin/bips),
+       ~13KB: JsonHelpers.Bip39Index/IsBip39Word use it so the PII seed-phrase detector validates a
+       mnemonic against real wordlist membership and each word's 11-bit index. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\bip39-english.txt" />
   </ItemGroup>

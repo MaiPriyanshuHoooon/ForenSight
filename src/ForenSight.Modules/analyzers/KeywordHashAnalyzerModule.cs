@@ -693,7 +693,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 var seedRecords = findings.Count(f => f.Fields.GetValueOrDefault("matchKind") == "pii:SeedPhrase" && (f.Fields.GetValueOrDefault("sourceModuleId") ?? "").StartsWith("mobile.", StringComparison.Ordinal));
                 if (seedRecords > 0)
                     context.Footprint.Record(FootprintKind.Other, Id,
-                        $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artifact contains" : "artifacts contain")} a recovery phrase. The finding shows the first and last word only; the source artifact (Messages or another field) keeps the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
+                        $"Seed phrase: {seedRecords:N0} phone {(seedRecords == 1 ? "artifact contains" : "artifacts contain")} a recovery phrase. The finding and the source artifact (Messages or another field) both keep the full phrase in facts.json, case.sqlite and report.html. Handle those outputs as a secret that can move funds.");
                 context.Footprint.Record(FootprintKind.Other, Id,
                     "Seed phrase coverage: only recovery phrases written as text in collected Messages, WhatsApp, Notes and similar records are checked. A phrase held inside a wallet app is not reachable: it sits in the iPhone Keychain or Secure Enclave, the Android Keystore or the app's private storage, which a phone that is not jailbroken or rooted does not release. No seed phrase found means none was found in the text collected, not that no wallet is held.");
                 context.Footprint.Record(FootprintKind.Other, Id, hashMatcher.HasAnySets
@@ -1235,7 +1235,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["timestamp_utc"] = SeedTimeFields.Select(k => src.Fields.GetValueOrDefault(k)).FirstOrDefault(v => !string.IsNullOrEmpty(v)),
                 ["alsoFoundAt"] = places.Count > 1 ? string.Join("; ", places.Skip(1)) : null,
                 ["pathCount"] = null, ["alsoFoundSev"] = null, ["occurrences"] = null, ["records"] = null, ["recordCount"] = null,
-                ["summary"] = "A recovery phrase that passes the BIP-39 checksum. The phrase is shown as first and last word only.",
+                ["summary"] = "A recovery phrase that passes the BIP-39 checksum. The full phrase is shown.",
             };
             rows.Add(new Fact(findings[head.Value.Index].ModuleId, "Seed Phrases", FactClassification.ThreatAnomaly, f, grp.Max(kv => kv.Value.Sev)));
         }
@@ -1243,27 +1243,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         findings.AddRange(rows);
     }
 
-    // A seed phrase is a spendable secret: show first and last word only, in the value and in the snippet.
-    internal static string MaskSeedPhrase(string phrase)
-    {
-        var w = phrase.Split(MnemonicWhitespace, StringSplitOptions.RemoveEmptyEntries);
-        return w.Length < 2 ? "****" : $"{w[0]} … {w[^1]} ({w.Length} words, middle withheld)";
-    }
     private static readonly char[] MnemonicWhitespace = { ' ', '\t', '\r', '\n' };
 
-    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence)
-    {
-        if (hit.Kind == PiiKind.SeedPhrase)
-        {
-            var masked = MaskSeedPhrase(hit.MatchedValue);
-            var fits = hit.Offset >= 0 && hit.Offset + hit.MatchedValue.Length <= sourceText.Length;
-            var redacted = fits ? sourceText.Remove(hit.Offset, hit.MatchedValue.Length).Insert(hit.Offset, masked) : masked;
-            return BuildPiiFindingCore(source, fieldName, hit with { MatchedValue = masked }, redacted, severity, basis, confidence, hit.MatchedValue.Length);
-        }
-        return BuildPiiFindingCore(source, fieldName, hit, sourceText, severity, basis, confidence);
-    }
+    // Every PII value, seed phrases included, is shown in full — the tool surfaces what it collects.
+    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence) =>
+        BuildPiiFindingCore(source, fieldName, hit, sourceText, severity, basis, confidence);
 
-    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence, int originalLength = 0) =>
+    private Fact BuildPiiFindingCore(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity, string basis, string confidence) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -1278,7 +1264,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceModuleId"] = source.ModuleId,
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["offset"] = hit.Offset >= 0 ? hit.Offset.ToString(CultureInfo.InvariantCulture) : null,
-                ["matchLength"] = originalLength > 0 ? originalLength.ToString(CultureInfo.InvariantCulture) : null, // masked value is shorter: the report re-marks offset..offset+length
+                ["matchLength"] = hit.MatchedValue.Length.ToString(CultureInfo.InvariantCulture), // the report re-marks offset..offset+length in the source text
                 ["record_id"] = source.ModuleId.StartsWith("mobile.", StringComparison.Ordinal) ? source.Fields.GetValueOrDefault("record_id") : null,
                 ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),

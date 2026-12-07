@@ -405,8 +405,7 @@ internal static class WalletFileParser
                 return null; // not a web3-secret-storage keystore — decline rather than guess
 
             var rawAddress = JsonHelpers.Cap(JsonHelpers.GetString(root, "address"), 64, "address", moduleId, context.Footprint);
-            // A redacted marker must ride through as-is, never get an "0x" prefix glued on.
-            var address = rawAddress is null || rawAddress == JsonHelpers.RedactedMarker ? rawAddress
+            var address = rawAddress is null ? null
                 : rawAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? rawAddress : "0x" + rawAddress;
 
             return new[]

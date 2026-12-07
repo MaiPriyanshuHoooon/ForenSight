@@ -230,8 +230,7 @@ public static class FindRetention
         request.Footprint.Record(FootprintKind.Other, "scan",
             $"{copied:N0} file{(copied == 1 ? "" : "s")} with keys, secrets or keyword matches {(copied == 1 ? "was" : "were")} copied to {LaptopFolder}/ ({total / (1024.0 * 1024):N1} MB); {notCopied.Values.Sum():N0} not copied ({(notCopied.Count == 0 ? "none" : string.Join(", ", notCopied.Select(kv => $"{kv.Value:N0} {kv.Key}")))}). " +
             (flagged > 0 ? $"{flagged:N0} copied file{(flagged == 1 ? " was" : "s were")} flagged in the manifest as changed while copying (copied, but the bytes differ from the digest taken earlier in the scan). " : "") +
-            "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first." +
-            (copied > 0 && request.Context.RedactSecretsOptIn ? " --redact-secrets covers facts.json, case.sqlite and the report only: the kept copies are the original, unredacted files." : ""));
+            "Reading a file to copy it can update its last-access time on macOS and Windows. Each copy was hashed with SHA-256 while copying and is listed in " + LaptopFolder + "/evidence-manifest.csv; its rows carry export_file. Caps: 50 MB per file and 1 GB in total, files with keys or secrets first.");
         if (stored.Count == 0) return facts;
         return WithExport(facts, f => (PathOf(f) is { } p && stored.TryGetValue(p, out var e)) || (f.Fields.GetValueOrDefault("container_path") is { Length: > 0 } c && stored.TryGetValue(c, out e)) ? e : null);
     }

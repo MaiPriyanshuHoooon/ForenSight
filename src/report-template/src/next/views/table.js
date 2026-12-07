@@ -1,7 +1,7 @@
 // The modern table every sub-artifact falls back to: virtualised rows, sort, per-column filters, export.
 import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, PREVIEW_KEY } from "./ui.js";
 import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange, instantSearchSpellings } from "../../modules/dom.js";
-import { collectColumns, CREDENTIAL_KEY_PATTERN } from "../../modules/data.js";
+import { collectColumns } from "../../modules/data.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField, isRedundantField } from "../../modules/field-labels.js";
 import { inferColumn, newColumnState, isActive, rowPasses, sortRows } from "../../modules/column-filters.js";
 import { estimateColumnWidth } from "../../modules/resizable-table.js";
@@ -137,14 +137,13 @@ export function mountTable(host, app, opts) {
   // one string per row: every field in raw, UTC and zone spelling (like main); long fields are checked lazily
   const rowText = (e) => (e.st ??= [subArtifact, ...allKeys.flatMap((c) => { const v = e.fact.Fields?.[c] ?? ""; return typeof v === "string" && v.length > SEARCH_LONG ? [] : instantSearchSpellings(v); })].join(" ").toLowerCase());
   const rowMatches = (e, q) => rowText(e).includes(q) || allKeys.some((c) => { const v = e.fact.Fields?.[c]; return typeof v === "string" && v.length > SEARCH_LONG && v.toLowerCase().includes(q); });
-  const mask = (k, v) => (CREDENTIAL_KEY_PATTERN.test(k) && v ? "•".repeat(8) : v);
   const stem = opts.stem ?? "forensight-" + subArtifact.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const doCsv = () => { // raw field keys, every field (noise columns too), module and sub-artifact first, like facts.json
     let out = ["ModuleId", "SubArtifact", "Severity", "Classification", ...allKeys].map(csvCell).join(",") + "\r\n";
-    for (const f of exportRows()) out += [f.ModuleId ?? "", f.SubArtifact ?? subArtifact, f.Severity ?? "", f.Classification ?? "", ...allKeys.map((c) => mask(c, f.Fields?.[c]))].map(csvCell).join(",") + "\r\n";
+    for (const f of exportRows()) out += [f.ModuleId ?? "", f.SubArtifact ?? subArtifact, f.Severity ?? "", f.Classification ?? "", ...allKeys.map((c) => f.Fields?.[c])].map(csvCell).join(",") + "\r\n";
     downloadBlob(`${stem}.csv`, out, "text/csv");
   };
-  const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows().map((f) => ({ ...f, Fields: Object.fromEntries(Object.entries(f.Fields ?? {}).map(([k, v]) => [k, mask(k, v)])) })), null, 2), "application/json");
+  const doJson = () => downloadBlob(`${stem}.json`, JSON.stringify(exportRows(), null, 2), "application/json");
 
   const dl = btn("Download", "download", () => menu(dl, [[`CSV (${plural(matched.length, "artifact", "artifacts")})`, doCsv], [`JSON (${plural(matched.length, "artifact", "artifacts")})`, doJson]]));
   dl.setAttribute("aria-haspopup", "menu");

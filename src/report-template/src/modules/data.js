@@ -204,15 +204,10 @@ export function resolveModules(scanMetadata, factsByModule) {
   return [...declared, ...undeclared];
 }
 
-// Product policy (locked): the on-screen report masks NOTHING — an
-// investigator must see every field, including extracted document content
-// and PII, in cleartext. Only the two EXPORT paths (CSV/JSON in export.js)
-// mask CREDENTIAL-shaped fields (Wi-Fi/recovery passwords etc.) — never
-// text_content, never PII. This pattern is therefore "credential", not
-// "sensitive": it drives export.js's masking and this file's own
-// categorical-field picker (a password/secret column is never a sane chart
-// category), and nothing else — facts-table.js has no masking left to share it with.
-export const CREDENTIAL_KEY_PATTERN = /password|passphrase|secret|key\b/i;
+// Product policy: ForenSight shows every value it collects, in cleartext, on
+// screen AND in the CSV/JSON exports — nothing is masked anywhere. An
+// investigator must see every field, credentials included. (The old
+// CREDENTIAL_KEY_PATTERN export mask was removed when that policy was adopted.)
 
 
 

@@ -44,11 +44,7 @@ export function keysModel(facts, phone) {
   return m;
 }
 
-// secret masks: first and last 4 characters only; a revealed value is put back before any print
-const mask = (v) => { const s = String(v); return s.length > 12 ? `${s.slice(0, 4)}${"•".repeat(8)}${s.slice(-4)}` : "•".repeat(8); };
-let resets = [];
-const printing = () => !!document.documentElement.dataset.printMode || printNow;
-let printNow = false;
+const printing = () => !!document.documentElement.dataset.printMode;
 
 function copyText(t) {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(t).catch(() => legacyCopy(t));
@@ -59,16 +55,12 @@ function legacyCopy(t) {
   try { document.execCommand("copy"); } catch { /* no clipboard in this browser */ } a.remove();
 }
 
-/** A masked value with a Reveal and a Copy control; only textContent ever carries the secret, and only while revealed. */
-function secret(full, label, onShow) {
-  const v = el("span", { class: "ks-v num" }, mask(full)); let shown = false;
-  const rv = el("button", { type: "button", class: "btn ghost ks-act", "aria-pressed": "false", "aria-label": `Reveal ${label}` }, "Reveal");
-  const set = (on) => { shown = on; v.textContent = on ? ct(String(full)) : mask(full); rv.textContent = on ? "Hide" : "Reveal"; rv.setAttribute("aria-pressed", String(on)); rv.setAttribute("aria-label", `${on ? "Hide" : "Reveal"} ${label}`); onShow?.(on); };
-  rv.addEventListener("click", () => set(!shown));
+/** A value shown in full with a Copy control — ForenSight reveals every secret it collects. */
+function secret(full, label) {
+  const v = el("span", { class: "ks-v num" }, ct(String(full)));
   const cp = el("button", { type: "button", class: "btn ghost ks-act", "aria-label": `Copy ${label}` }, "Copy");
   cp.addEventListener("click", () => copyText(String(full)).then(() => { cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1400); }));
-  resets.push(() => set(false));
-  return el("div", { class: "ks-sec" }, [v, rv, cp]);
+  return el("div", { class: "ks-sec" }, [v, cp]);
 }
 
 const PATH_FIELDS = ["path", "file_path", "full_path", "source_file", "original_path", "image_path"];
@@ -87,19 +79,15 @@ function keptIndex(facts) {
   };
 }
 
-/** Preview tile of the kept copy, drawn like a Gallery tile; an image stays blurred until Reveal because it may show a secret in full. */
+/** Preview tile of the kept copy, drawn like a Gallery tile and shown in full (nothing is hidden). */
 function keptTile(src) {
   const F = src.Fields, file = F.export_file, name = file.split(/[\\/]/).pop(), ext = extOf(name), href = relativeHref(file), img = thumbSrc(F) ?? (IMG.test(ext) ? href : null);
   const ty = el("div", { class: "ct-type" }, [vIcon("file", 22), el("b", {}, ext || "File")]);
   const im = img ? el("img", { src: img, alt: "", loading: "lazy" }) : null; im?.addEventListener("error", () => im.replaceWith(ty), { once: true });
-  const pv = el("div", { class: `ct-pv ks-pv ${img ? "has" : ""}`, style: `--c:${hueOf(ext || "File")}` }, [im ?? ty]);
+  const pv = el("div", { class: `ct-pv ks-pv shown ${img ? "has" : ""}`, style: `--c:${hueOf(ext || "File")}` }, [im ?? ty]);
   const open = el("a", { class: "ct-tile ks-kept-a", href, target: "_blank", rel: "noopener", title: name, "aria-label": `Open kept copy ${name}` }, pv);
-  let on = false;
-  const btn = el("button", { type: "button", class: "btn ghost ks-act", "aria-pressed": "false", "aria-label": `Reveal preview of ${name}` }, "Reveal Preview");
-  const set = (v) => { on = v; pv.classList.toggle("shown", v); btn.textContent = v ? "Hide Preview" : "Reveal Preview"; btn.setAttribute("aria-pressed", String(v)); btn.setAttribute("aria-label", `${v ? "Hide" : "Reveal"} preview of ${name}`); };
-  btn.addEventListener("click", () => set(!on)); resets.push(() => set(false));
-  const cap = el("div", { class: "ks-kept-t" }, [el("span", { class: "d" }, "Kept copy"), el("a", { class: "ks-src", href, target: "_blank", rel: "noopener" }, name), img ? btn : null]);
-  const node = el("div", { class: "ks-kept" }, [open, cap]); node.ksSet = set; return node;
+  const cap = el("div", { class: "ks-kept-t" }, [el("span", { class: "d" }, "Kept copy"), el("a", { class: "ks-src", href, target: "_blank", rel: "noopener" }, name)]);
+  return el("div", { class: "ks-kept" }, [open, cap]);
 }
 
 const PEM_HEADER = /^-{3,}\s*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{3,}$/; // a header alone holds no secret material
@@ -110,21 +98,18 @@ const dot = (...p) => p.filter(has).join(" · ");
 
 export function mount(host, app) {
   let alive = true, redraw = null;
-  resets = [];
-  const before = () => { printNow = true; resets.forEach((r) => r()); redraw?.(); }, after = () => { printNow = false; redraw?.(); };
-  window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
   clear(host);
   host.appendChild(el("div", { class: "card empty" }, "Loading keys and secrets…"));
   app.allFacts().then((facts) => { if (alive) build(facts); }).catch((e) => { if (alive) { clear(host); host.appendChild(el("div", { class: "card" }, [el("h3", {}, "Unable to load keys and secrets"), el("p", { class: "t-subhead c-2" }, `The report data is damaged. The full record is in facts.json. ${e?.message ?? ""}`)])); } });
 
   function build(facts) {
-    clear(host); resets = [];
+    clear(host);
     const mac = !app.isPhone && isMac(app.meta?.HostOs), m = keysModel(facts, app.isPhone), vols = [...m.volumes.values()], keysIn = (v) => v.ram.length + v.disk.length;
     const n = (v) => (typeof v === "number" ? fmt(v) : v);
     const tile = (v, l, d) => el("div", { class: "card ks-tile" }, [el("div", { class: `v${v ? "" : " zero"}` }, n(v)), el("div", { class: "l" }, l), d ? el("div", { class: "d" }, d) : null]);
     const lead = !m.rows
       ? "Nothing recorded that unlocks a drive, a wallet, a network or a private key."
-      : `${fmt(m.rows)} ${m.rows === 1 ? "item" : "items"} found, grouped by what each one unlocks. Values are masked until revealed.`;
+      : `${fmt(m.rows)} ${m.rows === 1 ? "item" : "items"} found, grouped by what each one unlocks. Every value is shown in full.`;
     host.appendChild(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Keys & Secrets"), el("p", {}, lead)])]));
     if (!m.rows) {
       const mem = app.isPhone ? "" : mac ? MAC_NOTE + " " : m.summary ? "Memory was scanned for keys and none were recovered. " : "Memory was not scanned for keys: the option was not selected. ";
@@ -141,7 +126,7 @@ export function mount(host, app) {
       el("div", { class: "ks-l" }, [
         el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
         el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, src(f)]), kt]),
-      sec != null && sec !== "" ? secret(sec, secLabel ?? title, kt ? (on) => kt.ksSet(on) : undefined) : null,
+      sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
       el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]); };
 
     const ramRow = (f) => { const F = f.Fields ?? {};
@@ -184,7 +169,7 @@ export function mount(host, app) {
       clear(list);
       const parts = [
         vols.length && !app.isPhone ? el("section", { class: "ks-group", "aria-label": "Unlocks a Drive or Container" }, [el("div", { class: "ghead" }, [el("h3", { class: "t-title3", style: "margin:0" }, "Unlocks a Drive or Container"), el("span", { class: "c-3 t-subhead num" }, fmt(vols.length))]), el("div", { class: "stack gap4" }, vols.map(volCard))]) : null,
-        group("wallets", "Wallets", m.wallets.map(seedRow), "Recovery phrases are stored with the middle words withheld."),
+        group("wallets", "Wallets", m.wallets.map(seedRow), "Recovery phrases and wallet keys are shown in full — handle this report as a secret that can move funds."),
         group("passwords", "Network and Device Passwords", m.passwords.map(wifiRow)),
         group("privates", "Private Keys", m.privates.map(privRow)),
         m.otherN ? group("other", "Other Keys in Memory", [otherRow()]) : null,
@@ -193,5 +178,5 @@ export function mount(host, app) {
     }
     render(); redraw = render;
   }
-  return { unmount() { alive = false; window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); } };
+  return { unmount() { alive = false; } };
 }

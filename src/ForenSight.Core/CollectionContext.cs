@@ -152,8 +152,6 @@ public sealed record CollectionContext
     /// <summary>Gateway #29: after a RAM capture, scan the image for encryption keys and secret patterns (CLI <c>--scan-memory-keys</c>, implied by <c>--lab</c> with <c>--capture-ram</c>). Never true without <see cref="CaptureRamOptIn"/>.</summary>
     public bool ScanMemoryKeysOptIn { get; init; }
 
-    /// <summary>Gateway #29 Q9 (CLI <c>--redact-secrets</c>): recovered secret values are masked in facts.json, case.sqlite and the report; the key export files are not written.</summary>
-    public bool RedactSecretsOptIn { get; init; }
 
     /// <summary>Phone scans: read the text out of the phone's screenshots with the bundled OCR (CLI <c>--ocr-screenshots</c>); Lab Mode turns it on by itself.</summary>
     public bool OcrScreenshotsOptIn { get; init; }
