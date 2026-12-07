@@ -305,3 +305,51 @@ content enumeration, hashing or content extraction of a foreign volume. These re
 
 NOT exempt, routed through `MountBoundary`: File Types (`crossplatform.filecategory`), the File Hash high-value / `--hash-all`
 sweep, content extraction, and any carving, YARA or other tree walk.
+
+---
+
+## Amendment 2026-12-08 — wallet secrets are extracted and shown, not redacted (operator approved)
+
+**Operator decision (reverses the §5 "never decrypt, never read wallet VALUES" discipline and the
+`JsonHelpers.LooksLikeSecret` safety-net above).** The tool's purpose is to surface what it collects.
+A seed phrase sitting in a cleartext Electrum wallet was hidden while the same phrase in a Notepad
+file was shown — that inconsistency is removed. ForenSight now extracts and displays wallet secrets
+in full, on laptop and phone.
+
+**What changes:**
+
+- **Read wallet VALUES, not just public fields.** The wallet deep parse may emit `seed_phrase`,
+  `private_keys` and the vault/keystore ciphertext it reads. The field allowlist is no longer a
+  secret filter; every value collected is shown.
+- **No redaction, no reveal gate.** `JsonHelpers` no longer redacts (`LooksLikeSecret` /
+  `RedactedMarker` removed; the length cap and untrusted-JSON scalar guard stay). The PII analyzer
+  emits the full seed phrase, not first-and-last word. The report's Keys & Secrets screen shows
+  every value in full (Copy kept, Reveal removed). CSV/JSON exports are no longer credential-masked.
+  The `--redact-secrets` flag is removed.
+- **Decrypt with an operator-supplied password.** New `--wallet-password-file` (candidate passwords,
+  one per line) lets the deep parse decrypt MetaMask/browser vaults (PBKDF2 → AES-GCM), Ethereum
+  keystores (scrypt/pbkdf2 → AES-CTR), Electrum `BIE1` and Exodus `seed.seco` on scene, using crypto
+  primitives already in the tree (`Rfc2898DeriveBytes.Pbkdf2`, `AesGcm`, BouncyCastle `SCrypt`). No
+  new dependency, no network, offline-only.
+- **Export a lab-crackable hash when no password unlocks it.** Encrypted wallets with no matching
+  password write a Hashcat-ready hash to `<output>/wallet-hashes/` (MetaMask `-m 26600`, Ethereum
+  keystore `-m 15700/16300`, Bitcoin Core `-m 11300`), mirroring the RAM `keys/` export pattern.
+- **Runs in Live.** Extraction is no longer Lab-only; cleartext reads, decryption and hash export all
+  run on scene (operator decision 2026-12-03).
+
+**Ceilings disclosed, not softened:**
+
+- **Android `/data/data/<pkg>` stays out of reach.** Option C (ADB backup / APK downgrade) remains
+  rejected (`android-phone-triage.md`). Android seeds come only from screenshot OCR, Notes and
+  Downloads; the sandbox limit is disclosed in `PhoneCoverage` and the module reference.
+- **iOS Keychain:** wallet items are decrypted from the backup keybag where the protection class is
+  not ThisDeviceOnly; ThisDeviceOnly items (classes 9–11) and Secure-Enclave-bound material are
+  `NotDecryptable` and disclosed as such.
+- **Bitcoin Core BerkeleyDB `wallet.dat`** (legacy) has no page parser: key extraction is disclosed
+  as not yet supported. SQLite-format `wallet.dat` is parsed fully.
+- VeraCrypt RAM encryption, Serpent/Twofish and the other RAM-scan ceilings
+  (`ram-analysis-key-recovery.md`) are unchanged.
+
+This is a read-only, offline capability: it never writes to the target and opens no socket. It is a
+policy reversal within the existing File Category and RAM gateways, not a new artifact family, so no
+new gateway is required — recorded here as the decision of record.
