@@ -140,14 +140,20 @@ public sealed class IosPhoneModule : ICollectorModule
 
         // Posture comes from the backup only; without one the Device row says so instead of saying nothing.
         if (!os)
-            posture["jailbreak_indicators"] = posture["mdm_profiles"] = "not selected by the operator (OS Artifacts)";
+            posture["jailbreak_indicators"] = posture["mdm_profiles"] = posture["airplane_mode"] = "not selected by the operator (OS Artifacts)";
         else if (!posture.ContainsKey("jailbreak_indicators"))
         {
             var apps = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).Select(f => f.Fields.GetValueOrDefault("package") ?? "");
             posture["jailbreak_indicators"] = IosPosture.Jailbreak(apps) ?? "No known jailbreak apps matched in the installed-app list (the backup was not read)";
             posture["mdm_profiles"] = "not reachable (needs the decrypted backup, which was not read)";
+            posture["airplane_mode"] = "not reachable (needs the decrypted backup, which was not read)";
         }
-        facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = new Dictionary<string, string?>(deviceFact.Fields.Concat(posture)) };
+        // a value the lockdown service gave stays; the backup only fills what it left empty
+        var merged = new Dictionary<string, string?>(deviceFact.Fields);
+        foreach (var (k, v) in posture)
+            if (merged.GetValueOrDefault(k) is null)
+                merged[k] = v;
+        facts[facts.IndexOf(deviceFact)] = deviceFact with { Fields = merged };
 
         // 4. Crash and diagnostic reports, copied with -k so they stay on the phone; the copy started before the backup.
         crash.Solo = true;
@@ -197,6 +203,7 @@ public sealed class IosPhoneModule : ICollectorModule
             ["phone_number"] = G("PhoneNumber"),
             ["imei"] = G("InternationalMobileEquipmentIdentity"),
             ["timezone"] = G("TimeZone"),
+            ["sim_state"] = IosSim.LockdownState(G("SIMStatus")),
             ["connected_via"] = "USB (encrypted backup)",
             ["extraction_type"] = "Logical",
             ["source"] = "lockdown",
@@ -497,7 +504,7 @@ public sealed class IosPhoneModule : ICollectorModule
             }
         }
         if (os)
-            facts.AddRange(ReadOsExtras(context, backup, ct));
+            facts.AddRange(ReadOsExtras(context, backup, posture, ct));
         var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < registry.Count; i++)
         {
@@ -527,18 +534,27 @@ public sealed class IosPhoneModule : ICollectorModule
     }
 
     /// <summary>The OS-category readers that are not one SQLite parser: each failure costs only itself and says so in the footprint.</summary>
-    private List<Fact> ReadOsExtras(CollectionContext context, IosBackup backup, CancellationToken ct)
+    private List<Fact> ReadOsExtras(CollectionContext context, IosBackup backup, Dictionary<string, string?>? posture, CancellationToken ct)
     {
         var facts = new List<Fact>();
         try
         {
-            var (sim, line, _) = IosSim.Read(backup, Id, ct);
+            var (sim, line, state) = IosSim.Read(backup, Id, ct);
             facts.AddRange(sim);
             Disclose(context, line);
+            if (posture is not null)
+                posture["sim_state"] = state is null ? "not recorded in the backup" : state + " (from the backup's active-SIM list; the phone's own report was not available)";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Disclose(context, $"iPhone SIM cards could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+        }
+        if (posture is not null)
+        {
+            var notes = new List<string>();
+            var radios = IosOsFiles.Plist(backup, "SystemPreferencesDomain", "SystemConfiguration/com.apple.radios.plist", "airplane mode (radios.plist)", notes);
+            posture["airplane_mode"] = radios?.GetValueOrDefault("AirplaneMode") is bool on ? PhoneFacts.Bool(on) : "not recorded in the backup";
+            Disclose(context, $"iPhone airplane mode: {posture["airplane_mode"]} (com.apple.radios.plist, the state when the backup was taken)" + (notes.Count > 0 ? "; " + string.Join("; ", notes) : "") + ".");
         }
         try
         {

@@ -26,6 +26,17 @@ internal static class IosSim
         public SortedSet<string> Files = new(StringComparer.Ordinal);
     }
 
+    /// <summary>Lockdown's SIMStatus (kCTSIMSupportSIMStatusReady and kin) in the words Android's gsm.sim.state uses; unrecognised text passes through, absence stays null.</summary>
+    internal static string? LockdownState(string? raw) => raw switch
+    {
+        null or "" => null,
+        _ when raw.EndsWith("Ready", StringComparison.Ordinal) => "READY",
+        _ when raw.Contains("NotInserted", StringComparison.Ordinal) || raw.Contains("NoSIM", StringComparison.Ordinal) => "ABSENT",
+        _ when raw.Contains("PINLocked", StringComparison.Ordinal) => "PIN_REQUIRED",
+        _ when raw.Contains("PUKLocked", StringComparison.Ordinal) => "PUK_REQUIRED",
+        _ => raw,
+    };
+
     private static string Digits(string? s) => new((s ?? "").Where(char.IsDigit).ToArray());
 
     /// <summary>"40410" as "404-10" (mobile country code, network code); null for any other shape.</summary>

@@ -1810,9 +1810,10 @@
     "shows": [
       "Model, manufacturer and operating-system version",
       "Serial number or UDID, and phone number where available",
-      "Time zone, security patch level and connection method"
+      "Time zone, security patch level and connection method",
+      "SIM state and whether airplane mode was on"
     ],
-    "matters": "Identifies which phone this report describes and how it was read."
+    "matters": "Identifies which phone this report describes and how it was read. A phone in airplane mode or with no SIM may have missed recent calls, messages and remote commands."
   },
   "Phone Documents": {
     "summary": "The text of files saved on the phone: the Files app's On My iPhone folder and its Recently Deleted folder, and Android's Download and Documents folders. In Lab Mode on an iPhone, documents inside app folders too. One row for each file; a byte-identical copy is listed at its own path but read once.",
@@ -1843,7 +1844,7 @@
       "Album",
       "Favourite marks, and items in the trash (Android 11 or later) with the derived time they were deleted"
     ],
-    "matters": "Shows when and where pictures were taken and which files can be copied for review."
+    "matters": "Shows when and where pictures were taken and which files can be copied for review. Trashed items are kept for 30 days, so a recent deletion can still be listed here."
   },
   "Messages": {
     "summary": "Messages on the phone: SMS, MMS and iMessage, sent, received, drafted or failed. WhatsApp chats are in the WhatsApp module.",
