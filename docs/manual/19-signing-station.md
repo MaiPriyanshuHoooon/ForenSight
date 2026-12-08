@@ -60,13 +60,13 @@ So the station's whole job is to make those two events impossible, and its rules
 They run this **from the USB stick or external drive ForenSight will live on**:
 
 ```bash
-ForenSight license request --out forensight-request.json
+ForenSight license request --out forensight-request.txt
 ```
 
 The command prints where it resolved to, names the medium, and refuses outright if the controller
 serial is unreadable. The file it writes contains a salted SHA-256 fingerprint, a human-readable
 medium description, the host OS, the tool version and a timestamp — no raw serial, nothing secret.
-They email it to you.
+They send it to you (a request-form upload or email).
 
 ### Step 2 — you check it, commercially and then technically
 
@@ -85,7 +85,7 @@ defence against a lie; the binding is the fingerprint and nothing else.
 
 ```bash
 triage license issue \
-  --request ./forensight-request.json \
+  --request ./forensight-request.txt \
   --out ./license.forensight \
   --provisioning /path/to/dev-provisioning.json \
   --licensee "Delhi Police Cyber Cell" \

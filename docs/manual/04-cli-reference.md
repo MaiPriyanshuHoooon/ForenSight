@@ -201,7 +201,7 @@ list, and the scheme's own honest limitations.
 ## 4.5a `license request`
 
 ```bash
-ForenSight license request --out forensight-request.json
+ForenSight license request --out forensight-request.txt
 ```
 
 Run the command from the medium that will carry ForenSight. The licence binds to the storage device the
@@ -211,7 +211,7 @@ fingerprint and what the binding means *before* it writes the file.
 
 | Option | Meaning |
 |---|---|
-| `--out <path>` | **Required.** Where to write the request JSON |
+| `--out <path>` | **Required.** Where to write the request (a plain-text `.txt` file, so upload forms that refuse `.json` accept it) |
 
 If the controller serial is unreadable, the command writes nothing and exits non-zero.
 It uses no placeholder and no other disk. See [16 §16.6](16-licensing.md).
@@ -225,14 +225,14 @@ fingerprint comes from the customer's request file instead of this host. Full pr
 [19 — The signing station](19-signing-station.md).
 
 ```bash
-triage license issue --request ./forensight-request.json --out ./license.forensight \
+triage license issue --request ./forensight-request.txt --out ./license.forensight \
   --provisioning ./dev-provisioning.json --licensee "Delhi Police Cyber Cell" \
   --tier LAB --days 365 --ledger ./issuance-ledger.csv
 ```
 
 | Option | Meaning |
 |---|---|
-| `--request <path>` | **Required.** The customer's request JSON. It is untrusted input, validated field by field and never coerced |
+| `--request <path>` | **Required.** The customer's request file (`.txt`; a `.json` from an older version also works). It is untrusted input, validated field by field and never coerced |
 | `--out <path>` | **Required.** Where to write the signed licence |
 | `--provisioning <path>` | **Required.** The bundle holding the Ed25519 private seed. Signing-station only |
 | `--licensee <name>` | **Required.** Recorded in the signed licence and the ledger |

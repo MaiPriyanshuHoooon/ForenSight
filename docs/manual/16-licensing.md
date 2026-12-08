@@ -93,12 +93,12 @@ resolved to, and what that means, before it writes anything — read it.
 
 ```bash
 # On the customer's USB stick / external SSD:
-ForenSight license request --out forensight-request.json
+ForenSight license request --out forensight-request.txt
 ```
 
 The file holds a salted SHA-256 fingerprint, a human-readable medium description, the host OS, the
 tool version and a timestamp. **No raw serial and nothing secret** — the drive's actual serial number
-is not in it and cannot be recovered from it. Email it to the vendor.
+is not in it and cannot be recovered from it. Send it to the vendor: upload it to their request form, or email it.
 
 If the controller serial cannot be read, the command **refuses to write a request** and says so.
 It never substitutes another disk's serial or a placeholder: doing that would mint a licence bound to

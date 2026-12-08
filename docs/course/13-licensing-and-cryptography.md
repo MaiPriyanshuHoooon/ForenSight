@@ -306,7 +306,7 @@ The customer flow was built in `d09c01c` (2026-09-23): request, issue, ledger.
 sequenceDiagram
   participant C as Customer medium (USB/SSD)
   participant V as Vendor signing station
-  C->>C: ForenSight license request --out forensight-request.json
+  C->>C: ForenSight license request --out forensight-request.txt
   Note over C: salted fingerprint, medium description, host OS, version, time. No raw serial, nothing secret
   C->>V: email / removable media (request file only)
   V->>V: triage license issue --request … --tier LAB --days 365 --ledger …
