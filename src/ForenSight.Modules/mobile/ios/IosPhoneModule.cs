@@ -550,6 +550,16 @@ public sealed class IosPhoneModule : ICollectorModule
         {
             Disclose(context, $"iPhone setup and reset history could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
         }
+        try
+        {
+            var (bt, line) = IosBluetooth.Read(backup, Id, ct);
+            facts.AddRange(bt);
+            Disclose(context, line);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"iPhone Bluetooth devices could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+        }
         return facts;
     }
 
