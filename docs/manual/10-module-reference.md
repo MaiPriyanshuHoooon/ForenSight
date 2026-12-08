@@ -572,32 +572,38 @@ unavailable rather than reporting zero.
   addresses in any fact field are checked against `<sidecar>/crypto-addresses/`.
 - **The correlation engine** — `COR-POSTURE-01` counts this module's concealment signals into one finding, and its off-host items become `Off-host Evidence` facts. See §15.
 
-#### Lab Mode tier — Wallet deep parse
+#### Wallet deep parse
 
-Sub-artifacts: `Wallet Contents`, `Browser Wallet Extensions`.
+Sub-artifacts: `Wallet Contents`, `Browser Wallet Extensions`. Runs in both Live Triage and Lab Mode.
 
 **In plain language**
 
-Live Triage records that `wallet.dat` exists. Lab Mode opens it and reads the addresses out.
+ForenSight opens the wallet and reads out the recovery seed phrase and private keys. A wallet with no
+password is read directly. A wallet protected by a password is unlocked only with a password the
+operator supplies (`--wallet-password-file`); when none fits, ForenSight writes a lab-crackable hash
+for Hashcat instead of leaving the wallet a dead end.
 
 **Logic and algorithm**
 
-- **Wallet file internals** — Bitcoin Core's `wallet.dat` is a Berkeley DB file (magic `0x00053162`
-  at offset 12). Electrum wallets are JSON. Ethereum V3 keystores are JSON named
-  `UTC--<iso8601>--<address>`. Addresses and metadata are extracted; **key material is not the
-  objective**.
-- **Browser-extension wallet storage** — MetaMask and its relatives store state in a **LevelDB**
-  under the Chromium profile's `Local Extension Settings/<extension-id>/`. The extension id is the
-  identifier (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`). LevelDB is decoded in-process.
+- **Electrum** wallets are JSON. With no password the seed phrase and master private key are read
+  straight out. With a password those fields are stored encrypted field-by-field; they are reported
+  as present but not read on scene.
+- **Ethereum V3 keystores** are JSON named `UTC--<iso8601>--<address>`. With a matching operator
+  password the private key is recovered (scrypt or PBKDF2 to the key, Keccak-256 MAC check, AES-128-CTR);
+  otherwise an `ethereum2john` hash is written for `hashcat -m 15700` (scrypt) or `-m 16300` (PBKDF2).
+- **MetaMask and browser-extension vaults** live in a **LevelDB** under the Chromium profile's
+  `Local Extension Settings/<extension-id>/` (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`), decoded
+  in-process. The vault `{data,iv,salt}` is unlocked with a matching operator password (PBKDF2 to the
+  key — iteration count read from `keyMetadata` — then AES-GCM) to recover the seed phrase and private
+  keys; otherwise a `$metamask$` hash is written for `hashcat -m 26600`.
+- **Bitcoin Core** `wallet.dat` is identified (SQLite or the older Berkeley DB, magic `0x00053162`
+  at offset 12) and its key records are counted, but the private-key records are **not** decoded on
+  scene — the ceiling is stated in the Scan Activity Log and on the artifact.
 
-Extracted addresses become ordinary fact fields, so `analyzers.keywordhash` picks them up as
-Bitcoin/Ethereum PII hits with full Stage-2 checksum validation — Base58Check, bech32 and EIP-55.
-
-**Why Lab-only**
-
-Full structural parsing of a Berkeley DB file and a LevelDB store is beyond Live Triage's on-scene
-budget. When Lab Mode is off the module says exactly that in the Scan Activity Log, naming `--lab` as the
-flag that would enable it.
+Recovered seeds and keys are shown in full in **Keys & Secrets**. Extracted addresses also become
+ordinary fact fields, so `analyzers.keywordhash` picks them up as Bitcoin/Ethereum PII hits with full
+Stage-2 checksum validation — Base58Check, bech32 and EIP-55. Every crack hash written is named in the
+Scan Activity Log with its Hashcat mode.
 
 #### Lab Mode tier — Catalogue override
 
@@ -1868,6 +1874,8 @@ A phone holds the messages, calls, contacts and installed apps of its owner, and
 
 Takeover-access settings (accessibility services, notification listeners and device administrators, the stalkerware trio) are collected as part of the Android phone scan. App-private databases (`/data/data/<app>/databases`) are not reachable without root.
 
+**Cryptocurrency wallets on Android.** A wallet app's recovery phrase and private keys live in its own `/data/data/<package>` sandbox (Android Keystore and the app's private files), which Android does not open to a non-root USB reader, so they cannot be read on scene the way an iPhone's keychain-held phrase can. On Android a seed phrase is surfaced only where the person left it outside the sandbox — a screenshot (`--ocr-screenshots`), a note, or a file in Downloads — the same as before. Reaching `/data/data` needs root or a full file-system extraction, which this triage does not perform.
+
 ### iPhone: `mobile.ios` and `mobile.ios.sysdiagnose`
 
 | Sub-artifact | Source | Tells you |
@@ -1877,6 +1885,7 @@ Takeover-access settings (accessibility services, notification listeners and dev
 | `Messages`, `Call Log`, `Contacts`, `Contact Interactions`, `Browsing History`, `Accounts`, `Notes`, `Photos` | Encrypted backup | Messages (SMS), calls including WhatsApp and FaceTime calls where the system logged them, address book, Safari history, accounts, notes, and a list of camera-roll items with their metadata |
 | `WhatsApp Messages`, `WhatsApp Calls`, `WhatsApp Group Summary`, `WhatsApp Group Events` | Encrypted backup | Chats, calls, group rosters and notices, broadcast lists |
 | `iPhone Wi-Fi Networks` | Encrypted backup, including its keychain | Known and removed networks, and each saved password decrypted from `keychain-backup.plist`. Items stored for this device only cannot be decrypted from a backup and are counted as such |
+| `Wallet Contents` (iPhone) | The backup's keychain (`keychain-backup.plist`) | Recovery phrases and private keys that wallet apps (MetaMask, Trust Wallet, Coinbase Wallet, Exodus, Phantom, Rainbow and others) store in the iOS keychain, decrypted from the backup and shown in full in Keys & Secrets. A wallet that stores its phrase with this-device-only protection is among the keychain items that cannot be decrypted from a backup. Comes with the OS Artifacts category |
 | `Screenshot Text` | The backup's camera-roll files for Photos rows typed Screenshot (Live: `--ocr-screenshots`; Lab: on) | The words OCR read in each screenshot, one row per screenshot that held text |
 | `Phone Documents` | The backup's Files app storage (`On My iPhone`, with Recently Deleted); in Lab Mode also app `Documents` folders (the `files` category) | The text of documents a person saved, with phone path, times and SHA-256 |
 | `Shutdown Delays`, `Running Processes`, `App Install History`, `Process Activity`, `Activation History`, `iPhone Unified Log Events` | A sysdiagnose bundle (`mobile.ios.sysdiagnose`) | One row per restart with the programs that delayed it (processes under unusual paths are a known sign of some spyware), processes at capture, every app install and removal, per-process activity from the power log, activation and reset events, and security-relevant log entries |
@@ -2367,7 +2376,7 @@ collector/analyser split.
 
 #### The file pipeline in Lab Mode
 
-The shared file pipeline above gains two inputs in Lab Mode: wallet deep parsing (`Wallet Contents`, whose Bitcoin and Ethereum addresses become PII findings with checksum validation) and YARA on the residue.
+The shared file pipeline above gains wallet deep parsing in both Live Triage and Lab Mode (`Wallet Contents`, whose Bitcoin and Ethereum addresses become PII findings with checksum validation), and YARA on the residue in Lab Mode.
 
 #### Deleted-file recovery + carving
 
