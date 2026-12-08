@@ -494,7 +494,7 @@
   "Seed Phrases": {
     "summary": "A cryptocurrency recovery phrase (12 to 24 words) found written as text, with a valid built-in checksum.",
     "shows": [
-      "First and last word of the phrase and its length",
+      "The phrase in full, with its length",
       "Every place the same phrase was found",
       "Source app and time, where known"
     ],
