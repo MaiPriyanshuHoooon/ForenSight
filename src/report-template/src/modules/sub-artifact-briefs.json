@@ -89,13 +89,15 @@
     "matters": "Provides the key needed to read a BitLocker drive once the machine is switched off."
   },
   "Browser Wallet Extensions": {
-    "summary": "Cryptocurrency wallet add-ons installed in web browsers, such as MetaMask.",
+    "summary": "Cryptocurrency wallet add-ons installed in web browsers, such as MetaMask, with their stored vault read where possible.",
     "shows": [
       "Browser and profile",
       "Wallet extension name",
+      "Recovery seed phrase and private keys, where the operator's password unlocked the vault",
+      "A lab-crackable hash where the vault stayed locked",
       "Where its data is stored"
     ],
-    "matters": "Shows that a browser wallet is installed and where its data is held."
+    "matters": "An unlocked vault yields the seed phrase and keys that control the wallet's funds; even locked, it confirms a browser wallet is installed and where its data is held."
   },
   "Btrfs Backup Roots / Orphaned Leaves (Deleted)": {
     "summary": "Traces of deleted files recovered from older internal copies kept by the Linux Btrfs file system.",
@@ -369,12 +371,14 @@
     "matters": "Older copies can hold files or versions that have since changed or been deleted."
   },
   "Wallet Contents": {
-    "summary": "Details read from cryptocurrency wallet files found on the machine.",
+    "summary": "Details read from cryptocurrency wallet files found on the machine, including the recovery seed phrase and private keys where they could be read.",
     "shows": [
       "Wallet file and type",
+      "Recovery seed phrase and private keys, where the wallet had no password or the operator's password unlocked it",
+      "A lab-crackable hash where the wallet stayed locked",
       "Cryptocurrency addresses it contains"
     ],
-    "matters": "The addresses can be traced to other cryptocurrency activity."
+    "matters": "The seed phrase or a private key gives full control of the wallet's funds; the addresses can be traced to other cryptocurrency activity."
   },
   "XFS Log (Deleted)": {
     "summary": "Names of deleted files recovered from the internal log of the Linux XFS file system.",

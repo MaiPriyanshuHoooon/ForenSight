@@ -12,6 +12,8 @@ import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
 import "./keys.css";
 
 const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
+const WALLETFILE = new Set(["Wallet Contents", "Browser Wallet Extensions"]);
+const walletHasSecret = (F) => has(F.seed_phrase) || has(F.private_keys) || has(F.master_private_key) || has(F.crack_hash);
 const WIFI = new Set(["Saved Wi-Fi Networks", "iPhone Wi-Fi Networks", "Android Wi-Fi Networks"]);
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const volKey = (s) => String(s ?? "").split(" (")[0].trim().replace(/[\\/]+$/, "").toLowerCase() || "/";
@@ -31,6 +33,7 @@ export function keysModel(facts, phone) {
     else if (s === RECOV && F.recovery_password_present === "true") vol(F.volume).disk.push(f);
     else if (s === SEED) m.wallets.push(f);
     else if (s === "Memory Pattern Hits" && /wallet/i.test(F.kind ?? "")) m.wallets.push(f);
+    else if (WALLETFILE.has(s) && walletHasSecret(F)) m.wallets.push(f);
     else if (WIFI.has(s) && has(F.password)) m.passwords.push(f);
     else if (s === "PII Hit" && F.entityType === "PRIVATE_KEY") m.privates.push(f);
     else if (s === SUMMARY) m.summary = f;
@@ -150,7 +153,20 @@ export function mount(host, app) {
         el("div", {}, rows.slice(0, lim)),
         rows.length > lim ? el("div", { class: "ks-more" }, el("button", { type: "button", class: "btn ghost", onClick: () => { cap.add(id); render(); } }, `Show ${fmt(rows.length - lim)} More`)) : null]);
     };
-    const seedRow = (f) => { const F = f.Fields ?? {}, memHit = f.SubArtifact !== SEED;
+    const srcLabel = (s) => s === "operator-password" ? "Decrypted with a supplied password" : s === "plaintext" ? "Read as plaintext (wallet had no password)" : "";
+    const walletFileRow = (f) => { const F = f.Fields ?? {}, app = F.product_name || F.app || "Wallet";
+      if (has(F.seed_phrase))
+        return row(f, { title: `Seed Phrase (${app})`, detail: ct(String(F.seed_phrase)), sec: F.seed_phrase, secLabel: "seed phrase",
+          meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
+      if (has(F.private_keys) || has(F.master_private_key))
+        return row(f, { title: `Private Key (${app})`, sec: F.private_keys || F.master_private_key, secLabel: "private key",
+          meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
+      return row(f, { title: `Encrypted Wallet (${app})`, detail: "Locked — a crack hash was exported for the lab", sec: F.crack_hash, secLabel: "wallet crack hash",
+        meta: dot(has(F.crack_hash_mode) ? `Hashcat ${F.crack_hash_mode}` : "", has(F.crack_hash_file) ? `Saved as ${F.crack_hash_file}` : "", has(F.path) ? F.path : "") });
+    };
+    const seedRow = (f) => { const F = f.Fields ?? {};
+      if (WALLETFILE.has(f.SubArtifact)) return walletFileRow(f);
+      const memHit = f.SubArtifact !== SEED;
       return row(f, { withKept: true, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
         meta: dot(has(F.sourceApp) ? `In ${F.sourceApp}` : "", has(F.locationCount) ? `${fmt(F.locationCount)} ${F.locationCount === "1" ? "place" : "places"}` : "", has(F.occurrenceCount) ? `${fmt(F.occurrenceCount)} ${F.occurrenceCount === "1" ? "occurrence" : "occurrences"}` : "", has(F.timestamp_utc) ? fmtInstant(F.timestamp_utc) : "") }); };
     const wifiRow = (f) => { const F = f.Fields ?? {};
