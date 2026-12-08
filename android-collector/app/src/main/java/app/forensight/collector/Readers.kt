@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -272,8 +273,10 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
 
     private fun media(): Int {
         var n = 0
+        // Android 11+: the default query hides trashed items; MATCH_INCLUDE (1) returns them too (literal key: the constant is public only from API 31).
+        val extras = if (Build.VERSION.SDK_INT >= 30) Bundle().apply { putInt("android:query-arg-match-trashed", 1) } else null
         for (uri in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
-            n += query(uri) { c ->
+            n += query(uri, extras = extras) { c ->
                 out.write("media") {
                     put("id", c.long("_id"))
                     put("path", c.str(MediaStore.MediaColumns.DATA) ?: c.str(MediaStore.MediaColumns.RELATIVE_PATH))
@@ -285,6 +288,9 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
                     put("width", c.long(MediaStore.MediaColumns.WIDTH))
                     put("height", c.long(MediaStore.MediaColumns.HEIGHT))
                     put("bucket", c.str(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME))
+                    put("trashed", c.long("is_trashed"))
+                    put("expires_s", c.long("date_expires")) // trash time + 30 days; the host derives the deletion time
+                    put("favorite", c.long("is_favorite"))
                 }
             }
         }
@@ -319,8 +325,8 @@ class Readers(private val ctx: Context, private val out: Ndjson) {
      * Nested look-ups (an MMS's parts, an event's attendees) pass `required = false`: a missing sub-table leaves
      * that one row incomplete rather than failing the whole artifact.
      */
-    private fun query(uri: Uri, selection: String? = null, args: Array<String>? = null, required: Boolean = true, row: (Cursor) -> Unit): Int {
-        val cursor = resolver.query(uri, null, selection, args, null)
+    private fun query(uri: Uri, selection: String? = null, args: Array<String>? = null, required: Boolean = true, extras: Bundle? = null, row: (Cursor) -> Unit): Int {
+        val cursor = (if (extras != null) resolver.query(uri, null, extras, null) else resolver.query(uri, null, selection, args, null))
             ?: if (required) throw IllegalStateException("the provider returned no cursor for $uri") else return 0
         var n = 0
         cursor.use { c ->

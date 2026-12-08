@@ -431,6 +431,7 @@ internal sealed class AgentStreamParser
     {
         double? lat = Double(o, "lat"), lon = Double(o, "lon");
         var hasGps = lat is { } la && lon is { } lo && (la != 0 || lo != 0);
+        var trashed = Long(o, "trashed") is 1;
         return Make(PhoneFacts.Media, new()
         {
             ["path"] = Str(o, "path"),
@@ -443,6 +444,10 @@ internal sealed class AgentStreamParser
             ["gps_latitude"] = hasGps ? lat!.Value.ToString("0.######", CultureInfo.InvariantCulture) : null,
             ["gps_longitude"] = hasGps ? lon!.Value.ToString("0.######", CultureInfo.InvariantCulture) : null,
             ["album"] = Str(o, "bucket"),
+            ["favorite"] = Long(o, "favorite") is 1 ? "true" : null,
+            ["deleted"] = trashed ? "true" : null,
+            // DERIVED: MediaStore keeps only date_expires (the trash time + the 30-day window MediaProvider applies, DEFAULT_DURATION_TRASHED), so the deletion time is that minus 30 days.
+            ["deleted_utc"] = trashed ? PhoneFacts.FromUnixSeconds(Long(o, "expires_s") is { } ex and > 30 * 86400 ? ex - 30 * 86400 : null) : null,
         });
     }
 

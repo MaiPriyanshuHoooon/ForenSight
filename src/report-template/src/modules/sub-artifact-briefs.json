@@ -1840,7 +1840,8 @@
     "shows": [
       "File name, folder and size",
       "Time taken, and camera location where recorded",
-      "Album"
+      "Album",
+      "Favourite marks, and items in the trash (Android 11 or later) with the derived time they were deleted"
     ],
     "matters": "Shows when and where pictures were taken and which files can be copied for review."
   },
