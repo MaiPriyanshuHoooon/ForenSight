@@ -22,6 +22,7 @@ The left navigation lists these screens, in this order.
 | **Media Gallery** | Pictures found in the artifacts. The entry appears only when the artifacts include at least one picture |
 | **Critical Findings** | Every High and Critical finding, gathered across modules |
 | **Malware Detection** | The malware pipeline read end to end (see below) |
+| **Keys & Secrets** | What unlocks something: drives and containers, wallets, network and device passwords, private keys (see below) |
 | **Search** | Search across the report's artifacts |
 | **Modules** and **Analysers** | Each module and analyser, expanding to its artifact types and their artifacts |
 | **Scan Integrity** | Scan metadata, output file hashes, module results, scan settings and the Scan Activity Log |
@@ -51,6 +52,38 @@ Two points decide whether an empty result means anything:
 - **The scope notes come from the Scan Activity Log word for word.** A folder
   outside the sweep, a file above the 500 MB cap, or a format skipped as inert was not examined.
   The screen reproduces the scan's own wording so that a reader relies on the scan's statement and not on a summary of it.
+
+### Keys & Secrets
+
+This screen gathers every key, phrase and password the scan recovered, grouped by what each one unlocks.
+The heading line states the number of items and that every value is shown in full. The tiles at the top
+count **Drives and Containers** (not on a phone report), **Wallet Items**, **Saved Passwords** and
+**Private Keys** (not on a phone report). A scan that recovered nothing says so, and says whether memory
+was scanned for keys.
+
+| Group | What it shows |
+|---|---|
+| **Unlocks a Drive or Container** | One card per drive with the encryption state and the keys that open it: BitLocker recovery keys and keys recovered from memory. Computer reports only |
+| **Wallets** | Cryptocurrency wallet items, described below |
+| **Network and Device Passwords** | Each saved Wi-Fi network that has a recovered password, with its security type, status and last connection time |
+| **Private Keys** | Private keys recovered from memory and private key blocks found in files, with the file they came from. Computer reports only |
+| **Other Keys in Memory** | One row counting memory keys that could not be matched to a drive on the selected volume |
+
+Each wallet row is one of these:
+
+- **Seed Phrase** or **Seed Phrase (wallet name).** A recovery phrase, shown in full. A phrase read out of a
+  wallet says how: "Read as plaintext (wallet had no password)" or "Decrypted with a supplied password". A
+  phrase found written in a file or note says how many places and occurrences hold it.
+- **Private Key (wallet name).** A private key read from a wallet, shown in full with the same note.
+- **Wallet key.** A wallet private key found in memory, with its chain where known.
+- **Encrypted Wallet (wallet name).** The wallet is locked and no supplied password opened it. The row shows
+  the crack hash with the Hashcat mode and the file it was saved as in `wallet-hashes/`, for the lab.
+
+A phone report keeps only the **Wallets** group (found seed phrases) and **Network and Device Passwords**.
+
+Every secret has a **Copy** control. Select a row to open its details. A group longer than eight rows shows
+**Show N More**. Treat this screen, and `facts.json`, as holding secrets that can move funds. A seed phrase
+or private key is a way to take the money, so do not move or spend anything from a wallet found here.
 
 ---
 
