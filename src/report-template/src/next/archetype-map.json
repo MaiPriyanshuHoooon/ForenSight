@@ -437,7 +437,8 @@
    "os": [
     "windows",
     "macos",
-    "linux"
+    "linux",
+    "ios"
    ],
    "why": "Each wallet is a small sheet: format, seed present, addresses, encrypted."
   },
@@ -1747,7 +1748,8 @@
    "archetype": "connection-graph",
    "secondary": "lifespan",
    "os": [
-    "android"
+    "android",
+    "ios"
    ],
    "why": "Physical attachments are the inner ring; each device's connect history is a lifespan bar."
   },
@@ -1755,7 +1757,8 @@
    "archetype": "calendar",
    "secondary": null,
    "os": [
-    "android"
+    "android",
+    "ios"
    ],
    "why": "Calendar entries are a month/agenda calendar."
   },
@@ -1931,6 +1934,40 @@
     "ios"
    ],
    "why": "Calls render as call bubbles inside the same per-person thread, beside the messages."
+  },
+  "SIM Cards": {
+   "archetype": "spec-sheet",
+   "secondary": null,
+   "os": [
+    "ios",
+    "android"
+   ],
+   "why": "Each SIM is a small sheet of properties: number, subscriber, network, slot, in use."
+  },
+  "Setup and Reset History": {
+   "archetype": "event-timeline",
+   "secondary": null,
+   "os": [
+    "ios",
+    "android"
+   ],
+   "why": "Sparse, discrete events: a vertical day-grouped timeline with one plain-language headline per event."
+  },
+  "App Permissions": {
+   "archetype": "permission-matrix",
+   "secondary": null,
+   "os": [
+    "ios"
+   ],
+   "why": "App x capability grid: a table cannot show the shape of who can reach what."
+  },
+  "Notifications": {
+   "archetype": "event-timeline",
+   "secondary": "conversation",
+   "os": [
+    "android"
+   ],
+   "why": "Dated, discrete events: each notification is one headline with the chat text it carried."
   }
  }
 }

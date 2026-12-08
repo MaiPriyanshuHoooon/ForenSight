@@ -32,8 +32,8 @@ public static class PhoneDataCategories
 
     private static readonly Dictionary<string, string> AndroidMap = new(StringComparer.Ordinal)
     {
-        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os, ["Android Wi-Fi Networks"] = Os,
-        ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Calendar"] = Comms,
+        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["App Usage"] = Os, ["Bluetooth Devices"] = Os, ["Android Wi-Fi Networks"] = Os, ["SIM Cards"] = Os, ["Setup and Reset History"] = Os,
+        ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Calendar"] = Comms, ["Notifications"] = Comms,
         ["Media"] = Photos, ["Screenshot Text"] = Photos, ["Phone Documents"] = Files,
     };
 
