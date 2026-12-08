@@ -327,13 +327,18 @@ in full, on laptop and phone.
   every value in full (Copy kept, Reveal removed). CSV/JSON exports are no longer credential-masked.
   The `--redact-secrets` flag is removed.
 - **Decrypt with an operator-supplied password.** New `--wallet-password-file` (candidate passwords,
-  one per line) lets the deep parse decrypt MetaMask/browser vaults (PBKDF2 → AES-GCM), Ethereum
-  keystores (scrypt/pbkdf2 → AES-CTR), Electrum `BIE1` and Exodus `seed.seco` on scene, using crypto
-  primitives already in the tree (`Rfc2898DeriveBytes.Pbkdf2`, `AesGcm`, BouncyCastle `SCrypt`). No
-  new dependency, no network, offline-only.
-- **Export a lab-crackable hash when no password unlocks it.** Encrypted wallets with no matching
-  password write a Hashcat-ready hash to `<output>/wallet-hashes/` (MetaMask `-m 26600`, Ethereum
-  keystore `-m 15700/16300`, Bitcoin Core `-m 11300`), mirroring the RAM `keys/` export pattern.
+  one per line) lets the deep parse decrypt MetaMask/browser vaults (PBKDF2 → AES-GCM) and Ethereum
+  keystores (scrypt/pbkdf2 → AES-CTR, Keccak-256 MAC) on scene, using crypto primitives already in the
+  tree (`Rfc2898DeriveBytes.Pbkdf2`, BouncyCastle `GcmBlockCipher`/`SCrypt`, analyzer-layer Keccak). No
+  new dependency, no network, offline-only. The MetaMask GCM uses BouncyCastle (not the BCL `AesGcm`) so
+  the 16-byte IV real browser vaults use is handled. Every attacker-controlled KDF/cipher parameter is
+  validated before any derivation (IV length, keystore `dklen`, scrypt `N`/`r`/`p` within a memory
+  budget, PBKDF2/vault iteration caps), so a planted wallet can neither crash the stage nor exhaust
+  memory; a single hostile file degrades to a disclosed row, never a wiped stage.
+- **Export a lab-crackable hash when no password unlocks it.** Encrypted MetaMask vaults and Ethereum
+  keystores with no matching password write a Hashcat-ready hash to `<output>/wallet-hashes/` (MetaMask
+  `-m 26600`; Ethereum keystore `-m 15700` scrypt / `-m 15600` pbkdf2), mirroring the RAM `keys/` export
+  pattern. Bitcoin Core `-m 11300` export is not implemented — see ceilings.
 - **Runs in Live.** Extraction is no longer Lab-only; cleartext reads, decryption and hash export all
   run on scene (operator decision 2026-12-03).
 
@@ -345,8 +350,14 @@ in full, on laptop and phone.
 - **iOS Keychain:** wallet items are decrypted from the backup keybag where the protection class is
   not ThisDeviceOnly; ThisDeviceOnly items (classes 9–11) and Secure-Enclave-bound material are
   `NotDecryptable` and disclosed as such.
-- **Bitcoin Core BerkeleyDB `wallet.dat`** (legacy) has no page parser: key extraction is disclosed
-  as not yet supported. SQLite-format `wallet.dat` is parsed fully.
+- **Electrum encrypted wallets.** A cleartext Electrum wallet's seed/xprv is read on scene; a
+  password-protected Electrum wallet (per-field `BIE1` ciphertext, `use_encryption=true`) is disclosed
+  as present but not decrypted on scene — on-scene Electrum decryption is not implemented.
+- **Exodus `seed.seco`** is inventoried (name, size, mtime) only; its contents are not decrypted on
+  scene.
+- **Bitcoin Core `wallet.dat`** (both the legacy BerkeleyDB and the SQLite format) is identified and its
+  key records counted, but private-key extraction and the `-m 11300` crack-hash export are not
+  implemented: key extraction is disclosed as a lab step, not done on scene.
 - VeraCrypt RAM encryption, Serpent/Twofish and the other RAM-scan ceilings
   (`ram-analysis-key-recovery.md`) are unchanged.
 

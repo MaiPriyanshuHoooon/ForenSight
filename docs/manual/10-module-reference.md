@@ -590,7 +590,7 @@ for Hashcat instead of leaving the wallet a dead end.
   as present but not read on scene.
 - **Ethereum V3 keystores** are JSON named `UTC--<iso8601>--<address>`. With a matching operator
   password the private key is recovered (scrypt or PBKDF2 to the key, Keccak-256 MAC check, AES-128-CTR);
-  otherwise an `ethereum2john` hash is written for `hashcat -m 15700` (scrypt) or `-m 16300` (PBKDF2).
+  otherwise an `ethereum2john` hash is written for `hashcat -m 15700` (scrypt) or `-m 15600` (PBKDF2).
 - **MetaMask and browser-extension vaults** live in a **LevelDB** under the Chromium profile's
   `Local Extension Settings/<extension-id>/` (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`), decoded
   in-process. The vault `{data,iv,salt}` is unlocked with a matching operator password (PBKDF2 to the
