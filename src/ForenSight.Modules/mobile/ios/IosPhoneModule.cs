@@ -496,6 +496,8 @@ public sealed class IosPhoneModule : ICollectorModule
                 Disclose(context, $"iPhone Wi-Fi networks could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
             }
         }
+        if (os)
+            facts.AddRange(ReadOsExtras(context, backup, ct));
         var results = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < registry.Count; i++)
         {
@@ -522,6 +524,23 @@ public sealed class IosPhoneModule : ICollectorModule
         Disclose(context, "iPhone backup contents were read: " + string.Join("; ", counts) + $". Databases were decrypted and read in {clock.ElapsedMilliseconds:N0} ms on {workers} worker{(workers == 1 ? "" : "s")}.");
         if (backup.SizeMismatchCount > 0) Disclose(context, $"iPhone: {backup.SizeMismatchCount:N0} backup file{(backup.SizeMismatchCount == 1 ? "" : "s")} had a stale recorded size or invalid padding when decrypted (the full decrypted bytes were kept); any that a parser read are noted beside its count.");
         return new BackupParse(facts, new BackupInventory(domainFiles, backup.BackedUpApplications, results));
+    }
+
+    /// <summary>The OS-category readers that are not one SQLite parser: each failure costs only itself and says so in the footprint.</summary>
+    private List<Fact> ReadOsExtras(CollectionContext context, IosBackup backup, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        try
+        {
+            var (sim, line, _) = IosSim.Read(backup, Id, ct);
+            facts.AddRange(sim);
+            Disclose(context, line);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Disclose(context, $"iPhone SIM cards could not be read from the backup — {ex.GetType().Name}: {ex.Message}.");
+        }
+        return facts;
     }
 
     private const string LocalStorageDomain = "AppDomainGroup-group.com.apple.FileProvider.LocalStorage";

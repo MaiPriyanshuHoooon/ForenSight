@@ -19,6 +19,7 @@
    "Installed Applications": "mobile.ios/os",
    "Accounts": "mobile.ios/os",
    "iPhone Wi-Fi Networks": "mobile.ios/os",
+   "SIM Cards": "mobile.ios/os",
    "Crash Logs": "mobile.ios/os",
    "Browsing History": "mobile.ios/browser",
    "Messages": "mobile.ios/comms",

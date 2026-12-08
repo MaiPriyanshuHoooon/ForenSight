@@ -23,7 +23,7 @@ public static class PhoneDataCategories
     // Sub-artifact → category: the report-groups.json "map" for what each phone module actually emits.
     private static readonly Dictionary<string, string> IosMap = new(StringComparer.Ordinal)
     {
-        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["iPhone Wi-Fi Networks"] = Os, ["Crash Logs"] = Os,
+        ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["iPhone Wi-Fi Networks"] = Os, ["Crash Logs"] = Os, ["SIM Cards"] = Os,
         ["Browsing History"] = Browser,
         ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Contact Interactions"] = Comms,
         ["WhatsApp Messages"] = WhatsApp, ["WhatsApp Calls"] = WhatsApp, ["WhatsApp Group Events"] = WhatsApp, ["WhatsApp Group Summary"] = WhatsApp,

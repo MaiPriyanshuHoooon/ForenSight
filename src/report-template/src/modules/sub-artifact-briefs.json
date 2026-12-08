@@ -1652,6 +1652,16 @@
     ],
     "matters": "Note bodies can contain account details, addresses and other personal data; notes marked deleted can still be present on the device."
   },
+  "SIM Cards": {
+    "summary": "Every SIM the phone has used, one row for each, with its number and identity.",
+    "shows": [
+      "SIM serial number (ICCID) and subscriber identity (IMSI)",
+      "Phone number and the network the SIM last registered on",
+      "SIM slot and the last time the phone updated the SIM's record",
+      "Whether the SIM was in use when the phone was read"
+    ],
+    "matters": "Ties the phone to a number and a subscriber. A SIM that is no longer in the phone is still listed, which can show a number the owner swapped out. The backup does not record when a SIM was first inserted."
+  },
   "Android Wi-Fi Networks": {
     "summary": "The Wi-Fi networks saved on the Android phone.",
     "shows": [

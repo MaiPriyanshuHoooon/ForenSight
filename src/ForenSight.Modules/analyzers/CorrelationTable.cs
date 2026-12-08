@@ -1523,6 +1523,7 @@ internal static class CorrelationTable
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
+        ["SIM Cards"] = "SIMs the phone has held; a list of identities, and the one time kept is the subscriber record's last update, not a person's act",
         ["Android Wi-Fi Networks"] = "saved-network list; Android keeps one last-connected time that an automatic reconnect overwrites, and nothing separates a person joining from the phone rejoining on its own (the iPhone does keep that split), so it is not projected as an act",
         ["Shutdown Delays"] = "reboot record of the phone; updates and automatic restarts write it too, so a restart is not a person's act (the lingering-program fields are read by the indicator matcher)",
         ["Running Processes"] = State, ["Process Activity"] = "power-log telemetry of every program the phone ran; apps and the OS launch themselves, so it records no act by a person",
