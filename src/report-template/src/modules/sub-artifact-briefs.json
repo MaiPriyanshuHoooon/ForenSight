@@ -1667,7 +1667,8 @@
     "shows": [
       "A restore from a backup, with its date, whether it came from iCloud or a computer, and the system versions involved",
       "When setup last finished and whether every setup step was completed",
-      "When backups to the cloud were first turned on"
+      "When backups to the cloud were first turned on",
+      "On an Android phone: the latest date the phone's storage can have been set up, and the oldest app still installed (an Android phone keeps no reset log, so these are limits, not exact times)"
     ],
     "matters": "Answers whether the phone was recently wiped or restored, which can explain missing messages or history. A phone that never restored from a backup has no restore row. The setup time is when the setup screens last closed; a system update can also run them, so it does not prove a wipe on its own."
   },
