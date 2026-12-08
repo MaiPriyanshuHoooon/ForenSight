@@ -258,7 +258,7 @@ formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Lin
 Windows.
 
 **Saved Wi-Fi passwords (always on when elevated).** Every elevated scan, Live Triage included, adds the
-stored key of each network to `Saved Wi-Fi Networks` on Windows (`netsh`, DPAPI unsealed as SYSTEM), macOS
+stored key of every saved network to `Saved Wi-Fi Networks` on Windows (`netsh`, DPAPI unsealed as SYSTEM), macOS
 (System keychain decrypted in-process) and Linux (NetworkManager connection files). The Scan Activity Log
 states the read; an unprivileged scan records that it was not read. `--wifi-passwords` is accepted and does nothing.
 
@@ -595,12 +595,17 @@ for Hashcat instead of leaving the wallet a dead end.
   `Local Extension Settings/<extension-id>/` (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`), decoded
   in-process. The vault `{data,iv,salt}` is unlocked with a matching operator password (PBKDF2 to the
   key — iteration count read from `keyMetadata` — then AES-GCM) to recover the seed phrase and private
-  keys; otherwise a `$metamask$` hash is written for `hashcat -m 26600`.
+  keys; otherwise a `$metamask$` hash is written for `hashcat -m 26600`. The exported hash assumes
+  the older 10,000-iteration vault; for a newer vault with a higher count the Scan Activity Log warns that
+  it may not crack. Hostile or oversized key-derivation settings in a planted wallet are refused and
+  reported on that wallet only; the scan goes on.
+- **Exodus** wallets are listed by file name, size and time. The `seed.seco` file holds the seed
+  encrypted with a passphrase; it is not opened on scene and the artifact says so.
 - **Bitcoin Core** `wallet.dat` is identified (SQLite or the older Berkeley DB, magic `0x00053162`
   at offset 12) and its key records are counted, but the private-key records are **not** decoded on
   scene — the ceiling is stated in the Scan Activity Log and on the artifact.
 
-Recovered seeds and keys are shown in full in **Keys & Secrets**. Extracted addresses also become
+Recovered seeds and keys are shown in full in **Keys & Secrets** on a computer report; see section 6.1. Extracted addresses also become
 ordinary fact fields, so `analyzers.keywordhash` picks them up as Bitcoin/Ethereum PII hits with full
 Stage-2 checksum validation — Base58Check, bech32 and EIP-55. Every crack hash written is named in the
 Scan Activity Log with its Hashcat mode.
@@ -705,7 +710,7 @@ fourth UI tier as Critical-IoC, never a fifth tier.
 `Firewall` · `Binary Integrity` · `Wi-Fi Networks (Visible)` · `External IP` (opt-in) ·
 `Desktop Screenshot` (opt-in, macOS only) · `C2 Endpoint Match` (from `analyzers.liveioc`)
 
-Saved Wi-Fi networks, their opt-in passwords and mapped network drives belong to `crossplatform.osmetrics`, not to this module.
+Saved Wi-Fi networks, their saved passwords (elevated scans) and mapped network drives belong to `crossplatform.osmetrics`, not to this module.
 
 #### In plain language
 
@@ -1885,7 +1890,7 @@ Takeover-access settings (accessibility services, notification listeners and dev
 | `Messages`, `Call Log`, `Contacts`, `Contact Interactions`, `Browsing History`, `Accounts`, `Notes`, `Photos` | Encrypted backup | Messages (SMS), calls including WhatsApp and FaceTime calls where the system logged them, address book, Safari history, accounts, notes, and a list of camera-roll items with their metadata |
 | `WhatsApp Messages`, `WhatsApp Calls`, `WhatsApp Group Summary`, `WhatsApp Group Events` | Encrypted backup | Chats, calls, group rosters and notices, broadcast lists |
 | `iPhone Wi-Fi Networks` | Encrypted backup, including its keychain | Known and removed networks, and each saved password decrypted from `keychain-backup.plist`. Items stored for this device only cannot be decrypted from a backup and are counted as such |
-| `Wallet Contents` (iPhone) | The backup's keychain (`keychain-backup.plist`) | Recovery phrases and private keys that wallet apps (MetaMask, Trust Wallet, Coinbase Wallet, Exodus, Phantom, Rainbow and others) store in the iOS keychain, decrypted from the backup and shown in full in Keys & Secrets. A wallet that stores its phrase with this-device-only protection is among the keychain items that cannot be decrypted from a backup. Comes with the OS Artifacts category |
+| `Wallet Contents` (iPhone) | The backup's keychain (`keychain-backup.plist`) | Recovery phrases and private keys that wallet apps (MetaMask, Trust Wallet, Coinbase Wallet, Exodus, Phantom, Rainbow and others) store in the iOS keychain, decrypted from the backup and listed in full under Wallet Contents (a recovery phrase is labelled as one; any other secret value is in the `Keychain Secret` field). A wallet that stores its phrase with this-device-only protection is among the keychain items that cannot be decrypted from a backup. Comes with the OS Artifacts category |
 | `Screenshot Text` | The backup's camera-roll files for Photos rows typed Screenshot (Live: `--ocr-screenshots`; Lab: on) | The words OCR read in each screenshot, one row per screenshot that held text |
 | `Phone Documents` | The backup's Files app storage (`On My iPhone`, with Recently Deleted); in Lab Mode also app `Documents` folders (the `files` category) | The text of documents a person saved, with phone path, times and SHA-256 |
 | `Shutdown Delays`, `Running Processes`, `App Install History`, `Process Activity`, `Activation History`, `iPhone Unified Log Events` | A sysdiagnose bundle (`mobile.ios.sysdiagnose`) | One row per restart with the programs that delayed it (processes under unusual paths are a known sign of some spyware), processes at capture, every app install and removal, per-process activity from the power log, activation and reset events, and security-relevant log entries |
