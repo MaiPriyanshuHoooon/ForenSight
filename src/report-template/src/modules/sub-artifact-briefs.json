@@ -1662,6 +1662,15 @@
     ],
     "matters": "Ties the phone to a number and a subscriber. A SIM that is no longer in the phone is still listed, which can show a number the owner swapped out. The backup does not record when a SIM was first inserted."
   },
+  "Setup and Reset History": {
+    "summary": "Traces of the phone being set up, wiped or restored from a backup.",
+    "shows": [
+      "A restore from a backup, with its date, whether it came from iCloud or a computer, and the system versions involved",
+      "When setup last finished and whether every setup step was completed",
+      "When backups to the cloud were first turned on"
+    ],
+    "matters": "Answers whether the phone was recently wiped or restored, which can explain missing messages or history. A phone that never restored from a backup has no restore row. The setup time is when the setup screens last closed; a system update can also run them, so it does not prove a wipe on its own."
+  },
   "Android Wi-Fi Networks": {
     "summary": "The Wi-Fi networks saved on the Android phone.",
     "shows": [
