@@ -54,7 +54,23 @@ never dropped silently.
 Artifact names used by `error` / `done`: `device`, `sms`, `mms`, `calls`, `contacts`, `calendar`,
 `apps`, `usage`, `media`, `bluetooth`, `accounts`.
 
+## Wi-Fi key helper (separate from the socket stream)
+
+`WifiKeys.kt` is a second entry point in the same APK. The host runs it only while the app is installed and only for the OS Artifacts
+category: `adb shell CLASSPATH=<path from pm path> app_process /system/bin app.forensight.collector.WifiKeys`. It therefore runs as the
+adb shell user (uid 2000), which Android 11+ allows to call `IWifiManager.getPrivilegedConfiguredNetworks` (the overload is chosen
+by parameter types: `(pkg, featureId)` on 11 to 12, `(pkg, featureId, Bundle)` on 12L+ with the attribution source in the Bundle). It
+prints NDJSON to **stdout** (not the socket), writes nothing to the phone, and exits. The host saves the stdout as `phone/wifi-keys.ndjson`.
+
+| `t` | Members |
+|---|---|
+| `wifi` | `ssid` (quoted text or bare hex, as Android stores it), `id` (network id), `psk` (quoted passphrase, or 64-digit hex), `wep` (array of up to four keys), `wep_tx_index`, `hidden`, `km` (array of `WifiConfiguration.KeyMgmt` bit numbers), `identity` and `eap` (enterprise only; never its password), `not_user` (true for Passpoint, suggestion, temporary or carrier networks) |
+| `wifi_status` | `state` (`ok`, `unsupported`, `refused`, `error`), `sdk`, `message`, `count` |
+
 ## Version history
+
+- **v2 (additive, no bump)** — `media` records gain `trashed` (`MediaStore` `is_trashed`), `expires_s` (`date_expires`, seconds: the trash time plus the 30-day
+  window) and `favorite` (`is_favorite`); on Android 11+ the query now includes trashed items (`android:query-arg-match-trashed` = 1).
 
 - **v2** — the host authenticates to the agent with a secret (`auth` extra = its SHA-256); a null provider
   cursor is an `error`, never an empty `done`.

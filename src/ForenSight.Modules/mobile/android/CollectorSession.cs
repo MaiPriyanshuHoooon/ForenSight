@@ -24,7 +24,7 @@ internal sealed class CollectorSession
 
     /// <summary>SHA-256 of the released, lab-signed forensight-collector.apk (android-collector/README.md). An empty
     /// pin refuses the agent; a medium APK that does not match is a hard refusal. Change it only with a rebuilt APK.</summary>
-    public const string PinnedApkSha256 = "de446c21030aec78b5b2c485226794c8afbc0ca542f98212067d4e3743033b75";
+    public const string PinnedApkSha256 = "49c206216b04d1ba31b6f4cca367c8330c714a535a0ed5f91fc529c2b22ab386";
 
     /// <summary>Test seam: a fake APK's hash. Never set by a shipped entry point.</summary>
     internal static string? PinnedApkSha256Override { get; set; }
@@ -46,6 +46,17 @@ internal sealed class CollectorSession
         _context = context;
         _moduleId = moduleId;
     }
+
+    /// <summary>Set by the module when the OS Artifacts category is selected: while the app is installed, its privileged Wi-Fi helper is run once as the shell user (<see cref="AndroidWifiKeys"/>).</summary>
+    public bool WantWifiKeys { get; set; }
+
+    /// <summary>The phone's Android SDK level (getprop), for the helper's version gate.</summary>
+    public int? PhoneSdk { get; set; }
+
+    /// <summary>The helper's raw stdout (null when it did not run) and why it did not.</summary>
+    public string? WifiKeysOutput { get; private set; }
+
+    public string? WifiKeysWhyNot { get; private set; }
 
     /// <summary>Why the agent did not run, or null when it ran. Disclosed by the module.</summary>
     public string? Refusal { get; private set; }
@@ -151,6 +162,11 @@ internal sealed class CollectorSession
             Directory.CreateDirectory(phoneFolder);
             StreamPath = Path.Combine(phoneFolder, "collector-stream.ndjson");
             await ReadStreamAsync(p, parser, StreamPath, secret, ct);
+            if (WantWifiKeys)
+            {
+                try { (WifiKeysOutput, WifiKeysWhyNot) = await AndroidWifiKeys.RunAsync(_adb, PhoneSdk, ct); }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { WifiKeysWhyNot = $"the helper failed to start ({ex.GetType().Name}: {ex.Message})"; }
+            }
             if (!parser.HelloOk)
             {
                 Refusal = "the Collector app's stream was refused: " + (parser.HelloProblem ?? "no data arrived");

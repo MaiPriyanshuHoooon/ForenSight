@@ -1656,11 +1656,12 @@
     "summary": "The Wi-Fi networks saved on the Android phone.",
     "shows": [
       "Network name, security type and hidden state",
+      "Saved password (Android 11 or later)",
       "Saving app",
       "Last-connected time (the phone's own clock text)",
       "Private MAC address setting and metered status"
     ],
-    "matters": "Places the phone on networks at various locations. Wi-Fi passwords are not recorded. Networks added by a carrier or app are left out. This list has not yet been checked against a real phone."
+    "matters": "Places the phone on networks at various locations. The saved password is recorded when Android 11 or later allows it, and is also listed in Keys & Secrets. Networks added by a carrier or app are left out. This list has not yet been checked against a real phone."
   },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",

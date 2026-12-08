@@ -178,10 +178,6 @@ lifetime differs.
 The GUI has no capability that the CLI lacks. If a capability
 exists in one and not the other, that is a defect.
 
-The reverse holds in practice. The wallet password list (`--wallet-password-file`) has no GUI control, so
-a scan started from the GUI reads wallets stored without a password (an Electrum wallet, for example) and does not try any password on a
-locked one. A locked wallet still gets a crack hash in `wallet-hashes/` in the case folder, and the
-Keys & Secrets screen of the report shows it as an Encrypted Wallet. To try known passwords on scene, run
-the scan from the command line (section 4). The DEV/LAB licence commands (`keygen-dev`, `issue-dev`,
-`resign-acquirers`) are also CLI-only, because they are provisioning operations and not examination
+The reverse holds in practice: the DEV/LAB licence commands (`keygen-dev`, `issue-dev`,
+`resign-acquirers`) are CLI-only, because they are provisioning operations and not examination
 operations.

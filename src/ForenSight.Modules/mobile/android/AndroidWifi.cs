@@ -26,7 +26,7 @@ internal static partial class AndroidWifi
     internal sealed class Net
     {
         public string Ssid = "";
-        public string? RawSsid, Security, Bssid, SavedBy, UpdatedBy, LastConnectedLocal, Mac, Metered, IpSettings, MacRandomization, NetworkId;
+        public string? Password, Identity, RawSsid, Security, Bssid, SavedBy, UpdatedBy, LastConnectedLocal, Mac, Metered, IpSettings, MacRandomization, NetworkId;
         public bool? Hidden, EverConnected;
         public bool NotUsers; // Passpoint / carrier / app suggestion / ephemeral — not a network the person joined
         public int Records = 1;
@@ -210,7 +210,7 @@ internal static partial class AndroidWifi
         return uid.Length is > 0 and <= 10 ? (uid == "1000" ? "Android system (uid 1000)" : $"app with uid {uid}") : null;
     }
 
-    private static string DecodeSsid(string raw)
+    internal static string DecodeSsid(string raw)
     {
         raw = raw.Trim();
         if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"') return Clean(raw[1..^1]);
@@ -270,6 +270,8 @@ internal static partial class AndroidWifi
     public static Fact ToFact(string moduleId, Net n) => PhoneFacts.Make(moduleId, SubArtifact, new Dictionary<string, string?>
     {
         ["ssid"] = n.Ssid,
+        ["password"] = n.Password,
+        ["enterprise_identity"] = n.Identity,
         ["security"] = n.Security,
         ["hidden_network"] = n.Hidden is { } h ? (h ? "yes" : "no") : null,
         ["saved_by"] = n.SavedBy,

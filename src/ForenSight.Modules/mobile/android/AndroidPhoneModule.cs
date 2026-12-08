@@ -128,7 +128,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
 
         // 1. The Collector app — not installed at all when no selected category needs it (one less change to the phone).
         var phoneFolder = Path.Combine(context.OutputDirectory, "phone");
-        var session = new CollectorSession(adb, context, Id);
+        var session = new CollectorSession(adb, context, Id) { WantWifiKeys = os, PhoneSdk = int.TryParse(props.GetValueOrDefault("ro.build.version.sdk"), NumberStyles.None, CultureInfo.InvariantCulture, out var sdk) ? sdk : null };
         var evidence = new PhoneEvidenceManifest(context.OutputDirectory);
         AgentStreamParser? agent = null;
         var appNeeded = selection is null || selection.Any(c => c != PhoneDataCategories.Files); // every Android category has an artifact the app streams
@@ -149,6 +149,15 @@ public sealed class AndroidPhoneModule : ICollectorModule
             evidence.Add(session.ApkInstalled ? "forensight-collector.apk (installed on the phone by this scan)" : "forensight-collector.apk (refused or install not confirmed — not installed by this scan)", "ForenSight's own Collector app APK, read from the tool medium (not phone data)", apkSha, session.ApkBytes, null, "the Collector app run");
         if (session.StreamSha256 is { } streamSha && session.StreamPath is { } streamPath)
             evidence.Add("Collector app stream (adb forward, loopback)", "raw bytes the Collector app sent, saved exactly as received", streamSha, session.StreamBytes, evidence.StoredAs(streamPath), "every artifact the Collector app delivered");
+        if (session.WifiKeysOutput is { } wifiRaw)
+        {
+            // saved as received, like the app's stream; it holds the saved Wi-Fi passwords the Wi-Fi rows quote
+            var wifiPath = Path.Combine(phoneFolder, "wifi-keys.ndjson");
+            Directory.CreateDirectory(phoneFolder);
+            var wifiBytes = new UTF8Encoding(false).GetBytes(wifiRaw);
+            await File.WriteAllBytesAsync(wifiPath, wifiBytes, cancellationToken);
+            evidence.Add("Wi-Fi key helper output (shell user, app_process)", "raw lines the privileged Wi-Fi helper printed, saved exactly as received", Convert.ToHexString(SHA256.HashData(wifiBytes)).ToLowerInvariant(), wifiBytes.Length, evidence.StoredAs(wifiPath), "the saved Wi-Fi passwords");
+        }
         if (agent is null && appNeeded)
             Disclose(context, $"Android Phone: the Collector app did not run ({session.Refusal ?? "see above"}). Every artifact below falls back to ADB.");
         else if (agent is not null)
@@ -233,7 +242,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         else
         {
             await ReadPostureAsync(context, adb, props, facts, deviceFields, cancellationToken);
-            await ReadWifiAsync(context, adb, facts, cancellationToken);
+            await ReadWifiAsync(context, adb, facts, session, cancellationToken);
         }
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
@@ -407,7 +416,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     }
 
     /// <summary>Saved Wi-Fi networks (OS Artifacts): one 'cmd wifi list-networks' and one 'dumpsys wifi', merged to one row per network.</summary>
-    private async Task ReadWifiAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    private async Task ReadWifiAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CollectorSession session, CancellationToken ct)
     {
         async Task<string?> Run(params string[] tokens)
         {
@@ -421,20 +430,37 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var list = await Run("cmd", "wifi", "list-networks");
         var dump = await Run("dumpsys", "wifi");
         var r = AndroidWifi.Parse(list, dump);
+        var keys = AndroidWifiKeys.Parse(session.WifiKeysOutput);
+        var (withPassword, keyOnly, keySkipped) = AndroidWifiKeys.Apply(r.Networks, keys.Keys);
         facts.AddRange(r.Networks.Select(n => AndroidWifi.ToFact(Id, n)));
         Disclose(context, $"Android Wi-Fi Networks: {r.Networks.Count:N0} saved network{(r.Networks.Count == 1 ? "" : "s")}, one row each — 'cmd wifi list-networks' listed {r.ListRows:N0} (Android 11+ only), the Configured networks section of 'dumpsys wifi' held {r.DumpRows:N0}; " +
             $"a network both saw is one row naming both sources. {r.NotUsers:N0} Passpoint, carrier-provisioned, app-suggested or temporary network(s) were removed at collection — they are not networks the person joined. " +
-            $"Wi-Fi passwords are never recorded; {r.PasswordLinesRedacted:N0} line{(r.PasswordLinesRedacted == 1 ? "" : "s")} in the phone's output exposed a password-like value and were left out." +
+            $"Neither of those commands prints a password; {r.PasswordLinesRedacted:N0} line{(r.PasswordLinesRedacted == 1 ? "" : "s")} in their output that looked like one were not used (password-like text is masked in this log)." +
             (list is null ? " 'cmd wifi list-networks' was refused or is not supported on this Android version." : "") + (dump is null ? " 'dumpsys wifi' was refused." : ""));
+        Disclose(context, WifiKeysDisclosure(session, keys, withPassword, keyOnly, keySkipped));
         if (dump is not null && !r.DumpSection)
             Disclose(context, "Android Wi-Fi Networks: the 'WifiConfigManager - Configured networks Begin/End' markers were missing or appeared more than once in 'dumpsys wifi', so no dumpsys row was read (a nearby access point's name can imitate a marker).");
         if (r.DumpOnly > 0)
             Disclose(context, $"Android Wi-Fi Networks: {r.DumpOnly:N0} dumpsys network{(r.DumpOnly == 1 ? "" : "s")} were not in the 'cmd wifi list-networks' answer and were not recorded — with list-networks available, dumpsys only adds detail to networks it listed.");
         if (r.Unrecognised is { } sample)
             Disclose(context, $"Android Wi-Fi Networks: the phone's output was not in a recognised format, so no network was recorded. What was seen (passwords masked) — {sample}.");
-        Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
+        Disclose(context, "Android Wi-Fi Networks: unverified on hardware — the password helper follows AOSP (WifiServiceImpl.getPrivilegedConfiguredNetworks, Android 11 to 14) and WiFiList's calls and has never run on a real phone; the parsers follow AOSP source (WifiShellCommand list-networks, WifiConfiguration.toString, WifiConfigManager.dump; Android 10 to 15), not a real phone's output. " +
             "Only the Configured networks section of 'dumpsys wifi' is read, never its scan results. dumpsys prints 'last connected' as the phone's local clock without a zone (and, up to Android 14, without a year), so it is shown as that text and not converted to UTC; AOSP prints no creation time. " +
             "Output is untrusted text: a saved network whose name contains line breaks could still imitate a dumpsys header line inside the configured section when list-networks is unavailable (Android 10).");
+    }
+
+    /// <summary>The footprint line for the password column: what ran on the phone, what it found, or exactly why there is no password.</summary>
+    internal static string WifiKeysDisclosure(CollectorSession session, AndroidWifiKeys.Outcome keys, int withPassword, int keyOnly, int keySkipped)
+    {
+        const string ran = "A process ran on the phone as the adb shell user (app_process started from the installed Collector app's code, calling the Wi-Fi service's getPrivilegedConfiguredNetworks); it wrote nothing to the phone, but the phone's own logs (logcat, system and audit logs) may record that it ran and the service call. ";
+        if (session.WifiKeysOutput is null)
+            return "Android Wi-Fi Networks: no Wi-Fi passwords were read — " + (session.WifiKeysWhyNot ?? (session.WantWifiKeys ? "the Collector app did not run, and the password helper ships inside it" : "OS Artifacts were not selected")) + ". The password column is empty; that is not evidence the networks have none.";
+        if (keys.State != "ok")
+            return "Android Wi-Fi Networks: " + ran + $"No passwords came back — {keys.State ?? "no status line"}{(keys.Message is null ? "" : ": " + AndroidWifi.Redact(keys.Message))}. " +
+                (keys.State is "unsupported" or "refused" ? "Reading saved Wi-Fi passwords needs Android 11 or later, or root. " : "") + "The password column is empty; that is not evidence the networks have none.";
+        return "Android Wi-Fi Networks: " + ran + $"The helper returned {keys.Keys.Count:N0} saved network{(keys.Keys.Count == 1 ? "" : "s")}; {withPassword:N0} password/identity value{(withPassword == 1 ? "" : "s")} were put on the matching rows, {keyOnly:N0} network{(keyOnly == 1 ? "" : "s")} with a password had no row and got their own, " +
+            $"{keySkipped:N0} Passpoint, app-suggested, temporary or carrier network{(keySkipped == 1 ? "" : "s")} were skipped. Passwords are recorded in full in the password column and shown in Keys & Secrets; the helper's raw lines are saved with the evidence. " +
+            (keys.Malformed > 0 ? $"{keys.Malformed:N0} helper line{(keys.Malformed == 1 ? "" : "s")} were not understood. " : "");
     }
 
     private async Task<string?> RunFallbackAsync(AdbClient adb, string artifact, AgentStreamParser fallback,

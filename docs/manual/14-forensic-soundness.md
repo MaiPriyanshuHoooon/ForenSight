@@ -188,19 +188,13 @@ The following are not collected, because the evidentiary value does not justify 
 | Cookie values | Host, name, expiry only |
 | Autofill values | Field names only |
 | SSH private key material | Presence only. `id_*` files without a `.pub` sibling are not opened, encrypted or not. Key type comes from the public sibling |
+| Wallet key material | Addresses and metadata |
 | Archive contents behind a password | The encryption bit is read from header bytes. No password is attempted |
 | Perceptual/fuzzy hash fields in an imported hash set | Not read (a design boundary in Planning.md §0.3) |
 
-Some secrets are collected on purpose, because an examiner on scene needs them to open evidence. Each is
-recorded in the Scan Activity Log and shown in full in the report:
-
-- `--bitlocker-recovery-key` reads the BitLocker recovery key. It is off by default and requires elevation.
-- Saved Wi-Fi passwords are read on an elevated scan, for every saved network on Windows, macOS and Linux.
-- Cryptocurrency wallets: the recovery seed phrase and private keys are read from a wallet that has no
-  password, and from a wallet that a password the operator supplied with `--wallet-password-file` unlocks.
-  A wallet that no supplied password unlocks stays locked, and a crack hash is written to
-  `<output>/wallet-hashes/` for the lab. A wallet seed or key can move funds: handle the report and that
-  folder as evidence that holds a secret.
+The BitLocker recovery key is the single exception: `--bitlocker-recovery-key` reads a genuine
+secret. It is off by default, requires elevation, and is recorded in both the Scan Activity Log and
+the report body.
 
 ---
 
