@@ -1694,6 +1694,15 @@
     ],
     "matters": "Places the phone on networks at various locations. The saved password is recorded when Android 11 or later allows it, and is also listed in Keys & Secrets. Networks added by a carrier or app are left out. This list has not yet been checked against a real phone."
   },
+  "Notifications": {
+    "summary": "Notifications on the phone, including the text of messages from chat apps.",
+    "shows": [
+      "App, title and text of each notification",
+      "When it was posted and whether it is still showing",
+      "Notification channel and category"
+    ],
+    "matters": "A chat app's notification can show message text that its own database does not give to a USB reader. Only what is on the phone now is listed: dismissed notifications are not kept in readable form. Charging, USB and media-player notices are left out. This has not yet been checked against a real phone."
+  },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",
     "shows": [

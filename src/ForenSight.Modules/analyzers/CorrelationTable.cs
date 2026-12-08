@@ -1523,6 +1523,7 @@ internal static class CorrelationTable
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
+        ["Notifications"] = "an app's alert posted to the phone; it records a message or event arriving, not something the person did (the messages themselves are read from Messages)",
         ["Setup and Reset History"] = "device-state record kept to answer whether the phone was wiped or restored; the setup time is when Setup Assistant last exited, which an update also writes, so it is not projected as a person's act",
         ["App Permissions"] = "standing privacy settings; the time is when a setting last changed (by a prompt answer, Settings or the system) and many rows share a day, so it is not projected as a single act",
         ["SIM Cards"] = "SIMs the phone has held; a list of identities, and the one time kept is the subscriber record's last update, not a person's act",

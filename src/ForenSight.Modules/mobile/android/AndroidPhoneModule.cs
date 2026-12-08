@@ -250,6 +250,9 @@ public sealed class AndroidPhoneModule : ICollectorModule
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
 
+        if (PhoneDataCategories.Selected(selection, PhoneDataCategories.Comms))
+            await ReadNotificationsAsync(context, adb, facts, cancellationToken);
+
         // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
         facts = ApplyNoiseRules(context, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values));
 
@@ -502,6 +505,31 @@ public sealed class AndroidPhoneModule : ICollectorModule
         facts.AddRange(rows);
         Disclose(context, $"Android Phone: Setup and Reset History — {rows.Count:N0} row{(rows.Count == 1 ? "" : "s")}. Android keeps no reset log a USB reader can open, so the times are upper bounds: the earliest change time of the default storage folders (read with one 'stat', which does not change them) and the oldest user-app install time. " +
             "System packages are not used (their install time is the factory image date), and user 0's creation time and ro.runtime.firstboot are not used (never set, and rewritten every boot). Unverified on hardware.");
+    }
+
+    /// <summary>Notifications (Messages & Calls): one 'dumpsys notification --noredact'; system status noise is removed at collection and counted.</summary>
+    private async Task ReadNotificationsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    {
+        string? dump;
+        try { dump = await adb.ShellAsync(AndroidNotifications.SubArtifact, ct, "dumpsys", "notification", "--noredact"); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Disclose(context, $"Android Phone: Notifications — 'dumpsys notification --noredact' failed ({ex.GetType().Name}: {ex.Message}); no notification was read.");
+            return;
+        }
+        if (dump is null)
+        {
+            Disclose(context, "Android Phone: Notifications — 'dumpsys notification --noredact' was refused, so no notification was read.");
+            return;
+        }
+        var r = AndroidNotifications.Parse(dump);
+        var labels = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).GroupBy(f => f.Fields.GetValueOrDefault("package") ?? "")
+            .ToDictionary(g => g.Key, g => g.First().Fields.GetValueOrDefault("application") ?? g.Key, StringComparer.Ordinal);
+        facts.AddRange(r.Notes.Select(n => AndroidNotifications.ToFact(Id, n, labels.GetValueOrDefault(n.Package) ?? n.Package)));
+        Disclose(context, $"Android Phone: Notifications — {r.Notes.Count:N0} row{(r.Notes.Count == 1 ? "" : "s")} from 'dumpsys notification --noredact' ({r.Current:N0} showing now, {r.Archived:N0} recently dismissed). " +
+            $"{r.Dropped:N0} system status notice{(r.Dropped == 1 ? "" : "s")} (charging, USB debugging, media players, ongoing notices from the system's own packages) were removed at collection as machinery; {r.Merged:N0} exact duplicate{(r.Merged == 1 ? "" : "s")} were merged (record_count). " +
+            "Message notifications are kept, including their text. This is only what is on the phone now: the phone keeps at most the last five dismissed notifications in this dump, and those carry no text or time; Android 11's notification history is kept in a protected folder and cannot be read over USB. " +
+            "Notification text is written by the apps and is untrusted. Unverified on hardware: the parser follows AOSP (NotificationManagerService, NotificationRecord.dump).");
     }
 
     /// <summary>The footprint line for the password column: what ran on the phone, what it found, or exactly why there is no password.</summary>
