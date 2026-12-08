@@ -119,6 +119,10 @@ var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-fil
 {
     Description = "iPhone only. A file whose first line is the existing backup password, for a phone that already encrypts its backups. The password is held in memory only and is not recorded. Without it, an encrypted phone is not backed up; device information, apps and crash logs are still collected, and the report states that a password is required.",
 };
+var walletPasswordFileOption = new Option<string?>("--wallet-password-file")
+{
+    Description = "Optional. A file of candidate wallet passwords, one per line, that the operator already holds. The wallet deep parse tries each against encrypted wallets (MetaMask and other browser vaults, Ethereum keystores, Electrum, Exodus) to recover the seed phrase or private key on scene. Passwords are held in memory only and are not recorded. Without it, an encrypted wallet is not opened on scene; a lab-crackable hash is written to --output/wallet-hashes/ instead.",
+};
 var phoneDataOption = new Option<string?>("--phone-data")
 {
     Description = "Phone only. Comma-separated data categories to collect. iPhone: os, browser, comms, whatsapp, photos, notes, files. Android: os, comms, photos, files. 'files' reads the text of documents saved on the phone (the Files app's On My iPhone, Android Download and Documents). Default: all. 'none' collects the Device row only, which is always collected. On an iPhone, any category uses the encrypted backup.",
@@ -320,6 +324,7 @@ scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(deviceOption);
 scanCommand.Options.Add(phoneDataOption);
 scanCommand.Options.Add(iosBackupPasswordFileOption);
+scanCommand.Options.Add(walletPasswordFileOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
@@ -502,6 +507,22 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             if (string.IsNullOrEmpty(iosBackupPassword))
             {
                 Console.Error.WriteLine("--ios-backup-password-file: the first line of the file is empty.");
+                return 1;
+            }
+        }
+
+        IReadOnlyList<string> walletPasswords = Array.Empty<string>();
+        if (parseResult.GetValue(walletPasswordFileOption) is { } walletPwFile)
+        {
+            try { walletPasswords = File.ReadLines(walletPwFile).Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).Distinct().ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"--wallet-password-file: unable to read '{walletPwFile}': {ex.Message}");
+                return 1;
+            }
+            if (walletPasswords.Count == 0)
+            {
+                Console.Error.WriteLine("--wallet-password-file: the file has no non-empty lines.");
                 return 1;
             }
         }
@@ -780,6 +801,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             device: device,
             evidenceSource: evidenceSource,
             iosBackupPassword: iosBackupPassword,
+            walletPasswords: walletPasswords,
             ocr: !noOcr,
             ocrScreenshots: ocrScreenshots,
             phoneCategories: phoneCategories,

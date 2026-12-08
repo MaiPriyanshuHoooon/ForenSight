@@ -156,6 +156,9 @@ public sealed record CollectionContext
     /// <summary>Phone scans: read the text out of the phone's screenshots with the bundled OCR (CLI <c>--ocr-screenshots</c>); Lab Mode turns it on by itself.</summary>
     public bool OcrScreenshotsOptIn { get; init; }
 
+    /// <summary>Candidate wallet passwords the operator supplied (CLI <c>--wallet-password-file</c>, one per line). The wallet deep parse tries each against encrypted vaults/keystores to recover the seed or private key on scene; empty means decryption is skipped and a lab-crackable hash is exported instead.</summary>
+    public IReadOnlyList<string> WalletPasswords { get; init; } = Array.Empty<string>();
+
     /// <summary>Gateway #29 seam: a module that finishes its volatile work early hands ScanRunner the rest as a hot task here; it runs beside siblings and ScanRunner awaits it before analysis. Shared by every per-module copy of this context.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<(string ModuleId, string DisplayName, Task<IReadOnlyList<Fact>> Work)> Continuations { get; } = new();
 

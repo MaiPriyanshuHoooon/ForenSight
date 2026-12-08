@@ -211,21 +211,13 @@ public sealed class FileCategoryModule : ICollectorModule
         return CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact(result);
     }
 
-    // A3 crypto-wallet deep parse (Gateway #3 §5, already approved) —
-    // Lab-Mode-only, layered AFTER the walk exactly like EncryptionFileTriage/the hash tier above.
+    // Crypto-wallet deep parse (Gateway #3 §5 as amended 2026-12-08) — layered AFTER the walk
+    // exactly like EncryptionFileTriage/the hash tier. Runs in Live and Lab alike: it reads wallet
+    // secrets (seed phrases, private keys), decrypts vaults when the operator supplied a matching
+    // password, and exports a lab-crackable hash otherwise.
     private async Task<IReadOnlyList<Fact>> RunWalletDeepParseAsync(
         IReadOnlyList<Fact> walkFacts, CollectionContext context, CancellationToken ct)
     {
-        if (!context.LabMode)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                "Cryptocurrency wallet files were not parsed in depth (Lab Mode only). Wallet deep parse (wallet-file internals + browser-extension wallet LevelDB, e.g. " +
-                "MetaMask) is Lab Mode only (full structural parsing is beyond Live Triage's on-scene " +
-                "budget) — skipped for this run. Re-run with --lab to parse wallet file internals and " +
-                "scan Chromium wallet-extension storage.");
-            return Array.Empty<Fact>();
-        }
-
         var scratchDir = context.NewScratchPath("forensight-wallet-scratch");
         try
         {

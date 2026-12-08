@@ -122,6 +122,7 @@ public static class ScanRunner
         DeviceTarget? device = null,
         EvidenceSource? evidenceSource = null,
         string? iosBackupPassword = null,
+        IReadOnlyList<string>? walletPasswords = null,
         bool ocr = true,
         // Phone data categories to collect (PhoneDataCategories ids). Null = all.
         IReadOnlySet<string>? phoneCategories = null,
@@ -141,7 +142,7 @@ public static class ScanRunner
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, ocrScreenshots, findRetention);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe, carvePreflight, displayTimeZone, saveCaseDatabase, workerThreads, device, evidenceSource, iosBackupPassword, walletPasswords, ocr, phoneCategories, pdfRenderer, volumeRule, hashCollectedFiles, namedFileHasher, scanMemoryKeys, ocrScreenshots, findRetention);
     }
 
     /// <summary>File name of the exported case database inside the run's output folder.</summary>
@@ -241,6 +242,8 @@ public static class ScanRunner
         EvidenceSource? evidenceSource = null,
         // An iPhone owner's existing backup password (memory only, never logged). Null = none known.
         string? iosBackupPassword = null,
+        // Candidate wallet passwords the operator supplied (memory only, never logged). Null/empty = none.
+        IReadOnlyList<string>? walletPasswords = null,
         bool ocr = true,
         // Phone data categories to collect (PhoneDataCategories ids). Null = all.
         IReadOnlySet<string>? phoneCategories = null,
@@ -515,6 +518,7 @@ public static class ScanRunner
                 WorkerThreads = workers,
                 Device = device,
                 IosBackupPassword = iosBackupPassword is null ? null : new RedactedSecret(iosBackupPassword),
+                WalletPasswords = walletPasswords ?? Array.Empty<string>(),
                 PhoneCategories = phoneCategories,
             };
 

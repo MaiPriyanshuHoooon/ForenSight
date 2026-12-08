@@ -109,12 +109,32 @@ internal static class BrowserWalletExtensions
         foreach (var record in recs)
             scan.Scan(record.Value);
 
-        return Build(moduleId, browser, profileDir, extensionId, productName, storeDir, recordsRead, truncated, blocksSkipped, filesSkipped, newestUtc, scan);
+        // Recover the seed with an operator password, or export a Hashcat-crackable vault hash.
+        string? seed = null, privateKeys = null, decryptionSource = null, crackHash = null, crackMode = null, crackFile = null;
+        if (scan.Vault is { } vault)
+        {
+            if (context.WalletPasswords.Count > 0 && WalletCrypto.TryDecryptVault(vault, context.WalletPasswords) is { } opened)
+            {
+                seed = opened.Seed;
+                privateKeys = opened.PrivateKeys.Count == 0 ? null : string.Join(";", opened.PrivateKeys);
+                decryptionSource = seed is not null || privateKeys is not null ? "operator-password" : null;
+            }
+            if (decryptionSource is null)
+            {
+                crackHash = WalletCrypto.MetaMaskHash(vault);
+                crackMode = "-m 26600";
+                crackFile = WalletHashExport.Write(context, moduleId, "metamask.hash", crackHash, crackMode);
+            }
+        }
+
+        return Build(moduleId, browser, profileDir, extensionId, productName, storeDir, recordsRead, truncated, blocksSkipped, filesSkipped, newestUtc, scan,
+            seed, privateKeys, decryptionSource, crackHash, crackMode, crackFile);
     }
 
     private static Fact Build(
         string moduleId, string browser, string profileDir, string extensionId, string productName, string storeDir,
-        int recordsRead, bool truncated, int blocksSkipped, int filesSkipped, DateTime newestUtc, WalletValueScan scan) =>
+        int recordsRead, bool truncated, int blocksSkipped, int filesSkipped, DateTime newestUtc, WalletValueScan scan,
+        string? seed = null, string? privateKeys = null, string? decryptionSource = null, string? crackHash = null, string? crackMode = null, string? crackFile = null) =>
         new(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["extension_id"] = extensionId,
@@ -135,6 +155,12 @@ internal static class BrowserWalletExtensions
             ["sol_addresses"] = scan.SolAddresses.Count == 0 ? null : string.Join(";", scan.SolAddresses),
             ["account_labels"] = scan.Labels.Count == 0 ? null : string.Join(";", scan.Labels),
             ["network_hosts"] = scan.NetworkHosts.Count == 0 ? null : string.Join(";", scan.NetworkHosts),
+            ["seed_phrase"] = seed,
+            ["private_keys"] = privateKeys,
+            ["decryption_source"] = decryptionSource,
+            ["crack_hash"] = crackHash,
+            ["crack_hash_mode"] = crackMode,
+            ["crack_hash_file"] = crackFile,
         });
 
     // Structural JSON scan (+ escape-tolerant regex backstop) over recovered LevelDB record
@@ -165,6 +191,7 @@ internal static class BrowserWalletExtensions
         private const int MaxNodesPerRecord = 4000; // bounds a pathological/adversarial value
 
         public bool VaultPresent { get; private set; }
+        public WalletCrypto.VaultParams? Vault { get; private set; } // the clean data/iv/salt, for on-scene decrypt or hash export
         public int? VaultDataBase64Length { get; private set; }
         public string? KdfAlgorithm { get; private set; }
         public int? KdfIterations { get; private set; }
@@ -266,6 +293,7 @@ internal static class BrowserWalletExtensions
 
             VaultPresent = true;
             VaultDataBase64Length = dataEl.GetString()!.Length;
+            Vault = WalletCrypto.ReadVault(node); // captured so the caller can decrypt it or export a crack-hash
             if (node.TryGetProperty("keyMetadata", out var km) && km.ValueKind == JsonValueKind.Object)
                 ExtractKdf(km);
         }

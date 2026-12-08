@@ -111,6 +111,10 @@ internal static class WalletFileParser
                     ["entry_name"] = info.Name,
                     ["size_bytes"] = info.Length.ToString(),
                     ["modified_utc"] = info.LastWriteTimeUtc.ToString("O"),
+                    // Exodus holds its seed in seed.seco (scrypt + AES-GCM, passphrase-derived). The
+                    // format has no standard lab-crack mode, so on-scene recovery is disclosed as a ceiling.
+                    ["note"] = info.Name.Equals("seed.seco", StringComparison.OrdinalIgnoreCase)
+                        ? "encrypted seed vault; on-scene recovery not supported in this build" : null,
                 }));
         }
         return facts;
@@ -220,8 +224,15 @@ internal static class WalletFileParser
                 ["minversion"] = minVersion?.ToString(),
                 ["has_defaultkey"] = hasDefaultKey.ToString(),
                 ["address_label_count"] = labels.Count.ToString(),
+                // Disclosed ceiling (amendment 2026-12-08): key material inside Bitcoin Core wallet.dat
+                // is not extracted on scene in this build. The key/ckey records hold serialised
+                // CPrivKey/encrypted-key blobs whose decode is deferred until it can be verified
+                // against a real Bitcoin Core wallet; use a lab tool (e.g. bitcoin2john, Hashcat -m 11300).
+                ["key_extraction"] = "not supported on scene (Bitcoin Core wallet.dat); use a lab tool",
             }),
         };
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Bitcoin Core wallet '{path}' ({(encrypted ? "password-protected" : "no password")}): addresses and record counts were read; private keys inside wallet.dat are not extracted on scene in this build — recover them at the lab.");
 
         foreach (var (address, label) in labels)
         {
@@ -330,7 +341,17 @@ internal static class WalletFileParser
             var walletType = JsonHelpers.Cap(JsonHelpers.GetString(root, "wallet_type"), 64, "wallet_type", moduleId, context.Footprint);
             var useEncryption = JsonHelpers.GetBool(root, "use_encryption");
             var seedType = JsonHelpers.Cap(JsonHelpers.GetString(root, "seed_type"), 64, "seed_type", moduleId, context.Footprint);
-            var hasSeedPhrase = FindPropertyAnywhere(root, "seed", maxNodes: 500) is not null;
+            var seedNode = FindPropertyAnywhere(root, "seed", maxNodes: 500);
+            var hasSeedPhrase = seedNode is not null;
+            // With a wallet password Electrum stores seed/xprv as per-field ciphertext (use_encryption
+            // true); only read them as cleartext when the wallet has no password.
+            var encrypted = useEncryption == true;
+            var seedPhrase = !encrypted && seedNode is { ValueKind: JsonValueKind.String } s ? s.GetString() : null;
+            var xprvNode = FindPropertyAnywhere(root, "xprv", maxNodes: 2000);
+            var masterPrivateKey = !encrypted && xprvNode is { ValueKind: JsonValueKind.String } x ? x.GetString() : null;
+            if (encrypted && hasSeedPhrase)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Electrum wallet '{path}' has a password: its seed and keys are stored encrypted field-by-field and were not read on scene.");
 
             var xpubs = new HashSet<string>(StringComparer.Ordinal);
             CollectStringValuesForKey(root, "xpub", xpubs, maxCount: 20, maxNodes: 2000, maxValueLength: 256, fieldName: "xpub_values", moduleId, context);
@@ -354,6 +375,9 @@ internal static class WalletFileParser
                     ["wallet_type"] = walletType,
                     ["seed_type"] = seedType,
                     ["has_seed_phrase"] = hasSeedPhrase.ToString(),
+                    ["seed_phrase"] = seedPhrase,
+                    ["master_private_key"] = masterPrivateKey,
+                    ["decryption_source"] = seedPhrase is not null || masterPrivateKey is not null ? "plaintext" : null,
                     ["use_encryption"] = useEncryption?.ToString(),
                     ["xpub_count"] = xpubs.Count.ToString(),
                     ["xpub_values"] = xpubs.Count == 0 ? null : string.Join(";", xpubs),
@@ -408,6 +432,19 @@ internal static class WalletFileParser
             var address = rawAddress is null ? null
                 : rawAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? rawAddress : "0x" + rawAddress;
 
+            // Recover the private key with an operator password, or export a lab-crackable hash.
+            string? privateKey = null, decryptionSource = null, crackHash = null, crackMode = null, crackFile = null;
+            if (context.WalletPasswords.Count > 0)
+                privateKey = WalletCrypto.TryDecryptKeystore(crypto.Value, context.WalletPasswords, out _);
+            if (privateKey is not null)
+                decryptionSource = "operator-password";
+            else if (WalletCrypto.KeystoreHash(crypto.Value, out var mode) is { } hash)
+            {
+                crackHash = hash;
+                crackMode = mode;
+                crackFile = WalletHashExport.Write(context, moduleId, "ethereum-keystore.hash", hash, mode);
+            }
+
             return new[]
             {
                 new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
@@ -423,6 +460,11 @@ internal static class WalletFileParser
                     ["id"] = JsonHelpers.Cap(JsonHelpers.GetString(root, "id"), JsonHelpers.DefaultMaxFieldLength, "id", moduleId, context.Footprint),
                     ["crypto_kdf"] = JsonHelpers.Cap(JsonHelpers.GetString(crypto.Value, "kdf"), JsonHelpers.DefaultMaxFieldLength, "crypto_kdf", moduleId, context.Footprint),
                     ["crypto_cipher"] = JsonHelpers.Cap(JsonHelpers.GetString(crypto.Value, "cipher"), JsonHelpers.DefaultMaxFieldLength, "crypto_cipher", moduleId, context.Footprint),
+                    ["private_keys"] = privateKey,
+                    ["decryption_source"] = decryptionSource,
+                    ["crack_hash"] = crackHash,
+                    ["crack_hash_mode"] = crackMode,
+                    ["crack_hash_file"] = crackFile,
                 }),
             };
         }

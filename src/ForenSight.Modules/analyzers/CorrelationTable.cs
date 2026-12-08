@@ -1432,7 +1432,9 @@ internal static class CorrelationTable
         f.Fields.GetValueOrDefault("elevated_to") is { Length: > 0 } t ? t == "root" : (f.Fields.GetValueOrDefault("raw_line") ?? "").Contains("USER=root", StringComparison.Ordinal);
 
     private static bool HasKeyMaterial(Fact f) =>
-        f.Fields.GetValueOrDefault("has_seed_phrase") == "True" || (int.TryParse(f.Fields.GetValueOrDefault("xpub_count"), out var n) && n > 0);
+        f.Fields.GetValueOrDefault("has_seed_phrase") == "True" || (int.TryParse(f.Fields.GetValueOrDefault("xpub_count"), out var n) && n > 0)
+        || !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("seed_phrase")) || !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("private_keys"))
+        || !string.IsNullOrEmpty(f.Fields.GetValueOrDefault("master_private_key"));
 
     private static bool TargetResolved(Fact f) => f.Fields.GetValueOrDefault("data_TargetDomainName") is { Length: > 0 } d && d != "-";
 
