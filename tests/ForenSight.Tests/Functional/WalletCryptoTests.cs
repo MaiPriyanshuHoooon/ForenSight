@@ -15,11 +15,13 @@ public sealed class WalletCryptoTests
 {
     private const string Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
-    // Built by vectors.py: PBKDF2-SHA256(pw, salt, 10000, 32) -> AES-256-GCM(iv), data = ciphertext||tag.
+    // Built by Python cryptography: PBKDF2-SHA256(pw, salt, 10000, 32) -> AES-256-GCM(iv), data = ciphertext||tag.
+    // IV is 16 bytes, as real MetaMask browser vaults (@metamask/browser-passworder) use — the BCL AesGcm
+    // only accepts 12, so this vector is what proves the BouncyCastle GCM path handles the real-world case.
     private const string MmPassword = "correct-horse-battery";
     private const string MmSalt = "ABEiM0RVZneImaq7zN3u/wARIjNEVWZ3iJmqu8zd7v8=";
-    private const string MmIv = "CgsMDQ4PEBESExQV";
-    private const string MmData = "a7FttUG3EAuehkfLpY+Q/lJxaAVfEigIp8E24joND4Qk+SDyPS8dPxNF1n2HeMcgYsHwoJ9jog9wWZ1yftyUrGFscNwXCljQHsV1Le7/jmtdEiTK8HGk57nXi9MGYd23ozmR1vmBX5Gs+KsPzt9gW3wOTAisD+dzU8uNI3RQGPnvn/YSYJb8m+RevRfL9Ym6MatzghgVrqXzDT/uND0ikmMq5rk4";
+    private const string MmIv = "CgsMDQ4PEBESExQVFhcYGQ==";
+    private const string MmData = "LeF1nT3vHzfD0lAWBzB/zuxk38vLW6nCue6Rtr2BxVThqb3S58JI+gVp/UtI0EEIjN0Pl0+t1UHKRYT9R9Ii8PM3mGxtzZFlsPMl3k7FfdySIhhADsdQraQh8AjpAEhDfZfF/59w9SrnKU0/PXLL0rmf5wbkho3nlfKv43jFGctAx6igOyZXV5BZwLrdUbFAljIVdorjFP+aKOTLekWPNSjToE6W";
 
     private static JsonElement Vault(string data) => JsonDocument.Parse(
         $"{{\"data\":\"{data}\",\"iv\":\"{MmIv}\",\"salt\":\"{MmSalt}\"}}").RootElement;
@@ -79,11 +81,11 @@ public sealed class WalletCryptoTests
     }
 
     [Fact]
-    public void Ethereum_keystore_hash_is_the_hashcat_16300_pbkdf2_format()
+    public void Ethereum_keystore_hash_is_the_hashcat_15600_pbkdf2_format()
     {
         var crypto = JsonDocument.Parse(KeystorePbkdf2).RootElement;
         var hash = WalletCrypto.KeystoreHash(crypto, out var mode);
-        Assert.Equal("-m 16300", mode);
+        Assert.Equal("-m 15600", mode);
         Assert.StartsWith("$ethereum$p*262144*ae3cd4e7013836a3df6bd7241b12db061dbe2c6785853cce422d148a624ce0bd*5318b4d5", hash);
     }
 
@@ -103,5 +105,46 @@ public sealed class WalletCryptoTests
         var salt = Convert.FromBase64String(MmSalt);
         var dk = WalletCrypto.Pbkdf2Sha256(MmPassword, salt, 10000, 32);
         Assert.Equal("351cb64370e8da09d56b10406588873a05f27d0587bcd5950afd11bf4d34d375", Convert.ToHexString(dk).ToLowerInvariant());
+    }
+
+    // ---- hardening against adversarial wallet parameters (findings from end-of-batch audit) -----
+
+    private static JsonElement KeystoreCrypto(string kdf, string kdfparams) => JsonDocument.Parse($$"""
+        {
+          "cipher": "aes-128-ctr",
+          "cipherparams": { "iv": "6087dab2f9fdbbfaddc31a909735c1e6" },
+          "ciphertext": "5318b4d5bcd28de64ee5559e671353e16f075ecae9f99c7a79a38af5f869aa46",
+          "kdf": "{{kdf}}",
+          "kdfparams": {{kdfparams}},
+          "mac": "517ead924a9d0dc3124507e3393d175ce3ff7c1e96529c6c555ce9e51205e9b2"
+        }
+        """).RootElement;
+
+    [Theory]
+    [InlineData("pbkdf2", "{\"c\":262144,\"dklen\":16,\"salt\":\"aabb\"}")]            // dklen < 32: MAC key would underflow
+    [InlineData("scrypt", "{\"n\":0,\"r\":8,\"p\":1,\"dklen\":32,\"salt\":\"aabb\"}")]  // N must be a power of two > 1
+    [InlineData("scrypt", "{\"n\":3,\"r\":8,\"p\":1,\"dklen\":32,\"salt\":\"aabb\"}")]  // N not a power of two
+    [InlineData("scrypt", "{\"n\":33554432,\"r\":8,\"p\":1,\"dklen\":32,\"salt\":\"aabb\"}")] // 128*N*r blows the memory budget
+    [InlineData("pbkdf2", "{\"c\":0,\"dklen\":32,\"salt\":\"aabb\"}")]                 // iteration count 0
+    [InlineData("pbkdf2", "{\"c\":99999999,\"dklen\":32,\"salt\":\"aabb\"}")]          // iteration count over the cap
+    public void Adversarial_keystore_params_yield_a_ceiling_and_never_throw(string kdf, string kdfparams)
+    {
+        var crypto = KeystoreCrypto(kdf, kdfparams);
+        string? key = null, ceiling = null;
+        var ex = Record.Exception(() => key = WalletCrypto.TryDecryptKeystore(crypto, new[] { "testpassword" }, out ceiling));
+        Assert.Null(ex);       // a planted malformed keystore must never throw up the pipeline (would wipe the stage)
+        Assert.Null(key);
+        Assert.NotNull(ceiling);
+    }
+
+    [Fact]
+    public void Metamask_vault_with_an_absurd_iteration_count_returns_null_without_running_pbkdf2()
+    {
+        var vault = JsonDocument.Parse(
+            $"{{\"data\":\"{MmData}\",\"iv\":\"{MmIv}\",\"salt\":\"{MmSalt}\",\"keyMetadata\":{{\"params\":{{\"iterations\":2000000000}}}}}}").RootElement;
+        var v = WalletCrypto.ReadVault(vault);
+        Assert.NotNull(v);
+        Assert.Equal(2_000_000_000, v!.Iterations);
+        Assert.Null(WalletCrypto.TryDecryptVault(v, new[] { MmPassword })); // out-of-range iterations: no derivation, no hang
     }
 }
