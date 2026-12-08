@@ -36,7 +36,6 @@ internal static class WindowsOsMetricsCollector
     private static readonly TimeSpan NetshTimeout = TimeSpan.FromSeconds(30);
     private const int MaxUserProfiles = 200;      // targeted enumeration, never a full-disk crawl
     private const int MaxUninstallKeys = 10_000;  // defensive; a real Uninstall tree is hundreds
-    private const int MaxWifiKeyReads = 10;       // each is a real privileged secret read, not free
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -487,7 +486,7 @@ internal static class WindowsOsMetricsCollector
         }
 
         var facts = new List<Fact>();
-        foreach (var name in profileNames.Take(MaxWifiKeyReads))
+        foreach (var name in profileNames)
         {
             ct.ThrowIfCancellationRequested();
             var (keyExit, keyOut, _) = await ProcessRunner.RunAsync(
@@ -508,11 +507,6 @@ internal static class WindowsOsMetricsCollector
                 keys[cleanName] = cleanKey;
         }
 
-        if (profileNames.Count > MaxWifiKeyReads)
-            context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Wi-Fi passwords were read for only the first {MaxWifiKeyReads} of {profileNames.Count} saved profiles. The cleartext key was read " +
-                $"for the first {MaxWifiKeyReads} only — each read is a real privileged secret extraction, so the " +
-                "count is capped. The remaining profiles' names still appear under Saved Wi-Fi Networks.");
         return keys;
     }
 
