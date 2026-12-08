@@ -16,7 +16,16 @@ internal static class WalletHashExport
         {
             var dir = Path.Combine(ctx.OutputDirectory, Folder);
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, file);
+            // Defence-in-depth: callers pass fixed literals today, but never let a file name carry a
+            // directory component or rooted path that would escape <output>/wallet-hashes/.
+            var leaf = Path.GetFileName(file);
+            if (string.IsNullOrEmpty(leaf) || leaf != file)
+            {
+                ctx.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"A wallet crack-hash was not written: '{file}' is not a plain file name.");
+                return null;
+            }
+            var path = Path.Combine(dir, leaf);
             File.AppendAllText(path, hashLine + "\n");
             var rel = Path.Combine(Folder, file);
             ctx.Footprint.Record(FootprintKind.Other, moduleId,

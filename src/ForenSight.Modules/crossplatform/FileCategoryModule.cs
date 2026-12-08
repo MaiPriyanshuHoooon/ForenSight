@@ -237,7 +237,7 @@ public sealed class FileCategoryModule : ICollectorModule
         try
         {
             var walletContents = await WalletFileParser.RunAsync(Id, walkFacts, scratchDir, context, ct);
-            var browserWallets = BrowserWalletExtensions.Run(Id, context);
+            var browserWallets = BrowserWalletExtensions.Run(Id, context, ct);
             return walletContents.Concat(browserWallets).ToList();
         }
         // Security-audit BLOCKING 3/4 containment: an uncaught bug anywhere in this hand-rolled,

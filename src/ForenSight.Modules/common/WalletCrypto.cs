@@ -19,6 +19,8 @@ namespace ForenSight.Modules.Common;
 internal static class WalletCrypto
 {
     public const int MaxDecryptPasswords = 10_000; // operator-held known passwords, not a cracking dictionary
+    private const int MaxKdfIterations = 10_000_000; // real vaults: pbkdf2 up to ~600k; reject absurd attacker values before they hang the scan
+    private const long MaxScryptMemoryBytes = 256L * 1024 * 1024; // 128 * N * r budget, so a hostile scrypt N cannot OOM the host
 
     // ---- primitives ----------------------------------------------------------------------------
     public static byte[] Pbkdf2Sha256(string password, byte[] salt, int iterations, int dkLen) =>
@@ -27,20 +29,20 @@ internal static class WalletCrypto
     public static byte[] Scrypt(string password, byte[] salt, int n, int r, int p, int dkLen) =>
         SCrypt.Generate(Encoding.UTF8.GetBytes(password), salt, n, r, p, dkLen);
 
-    /// <summary>AES-GCM decrypt where <paramref name="cipherWithTag"/> is the ciphertext with its 16-byte tag appended (MetaMask/WebCrypto layout). Null on auth failure.</summary>
+    /// <summary>AES-GCM decrypt where <paramref name="cipherWithTag"/> is the ciphertext with its 16-byte tag appended (MetaMask/WebCrypto layout). Null on auth failure or a malformed IV. Uses BouncyCastle's GCM, which — unlike the BCL's 12-byte-only <c>AesGcm</c> — accepts the 16-byte IV real MetaMask browser vaults use.</summary>
     public static byte[]? AesGcmDecrypt(byte[] key, byte[] iv, byte[] cipherWithTag)
     {
-        if (cipherWithTag.Length < 16) return null;
-        var tag = cipherWithTag[^16..];
-        var ct = cipherWithTag[..^16];
-        var pt = new byte[ct.Length];
+        if (cipherWithTag.Length < 16 || iv.Length == 0) return null;
         try
         {
-            using var gcm = new AesGcm(key, 16);
-            gcm.Decrypt(iv, ct, tag, pt);
-            return pt;
+            var gcm = new GcmBlockCipher(new AesEngine());
+            gcm.Init(forEncryption: false, new AeadParameters(new KeyParameter(key), 128, iv));
+            var outBuf = new byte[gcm.GetOutputSize(cipherWithTag.Length)];
+            var len = gcm.ProcessBytes(cipherWithTag, 0, cipherWithTag.Length, outBuf, 0);
+            gcm.DoFinal(outBuf, len);
+            return outBuf;
         }
-        catch (CryptographicException) { return null; } // wrong password: tag mismatch
+        catch (Exception ex) when (ex is InvalidCipherTextException or ArgumentException) { return null; } // wrong password (tag mismatch) or a malformed IV/key length
     }
 
     public static byte[] AesCtrDecrypt(byte[] key, byte[] iv, byte[] ct)
@@ -70,11 +72,13 @@ internal static class WalletCrypto
         return new VaultParams(salt, iv, data, iters);
     }
 
-    /// <summary>Tries each candidate password against a MetaMask vault; returns the recovered seed phrase and private keys on the first that decrypts, else null.</summary>
-    public static (string? Seed, IReadOnlyList<string> PrivateKeys)? TryDecryptVault(VaultParams v, IReadOnlyList<string> passwords)
+    /// <summary>Tries each candidate password against a MetaMask vault; returns the recovered seed phrase and private keys on the first that decrypts, else null. Null up front when the vault's (attacker-controlled) iteration count is out of range, so the caller falls back to a crack-hash export.</summary>
+    public static (string? Seed, IReadOnlyList<string> PrivateKeys)? TryDecryptVault(VaultParams v, IReadOnlyList<string> passwords, CancellationToken ct = default)
     {
+        if (v.Iterations is <= 0 or > MaxKdfIterations) return null;
         foreach (var pw in passwords.Take(MaxDecryptPasswords))
         {
+            ct.ThrowIfCancellationRequested();
             var key = Pbkdf2Sha256(pw, v.Salt, v.Iterations, 32);
             var pt = AesGcmDecrypt(key, v.Iv, v.Data);
             if (pt is null) continue;
@@ -94,44 +98,54 @@ internal static class WalletCrypto
 
     // ---- Ethereum keystore (web3 secret storage) -----------------------------------------------
     /// <summary>Tries each password against a web3 keystore `crypto` object; returns the 32-byte private key as hex on the first that passes the MAC, else null. <paramref name="ceiling"/> names an unsupported cipher/kdf.</summary>
-    public static string? TryDecryptKeystore(JsonElement crypto, IReadOnlyList<string> passwords, out string? ceiling)
+    public static string? TryDecryptKeystore(JsonElement crypto, IReadOnlyList<string> passwords, out string? ceiling, CancellationToken ct = default)
     {
         ceiling = null;
         var cipher = Str(crypto, "cipher");
         if (cipher != "aes-128-ctr") { ceiling = $"keystore cipher '{cipher}' is not supported (only aes-128-ctr)"; return null; }
-        if (!TryHex(crypto, "ciphertext", out var ct) || !crypto.TryGetProperty("cipherparams", out var cp)
+        if (!TryHex(crypto, "ciphertext", out var ctext) || !crypto.TryGetProperty("cipherparams", out var cp)
             || !TryHex(cp, "iv", out var iv) || !TryHex(crypto, "mac", out var mac))
             return null;
         var kdf = Str(crypto, "kdf");
-        if (!crypto.TryGetProperty("kdfparams", out var kp)) return null;
+        if (!crypto.TryGetProperty("kdfparams", out var kp) || !TryHex(kp, "salt", out var salt))
+            return null;
+        // Every KDF parameter below is attacker-controlled JSON from a target file. Validate each
+        // BEFORE deriving: an out-of-range value must become a disclosed ceiling, never an uncaught
+        // throw (which would wipe the whole wallet stage) or an unbounded scrypt/pbkdf2 allocation.
         var dklen = Int(kp, "dklen", 32);
+        if (dklen is < 32 or > 64) { ceiling = $"keystore dklen {dklen} is out of range (32..64); dk[16:32] is the MAC key, so <32 is malformed"; return null; }
+
+        Func<string, byte[]> derive;
+        if (kdf == "scrypt")
+        {
+            int n = Int(kp, "n", 0), r = Int(kp, "r", 0), p = Int(kp, "p", 0);
+            if (n < 2 || (n & (n - 1)) != 0 || r is < 1 or > 32 || p is < 1 or > 16 || 128L * n * r > MaxScryptMemoryBytes)
+            { ceiling = $"keystore scrypt parameters (n={n}, r={r}, p={p}) are unsupported or exceed the memory budget"; return null; }
+            derive = pw => Scrypt(pw, salt, n, r, p, dklen);
+        }
+        else if (kdf == "pbkdf2")
+        {
+            int c = Int(kp, "c", 0);
+            if (c is < 1 or > MaxKdfIterations) { ceiling = $"keystore pbkdf2 iteration count {c} is out of range (1..{MaxKdfIterations})"; return null; }
+            derive = pw => Pbkdf2Sha256(pw, salt, c, dklen);
+        }
+        else { ceiling = $"keystore KDF '{kdf}' is not supported (only scrypt and pbkdf2)"; return null; }
 
         foreach (var pw in passwords.Take(MaxDecryptPasswords))
         {
-            byte[] dk;
-            if (kdf == "scrypt")
-            {
-                if (!TryHex(kp, "salt", out var salt)) return null;
-                dk = Scrypt(pw, salt, Int(kp, "n", 0), Int(kp, "r", 0), Int(kp, "p", 0), dklen);
-            }
-            else if (kdf == "pbkdf2")
-            {
-                if (!TryHex(kp, "salt", out var salt)) return null;
-                dk = Pbkdf2Sha256(pw, salt, Int(kp, "c", 0), dklen);
-            }
-            else { ceiling = $"keystore KDF '{kdf}' is not supported (only scrypt and pbkdf2)"; return null; }
-
+            ct.ThrowIfCancellationRequested();
+            var dk = derive(pw);
             // MAC = keccak256( dk[16:32] || ciphertext ); guards against a wrong password.
-            var macInput = new byte[16 + ct.Length];
+            var macInput = new byte[16 + ctext.Length];
             Array.Copy(dk, 16, macInput, 0, 16);
-            Array.Copy(ct, 0, macInput, 16, ct.Length);
+            Array.Copy(ctext, 0, macInput, 16, ctext.Length);
             if (!CryptographicOperations.FixedTimeEquals(Keccak256.Hash(macInput), mac)) continue;
-            return Convert.ToHexString(AesCtrDecrypt(dk[..16], iv, ct)).ToLowerInvariant();
+            return Convert.ToHexString(AesCtrDecrypt(dk[..16], iv, ctext)).ToLowerInvariant();
         }
         return null;
     }
 
-    /// <summary>Hashcat line for a web3 keystore (<c>-m 15700</c> scrypt, <c>-m 16300</c> pbkdf2), ethereum2john format. Null if the crypto object is not a shape we can format. Sets <paramref name="mode"/> to the Hashcat mode string.</summary>
+    /// <summary>Hashcat line for a web3 keystore (<c>-m 15700</c> scrypt, <c>-m 15600</c> pbkdf2), ethereum2john format. Null if the crypto object is not a shape we can format. Sets <paramref name="mode"/> to the Hashcat mode string.</summary>
     public static string? KeystoreHash(JsonElement crypto, out string mode)
     {
         mode = "";
@@ -146,7 +160,7 @@ internal static class WalletCrypto
         }
         if (kdf == "pbkdf2")
         {
-            mode = "-m 16300";
+            mode = "-m 15600"; // Ethereum Wallet, PBKDF2-HMAC-SHA256 ($ethereum$p*). NOT -m 16300, which is the Pre-Sale wallet ($ethereum$w*).
             return $"$ethereum$p*{Int(kp, "c", 0)}*{salt}*{ct}*{mac}";
         }
         return null;

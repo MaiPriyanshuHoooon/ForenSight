@@ -28,9 +28,12 @@ internal static class WalletFileParser
         // Disclosed BEFORE the early return — a run that found zero wallet-category files must
         // still say it looked, so the report can tell "searched, nothing there" from "never ran".
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Wallet deep parse (Lab Mode): {walletFacts.Count} wallet-category file{(walletFacts.Count == 1 ? "" : "s")} from the walk " +
-            "to open. Reads public structural fields only (addresses, labels, KDF parameter names, " +
-            "record counts) — never a seed phrase, xprv/tprv, raw private key, or vault ciphertext. " +
+            $"Wallet deep parse: {walletFacts.Count} wallet-category file{(walletFacts.Count == 1 ? "" : "s")} from the walk " +
+            "to open. Recovers and records wallet secrets in full: the seed phrase and private keys of an " +
+            "unencrypted wallet, and of an encrypted wallet (Ethereum keystore, browser vault) when an " +
+            $"operator-supplied password unlocks it ({context.WalletPasswords.Count} candidate password{(context.WalletPasswords.Count == 1 ? "" : "s")} supplied). An " +
+            "encrypted wallet no supplied password opens yields a lab-crackable Hashcat hash instead; " +
+            "Bitcoin Core wallet.dat and Exodus are disclosed as not decoded on scene. " +
             "Read-only, FileShare.ReadWrite|Delete handle so a running wallet app is never blocked; " +
             "atime is preserved under the default relatime/noatime mount policy most macOS/Linux " +
             "volumes use, with a possible touch on a strictatime-mounted volume or on Windows " +
@@ -49,10 +52,12 @@ internal static class WalletFileParser
 
             try
             {
-                // ponytail: T2 — filtered catch; an unexpected exception type still escapes to the stage-level catch and drops every wallet Fact collected so far, not just this file. Broaden to catch-all here if that's ever observed.
                 results.AddRange(await ParseOneAsync(moduleId, app, path, scratchDir, context, ct));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or SqliteException or JsonException)
+            // One bad file is skipped and disclosed, never allowed to escape to the stage-level catch
+            // and wipe every wallet Fact collected so far. ArgumentException covers the crypto-parameter
+            // guards (ArgumentOutOfRangeException derives from it); a real cancel is let through.
+            catch (Exception ex) when (ex is not OperationCanceledException and (IOException or UnauthorizedAccessException or InvalidDataException or SqliteException or JsonException or ArgumentException))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Wallet deep parse: skipped '{path}' — {ex.GetType().Name}: {ex.Message}");
@@ -76,7 +81,7 @@ internal static class WalletFileParser
             return await ParseBitcoinCoreWalletDatAsync(moduleId, app, path, scratchDir, context, ct);
 
         if (name.StartsWith("UTC--", StringComparison.Ordinal))
-            return ParseEthereumKeystoreIfShaped(moduleId, app, path, context) ?? Array.Empty<Fact>();
+            return ParseEthereumKeystoreIfShaped(moduleId, app, path, context, ct) ?? Array.Empty<Fact>();
 
         if (string.Equals(app, "Electrum", StringComparison.OrdinalIgnoreCase))
             return ParseElectrumWallet(moduleId, app, path, context);
@@ -85,7 +90,7 @@ internal static class WalletFileParser
             string.Equals(name, "wallet.json", StringComparison.OrdinalIgnoreCase))
             return GenericJsonShapeProbe(moduleId, app, path, context);
 
-        return ParseEthereumKeystoreIfShaped(moduleId, app, path, context) ?? Array.Empty<Fact>();
+        return ParseEthereumKeystoreIfShaped(moduleId, app, path, context, ct) ?? Array.Empty<Fact>();
     }
 
     // ---- Exodus exodus.wallet — inventory only, no content read (spec: "No contents") ---------
@@ -352,6 +357,9 @@ internal static class WalletFileParser
             if (encrypted && hasSeedPhrase)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Electrum wallet '{path}' has a password: its seed and keys are stored encrypted field-by-field and were not read on scene.");
+            if (seedPhrase is not null || masterPrivateKey is not null)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Electrum wallet '{path}': an unencrypted {(seedPhrase is not null ? "seed phrase" : "master private key")} was read and is recorded in full.");
 
             var xpubs = new HashSet<string>(StringComparer.Ordinal);
             CollectStringValuesForKey(root, "xpub", xpubs, maxCount: 20, maxNodes: 2000, maxValueLength: 256, fieldName: "xpub_values", moduleId, context);
@@ -404,7 +412,7 @@ internal static class WalletFileParser
     }
 
     // ---- Ethereum keystore JSON (web3-secret-storage) -------------------------------------------
-    private static IReadOnlyList<Fact>? ParseEthereumKeystoreIfShaped(string moduleId, string app, string path, CollectionContext context)
+    private static IReadOnlyList<Fact>? ParseEthereumKeystoreIfShaped(string moduleId, string app, string path, CollectionContext context, CancellationToken ct)
     {
         var text = ReadTextBounded(moduleId, context, path, MaxJsonBytes);
         if (text is null)
@@ -433,17 +441,25 @@ internal static class WalletFileParser
                 : rawAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? rawAddress : "0x" + rawAddress;
 
             // Recover the private key with an operator password, or export a lab-crackable hash.
-            string? privateKey = null, decryptionSource = null, crackHash = null, crackMode = null, crackFile = null;
+            string? privateKey = null, decryptionSource = null, crackHash = null, crackMode = null, crackFile = null, keystoreCeiling = null;
             if (context.WalletPasswords.Count > 0)
-                privateKey = WalletCrypto.TryDecryptKeystore(crypto.Value, context.WalletPasswords, out _);
+                privateKey = WalletCrypto.TryDecryptKeystore(crypto.Value, context.WalletPasswords, out keystoreCeiling, ct);
             if (privateKey is not null)
+            {
                 decryptionSource = "operator-password";
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Ethereum keystore '{path}': a private key was recovered via operator-supplied password and is recorded in full.");
+            }
             else if (WalletCrypto.KeystoreHash(crypto.Value, out var mode) is { } hash)
             {
                 crackHash = hash;
                 crackMode = mode;
                 crackFile = WalletHashExport.Write(context, moduleId, "ethereum-keystore.hash", hash, mode);
             }
+            // Disclose why an unlock was not possible (unsupported cipher/KDF or out-of-range parameters).
+            if (keystoreCeiling is not null && privateKey is null)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Ethereum keystore '{path}': {keystoreCeiling}; no private key recovered on scene.");
 
             return new[]
             {
