@@ -25,7 +25,7 @@ public static class PhoneDataCategories
     {
         ["Device"] = Os, ["Installed Applications"] = Os, ["Accounts"] = Os, ["iPhone Wi-Fi Networks"] = Os, ["Crash Logs"] = Os, ["SIM Cards"] = Os, ["Setup and Reset History"] = Os, ["App Permissions"] = Os, ["Bluetooth Devices"] = Os,
         ["Browsing History"] = Browser,
-        ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Contact Interactions"] = Comms,
+        ["Messages"] = Comms, ["Call Log"] = Comms, ["Contacts"] = Comms, ["Contact Interactions"] = Comms, ["Calendar"] = Comms,
         ["WhatsApp Messages"] = WhatsApp, ["WhatsApp Calls"] = WhatsApp, ["WhatsApp Group Events"] = WhatsApp, ["WhatsApp Group Summary"] = WhatsApp,
         ["Photos"] = Photos, ["Screenshot Text"] = Photos, ["Notes"] = Notes, ["Phone Documents"] = Files,
     };

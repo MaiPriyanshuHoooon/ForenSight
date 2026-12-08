@@ -29,6 +29,7 @@
    "Call Log": "mobile.ios/comms",
    "Contacts": "mobile.ios/comms",
    "Contact Interactions": "mobile.ios/comms",
+   "Calendar": "mobile.ios/comms",
    "WhatsApp Messages": "mobile.ios/whatsapp",
    "WhatsApp Calls": "mobile.ios/whatsapp",
    "WhatsApp Group Events": "mobile.ios/whatsapp",

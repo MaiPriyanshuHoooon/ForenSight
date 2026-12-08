@@ -101,4 +101,108 @@ internal static partial class IosParsers
             : $"{dropped.Values.Sum():N0} of {total:N0} access row{(total == 1 ? "" : "s")} removed: allowed-by-default rows of system services ({string.Join(", ", dropped.Select(d => $"{Perm(d.Key)} {d.Value:N0}"))}); denied and prompt-answered rows of those services are kept. Location is not in TCC.db on iOS (locationd keeps it), so it is not listed";
         return (facts, removed ?? "no rows removed. Location is not in TCC.db on iOS (locationd keeps it), so it is not listed");
     }
+
+    // ---- Calendar: HomeDomain Library/Calendar/Calendar.sqlitedb ------------------------------------
+
+    private static string? CalendarTime(double? v) =>
+        v is { } x && !double.IsNaN(x) && Math.Abs(x) < 3.2e10 ? PhoneFacts.Utc(PhoneFacts.AppleEpoch.AddSeconds(x)) : null;
+
+    private static string? Mailbox(string? address) => address is null ? null : address.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? address[7..] : address;
+
+    /// <summary>The person as "Name &lt;address&gt;", or whichever of the two exists.</summary>
+    private static string? Person(string? name, string? address)
+    {
+        var mail = Mailbox(address);
+        return name is { Length: > 0 } && mail is { Length: > 0 } && !string.Equals(name, mail, StringComparison.OrdinalIgnoreCase) ? $"{name} <{mail}>" : name ?? mail;
+    }
+
+    /// <summary>One row per event the person's calendars hold. Built-in holiday and Google-generated holiday and birthday calendars (read-only subscriptions) are dropped and counted.</summary>
+    public static (List<Fact> Rows, string? Removed) CalendarDb(string moduleId, string db)
+    {
+        using var conn = IosBackup.OpenReadOnly(db);
+        RequireTables(conn, "CalendarItem", "Calendar", "Store");
+        var item = Columns(conn, "CalendarItem");
+        var cal = Columns(conn, "Calendar");
+        var tables = Tables(conn);
+        string I(string c) => item.Contains(c) ? "i." + c : "NULL";
+        string C(string c) => cal.Contains(c) ? "c." + c : "NULL";
+        var hasLoc = tables.Contains("Location");
+        var hasPeople = tables.Contains("Participant") && tables.Contains("Identity");
+        var kindFilter = item.Contains("entity_type") ? "WHERE i.entity_type = 2" : "";
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT i.ROWID, {I("summary")}, {I("start_date")}, {I("end_date")}, {I("all_day")}, {I("description")}, {I("status")}, {I("start_tz")}, {I("organizer_id")},
+                   {C("title")}, {C("external_id")}, {C("owner_identity_email")}, {C("self_identity_email")}, s.name, s.type,
+                   {(hasLoc ? "l.title, l.address" : "NULL, NULL")}
+            FROM CalendarItem i LEFT JOIN Calendar c ON c.ROWID = i.calendar_id LEFT JOIN Store s ON s.ROWID = c.store_id
+            {(hasLoc ? "LEFT JOIN Location l ON l.ROWID = i.location_id" : "")} {kindFilter} ORDER BY i.start_date DESC
+            """;
+        var events = new List<(long Id, string?[] T, double?[] N, long? Allday, long? Status, string? Tz, long? Org, string?[] Cal, string?[] Loc)>();
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                events.Add((r.GetInt64(0), new[] { Str(r, 1), Str(r, 5) }, new[] { Double(r, 2), Double(r, 3) }, Long(r, 4), Long(r, 6), Str(r, 7), Long(r, 8),
+                    new[] { Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12), Str(r, 13), Str(r, 14) }, new[] { Str(r, 15), Str(r, 16) }));
+
+        var people = new Dictionary<long, (string? Organizer, List<string> Attendees)>();
+        var organizers = new Dictionary<long, string?>();
+        if (hasPeople)
+        {
+            var part = Columns(conn, "Participant");
+            string P(string c) => part.Contains(c) ? "p." + c : "NULL";
+            using var pc = conn.CreateCommand();
+            pc.CommandText = $"SELECT p.ROWID, {P("owner_id")}, {P("entity_type")}, {P("email")}, id.display_name, id.address FROM Participant p LEFT JOIN Identity id ON id.ROWID = p.identity_id";
+            using var pr = pc.ExecuteReader();
+            while (pr.Read())
+            {
+                var who = Person(Str(pr, 4), Str(pr, 5) ?? Str(pr, 3));
+                if (Long(pr, 2) == 8)
+                    organizers[pr.GetInt64(0)] = who;
+                else if (Long(pr, 1) is { } owner && who is not null)
+                {
+                    if (!people.TryGetValue(owner, out var entry))
+                        people[owner] = entry = (null, new List<string>());
+                    entry.Attendees.Add(who);
+                }
+            }
+        }
+
+        var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
+        var facts = new List<Fact>();
+        foreach (var e in events)
+        {
+            var (title, externalId, ownerMail, selfMail, store, storeType) = (e.Cal[0], e.Cal[1], e.Cal[2], e.Cal[3], e.Cal[4], e.Cal[5]);
+            var rule = externalId == "__HolidayCalendar__" ? "built-in holiday calendar"
+                : externalId is not null && externalId.EndsWith("%40virtual/events/", StringComparison.Ordinal) ? "Google-generated holiday or birthday calendar"
+                : storeType == "5" && title is "Birthdays" or "Facebook Birthdays" ? "birthday calendar built from Contacts or Facebook" : null;
+            if (rule is not null)
+            {
+                dropped[rule] = dropped.GetValueOrDefault(rule) + 1;
+                continue;
+            }
+            var allDay = e.Allday == 1;
+            var location = e.Loc[0] is { Length: > 0 } lt && e.Loc[1] is { Length: > 0 } la && !la.Contains(lt, StringComparison.Ordinal) ? $"{lt}; {la}" : e.Loc[1] is { Length: > 0 } ? e.Loc[1] : e.Loc[0];
+            people.TryGetValue(e.Id, out var who);
+            facts.Add(Make(moduleId, PhoneFacts.Calendar, new()
+            {
+                ["title"] = e.T[0],
+                ["start_utc"] = CalendarTime(e.N[0]),
+                ["end_utc"] = CalendarTime(e.N[1]),
+                ["all_day"] = PhoneFacts.Bool(allDay),
+                ["location"] = location,
+                ["description"] = e.T[1],
+                ["organizer"] = e.Org is { } o ? organizers.GetValueOrDefault(o) : null,
+                ["attendees"] = who.Attendees is { Count: > 0 } a ? string.Join("; ", a) : null,
+                ["account_name"] = ownerMail ?? selfMail ?? store,
+                ["account_type"] = store,
+                ["calendar_name"] = title,
+                ["status"] = e.Status switch { 0 => null, 1 => "Confirmed", 2 => "Tentative", 3 => "Cancelled", { } n => $"Other (value {n})", null => null },
+                ["deleted"] = PhoneFacts.Bool(e.Status == 3),
+                ["record_id"] = e.Id.ToString(CultureInfo.InvariantCulture),
+            }));
+        }
+        var removed = $"{dropped.Values.Sum():N0} of {events.Count:N0} event{(events.Count == 1 ? "" : "s")} removed as non-user subscription noise" +
+                      (dropped.Count > 0 ? $" ({string.Join("; ", dropped.Select(d => $"{d.Value:N0} from a {d.Key}"))})" : "") +
+                      "; iOS erases a deleted event, so deleted is true only for a cancelled one; reminders are not read";
+        return (facts, removed);
+    }
 }

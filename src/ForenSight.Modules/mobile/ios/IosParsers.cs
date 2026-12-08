@@ -65,6 +65,9 @@ internal static partial class IosParsers
             ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), (m, p, _, _) => PhotosDb(m, p)),
         new("com.apple.tccd", "HomeDomain", "Library/TCC/TCC.db", IosParsers.AppPermissionsSub, "App Permissions (TCC.db)", Verified, Schema(
             ("access", "service client")), (m, p, _, _) => AppPermissions(m, p)),
+        new("com.apple.mobilecal", "HomeDomain", "Library/Calendar/Calendar.sqlitedb", PhoneFacts.Calendar, "Calendar (Calendar.sqlitedb)", Verified, Schema(
+            ("CalendarItem", "ROWID summary start_date end_date all_day calendar_id"), ("Calendar", "ROWID store_id title external_id"), ("Store", "ROWID name type"),
+            ("Location?", "ROWID title address"), ("Participant?", "ROWID owner_id entity_type"), ("Identity?", "display_name address")), (m, p, _, _) => CalendarDb(m, p)),
         // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
         new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.WhatsAppMessages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
             ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),
