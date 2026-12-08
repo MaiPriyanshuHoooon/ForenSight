@@ -121,7 +121,7 @@ var iosBackupPasswordFileOption = new Option<string?>("--ios-backup-password-fil
 };
 var walletPasswordFileOption = new Option<string?>("--wallet-password-file")
 {
-    Description = "Optional. A file of candidate wallet passwords, one per line, that the operator already holds. The wallet deep parse tries each against encrypted wallets (MetaMask and other browser vaults, Ethereum keystores, Electrum, Exodus) to recover the seed phrase or private key on scene. Passwords are held in memory only and are not recorded. Without it, an encrypted wallet is not opened on scene; a lab-crackable hash is written to --output/wallet-hashes/ instead.",
+    Description = "Optional. A file of candidate wallet passwords, one per line, that the operator already holds. The wallet deep parse tries each against two kinds of encrypted wallet, browser wallet vaults (such as MetaMask) and Ethereum keystore files, to recover the seed phrase or private key on scene. Electrum, Exodus and Bitcoin Core wallets are not opened with it. Passwords are held in memory only and are not recorded. Without it, an encrypted wallet is not opened on scene; a lab-crackable hash is written to --output/wallet-hashes/ instead.",
 };
 var phoneDataOption = new Option<string?>("--phone-data")
 {
