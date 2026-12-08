@@ -244,6 +244,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
             await ReadPostureAsync(context, adb, props, facts, deviceFields, cancellationToken);
             await ReadWifiAsync(context, adb, facts, session, cancellationToken);
             await ReadSimCardsAsync(context, adb, facts, cancellationToken);
+            await ReadSetupHistoryAsync(context, adb, facts, cancellationToken);
         }
         deviceFields["connected_via"] = agent is null ? "USB (ADB)" : $"ADB + Collector app v{agent.AgentVersion ?? "?"}";
         deviceFields["source"] = agent is null ? AdbFallback.Source : "adb + collector app";
@@ -474,6 +475,33 @@ public sealed class AndroidPhoneModule : ICollectorModule
         Disclose(context, $"Android Phone: SIM Cards — {merged.Count:N0} SIM{(merged.Count == 1 ? "" : "s")} from {how}, merged by ICCID. The siminfo table keeps no insert or last-seen time and the IMSI needs a privileged permission the shell user lacks, so first seen, last seen and IMSI are empty. " +
             "Android 10 and later can blank or mask the ICCID and number for the shell user: a masked ICCID is shown as the phone printed it and cannot be merged. Unverified on hardware: the provider columns and the dumpsys format follow AOSP (TelephonyProvider, SubscriptionController).");
         return merged.Count > 0;
+    }
+
+    /// <summary>Setup and Reset History (OS Artifacts): one 'stat' of five default storage folders, two 'settings get', and the install times already collected.</summary>
+    private async Task ReadSetupHistoryAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    {
+        string? stat = null;
+        try
+        {
+            // fixed paths only; a missing folder makes stat exit non-zero but still prints the others, so stdout is read whatever the exit code
+            var run = await adb.RunAsync(AndroidSetupHistory.SubArtifact, new[] { "shell", "stat", "-c", "%Y:%n" }.Concat(AndroidSetupHistory.StorageFolders).ToArray(), ct, TimeSpan.FromSeconds(30));
+            stat = run.StdOut;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Disclose(context, $"Android Phone: Setup and Reset History — 'stat' of the default storage folders failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+        async Task<string?> Setting(string ns, string key)
+        {
+            try { return AndroidSetupHistory.SettingValue(await adb.ShellAsync(AndroidSetupHistory.SubArtifact, ct, "settings", "get", ns, key)); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { Disclose(context, $"Android Phone: Setup and Reset History — 'settings get {ns} {key}' failed ({ex.GetType().Name})."); return null; }
+        }
+        var setup = await Setting("secure", "user_setup_complete");
+        var provisioned = await Setting("global", "device_provisioned");
+        var rows = AndroidSetupHistory.ToFacts(Id, AndroidSetupHistory.EarliestFolder(stat), AndroidSetupHistory.EarliestUserInstall(facts), setup, provisioned);
+        facts.AddRange(rows);
+        Disclose(context, $"Android Phone: Setup and Reset History — {rows.Count:N0} row{(rows.Count == 1 ? "" : "s")}. Android keeps no reset log a USB reader can open, so the times are upper bounds: the earliest change time of the default storage folders (read with one 'stat', which does not change them) and the oldest user-app install time. " +
+            "System packages are not used (their install time is the factory image date), and user 0's creation time and ro.runtime.firstboot are not used (never set, and rewritten every boot). Unverified on hardware.");
     }
 
     /// <summary>The footprint line for the password column: what ran on the phone, what it found, or exactly why there is no password.</summary>
