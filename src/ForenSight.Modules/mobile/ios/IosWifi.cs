@@ -222,8 +222,8 @@ internal static class IosWifi
         if (badBssid > 0)
             gaps.Add($"{badBssid} access-point address{(badBssid == 1 ? "" : "es")} not in xx:xx:xx:xx:xx:xx form, left out");
 
-        // ---- saved passwords: read in clear text from the encrypted backup's keychain, matched to a network by SSID ----
-        var pwLine = ReadPasswords(backup, rows, ct);
+        // ---- saved passwords + wallet keychain items: read in clear text from the encrypted backup's keychain ----
+        var (pwLine, walletFacts, walletLine) = ReadPasswords(backup, moduleId, rows, ct);
 
         var facts = rows.Values.OrderByDescending(r => r.History?.LastConnectedUtc ?? r.RemovedAt ?? DateTimeOffset.MinValue).ThenBy(r => r.Ssid, StringComparer.Ordinal)
             .Select(r =>
@@ -262,19 +262,22 @@ internal static class IosWifi
                     ["source"] = IosParsers.Source,
                 });
             }).ToList();
+        facts.AddRange(walletFacts);
 
-        var line = $"iPhone Wi-Fi networks: {facts.Count:N0} network{(facts.Count == 1 ? "" : "s")} — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record{(privateJoined == 1 ? "" : "s")} ({privateOnly:N0} naming no other list). " +
-                   pwLine + " " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ".";
+        var line = $"iPhone Wi-Fi networks: {facts.Count - walletFacts.Count:N0} network{(facts.Count - walletFacts.Count == 1 ? "" : "s")} — {knownEntries:N0} saved, {removedEntries:N0} removed from the list, {privateJoined:N0} joined private-address record{(privateJoined == 1 ? "" : "s")} ({privateOnly:N0} naming no other list). " +
+                   pwLine + " " + string.Join("; ", notes.Concat(gaps.Select(g => "Schema not recognised: " + g))) + ". " + walletLine;
         return (facts, line);
     }
 
-    private static string ReadPasswords(IosBackup backup, Dictionary<string, Row> rows, CancellationToken ct)
+    private static (string PwLine, List<Fact> WalletFacts, string WalletLine) ReadPasswords(IosBackup backup, string moduleId, Dictionary<string, Row> rows, CancellationToken ct)
     {
         const string who = "Wi-Fi passwords: ";
+        const string walletWho = "iPhone wallet keychain: ";
+        var noWallet = walletWho + "no backup keychain to read.";
         if (backup.Decryptor is not { } dec)
-            return who + "not read (the backup is not encrypted, so it holds no keychain).";
+            return (who + "not read (the backup is not encrypted, so it holds no keychain).", new List<Fact>(), noWallet);
         if (backup.Extract("KeychainDomain", "keychain-backup.plist", "iPhone Wi-Fi passwords") is not { } file)
-            return who + "not read (keychain-backup.plist is not in the backup).";
+            return (who + "not read (keychain-backup.plist is not in the backup).", new List<Fact>(), noWallet);
         try
         {
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -282,17 +285,44 @@ internal static class IosWifi
             var matched = 0;
             foreach (var (key, pw) in res.Passwords)
                 if (rows.TryGetValue(key, out var row)) { row.Password = pw; matched++; }
-            return $"{who}read in clear text from the encrypted backup's keychain: {matched:N0} network{(matched == 1 ? "" : "s")} with a password, {res.Passwords.Count - matched:N0} saved password{(res.Passwords.Count - matched == 1 ? "" : "s")} with no matching network, " +
-                   $"{res.NotDecryptable:N0} of {res.Items:N0} keychain items not decryptable from a backup (this-device-only protection; what they hold, including any Wi-Fi password, is unknown){(res.Malformed > 0 ? $", {res.Malformed:N0} unreadable" : "")}.";
+            var pwLine = $"{who}read in clear text from the encrypted backup's keychain: {matched:N0} network{(matched == 1 ? "" : "s")} with a password, {res.Passwords.Count - matched:N0} saved password{(res.Passwords.Count - matched == 1 ? "" : "s")} with no matching network, " +
+                   $"{res.NotDecryptable:N0} of {res.Items:N0} keychain items not decryptable from a backup (this-device-only protection; what they hold, including any Wi-Fi password or wallet recovery phrase, is unknown){(res.Malformed > 0 ? $", {res.Malformed:N0} unreadable" : "")}.";
+            var walletFacts = res.WalletSecrets.Select(w => WalletFact(moduleId, w)).ToList();
+            var phrases = walletFacts.Count(f => f.Fields.GetValueOrDefault("seed_phrase") is not null);
+            var walletLine = res.WalletItems == 0
+                ? walletWho + "no wallet-app items found in the backup keychain (a wallet storing its recovery phrase with this-device-only protection is among the items not decryptable from a backup)."
+                : $"{walletWho}{res.WalletItems:N0} wallet-app keychain item{(res.WalletItems == 1 ? "" : "s")} read from the backup, {phrases:N0} a recovery phrase; shown in full in Keys & Secrets. Items with this-device-only protection are not decryptable from a backup.";
+            return (pwLine, walletFacts, walletLine);
         }
         catch (InvalidDataException)
         {
-            return who + $"not read (keychain-backup.plist is larger than the {KeychainCap / (1024 * 1024)} MiB size cap).";
+            return (who + $"not read (keychain-backup.plist is larger than the {KeychainCap / (1024 * 1024)} MiB size cap).", new List<Fact>(), walletWho + "not read (keychain over the size cap).");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return who + $"not read (keychain unreadable: {ex.GetType().Name}).";
+            return (who + $"not read (keychain unreadable: {ex.GetType().Name}).", new List<Fact>(), walletWho + $"not read ({ex.GetType().Name}).");
         }
+    }
+
+    // A wallet-app recovery phrase or private key found in the iPhone keychain, emitted as the same
+    // Wallet Contents sub-artifact the laptop parse uses so Keys & Secrets renders it identically.
+    private static Fact WalletFact(string moduleId, IosKeychainWifi.WalletSecret w)
+    {
+        var looksMnemonic = IosKeychainWifi.LooksLikeMnemonic(w.Secret);
+        return PhoneFacts.Make(moduleId, "Wallet Contents", new Dictionary<string, string?>
+        {
+            ["app"] = w.App,
+            ["path"] = "iPhone keychain (from the encrypted backup)",
+            ["wallet_format"] = "ios_keychain",
+            ["keychain_service"] = w.Service.Length > 0 ? w.Service : null,
+            ["keychain_account"] = w.Account.Length > 0 ? w.Account : null,
+            ["keychain_access_group"] = w.AccessGroup.Length > 0 ? w.AccessGroup : null,
+            ["has_seed_phrase"] = looksMnemonic ? "True" : null,
+            ["seed_phrase"] = looksMnemonic ? w.Secret : null,
+            ["keychain_secret"] = looksMnemonic ? null : w.Secret,
+            ["decryption_source"] = "ios_keychain",
+            ["source"] = IosParsers.Source,
+        });
     }
 
     private const long KeychainCap = 128 * 1024 * 1024;

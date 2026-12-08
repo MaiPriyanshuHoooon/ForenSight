@@ -17,7 +17,47 @@ internal static class IosKeychainWifi
     {
         /// <summary>SSID bytes (hex) to the clear-text password.</summary>
         public Dictionary<string, string> Passwords { get; } = new(StringComparer.Ordinal);
-        public int Items, Decrypted, NotDecryptable, Malformed, WifiItems, Tombstones;
+        /// <summary>Wallet-app keychain items decrypted from the backup (seed phrases, private keys).</summary>
+        public List<WalletSecret> WalletSecrets { get; } = new();
+        public int Items, Decrypted, NotDecryptable, Malformed, WifiItems, WalletItems, Tombstones;
+    }
+
+    /// <summary>One decrypted wallet-app keychain item. <paramref name="Secret"/> is the clear-text value (a recovery phrase or a private key); "(hex) ..." when it is not valid UTF-8.</summary>
+    public sealed record WalletSecret(string App, string Account, string Service, string AccessGroup, uint ProtectionClass, string Secret);
+
+    // Access-group / service substrings for common non-custodial wallet apps whose keychain item
+    // holds a recovery phrase or private key. An iOS access group is "<team-id>.<bundle>", so a
+    // substring match on the bundle fragment is enough.
+    private static readonly (string Needle, string App)[] WalletApps =
+    {
+        ("io.metamask", "MetaMask"),
+        ("com.wallet.crypto.trustapp", "Trust Wallet"),
+        ("trustwallet", "Trust Wallet"),
+        ("com.coinbase.wallet", "Coinbase Wallet"),
+        ("exodusmovement", "Exodus"),
+        ("com.exodus", "Exodus"),
+        ("app.phantom", "Phantom"),
+        ("org.phantom", "Phantom"),
+        ("me.rainbow", "Rainbow"),
+        ("io.rainbow", "Rainbow"),
+        ("piuccio.opensource.Mycelium", "Mycelium"),
+        ("com.bitcoin.blockchain", "Blockchain.com"),
+    };
+
+    /// <summary>The friendly wallet name when the access group or service names a known wallet app, else null.</summary>
+    internal static string? MatchWalletApp(string accessGroup, string service)
+    {
+        foreach (var (needle, app) in WalletApps)
+            if (accessGroup.Contains(needle, StringComparison.OrdinalIgnoreCase) || service.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                return app;
+        return null;
+    }
+
+    /// <summary>True when the clear-text secret reads as a BIP-39 recovery phrase (12 to 24 words, mostly on the wordlist), so it can be labelled a seed phrase rather than a raw key.</summary>
+    internal static bool LooksLikeMnemonic(string secret)
+    {
+        var words = secret.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is >= 12 and <= 24 && words.Count(JsonHelpers.IsBip39Word) * 2 >= words.Length;
     }
 
     public static Result Read(byte[] keychainPlist, BackupDecryptor decryptor, CancellationToken ct = default)
@@ -67,12 +107,27 @@ internal static class IosKeychainWifi
                 res.Tombstones++;
                 continue;
             }
-            if (!attrs.TryGetValue("svce", out var svce) || Encoding.UTF8.GetString(svce) != "AirPort"
-                || !attrs.TryGetValue("acct", out var acct) || acct.Length == 0 || !attrs.TryGetValue("v_Data", out var secret))
+            var svce = attrs.TryGetValue("svce", out var sv) ? Encoding.UTF8.GetString(sv) : "";
+            var agrp = attrs.TryGetValue("agrp", out var ag) ? Encoding.UTF8.GetString(ag) : "";
+            attrs.TryGetValue("v_Data", out var secret);
+
+            if (svce == "AirPort" && attrs.TryGetValue("acct", out var acct) && acct.Length > 0 && secret is not null)
+            {
+                res.WifiItems++;
+                try { res.Passwords[Convert.ToHexString(acct)] = new UTF8Encoding(false, true).GetString(secret); }
+                catch (DecoderFallbackException) { res.Passwords[Convert.ToHexString(acct)] = "(hex) " + Convert.ToHexString(secret).ToLowerInvariant(); }
                 continue;
-            res.WifiItems++;
-            try { res.Passwords[Convert.ToHexString(acct)] = new UTF8Encoding(false, true).GetString(secret); }
-            catch (DecoderFallbackException) { res.Passwords[Convert.ToHexString(acct)] = "(hex) " + Convert.ToHexString(secret).ToLowerInvariant(); }
+            }
+
+            if (secret is { Length: > 0 } && MatchWalletApp(agrp, svce) is { } walletApp)
+            {
+                res.WalletItems++;
+                var account = attrs.TryGetValue("acct", out var wa) && wa.Length > 0 ? Encoding.UTF8.GetString(wa) : "";
+                string text;
+                try { text = new UTF8Encoding(false, true).GetString(secret); }
+                catch (DecoderFallbackException) { text = "(hex) " + Convert.ToHexString(secret).ToLowerInvariant(); }
+                res.WalletSecrets.Add(new WalletSecret(walletApp, account, svce, agrp, cls, text));
+            }
         }
         return res;
     }
