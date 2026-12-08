@@ -44,6 +44,9 @@ public sealed class WalletSecretAllowlistTests
         "wallet_type", "seed_type", "has_seed_phrase", "use_encryption", "xpub_count", "xpub_values",
         "receiving_address_count", "change_address_count", "version", "id", "crypto_kdf", "crypto_cipher",
         "top_level_keys",
+        // Wallet-secret extraction (amendment 2026-12-08): seeds/keys are now emitted deliberately.
+        "seed_phrase", "master_private_key", "private_keys", "decryption_source",
+        "crack_hash", "crack_hash_mode", "crack_hash_file", "key_extraction",
     };
 
     private static readonly HashSet<string> BrowserWalletAllowlist = new(StringComparer.Ordinal)
@@ -52,11 +55,15 @@ public sealed class WalletSecretAllowlistTests
         "records_truncated", "blocks_skipped", "files_skipped", "newest_store_file_mtime_utc",
         "vault_present", "vault_data_base64_length", "vault_kdf_algorithm", "vault_kdf_iterations",
         "eth_addresses", "sol_addresses", "account_labels", "network_hosts",
+        "seed_phrase", "private_keys", "decryption_source", "crack_hash", "crack_hash_mode", "crack_hash_file",
     };
 
-    private static readonly string[] AllSecretLiterals =
+    // Secrets that must still NEVER surface: they live in fields the parser does not read (keystore
+    // ciphertext, Exodus file body, a generic probe's VALUES). The Electrum cleartext seed is now
+    // emitted on purpose, so it is asserted separately, not here.
+    private static readonly string[] MustNotLeak =
     {
-        TestMnemonic, XprvLiteral, TprvLiteral, ZprvLiteral, RawPrivateKeyHex,
+        XprvLiteral, TprvLiteral, ZprvLiteral, RawPrivateKeyHex,
     };
 
     // ---- WalletFileParser: adversarial secret shapes across every format in one run ------------
@@ -126,9 +133,13 @@ public sealed class WalletSecretAllowlistTests
 
         Assert.NotEmpty(facts);
         AssertAllowlistClosed(facts, WalletContentsAllowlist);
-        AssertNoSecretLiteralAnywhere(facts, AllSecretLiterals);
+        AssertNoSecretLiteralAnywhere(facts, MustNotLeak);
         AssertNoExtendedKeyPrefixAnywhere(facts);
         AssertNoBarePrivateKeyHexAnywhere(facts);
+        // The Electrum wallet had no password, so its cleartext seed is now surfaced in full.
+        var electrum = Assert.Single(facts, f => f.Fields.GetValueOrDefault("wallet_format") == "electrum_json");
+        Assert.Equal(TestMnemonic, electrum.Fields["seed_phrase"]);
+        Assert.Equal("plaintext", electrum.Fields["decryption_source"]);
     }
 
     /// <summary>PoC1 / BLOCKING 1 — <c>JsonElement.ToString()</c> returns <c>GetRawText()</c> for

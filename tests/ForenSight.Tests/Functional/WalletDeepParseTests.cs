@@ -343,13 +343,13 @@ public sealed class WalletDeepParseTests
     }
 
     [Fact]
-    public async Task Electrum_json_wallet_reports_metadata_and_never_the_seed_itself()
+    public async Task Electrum_json_wallet_reports_metadata_and_surfaces_the_cleartext_seed()
     {
         using var dir = new TempDirectory();
         var walletsDir = Path.Combine(dir.Path, "wallets");
         Directory.CreateDirectory(walletsDir);
         var walletPath = Path.Combine(walletsDir, "default_wallet");
-        const string secretSeedPhrase = "correct horse battery staple wallet fixture never emitted anywhere";
+        const string secretSeedPhrase = "correct horse battery staple wallet fixture now shown in full";
         File.WriteAllText(walletPath,
             $$"""
             {
@@ -377,7 +377,9 @@ public sealed class WalletDeepParseTests
         Assert.Equal("3", fact.Fields["receiving_address_count"]);
         Assert.Equal("1", fact.Fields["change_address_count"]);
 
-        AssertNoSecretMaterial(facts, secretSeedPhrase);
+        // Amended 2026-12-08: a cleartext Electrum seed is extracted and shown, not withheld.
+        Assert.Equal(secretSeedPhrase, fact.Fields["seed_phrase"]);
+        Assert.Equal("plaintext", fact.Fields["decryption_source"]);
     }
 
     [Fact]
@@ -487,16 +489,16 @@ public sealed class WalletDeepParseTests
         AssertNoSecretMaterial(facts, "secret-value-should-never-leak");
     }
 
-    // ---- FileCategoryModule wiring: Lab-Mode gate ----------------------------------------------
+    // ---- FileCategoryModule wiring: deep parse runs in Live AND Lab (amended 2026-12-08) -------
     [Fact]
-    public async Task Live_triage_skips_wallet_deep_parse_and_discloses_exactly_once()
+    public async Task Live_triage_runs_the_wallet_deep_parse_stage_with_no_Lab_only_skip_disclosure()
     {
         var context = NewContext(HostOs.MacOS, labMode: false);
 
-        var facts = await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
+        var ex = await Record.ExceptionAsync(() => new FileCategoryModule().CollectAsync(context, CancellationToken.None));
 
-        Assert.DoesNotContain(facts, f => f.SubArtifact is "Wallet Contents" or "Browser Wallet Extensions");
-        Assert.Single(context.Footprint.Snapshot(), e => e.Detail.Contains("Wallet deep parse") && e.Detail.Contains("Lab Mode only"));
+        Assert.Null(ex);
+        Assert.DoesNotContain(context.Footprint.Snapshot(), e => e.Detail.Contains("Lab Mode only"));
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Xunit;
 
 namespace ForenSight.Tests.ForensicIntegrity;
@@ -31,62 +30,39 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
         Assert.True(_f.ExitCode2 == 0, $"run 2 (--lab) exited {_f.ExitCode2}.\nstdout:\n{_f.StdOut2}\nstderr:\n{_f.StdErr2}");
     }
 
-    // ---- Live Triage (off): true no-op for the wallet-deep-parse stage specifically ------------
+    // ---- Live Triage (off --lab): the wallet deep parse runs HERE too now (amended 2026-12-08) --
 
     [Fact]
-    public void Off_mode_emits_zero_wallet_deep_parse_facts_and_the_LAB_MODE_ONLY_skip_is_disclosed_once()
+    public void Live_mode_also_emits_wallet_deep_parse_facts_the_stage_is_no_longer_Lab_only()
     {
         if (_f.Skipped) return;
 
+        // Gateway #3 §5 amendment: the deep parse moved out of Lab-only into Live, so a run with
+        // no --lab now surfaces wallet facts just like the --lab run.
         using var facts = FactsJsonl.Parse(_f.FactsJson1);
-        Assert.DoesNotContain(facts.RootElement.EnumerateArray(),
+        Assert.Contains(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() is "Wallet Contents" or "Browser Wallet Extensions");
-
-        using var footprint = JsonDocument.Parse(_f.FootprintJson1);
-        Assert.Single(footprint.RootElement.EnumerateArray(),
-            e => e.GetProperty("Detail").GetString()!.Contains("Wallet deep parse") && e.GetProperty("Detail").GetString()!.Contains("Lab Mode only"));
     }
 
     [Fact]
-    public void Off_mode_never_opens_the_MetaMask_LevelDB_log_zero_atime_mtime_ctime_mutation()
+    public void Live_mode_reads_never_mutate_mtime_or_ctime_on_any_planted_wallet_file()
     {
         if (_f.Skipped) return;
 
-        // Nothing else in the pipeline (Stage-1/Stage-2 File Category walk, which never even
-        // enumerates this path) touches this file, so unlike wallet.dat this is a hard,
-        // unconditional assertion including atime.
-        var before = _f.HomeBefore[_f.MetaMaskLogFile];
-        var after = _f.HomeAfterRun1[_f.MetaMaskLogFile];
-        Assert.Equal(before, after);
+        // The read-only invariant still holds now that Live opens these files: a read must never
+        // change content (mtime) or metadata-change time (ctime). atime is not asserted (O_NOATIME
+        // is best-effort across platforms), mirroring the --lab assertion below.
+        foreach (var path in new[] { _f.BitcoinWalletFile, _f.ElectrumWalletFile, _f.MetaMaskLogFile })
+        {
+            var before = _f.HomeBefore[path];
+            var after = _f.HomeAfterRun1[path];
+            Assert.True(before.SizeBytes == after.SizeBytes, $"{path}: size changed — the deep-parse read must never write.");
+            Assert.True(before.MtimeEpoch == after.MtimeEpoch, $"{path}: mtime changed.");
+            Assert.True(before.CtimeEpoch == after.CtimeEpoch, $"{path}: ctime changed.");
+        }
     }
 
-    [Fact]
-    public void Off_mode_never_opens_the_Electrum_wallet_file_zero_atime_mtime_ctime_mutation()
-    {
-        if (_f.Skipped) return;
-
-        // Electrum's catalog rule is filename-glob-only (no signature) — Stage-1/2 never opens
-        // it either, so this holds unconditionally even with the deep-parse stage off.
-        var before = _f.HomeBefore[_f.ElectrumWalletFile];
-        var after = _f.HomeAfterRun1[_f.ElectrumWalletFile];
-        Assert.Equal(before, after);
-    }
-
-    [Fact]
-    public void Off_mode_wallet_dat_mtime_and_ctime_are_unchanged_by_the_Stage2_header_read()
-    {
-        if (_f.Skipped) return;
-
-        // wallet.dat DOES get a bounded Stage-2 signature header read regardless of Lab Mode
-        // (already covered by FileCategoryCliIntegrityTests) — atime is not asserted here, but a
-        // read must never change content (mtime) or metadata-change time (ctime).
-        var before = _f.HomeBefore[_f.BitcoinWalletFile];
-        var after = _f.HomeAfterRun1[_f.BitcoinWalletFile];
-        Assert.Equal(before.MtimeEpoch, after.MtimeEpoch);
-        Assert.Equal(before.CtimeEpoch, after.CtimeEpoch);
-    }
-
-    // ---- Lab Mode (on): real facts, and the secret invariant holds through the WHOLE pipeline --
+    // ---- Lab Mode (on): real facts, and the show-vs-withhold invariant holds through the pipeline
 
     [Fact]
     public void Lab_mode_emits_Wallet_Contents_facts_for_both_Bitcoin_Core_and_Electrum()
@@ -117,29 +93,32 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
     }
 
     [Fact]
-    public void Lab_mode_planted_secrets_never_appear_anywhere_in_facts_json()
+    public void Plaintext_Electrum_seed_is_surfaced_while_unread_ciphertext_markers_never_leak_into_facts_json()
     {
         if (_f.Skipped) return;
 
-        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.SeedMarker, _f.FactsJson2, StringComparison.OrdinalIgnoreCase);
+        // Amended policy (2026-12-08): a CLEARTEXT seed IS extracted and shown — the Electrum
+        // wallet has use_encryption=false, so its seed marker is expected in the output.
+        Assert.Contains(WalletDeepParseCliIntegrityFixture.SeedMarker, _f.FactsJson2, StringComparison.OrdinalIgnoreCase);
+        // Still never read: the Bitcoin Core mkey body (on-scene key extraction deferred) and the
+        // MetaMask vault ciphertext (the planted data is not valid base64, so ReadVault rejects it —
+        // no crack hash is formatted and the raw blob is never emitted).
         Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.MkeyMarker, _f.FactsJson2, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.VaultCiphertextMarker, _f.FactsJson2, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Lab_mode_planted_secrets_never_appear_anywhere_in_the_generated_report_html()
+    public void Plaintext_Electrum_seed_is_surfaced_while_unread_ciphertext_markers_never_leak_into_report_html()
     {
         if (_f.Skipped) return;
 
-        // The crown-jewel assertion: the dev agent's in-process tests can only ever check
-        // Fact.Fields. This is the ONLY test in the suite that proves a planted secret does not
-        // survive the full collector -> report-generator -> static-HTML pipeline.
+        // The only test that runs the full collector -> report-generator -> static-HTML pipeline:
+        // it proves the cleartext seed reaches the report AND that the unread ciphertext markers do not.
         Assert.False(string.IsNullOrEmpty(_f.ReportHtml2), "report.html was not generated for the --lab run.");
-        // Against the DECODED island, never the raw file: the payload is gzip+base64, so a raw grep
-        // for a secret can no longer fail no matter what leaked into it.
+        // Against the DECODED island, never the raw file: the payload is gzip+base64.
         var island = ReportIsland.Json(_f.ReportHtml2);
         Assert.False(string.IsNullOrEmpty(island), "report.html carries no decodable data island.");
-        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.SeedMarker, island, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(WalletDeepParseCliIntegrityFixture.SeedMarker, island, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.MkeyMarker, island, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.VaultCiphertextMarker, island, StringComparison.OrdinalIgnoreCase);
     }

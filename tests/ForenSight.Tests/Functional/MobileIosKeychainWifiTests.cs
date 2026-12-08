@@ -54,4 +54,45 @@ public sealed class MobileIosKeychainWifiTests
         ct[3] ^= 1;
         Assert.Null(IosKeychainWifi.GcmEmptyIv(key, ct.AsSpan(..^16), ct.AsSpan(^16..)));
     }
+
+    [Theory]
+    [InlineData("A1B2C3D4E5.io.metamask.MetaMask", "", "MetaMask")]
+    [InlineData("", "com.wallet.crypto.trustapp", "Trust Wallet")]
+    [InlineData("TEAMID.com.exodus.ios", "", "Exodus")]
+    [InlineData("TEAMID.com.apple.AirPort", "AirPort", null)]
+    [InlineData("TEAMID.com.whatsapp.WhatsApp", "", null)]
+    public void Wallet_app_is_matched_by_access_group_or_service(string agrp, string svce, string? expected)
+        => Assert.Equal(expected, IosKeychainWifi.MatchWalletApp(agrp, svce));
+
+    [Theory]
+    [InlineData("legal winner thank year wave sausage worth useful legal winner thank yellow", true)]
+    [InlineData("0x4c0883a69102937d6231471b5dbb6204fe512961708279f2f3", false)]
+    [InlineData("hunter2", false)]
+    public void Mnemonic_is_recognised_only_when_it_reads_as_a_word_list(string secret, bool expected)
+        => Assert.Equal(expected, IosKeychainWifi.LooksLikeMnemonic(secret));
+
+    // A MetaMask recovery phrase stored as a genp keychain item (access group io.metamask), encrypted
+    // with the same empty-IV GCM + item key 0x42x32 as the Wi-Fi items; built independently in Python.
+    private const string Wallet = "2be0dadf827be4d6eb14ab5737df5051c6f1ccbd68c9b0c9f020656254ffd43cb08d8d5c754fdfda81599d96ae111731de36280fc56c592d84edb46074e6848a4de4f3418e1f73b7bb6b1a3174d94121bd11622dfc92e92f773ab098d06e25158ee05bcc713842c24894115074e7d8a7f4406310271beee813781d5fb0144e2565c06d092b9e040a74fe875c7aedce925c77ab7ba8e1417fbb1cd368ee9716d00247ecbf9f913a59dfad0e3982ad5fa5189a5e75";
+    private const string WalletMnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+
+    [Fact]
+    public void Metamask_recovery_phrase_in_the_keychain_is_surfaced_as_a_wallet_contents_fact()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fs-kc-wallet-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            IosBackupFixture.Build(Path.Combine(dir, "b"), "pw",
+                keychainPlist: ck => Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>genp</key><array>"
+                    + Item(ck, IosBackupFixture.FileClass, Wallet) + "</array></dict></plist>"));
+            var backup = IosBackup.Open(Path.Combine(dir, "b"), "pw", Path.Combine(dir, "s"));
+            var (facts, line) = IosWifi.Read(backup, "mobile.ios");
+            var row = Assert.Single(facts, f => f.SubArtifact == "Wallet Contents");
+            Assert.Equal("MetaMask", row.Fields["app"]);
+            Assert.Equal("ios_keychain", row.Fields["wallet_format"]);
+            Assert.Equal(WalletMnemonic, row.Fields["seed_phrase"]);
+            Assert.Contains("1 wallet-app keychain item", line);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }
