@@ -21,6 +21,7 @@
    "iPhone Wi-Fi Networks": "mobile.ios/os",
    "SIM Cards": "mobile.ios/os",
    "Setup and Reset History": "mobile.ios/os",
+   "App Permissions": "mobile.ios/os",
    "Crash Logs": "mobile.ios/os",
    "Browsing History": "mobile.ios/browser",
    "Messages": "mobile.ios/comms",

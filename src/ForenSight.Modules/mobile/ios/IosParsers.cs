@@ -63,6 +63,8 @@ internal static partial class IosParsers
         new("com.apple.mobileslideshow", "CameraRollDomain", "Media/PhotoData/Photos.sqlite", PhoneFacts.Photos, "Photos (Photos.sqlite)", Verified, Schema(
             ("ZASSET", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT ZSAVEDASSETTYPE ZLIBRARYSCOPE ZMOMENTSHARE ZCOLLECTIONSHARE ZCLOUDISMYASSET"),
             ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), (m, p, _, _) => PhotosDb(m, p)),
+        new("com.apple.tccd", "HomeDomain", "Library/TCC/TCC.db", IosParsers.AppPermissionsSub, "App Permissions (TCC.db)", Verified, Schema(
+            ("access", "service client")), (m, p, _, _) => AppPermissions(m, p)),
         // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
         new("net.whatsapp.WhatsApp", IosParsers.WhatsAppDomain, "ChatStorage.sqlite", PhoneFacts.WhatsAppMessages, "WhatsApp Messages (ChatStorage.sqlite)", Verified, Schema(
             ("ZWAMESSAGE", "Z_PK ZMESSAGETYPE ZTEXT ZMESSAGEDATE ZSENTDATE ZISFROMME ZSTARRED ZCHATSESSION ZGROUPMEMBER ZMEDIAITEM"),

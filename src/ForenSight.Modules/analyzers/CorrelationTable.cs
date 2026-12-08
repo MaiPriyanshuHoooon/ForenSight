@@ -1524,6 +1524,7 @@ internal static class CorrelationTable
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
         ["Setup and Reset History"] = "device-state record kept to answer whether the phone was wiped or restored; the setup time is when Setup Assistant last exited, which an update also writes, so it is not projected as a person's act",
+        ["App Permissions"] = "standing privacy settings; the time is when a setting last changed (by a prompt answer, Settings or the system) and many rows share a day, so it is not projected as a single act",
         ["SIM Cards"] = "SIMs the phone has held; a list of identities, and the one time kept is the subscriber record's last update, not a person's act",
         ["Android Wi-Fi Networks"] = "saved-network list; Android keeps one last-connected time that an automatic reconnect overwrites, and nothing separates a person joining from the phone rejoining on its own (the iPhone does keep that split), so it is not projected as an act",
         ["Shutdown Delays"] = "reboot record of the phone; updates and automatic restarts write it too, so a restart is not a person's act (the lingering-program fields are read by the indicator matcher)",

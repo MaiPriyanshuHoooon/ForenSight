@@ -1672,6 +1672,17 @@
     ],
     "matters": "Answers whether the phone was recently wiped or restored, which can explain missing messages or history. A phone that never restored from a backup has no restore row. The setup time is when the setup screens last closed; a system update can also run them, so it does not prove a wipe on its own."
   },
+  "App Permissions": {
+    "summary": "What each app on the iPhone has been allowed or refused to use, such as the camera, microphone, contacts and photos.",
+    "shows": [
+      "App name and identifier",
+      "The permission, and whether it is allowed, denied, limited or set to ask",
+      "Whether the person answered the app's prompt, changed it in Settings, or the system set it",
+      "When the setting last changed",
+      "A note when one app was allowed several sensitive permissions together"
+    ],
+    "matters": "Shows which apps can see or hear the phone's surroundings and read its contacts and pictures, a common check for stalkerware and surveillance apps. Location permission is kept outside this store and is not listed. Allowed-by-default rows for system services are left out; denied settings are kept."
+  },
   "Android Wi-Fi Networks": {
     "summary": "The Wi-Fi networks saved on the Android phone.",
     "shows": [
