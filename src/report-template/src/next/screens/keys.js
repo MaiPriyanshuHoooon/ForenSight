@@ -13,7 +13,7 @@ import "./keys.css";
 
 const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
 const WALLETFILE = new Set(["Wallet Contents", "Browser Wallet Extensions"]);
-const walletHasSecret = (F) => has(F.seed_phrase) || has(F.private_keys) || has(F.master_private_key) || has(F.crack_hash);
+const walletHasSecret = (F) => has(F.seed_phrase) || has(F.private_keys) || has(F.master_private_key) || has(F.keychain_secret) || has(F.crack_hash);
 const WIFI = new Set(["Saved Wi-Fi Networks", "iPhone Wi-Fi Networks", "Android Wi-Fi Networks"]);
 const RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 const volKey = (s) => String(s ?? "").split(" (")[0].trim().replace(/[\\/]+$/, "").toLowerCase() || "/";
@@ -28,7 +28,7 @@ export function keysModel(facts, phone) {
     const F = f.Fields ?? {}, s = f.SubArtifact;
     if (s === "FDE Volume State") state.set(volKey(F.volume), f);
     else if (s === "Active Full-Disk Encryption" && F.volume) crit.set(volKey(F.volume), f);
-    else if (phone && !(s === SEED || WIFI.has(s))) continue;
+    else if (phone && !(s === SEED || WALLETFILE.has(s) || WIFI.has(s))) continue;
     else if (s === REC) { if (/rsa/i.test(F.key_type ?? "")) m.privates.push(f); else if (has(F.unlocks)) vol(F.unlocks).ram.push(f); else m.other.push(f); }
     else if (s === RECOV && F.recovery_password_present === "true") vol(F.volume).disk.push(f);
     else if (s === SEED) m.wallets.push(f);
@@ -158,8 +158,8 @@ export function mount(host, app) {
       if (has(F.seed_phrase))
         return row(f, { title: `Seed Phrase (${app})`, detail: ct(String(F.seed_phrase)), sec: F.seed_phrase, secLabel: "seed phrase",
           meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
-      if (has(F.private_keys) || has(F.master_private_key))
-        return row(f, { title: `Private Key (${app})`, sec: F.private_keys || F.master_private_key, secLabel: "private key",
+      if (has(F.private_keys) || has(F.master_private_key) || has(F.keychain_secret))
+        return row(f, { title: `Private Key (${app})`, sec: F.private_keys || F.master_private_key || F.keychain_secret, secLabel: "private key",
           meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
       return row(f, { title: `Encrypted Wallet (${app})`, detail: "Locked — a crack hash was exported for the lab", sec: F.crack_hash, secLabel: "wallet crack hash",
         meta: dot(has(F.crack_hash_mode) ? `Hashcat ${F.crack_hash_mode}` : "", has(F.crack_hash_file) ? `Saved as ${F.crack_hash_file}` : "", has(F.path) ? F.path : "") });
