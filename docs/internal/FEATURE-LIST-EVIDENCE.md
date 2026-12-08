@@ -280,6 +280,36 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 - Code: `src/ForenSight.Modules/common/WalletFileParser.cs:18`; `src/ForenSight.Modules/crossplatform/FileCategoryModule.cs:12`; `src/ForenSight.Modules/common/BrowserWalletExtensions.cs:18`
 - Real-host record: Windows VM (ARM64) + physical Windows laptop: docs/WINDOWS-VM-PROGRESS.md (crypto wallet 113 visible facts; Electrum fixture under AppData)
 
+### E14
+- Claim: - **Wallet Contents.** Opens the wallet files it finds and reads out the recovery seed phrase and private keys. An Electrum wallet with no password gives up its seed phrase and master private key. An Ethereum keystore gives up its private key when a password the operator supplied unlocks it. Bitcoin Core `wallet.dat` is identified and its key records are counted; its private keys are not read on scene. An Exodus wallet and a password-protected Electrum wallet are listed but not opened. Runs in Live Triage and Lab Mode.
+- Code: `src/ForenSight.Modules/common/WalletFileParser.cs:314` (Electrum, plaintext `seed_phrase` / `master_private_key`, `decryption_source = plaintext` at :388, `use_encryption` at :347); `:415-470` (Ethereum V3 keystore, `private_keys`, `decryption_source = operator-password` at :449); `:157` and `:260` (Bitcoin Core SQLite and Berkeley DB, key records counted, ceiling disclosed at :232-235); `:115` (Exodus inventory, `seed.seco` noted "on-scene recovery not supported"); `src/ForenSight.Modules/common/WalletCrypto.cs:101-146` (keystore decrypt: scrypt or PBKDF2, Keccak-256 MAC check, AES-CTR); `src/ForenSight.Modules/crossplatform/FileCategoryModule.cs:12`
+- Real-host record: none for the decryption paths. Fixture and test vectors only (wallet decrypt vectors, 16-byte GCM IV, hostile keystore parameters in `tests/ForenSight.Tests`). The older cleartext deep parse ran on the Windows VM (Electrum fixture under AppData). Flagged: no real wallet on a real host has been decrypted.
+
+### E15
+- Claim: - **Browser Wallet Extensions.** Finds wallet add-ons in Chromium-family browser profiles (MetaMask, Phantom, Coinbase Wallet, Binance, Trust, Rabby, Keplr, TronLink, Exodus Web3, OKX) and reads the stored vault. A vault with a matching supplied password gives up its seed phrase and private keys.
+- Code: `src/ForenSight.Modules/common/BrowserWalletExtensions.cs:21-31` (extension id list), `:123` (decrypt with supplied passwords, `recovery phrase` recorded in full at :140); `src/ForenSight.Modules/common/WalletCrypto.cs:62-93` (vault read, PBKDF2 then AES-GCM with BouncyCastle for the 16-byte IV)
+- Real-host record: fixture only (real MetaMask store shape reproduced in `WalletDeepParseTests`); no real browser vault decrypted. Flagged.
+
+### E16
+- Claim: - **Wallet passwords (`--wallet-password-file`).** The operator names a file of passwords already held, one per line. Each is tried against every encrypted MetaMask-style vault and Ethereum keystore found. This is a list of known passwords, not a password-guessing tool: at most 10,000 are read. The passwords are held in memory only and are not recorded.
+- Code: `src/ForenSight.Cli/Program.cs:122` (option), `:515-528` (blank lines dropped, duplicates removed, unreadable or empty file refused); `src/ForenSight.Core/CollectionContext.cs:160` (`WalletPasswords`); `src/ForenSight.Modules/common/WalletCrypto.cs:21` (`MaxDecryptPasswords = 10_000`), `:79` and `:134` (`Take(MaxDecryptPasswords)`)
+- Real-host record: CLI parse path unit-tested; no live run recorded. Flagged. Note: the option's own help text still names Electrum and Exodus among the wallets it opens; the code does not open them (see E14). The manual states the code's behaviour.
+
+### E17
+- Claim: - **Crack hash for the lab.** A vault or keystore that no supplied password opens stays locked. A hash for Hashcat is written to `wallet-hashes/` in the case folder (MetaMask `-m 26600`, Ethereum keystore `-m 15700` for scrypt or `-m 15600` for PBKDF2), and the Scan Activity Log names the file and the mode. A MetaMask vault with a newer, higher iteration count may not crack from that hash; the log says so.
+- Code: `src/ForenSight.Modules/common/WalletHashExport.cs:10-41` (folder, footprint line with mode); `src/ForenSight.Modules/common/WalletCrypto.cs:96` (`MetaMaskHash`, `$metamask$`), `:149-163` (`KeystoreHash`, `-m 15600` PBKDF2 and `-m 15700` scrypt); `src/ForenSight.Modules/common/BrowserWalletExtensions.cs:131-136` (iteration-count warning); `src/ForenSight.Modules/common/WalletFileParser.cs:457`
+- Real-host record: fixture only; hash format not run through Hashcat. Flagged. Bitcoin Core `-m 11300` export is not implemented.
+
+### E18
+- Claim: - **Seed Phrases.** A recovery phrase of 12 to 24 words found written in a file, a note or a screenshot text is reported with every place it was found. The phrase is shown in full.
+- Code: `src/ForenSight.Modules/analyzers/KeywordHashAnalyzerModule.cs:1203-1240` (`FoldSeedPhrases`, one row per distinct phrase, `alsoFoundAt`); `src/report-template/src/next/screens/keys.js:159,170` (phrase shown in full, with Copy)
+- Real-host record: fixture and seeded test files (Windows VM seeded corpus carries seed-phrase files). No dedicated count logged.
+
+### E19
+- Claim: - **Keys & Secrets screen.** One screen gathers what unlocks something: drives and containers, wallets, network and device passwords, and private keys. Wallet items, seed phrases and keys are shown in full with a Copy control, because they can move funds and the report must be handled as a secret.
+- Code: `src/report-template/src/next/shell/sidebar.js:31` (screen entry); `src/report-template/src/next/screens/keys.js:123` (tiles "Wallet Items", "Saved Passwords", "Private Keys"), `:157-165` (wallet rows: Seed Phrase, Private Key, Encrypted Wallet with Hashcat mode and file), `:188` (group "Wallets" and its handling note), `:187-191` (other groups); `src/ForenSight.Core/Resources/template.html` (built copy)
+- Real-host record: rendered from seeded reports; wallet rows are fixture-driven. Flagged.
+
 ### E10
 - Claim: - **Archive Contents.** File names inside ZIP archives, flagging double extensions and nested archives. 
 - Code: `src/ForenSight.Modules/common/ZipEntryScanner.cs:92`
@@ -431,7 +461,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 
 ### I10
 - Claim: - **Saved Wi-Fi Networks, Mapped Network Drives and USB Device History** under Host Context (Section 11). 
-- Code: `src/ForenSight.Modules/windows/WindowsOsMetricsCollector.cs:70-90`; `src/ForenSight.Modules/macos/MacOsMetricsCollector.cs:40-54`; `src/ForenSight.Modules/linux/LinuxOsMetricsCollector.cs:44-54`
+- Code: `src/ForenSight.Modules/windows/WindowsOsMetricsCollector.cs:70-90`; `src/ForenSight.Modules/macos/MacOsMetricsCollector.cs:40-54`; `src/ForenSight.Modules/linux/LinuxOsMetricsCollector.cs:44-54`; `windows/WindowsOsMetricsCollector.cs:489` (reads the key of every saved profile; the former 10-profile cap was removed in commit 268775e3)
 - Real-host record: Windows VM (ARM64) + physical Windows laptop: docs/WINDOWS-VM-PROGRESS.md (osm-1: Installed 39 reconciled; Accounts 4; Wi-Fi 2; Mapped 0 proven) / Ubuntu ARM64 VM: docs/LINUX-VM-PROGRESS.md (93 facts) / macOS 26 Apple Silicon Mac: docs/MACOS-VM-PROGRESS.md
 
 
@@ -560,6 +590,16 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 - Claim: - Wi-Fi networks with each saved password, decrypted from the encrypted backup's keychain. Passwords stored for this device only cannot be read from a backup and are counted.
 - Code: `src/ForenSight.Modules/mobile/ios/IosKeychainWifi.cs`; `src/ForenSight.Modules/mobile/ios/IosWifi.cs`; `src/ForenSight.Modules/mobile/ios/BackupDecryptor.cs` (`TryUnwrapForClass`)
 - Real-host record: offline re-parse of a real iPhone backup (case ios_test2): 3,289 keychain items, 1,459 decrypted, 1,830 device-only; 2 networks matched a password. Not yet run against a live iPhone. Flagged.
+
+### L13
+- Claim: - **Wallet apps in the iPhone keychain.** Recovery phrases and private keys that wallet apps (MetaMask, Trust Wallet, Coinbase Wallet, Exodus, Phantom, Rainbow, Mycelium, Blockchain.com) keep in the iPhone keychain are read from the encrypted backup. An item stored for this device only cannot be read from a backup.
+- Code: `src/ForenSight.Modules/mobile/ios/IosKeychainWifi.cs:31-60` (app list, `MatchWalletApp`, `LooksLikeMnemonic`), `:122` (wallet item read); `src/ForenSight.Modules/mobile/ios/IosWifi.cs:272-300` (disclosure line), `:309-325` (`WalletFact`, sub-artifact `Wallet Contents`)
+- Real-host record: none. The real backup `ios_test2` was re-parsed for Wi-Fi only; no wallet app was installed on it. Flagged. Known gap: the phone Keys & Secrets screen keeps only Seed Phrases and Wi-Fi rows (`keys.js:30`), so iPhone keychain wallet rows appear under Wallet Contents and not on that screen.
+
+### L14
+- Claim: - **Wallet apps are not opened.** A wallet app keeps its phrase and keys in its own private storage, which Android does not open to a computer over USB without root. A phrase is found only where the person left it outside that storage: a screenshot read with `--ocr-screenshots`, a note or a file in Download.
+- Code: absence of any wallet reader under `src/ForenSight.Modules/mobile/android/`; the Android private-storage ceiling is stated in `docs/manual/10-module-reference.md` (Android section, "Cryptocurrency wallets on Android")
+- Real-host record: n/a (a stated limit, not a feature).
 
 ### L9
 - Claim: - **IMEI** where the phone allows it, accepted only with a valid check digit. Android 10 and later withhold it without root; the Device row then tells the examiner to dial `*#06#`.
@@ -763,7 +803,6 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 | Saved Wi-Fi passwords in clear text (always on when elevated; `--wifi-passwords` is a compatibility no-op) | Credential decryption; no real-host entry | `src/ForenSight.Cli/Program.cs:148`, `macos/MacKeychainDecryptor.cs` |
 | QuickLook Thumbnail Cache | Never verified on real hardware | `macos/QuickLookThumbnailCollector.cs:37` |
 | APFS Snapshot (Deleted) recovery | No recovery verification logged | `crossplatform/MacDeletedCollector.cs:128` |
-| Wallet Contents (deep parse) | Fixture only | `common/WalletFileParser.cs:17` |
 | Carved-file name restoration from deleted MFT records | No real-host entry | `analyzers/CarvedNameAnalyzer.cs:46-197` |
 | Phone correlation rules (COR-PH*), COR-GATEKEEPER | Not verified on real data | `analyzers/CorrelationTable.cs:739-828,654` |
 | Android Wi-Fi Networks | Logged "UNVERIFIED ON HARDWARE" | `mobile/android/AndroidWifi.cs:17` |

@@ -172,6 +172,31 @@ disk.
 - **Virtual machines.** Registered VMs and virtual disk files (format and declared size). The inside of
   a disk file is not examined, and the report says so. `[E8]`
 - **Cryptocurrency wallet applications and wallet files.** Detected by location and file signature. `[E9]`
+- **Wallet Contents.** Opens the wallet files it finds and reads out the recovery seed phrase and
+  private keys. An Electrum wallet with no password gives up its seed phrase and master private key. An
+  Ethereum keystore gives up its private key when a password the operator supplied unlocks it. Bitcoin
+  Core `wallet.dat` is identified and its key records are counted; its private keys are not read on
+  scene, and the report says so. An Exodus wallet and an Electrum wallet protected by a password are
+  listed but not opened. Runs in Live Triage and Lab Mode. `[E14]`
+- **Browser Wallet Extensions.** Finds wallet add-ons in Chromium-family browser profiles (MetaMask,
+  Phantom, Coinbase Wallet, Binance, Trust, Rabby, Keplr, TronLink, Exodus Web3, OKX) and reads the
+  stored vault. A vault with a matching supplied password gives up its seed phrase and private keys.
+  `[E15]`
+- **Wallet passwords (`--wallet-password-file`).** The operator names a file of passwords already held,
+  one per line. Each is tried against every encrypted MetaMask-style vault and Ethereum keystore found.
+  This is a list of known passwords, not a password-guessing tool: at most 10,000 are read. The
+  passwords are held in memory only and are not recorded. `[E16]`
+- **Crack hash for the lab.** A vault or keystore that no supplied password opens stays locked. A hash
+  for Hashcat is written to `wallet-hashes/` in the case folder (MetaMask `-m 26600`, Ethereum keystore
+  `-m 15700` for scrypt or `-m 15600` for PBKDF2), and the Scan Activity Log names the file and the
+  mode. A MetaMask vault with a newer, higher iteration count may not crack from that hash; the log
+  says so. `[E17]`
+- **Seed Phrases.** A recovery phrase of 12 to 24 words found written in a file, a note or a screenshot
+  text is reported with every place it was found. The phrase is shown in full. `[E18]`
+- **Keys & Secrets screen.** One screen gathers what unlocks something: drives and containers, wallets,
+  network and device passwords, and private keys. Wallet items, seed phrases and keys are shown in
+  full with a Copy control, because they can move funds and the report must be handled as a secret.
+  `[E19]`
 - **Archive Contents.** File names inside ZIP archives, flagging double extensions and nested
   archives. `[E10]`
 - **File hashing.** MD5 and SHA-256 of files of interest (Downloads, Desktop and removable media) when
@@ -307,6 +332,10 @@ Collected rows say which route produced them. A phone scan changes the phone; se
 - WhatsApp chats, group rosters and notices, broadcast lists and calls. `[L3]`
 - Wi-Fi networks with each saved password, decrypted from the encrypted backup's keychain. Passwords
   stored for this device only cannot be read from a backup and are counted. `[L8]`
+- **Wallet apps in the iPhone keychain.** Recovery phrases and private keys that wallet apps (MetaMask,
+  Trust Wallet, Coinbase Wallet, Exodus, Phantom, Rainbow, Mycelium, Blockchain.com) keep in the iPhone
+  keychain are read from the encrypted backup. An item stored for this device only cannot be read from a
+  backup. `[L13]`
 - Choose categories with `--phone-data` (including `files`). An existing backup password can be supplied from a file. `[L4]`
 - **Phone Documents.** The text of documents saved in the Files app (On My iPhone, with Recently Deleted
   marked; in Lab Mode also app Documents folders), read from the backup already taken. `[L11]`
@@ -315,6 +344,10 @@ Collected rows say which route produced them. A phone scan changes the phone; se
 - Device identity, SMS, MMS, Call Log, Contacts, Calendar, installed applications, App Usage, Media list
   (names and metadata; files are not copied), Accounts, paired Bluetooth devices and takeover-access
   settings (accessibility services, notification listeners, device administrators). `[L5]`
+- **Wallet apps are not opened.** A wallet app keeps its phrase and keys in its own private storage,
+  which Android does not open to a computer over USB without root. A phrase is found only where the
+  person left it outside that storage: a screenshot read with `--ocr-screenshots`, a note or a file in
+  Download. `[L14]`
 - **Syslogs.** From a bugreport and system log: Crash History, Permission Use, Trusted ADB Keys, Android
   Log Events, Logged Process Starts and Running Processes. `[L6]`
 - **Phone Documents.** The text of documents in Download and Documents, listed with a read-only `find` and
@@ -395,7 +428,7 @@ medium.
 | Installed Applications (user-installed, plus included applications a person can open) | Yes | Yes | Yes |
 | Hardware Footprint (serial, model, memory) | Yes | Yes | Yes |
 | USB Device History | Yes | Volume names and mount points only | Yes, from retained kernel logs |
-| Saved Wi-Fi Networks, with saved passwords on an elevated scan | Yes | Yes (macOS may withhold them with FileVault on Apple Silicon) | Yes |
+| Saved Wi-Fi Networks, with the saved password of every network on an elevated scan | Yes | Yes (macOS may withhold them with FileVault on Apple Silicon) | Yes |
 | Mapped Network Drives | Yes | Yes | Yes |
 
 `[O1]` USB history on Windows recovers vendor, product, serial and connection times, including for
@@ -408,7 +441,7 @@ survives. Applications that are operating-system plumbing are left out by design
 
 - **Self-contained HTML report.** One file that opens in any browser with no network connection. `[P1]`
 - **Screens.** Dashboard, Evidence Map, Timeline, System Summary, Correlated Findings, Media Gallery,
-  Critical Findings, Malware Detection, Search and Scan Integrity, plus a page for every artifact type
+  Critical Findings, Malware Detection, Keys & Secrets, Search and Scan Integrity, plus a page for every artifact type
   with a plain-language note on what it shows and why it matters. Phone reports add Device Summary, Call
   Logs, Call Network and Financial Activity. `[P2]`
 - **Complete record.** `facts.json` holds every collected artifact and is never capped. `case.sqlite`
