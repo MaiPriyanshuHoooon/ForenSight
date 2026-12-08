@@ -125,7 +125,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 _lastMedium, $"{RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture}", BuildInfo.ToolVersion);
             // Beside where the issued licence must end up, so the operator never has to hunt for it.
             var outPath = Path.Combine(
-                ToolBundle.Found ? ToolBundle.Root : OperatorPaths.Desktop, "forensight-request.json");
+                ToolBundle.Found ? ToolBundle.Root : OperatorPaths.Desktop, "forensight-request.txt");
             await File.WriteAllTextAsync(outPath, json);
             RequestStatusMessage = $"Request written to {outPath}. Send it to the vendor.";
             OpenInFileManager(Path.GetDirectoryName(outPath) ?? outPath);

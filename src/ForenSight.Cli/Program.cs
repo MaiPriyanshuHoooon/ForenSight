@@ -963,11 +963,11 @@ licenseCommand.Subcommands.Add(issueCommand);
 // triage license request: customer side.
 var requestOutOption = new Option<string>("--out")
 {
-    Description = "Path to write the license request JSON to (for example forensight-request.json), to email to the vendor.",
+    Description = "Path to write the license request to (for example forensight-request.txt), to send to the vendor. A plain-text file, so web forms that refuse .json uploads accept it.",
     Required = true,
 };
 var requestCommand = new Command("request",
-    "Write a license request for the medium this program is running from, to email to the vendor. " +
+    "Write a license request for the medium this program is running from, to send to the vendor. " +
     "Run it from the USB stick or external drive ForenSight will be kept on, not from a laptop's internal disk.");
 requestCommand.Options.Add(requestOutOption);
 requestCommand.SetAction(async (parseResult, ct) =>
@@ -1022,14 +1022,14 @@ requestCommand.SetAction(async (parseResult, ct) =>
         $"{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}",
         BuildInfo.ToolVersion);
     await File.WriteAllTextAsync(outPath, json, ct);
-    Console.WriteLine($"Request written to {Path.GetFullPath(outPath)}. Email it to the vendor.");
+    Console.WriteLine($"Request written to {Path.GetFullPath(outPath)}. Send it to the vendor.");
     return 0;
 });
 licenseCommand.Subcommands.Add(requestCommand);
 
 // triage license issue: vendor side.
 // Same signing path as issue-dev, but the fingerprint comes from the customer's request file. The request is untrusted input: it supplies the fingerprint and a description to check, nothing else. Tier and expiry come from these options.
-var issueReqOption = new Option<string>("--request") { Description = "The customer's license request JSON from 'license request'.", Required = true };
+var issueReqOption = new Option<string>("--request") { Description = "The customer's license request file from 'license request' (.txt, or .json from older versions).", Required = true };
 var issueReqOutOption = new Option<string>("--out") { Description = "Path to write the signed license file.", Required = true };
 var issueReqBundleOption = new Option<string>("--provisioning") { Description = "The provisioning bundle holding the Ed25519 private seed. For the signing station only; this file must never be on a networked machine.", Required = true };
 var issueReqLicenseeOption = new Option<string>("--licensee") { Description = "Licensee name recorded in the signed license and the ledger.", Required = true };
