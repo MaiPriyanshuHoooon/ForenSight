@@ -69,7 +69,7 @@ internal static class IosBluetooth
         var rows = new Dictionary<string, Row>(StringComparer.Ordinal);
         var notes = new List<string>();
         Row Get(string a) => rows.TryGetValue(a, out var r) ? r : rows[a] = new Row { Address = a };
-        long plistEntries = 0, plistStubs = 0, badAddress = 0, dbRows = 0;
+        long plistEntries = 0, plistStubs = 0, plistUnnamed = 0, badAddress = 0, dbRows = 0;
 
         if (IosOsFiles.Plist(backup, Domain, Plist, "Bluetooth devices (devices.plist)", notes) is { } root)
             foreach (var (key, value) in root)
@@ -78,11 +78,15 @@ internal static class IosBluetooth
                 if (value is not Dictionary<string, object?> e)
                     continue;
                 var name = IosOsFiles.Text(e.GetValueOrDefault("Name")) ?? IosOsFiles.Text(e.GetValueOrDefault("DefaultName"));
-                if (name is null)
+                var hasSeen = e.GetValueOrDefault("LastSeenTime") is long or double;
+                var hasService = ServiceNames.Keys.Any(k => e.GetValueOrDefault(k) as string == "Supported");
+                if (name is null && !hasSeen && !hasService)
                 {
                     plistStubs++;
                     continue;
                 }
+                if (name is null)
+                    plistUnnamed++;
                 if (Address(key, out _) is not { } address)
                 {
                     badAddress++;
@@ -91,14 +95,14 @@ internal static class IosBluetooth
                 plistEntries++;
                 var row = Get(address);
                 row.Files.Add("com.apple.MobileBluetooth.devices.plist");
-                row.Name ??= name;
+                row.Name ??= name;  // an unnamed record keeps an empty name
                 var profiles = ServiceNames.Where(s => e.GetValueOrDefault(s.Key) as string == "Supported").Select(s => s.Value).ToList();
                 if (e.GetValueOrDefault("CarPlayType") is byte[] { Length: > 0 } cp && cp[0] != 0 && !profiles.Contains("Wireless CarPlay"))
                     profiles.Add("CarPlay");
                 row.Profiles ??= profiles.Count > 0 ? string.Join("; ", profiles) : null;
                 row.Type ??= profiles.Contains("Wireless CarPlay") ? "Car (CarPlay)" : DeviceType(e.GetValueOrDefault("DeviceClass") as byte[]) ?? "Bluetooth device";
-                if (e.GetValueOrDefault("LastSeenTime") is long t)
-                    row.LastSeen ??= PhoneFacts.FromUnixSeconds(t);
+                if (e.GetValueOrDefault("LastSeenTime") is long or double)
+                    row.LastSeen ??= PhoneFacts.FromUnixSeconds(Convert.ToInt64(e.GetValueOrDefault("LastSeenTime"), CultureInfo.InvariantCulture));
             }
 
         if (IosOsFiles.Database(backup, Domain, Paired, "Bluetooth devices (ledevices.paired.db)", notes, ct) is { } conn)
@@ -157,7 +161,7 @@ internal static class IosBluetooth
                 ["source"] = IosParsers.Source,
                 ["sources"] = string.Join("; ", r.Files),
             })).ToList();
-        var line = $"iPhone Bluetooth devices: {facts.Count:N0} paired device{(facts.Count == 1 ? "" : "s")} — devices.plist {plistEntries:N0} named record{(plistEntries == 1 ? "" : "s")} kept and {plistStubs:N0} unnamed capability stub{(plistStubs == 1 ? "" : "s")} dropped (an address the phone cached a CarPlay flag for, not a paired device), " +
+        var line = $"iPhone Bluetooth devices: {facts.Count:N0} paired device{(facts.Count == 1 ? "" : "s")} — devices.plist {plistEntries:N0} record{(plistEntries == 1 ? "" : "s")} kept ({plistUnnamed:N0} with no name but a last-seen time or a supported service) and {plistStubs:N0} bare capability stub{(plistStubs == 1 ? "" : "s")} dropped (an address the phone cached only a CarPlay or accessory flag for, not a paired device), " +
                    $"ledevices.paired.db {dbRows:N0} row{(dbRows == 1 ? "" : "s")}. {otherNote}: it lists every Bluetooth LE device the phone merely heard, passers-by included, which is ambient noise. " +
                    "The plist's named classic devices are treated as pairing records (as iLEAPP does); the classic list's last-seen time is Unix seconds, the LE counters are not dates." +
                    (badAddress > 0 ? $" {badAddress:N0} record{(badAddress == 1 ? "" : "s")} with an address not in xx:xx:xx:xx:xx:xx form left out." : "") +
