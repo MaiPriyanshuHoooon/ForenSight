@@ -62,6 +62,6 @@ public sealed class PhoneSeedPhraseTests
         Assert.Equal("2", row.Fields["locationCount"]);
         Assert.Equal("12", row.Fields["wordCount"]);
         Assert.NotNull(row.Fields["alsoFoundAt"]);
-        Assert.DoesNotContain("sausage", string.Join("|", row.Fields.Values));
+        Assert.Contains(Twelve, string.Join("|", row.Fields.Values)); // shown in full since 554ff9d9 removed all secret masking
     }
 }
