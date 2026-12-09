@@ -86,7 +86,7 @@ public sealed class AndroidNotificationsTests
             new R("com.android.systemui", 4, "USB", "sys", "0x62", "USB debugging connected", null),                               // category sys: noise
             new R("com.android.settings", 5, "OTHER", "", "0x2", "Ongoing settings notice", null),                                 // ongoing from a system package: noise
             new R("com.android.systemui", 6, "BAT", "", "0x0", "Battery saver", null),                                             // system channel: noise
-            new R("com.example.player", 7, "media", "transport", "0x62", "Now playing", "Song"),                                   // transport: noise
+            new R("com.example.player", 7, "media", "transport", "0x62", "Now playing", "Song"),                                   // a user app's transport notice is kept (only system apps drop the category)
             new R("android", 8, "ALR", "", "0x0", "Alert", null),
         }, Archive(("com.example.chat", "msgs", "msg"), ("com.android.systemui", "BAT", "sys")));
 
@@ -94,9 +94,9 @@ public sealed class AndroidNotificationsTests
 
         Assert.Equal(8, r.Current);
         Assert.Equal(2, r.Archived);
-        Assert.Equal(6, r.Dropped); // sys, settings ongoing, BAT, transport, android ALR, archived sys
+        Assert.Equal(5, r.Dropped); // systemui sys, settings ongoing, BAT, android ALR, archived systemui sys; the user app's transport notice stays
         Assert.Equal(1, r.Merged);
-        Assert.Equal(new[] { "com.example.chat", "com.example.tracker", "com.example.chat" }, r.Notes.Select(n => n.Package).ToArray());
+        Assert.Equal(new[] { "com.example.chat", "com.example.tracker", "com.example.player", "com.example.chat" }, r.Notes.Select(n => n.Package).ToArray());
 
         var chat = r.Notes[0];
         Assert.Equal(2, chat.Records);
@@ -105,8 +105,8 @@ public sealed class AndroidNotificationsTests
         Assert.True(chat.StillShowing);
         Assert.Equal("msgs", chat.Channel);
         Assert.True(r.Notes[1].Ongoing);
-        Assert.False(r.Notes[2].StillShowing); // the archived line: package, channel and category only
-        Assert.Equal("", r.Notes[2].Text);
+        Assert.False(r.Notes[3].StillShowing); // the archived line: package, channel and category only
+        Assert.Equal("", r.Notes[3].Text);
     }
 
     [Fact]
@@ -167,14 +167,111 @@ public sealed class AndroidNotificationsTests
     }
 
     [Theory]
-    [InlineData("sys", "com.example.a", "ANY", false, true)]
-    [InlineData("status", "com.example.a", "ANY", false, true)]
-    [InlineData("transport", "com.example.a", "ANY", true, true)]
-    [InlineData("msg", "com.example.a", "ANY", true, false)]               // a user app's ongoing notice stays: it can be the only trace of an always-running app
-    [InlineData("", "com.android.settings", "OTHER", true, true)]
-    [InlineData("", "android", "DEVELOPER", false, true)]
-    [InlineData("", "android", "OTHER", false, false)]                      // a system package's non-ongoing, non-system-channel notice stays
-    [InlineData("msg", "com.android.systemui", "OTHER", false, false)]
-    public void Noise_rule(string category, string pkg, string channel, bool ongoing, bool noise) =>
-        Assert.Equal(noise, AndroidNotifications.IsNoise(new AndroidNotifications.Note { Category = category, Package = pkg, Channel = channel, Ongoing = ongoing }));
+    // category, package, channel, ongoing, listed as a system app by the phone's app list, expected noise
+    [InlineData("sys", "com.example.a", "ANY", false, false, false)]            // a user app's sys/status/transport notice is kept
+    [InlineData("status", "com.example.a", "ANY", false, false, false)]
+    [InlineData("transport", "com.example.a", "ANY", true, false, false)]
+    [InlineData("sys", "com.example.a", "ANY", false, true, true)]              // the same category from an app the phone lists as a system app is machinery
+    [InlineData("transport", "com.example.a", "ANY", false, true, true)]
+    [InlineData("sys", "com.android.systemui", "OTHER", false, false, true)]     // from a system package
+    [InlineData("msg", "com.example.a", "ANY", true, false, false)]             // a user app's ongoing notice stays: it can be the only trace of an always-running app
+    [InlineData("msg", "com.example.a", "ANY", true, true, false)]              // an app-list system app's ongoing notice stays too: only system packages drop it
+    [InlineData("", "com.android.settings", "OTHER", true, false, true)]
+    [InlineData("", "android", "DEVELOPER", false, false, true)]
+    [InlineData("", "android", "OTHER", false, false, false)]
+    [InlineData("msg", "com.android.systemui", "OTHER", false, false, false)]
+    public void Noise_rule(string category, string pkg, string channel, bool ongoing, bool listedSystemApp, bool noise) =>
+        Assert.Equal(noise, AndroidNotifications.IsNoise(new AndroidNotifications.Note { Category = category, Package = pkg, Channel = channel, Ongoing = ongoing },
+            listedSystemApp ? new HashSet<string> { pkg } : null));
+
+    [Fact]
+    public void Parse_drops_a_user_app_status_category_only_when_the_app_list_flags_it_as_a_system_app()
+    {
+        var dump = Dump(new[] { new R("com.example.player", 7, "media", "transport", "0x0", "Now playing", "Song") });
+        Assert.Single(AndroidNotifications.Parse(dump).Notes);
+        var r = AndroidNotifications.Parse(dump, null, null, new HashSet<string> { "com.example.player" });
+        Assert.Empty(r.Notes);
+        Assert.Equal(1, r.Dropped);
+    }
+
+    // ---- forgery defence: Parse(dump, keys, packageUids, systemApps) ----
+
+    private const string ChatKey = "0|com.example.chat|1|null|10123", MailKey = "0|com.example.mail|2|null|10123";
+    private static readonly R Mail = new("com.example.mail", 2, "mail", "email", "0x0", "Hello", "Plain mail text", Created: 1700000007000);
+
+    private static string Inject(string dump, string afterLineContaining, params string[] forged)
+    {
+        var lines = dump.Split('\n').ToList();
+        lines.InsertRange(lines.FindIndex(l => l.Contains(afterLineContaining)) + 1, forged);
+        return string.Join('\n', lines);
+    }
+
+    private static string FakeRecord(string pkg, int id, string key, int uid) =>
+        $"    NotificationRecord(0x0a1bffff: pkg={pkg} user=UserHandle{{0}} id={id} tag=null importance=3 key={key}: Notification(channel=x category=msg))\n      uid={uid} userId=0\n      key={key}";
+
+    [Fact]
+    public void With_the_key_list_genuine_records_are_accepted_and_nothing_is_rejected_or_missing()
+    {
+        var r = AndroidNotifications.Parse(Dump(new[] { Chat, Mail }), new[] { ChatKey, MailKey });
+        Assert.Equal(2, r.Notes.Count);
+        Assert.Equal((0, 2, 0), (r.Rejected, r.Listed, r.Missing));
+        Assert.Equal(-1, AndroidNotifications.Parse(Dump(new[] { Chat })).Listed); // no key list: nothing was checked
+    }
+
+    [Fact]
+    public void A_record_forged_through_message_text_with_a_fake_header_and_uid_never_becomes_a_row()
+    {
+        var forged = Inject(Dump(new[] { Chat }), "android.text=", FakeRecord("com.evil", 9, "0|com.evil|9|null|10999", 10999).Split('\n'));
+        var r = AndroidNotifications.Parse(forged, new[] { ChatKey });
+        Assert.Equal("com.example.chat", Assert.Single(r.Notes).Package);
+        Assert.DoesNotContain(r.Notes, n => n.Package == "com.evil");
+        // the fake lines stay inside the genuine record's own text rather than being counted as a rejected record
+        Assert.Equal(0, r.Rejected);
+    }
+
+    [Fact]
+    public void A_record_shaped_block_whose_key_android_never_listed_is_rejected_and_counted()
+    {
+        var r = AndroidNotifications.Parse(Dump(new[] { Mail, Chat }), new[] { ChatKey }); // the unlisted block comes first: one that follows a genuine record is read as part of it
+        Assert.Equal("com.example.chat", Assert.Single(r.Notes).Package);
+        Assert.Equal(1, r.Rejected);
+    }
+
+    [Fact]
+    public void A_forged_record_that_copies_a_real_key_but_not_its_uid_or_package_is_rejected()
+    {
+        var wrongUid = Inject(Dump(new[] { Chat }), "android.text=", FakeRecord("com.example.chat", 1, ChatKey, 10999).Split('\n'));
+        var r = AndroidNotifications.Parse(wrongUid, new[] { ChatKey });
+        Assert.True(r.Rejected >= 1);
+        Assert.DoesNotContain(r.Notes, n => n.Text.Contains("x"));
+
+        var genuineButWrongInstalledUid = AndroidNotifications.Parse(Dump(new[] { Chat }), new[] { ChatKey }, new Dictionary<string, int> { ["com.example.chat"] = 10456 });
+        Assert.Empty(genuineButWrongInstalledUid.Notes); // the key's uid is not the installed package's uid
+        Assert.Equal(1, genuineButWrongInstalledUid.Rejected);
+    }
+
+    [Fact]
+    public void A_key_claimed_twice_drops_both_claimants()
+    {
+        var twice = Inject(Dump(new[] { Chat }), "android.text=", FakeRecord("com.example.chat", 1, ChatKey, 10123).Split('\n'));
+        var r = AndroidNotifications.Parse(twice, new[] { ChatKey });
+        Assert.Empty(r.Notes);
+        Assert.Equal(2, r.Rejected);
+    }
+
+    [Fact]
+    public void A_lone_two_space_line_inside_message_text_does_not_end_the_section_when_the_key_list_is_known()
+    {
+        var dump = Inject(Dump(new[] { Chat, Mail }), "android.text=", "  ");
+        Assert.Equal(2, AndroidNotifications.Parse(dump, new[] { ChatKey, MailKey }).Notes.Count);
+        Assert.Single(AndroidNotifications.Parse(dump).Notes); // unchecked mode still stops at the first such line, which is why the key list matters
+    }
+
+    [Fact]
+    public void A_listed_key_with_no_readable_record_is_counted_as_missing()
+    {
+        var r = AndroidNotifications.Parse(Dump(new[] { Chat }), new[] { ChatKey, "0|com.example.gone|5|null|10123" });
+        Assert.Single(r.Notes);
+        Assert.Equal((2, 1), (r.Listed, r.Missing));
+    }
 }
