@@ -172,8 +172,14 @@ public sealed class AndroidPhoneModule : ICollectorModule
         var unselectedFromApp = facts.RemoveAll(f => f.SubArtifact != PhoneFacts.Device && !PhoneDataCategories.SelectedFor(TargetKind.AndroidDevice, selection, f.SubArtifact));
         if (unselectedFromApp > 0)
             Disclose(context, $"Android Phone: {unselectedFromApp:N0} row{(unselectedFromApp == 1 ? "" : "s")} the Collector app streamed belong to categories not selected by the operator and were dropped (they remain in the saved raw stream).");
-        if (facts.Count(f => f.SubArtifact == PhoneFacts.Media && f.Fields.GetValueOrDefault("deleted") == "true") is var trashedMedia and > 0)
-            Disclose(context, $"Android Phone: Media — {trashedMedia:N0} trashed item{(trashedMedia == 1 ? "" : "s")} (Android 11+ MediaStore, queried with MATCH_INCLUDE) are listed with deleted = true; their deletion time is derived as the trash expiry minus the 30-day trash window. Android 10 and older, and a gallery app's own recycle bin (for example Samsung's), are not covered.");
+        if (Wanted("media"))
+        {
+            var trashedMedia = facts.Count(f => f.SubArtifact == PhoneFacts.Media && f.Fields.GetValueOrDefault("deleted") == "true");
+            Disclose(context, agent is not null && agent.Done.ContainsKey("media")
+                ? $"Android Phone: Media — {trashedMedia:N0} trashed item{(trashedMedia == 1 ? "" : "s")} (Android 11+ MediaStore, queried with MATCH_INCLUDE) listed with deleted = true; a deletion time is derived as the trash expiry minus the 30-day trash window. " +
+                  "Trash coverage is partial: Android 10 and older have no MediaStore trash, a maker's own recycle bin (for example Samsung's Gallery) is not read, and an item emptied from the trash is gone."
+                : "Android Phone: Media — the Collector app did not deliver the media listing, so trashed items were not checked.");
+        }
         var provenance = new List<string>();
 
         // 2. The ADB fallback, per artifact the app did not deliver.
