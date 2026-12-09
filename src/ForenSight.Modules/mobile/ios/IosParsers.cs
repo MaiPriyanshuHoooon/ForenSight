@@ -38,6 +38,9 @@ internal static partial class IosParsers
 
     private const string Verified = "iPhone 15 Pro, iOS 26.3.1 (2026-10-29)";
 
+    // TCC.db and Calendar.sqlitedb were checked later, against a saved real backup of the same iPhone only (not the live phone).
+    private const string VerifiedBackup = "iPhone 15 Pro, iOS 26.3.1, a saved backup (2026-12-09)";
+
     // Tables and columns each parser reads.
     public static readonly IReadOnlyList<IosParser> Registry = new IosParser[]
     {
@@ -63,9 +66,9 @@ internal static partial class IosParsers
         new("com.apple.mobileslideshow", "CameraRollDomain", "Media/PhotoData/Photos.sqlite", PhoneFacts.Photos, "Photos (Photos.sqlite)", Verified, Schema(
             ("ZASSET", "Z_PK ZFILENAME ZDIRECTORY ZKIND ZKINDSUBTYPE ZDATECREATED ZADDEDDATE ZLATITUDE ZLONGITUDE ZHIDDEN ZFAVORITE ZTRASHEDSTATE ZTRASHEDDATE ZISDETECTEDSCREENSHOT ZSAVEDASSETTYPE ZLIBRARYSCOPE ZMOMENTSHARE ZCOLLECTIONSHARE ZCLOUDISMYASSET"),
             ("ZADDITIONALASSETATTRIBUTES?", "ZASSET ZORIGINALFILENAME ZIMPORTEDBYDISPLAYNAME ZIMPORTEDBYBUNDLEIDENTIFIER")), (m, p, _, _) => PhotosDb(m, p)),
-        new("com.apple.tccd", "HomeDomain", "Library/TCC/TCC.db", IosParsers.AppPermissionsSub, "App Permissions (TCC.db)", Verified, Schema(
+        new("com.apple.tccd", "HomeDomain", "Library/TCC/TCC.db", IosParsers.AppPermissionsSub, "App Permissions (TCC.db)", VerifiedBackup, Schema(
             ("access", "service client")), (m, p, _, _) => AppPermissions(m, p)),
-        new("com.apple.mobilecal", "HomeDomain", "Library/Calendar/Calendar.sqlitedb", PhoneFacts.Calendar, "Calendar (Calendar.sqlitedb)", Verified, Schema(
+        new("com.apple.mobilecal", "HomeDomain", "Library/Calendar/Calendar.sqlitedb", PhoneFacts.Calendar, "Calendar (Calendar.sqlitedb)", VerifiedBackup, Schema(
             ("CalendarItem", "ROWID summary start_date end_date all_day calendar_id"), ("Calendar", "ROWID store_id title external_id"), ("Store", "ROWID name type"),
             ("Location?", "ROWID title address"), ("Participant?", "ROWID owner_id entity_type"), ("Identity?", "display_name address")), (m, p, _, _) => CalendarDb(m, p)),
         // WhatsApp's shared container: the chat and call databases; the parsers also read ContactsV2.sqlite and LID.sqlite (via WaIdentity) to turn privacy ids back into numbers and names.
