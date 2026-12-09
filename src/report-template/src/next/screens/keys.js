@@ -158,9 +158,11 @@ export function mount(host, app) {
       if (has(F.seed_phrase))
         return row(f, { title: `Seed Phrase (${app})`, detail: ct(String(F.seed_phrase)), sec: F.seed_phrase, secLabel: "seed phrase",
           meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
-      if (has(F.private_keys) || has(F.master_private_key) || has(F.keychain_secret))
-        return row(f, { title: `Private Key (${app})`, sec: F.private_keys || F.master_private_key || F.keychain_secret, secLabel: "private key",
-          meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
+      if (has(F.private_keys) || has(F.master_private_key) || has(F.keychain_secret)) {
+        // a keychain item can be a PIN, password or token; it is called a private key only when its shape is one
+        const kc = !has(F.private_keys) && !has(F.master_private_key), shape = /^(?:0x)?[0-9a-fA-F]{64}$|PRIVATE KEY|^[5KL][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(String(F.keychain_secret ?? "").trim()), key = !kc || shape;
+        return row(f, { title: `${key ? "Private Key" : "Keychain Secret"} (${app})`, sec: F.private_keys || F.master_private_key || F.keychain_secret, secLabel: key ? "private key" : "keychain secret",
+          meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") }); }
       return row(f, { title: `Encrypted Wallet (${app})`, detail: "Locked — a crack hash was exported for the lab", sec: F.crack_hash, secLabel: "wallet crack hash",
         meta: dot(has(F.crack_hash_mode) ? `Hashcat ${F.crack_hash_mode}` : "", has(F.crack_hash_file) ? `Saved as ${F.crack_hash_file}` : "", has(F.path) ? F.path : "") });
     };
