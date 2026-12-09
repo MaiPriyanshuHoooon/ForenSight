@@ -42,7 +42,7 @@ internal static partial class AndroidWifiKeys
         foreach (var raw in (pmOutput ?? "").Split('\n'))
         {
             var line = raw.Trim();
-            if (line.StartsWith("package:", StringComparison.Ordinal) && ApkShape().IsMatch(line[8..]) && line.EndsWith("/base.apk", StringComparison.Ordinal))
+            if (line.StartsWith("package:", StringComparison.Ordinal) && !line[8..].Split('/').Contains("..") && line[8..].StartsWith("/data/app/", StringComparison.Ordinal) && ApkShape().IsMatch(line[8..]) && line.EndsWith("/base.apk", StringComparison.Ordinal))
                 return line[8..];
         }
         return null;
