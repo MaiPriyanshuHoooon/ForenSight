@@ -101,7 +101,8 @@ internal static partial class AndroidNotifications
                 continue;
             }
             var end = i + 1;
-            while (end < lines.Length && !End(lines[end]) && !(Header(end) is { } nh && (keySet is null || keySet.Contains(nh.Groups["k"].Value)))) end++;
+            // a record ends at ANY record-shaped line, listed or not: an unlisted one is counted as rejected by the loop above and skipped, so its lines never reach a genuine record's extras
+            while (end < lines.Length && !End(lines[end]) && Header(end) is null) end++;
             var note = ReadRecord(h, lines, i + 1, end);
             note.Key = h.Groups["k"].Value;
             if (keySet is not null && !Consistent(note, lines[i + 1], lines, i + 1, end, uids)) rejected++;
