@@ -35,7 +35,7 @@ public sealed class IosTccCalendarTests
         Assert.Equal(("Allowed", "User changed it in Settings"), (spy["Microphone"]["current_setting"], spy["Microphone"]["set_by"]));
         Assert.Equal("Limited", spy["Contacts"]["current_setting"]);
         Assert.Equal("Denied", spy["Photos"]["current_setting"]);
-        Assert.Equal(("Ask", "MDM policy"), (spy["Calendar"]["current_setting"], spy["Calendar"]["set_by"]));
+        Assert.Equal(("Not decided", "MDM policy"), (spy["Calendar"]["current_setting"], spy["Calendar"]["set_by"]));
         Assert.Equal("2023-11-14T22:13:20Z", spy["Camera"]["last_modified_utc"]);
         // Camera, Microphone and Contacts are allowed or limited; Photos is denied and so is not counted
         Assert.Equal("Camera, Microphone and Contacts all allowed to this app", spy["Camera"]["risk_indicator"]);
@@ -120,8 +120,10 @@ public sealed class IosTccCalendarTests
         Assert.Equal("false", byTitle["Team sync"]["all_day"]);
         Assert.Equal("Office; 1 Test Road", byTitle["Team sync"]["location"]);
         Assert.Equal("Home", byTitle["Team sync"]["calendar_name"]);
-        Assert.Equal("true", byTitle["Cancelled lunch"]["deleted"]);
-        Assert.Equal("false", byTitle["Team sync"]["deleted"]);
+        Assert.Equal("Cancelled", byTitle["Cancelled lunch"]["status"]); // iOS erases a deleted event, so only the status says cancelled
+        Assert.False(byTitle["Cancelled lunch"].ContainsKey("deleted"));
+        Assert.False(byTitle["Team sync"].ContainsKey("deleted"));
+        Assert.Contains("no deleted flag is set", removed);
         Assert.StartsWith("3 of 5 events removed as non-user subscription noise", removed); // the entity_type 3 row is not an event
         Assert.Contains("1 from a built-in holiday calendar", removed);
         Assert.Contains("1 from a Google-generated holiday or birthday calendar", removed);
