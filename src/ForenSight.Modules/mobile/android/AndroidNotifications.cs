@@ -117,7 +117,7 @@ internal static partial class AndroidNotifications
     // Keys sit at exactly <indent> spaces; array elements ("[0] ...") and continued text lines do not match the key shape at that indent.
     private static int ReadExtras(string[] lines, int from, int to, int indent, Dictionary<string, string> extras)
     {
-        var keyShape = new Regex("^ {" + indent + @"}([A-Za-z0-9_.\-]+)=(\w+)(?: \((.*))?$");
+        var keyShape = new Regex("^ {" + indent + @"}([A-Za-z0-9_.\-]+)=(\w+(?:\[\])?)(?: \((.*))?$");
         var k = from;
         string? key = null;
         var value = new StringBuilder();
