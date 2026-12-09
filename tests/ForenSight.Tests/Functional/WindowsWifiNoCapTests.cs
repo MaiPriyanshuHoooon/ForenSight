@@ -26,4 +26,17 @@ public sealed class WindowsWifiNoCapTests
         Assert.DoesNotContain("profileNames.Take(", src);
         Assert.DoesNotContain("for only the first", src);
     }
+
+    // The budget is a local Stopwatch inside the netsh loop (WindowsOsMetricsCollector), which cannot run without netsh.exe and Administrator rights, so only its source is pinned here;
+    // the elapsed-time logic itself is not exercised by any test.
+    [Fact]
+    public void The_netsh_key_loop_is_bounded_by_a_three_minute_total_budget_that_is_disclosed()
+    {
+        var src = File.ReadAllText(Path.Combine(CorrelationKit.RepoRoot(), "src/ForenSight.Modules/windows/WindowsOsMetricsCollector.cs"));
+        Assert.Contains("KeyReadBudget = TimeSpan.FromMinutes(3)", src);
+        Assert.Contains("budget.Elapsed > KeyReadBudget", src);
+        Assert.Contains("the rest were not read because the", src);
+        Assert.Contains("time budget ran out", src);
+        Assert.DoesNotContain("profileNames.Take(", src); // still no count cap
+    }
 }
