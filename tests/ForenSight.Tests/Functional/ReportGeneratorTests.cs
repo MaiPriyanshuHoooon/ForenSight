@@ -157,9 +157,8 @@ public sealed class ReportGeneratorTests
         // Formula-injection defusing: leading-character test regex survives esbuild minification
         // (regex/string literals aren't renamed), same source as export.js's csvCell().
         Assert.Contains("[=+\\-@\\t\\r]", template);
-        // Credential-field masking: 8-dot mask (CSV + JSON exports only, never the on-screen report).
-        Assert.Contains("repeat(8)", template);
-        Assert.Contains("•", template); // the mask character itself, U+2022 BULLET
+        // No credential masking anywhere (554ff9d9 removed it): the 8-dot mask is gone from the bundle.
+        Assert.DoesNotContain("repeat(8)", template);
         // The CSV export filename suffix, confirming the export path itself was actually built in.
         Assert.Contains("facts.csv", template);
     }
@@ -169,7 +168,8 @@ public sealed class ReportGeneratorTests
     {
         var settings = ScanSettings.Describe(SampleContext());
 
-        Assert.Equal(18, settings.Count); // 13th --hash-all per-file cap, 14th --reverse-dns, 15th --recover-memory-swap-files, 16th --hide-unknown-deleted, 17th --no-ocr, 18th --hash-collected
+        Assert.Equal(19, settings.Count); // 18th --hash-collected, 19th Memory Key Scan (e07c43ff; the phone OCR row only appears for a phone scan)
+        Assert.Contains(settings, s => s.Name == "Memory Key Scan");
         Assert.Contains(settings, s => s.Name.Contains("Hash Collected Files", StringComparison.Ordinal));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
@@ -226,7 +226,7 @@ public sealed class ReportGeneratorTests
         Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
         Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
         Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
-        Assert.Equal(18, meta.GetProperty("Settings").GetArrayLength()); // 13th --hash-all per-file cap, 14th --reverse-dns, 15th --recover-memory-swap-files, 16th --hide-unknown-deleted, 17th --no-ocr, 18th --hash-collected
+        Assert.Equal(19, meta.GetProperty("Settings").GetArrayLength()); // 18th --hash-collected, 19th Memory Key Scan
         Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 
@@ -266,20 +266,13 @@ public sealed class ReportGeneratorTests
         using var reader = new StreamReader(stream!);
         var template = reader.ReadToEnd();
 
-        // Exactly one canonical credential-pattern regex in the whole bundle.
-        Assert.Equal(1, CountOccurrences(template, "password|passphrase|secret|key\\b"));
-        // `text_content` IS referenced by the bundle now — content-viewer.js reads it to choose and
-        // render a structured document viewer (hex dump / JSON-XML tree / sanitized plaintext). The
-        // invariant that matters is unchanged and is asserted directly: it is never MASKED. Both
-        // mask sites are keyed on the credential pattern above, and that pattern does not match
-        // "text_content".
+        // 554ff9d9 removed all secret masking: no credential-pattern regex and no mask glyph sites remain in the bundle.
+        Assert.Equal(0, CountOccurrences(template, "password|passphrase|secret|key\\b"));
+        Assert.Equal(0, CountOccurrences(template, "repeat(8)"));
+        // text_content is rendered by content-viewer.js and was never masked.
         Assert.Contains("text_content", template);
-        Assert.False(System.Text.RegularExpressions.Regex.IsMatch("text_content", @"password|passphrase|secret|key\b"));
-        // Exactly two mask sites, BOTH in export.js (CSV + JSON) — zero in facts-table.js, since
-        // on-screen rendering no longer masks anything.
-        // The redesigned shell has three mask sites, all export-only: export.js CSV + JSON, and the table's doCsv/doJson `mask`.
-        Assert.Equal(3, CountOccurrences(template, "repeat(8)"));
-        Assert.Equal(4, CountOccurrences(template, "•")); // U+2022 BULLET: the three mask glyphs plus one decorative separator in the web-journey view
+        // The one remaining U+2022 BULLET is the decorative separator in the web-journey view.
+        Assert.Equal(1, CountOccurrences(template, "•"));
     }
 
     /// <summary>
