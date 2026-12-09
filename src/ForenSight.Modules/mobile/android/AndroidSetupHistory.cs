@@ -76,7 +76,7 @@ internal static class AndroidSetupHistory
                 "adb shell (package manager install times)"));
         if (setupComplete is not null || provisioned is not null)
             rows.Add(Row(moduleId, "Setup wizard state", null,
-                $"Setup complete: {Describe(setupComplete)}; device provisioned: {Describe(provisioned)}. Android keeps no time for either; 'not finished' on a phone in use suggests it is partly or newly set up.",
+                $"Setup complete: {Describe(setupComplete)}; device provisioned: {Describe(provisioned)}. Android keeps no time for either; 'not finished' on a phone in use can mean it is partly or newly set up.",
                 "adb shell (settings get secure user_setup_complete; settings get global device_provisioned)"));
         return rows;
     }
