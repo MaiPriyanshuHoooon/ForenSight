@@ -51,9 +51,8 @@ public sealed class BrowserArtifactsModule : ICollectorModule
 
         context.Footprint.Record(FootprintKind.Other, Id,
             "Browser profiles were opened read-only. macOS/Linux profile reads use a read-only shared FileStream handle (no raw-volume " +
-            "reader exists on Unix in v1). atime is preserved on " +
-            "the default relatime/noatime mount policy most macOS/Linux volumes use; a possible " +
-            "atime touch on a strictatime-mounted volume is disclosed here rather than hidden " +
+            "reader exists on Unix in v1). reading a profile file can update " +
+            "its last-access time (Linux relatime updates it when it is older than the modification time or a day, and macOS updates it on a plain read); this is disclosed here rather than hidden. " +
             "Windows has no raw-volume NTFS reader either (the same unbuilt " +
             "#1 machinery) — every Windows read (the immutable SQLite open, and every FileStream " +
             "read of Bookmarks/Preferences/Local State/sessionstore-style files) goes through the " +

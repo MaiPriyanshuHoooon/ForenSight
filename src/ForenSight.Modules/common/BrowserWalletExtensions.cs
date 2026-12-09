@@ -43,10 +43,9 @@ internal static class BrowserWalletExtensions
             $"Browser Wallet Extensions: searched {profiles.Count} Chromium profile{(profiles.Count == 1 ? "" : "s")} across " +
             $"{WalletExtensionIds.Count} known wallet-extension id{(WalletExtensionIds.Count == 1 ? "" : "s")} (Local Extension Settings + " +
             "IndexedDB). Stores are opened read-only (FileShare.ReadWrite|Delete, the LevelDB lock " +
-            "file is never created/opened) via a hand-rolled reader; atime is preserved under the " +
-            "default relatime/noatime mount policy most macOS/Linux volumes use, with a possible " +
-            "touch on a strictatime-mounted volume or on Windows without NtfsDisableLastAccessUpdate " +
-            "set. Value scanning is a bounded regex/JSON match over the recovered records, not a " +
+            "file is never created/opened) via a hand-rolled reader; reading these files can update their " +
+            "last-access time (Linux relatime updates it when it is older than the modification time or a day, macOS updates it on a plain read, and Windows does unless " +
+            "NtfsDisableLastAccessUpdate is set). Value scanning is a bounded regex/JSON match over the recovered records, not a " +
             "per-wallet-version structured schema parse. Where a vault is found, its seed phrase and " +
             "private keys are recovered and recorded in full when an operator-supplied password unlocks " +
             "it; a vault no supplied password opens yields a Hashcat -m 26600 crack-hash for the lab instead.");

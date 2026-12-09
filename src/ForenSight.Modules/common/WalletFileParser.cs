@@ -35,9 +35,8 @@ internal static class WalletFileParser
             "encrypted wallet no supplied password opens yields a lab-crackable Hashcat hash instead; " +
             "Bitcoin Core wallet.dat and Exodus are disclosed as not decoded on scene. " +
             "Read-only, FileShare.ReadWrite|Delete handle so a running wallet app is never blocked; " +
-            "atime is preserved under the default relatime/noatime mount policy most macOS/Linux " +
-            "volumes use, with a possible touch on a strictatime-mounted volume or on Windows " +
-            "without NtfsDisableLastAccessUpdate set.");
+            "Linux reads open the file with O_NOATIME (the last-access time is kept unless the open is refused, which is then disclosed); on macOS and Windows reading a wallet file can update its last-access time " +
+            "(macOS has no O_NOATIME equivalent, and Windows updates it unless NtfsDisableLastAccessUpdate is set).");
 
         if (walletFacts.Count == 0)
             return Array.Empty<Fact>();
