@@ -21,9 +21,13 @@ internal static class IosOsFiles
                 return root;
             notes.Add($"{Path.GetFileName(path)}: not a dictionary, not parsed");
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex) when (ex.Message.Contains("size cap", StringComparison.Ordinal))
         {
             notes.Add($"{Path.GetFileName(path)}: larger than the {IosBackup.PlistCap / (1024 * 1024)} MiB size cap, not read");
+        }
+        catch (InvalidDataException ex)
+        {
+            notes.Add($"{Path.GetFileName(path)}: not a valid property list ({ex.Message}), not parsed");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -55,6 +59,4 @@ internal static class IosOsFiles
 
     internal static double? Num(SqliteDataReader r, int i) =>
         r.IsDBNull(i) ? null : r.GetValue(i) switch { long l => l, double d => d, string s when double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) => d, _ => null };
-
-    internal static string S(long n, string one, string many) => n == 1 ? one : many;
 }
