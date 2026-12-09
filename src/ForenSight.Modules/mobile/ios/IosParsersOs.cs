@@ -196,13 +196,12 @@ internal static partial class IosParsers
                 ["account_type"] = store,
                 ["calendar_name"] = title,
                 ["status"] = e.Status switch { 0 => null, 1 => "Confirmed", 2 => "Tentative", 3 => "Cancelled", { } n => $"Other (value {n})", null => null },
-                ["deleted"] = PhoneFacts.Bool(e.Status == 3),
                 ["record_id"] = e.Id.ToString(CultureInfo.InvariantCulture),
             }));
         }
         var removed = $"{dropped.Values.Sum():N0} of {events.Count:N0} event{(events.Count == 1 ? "" : "s")} removed as non-user subscription noise" +
                       (dropped.Count > 0 ? $" ({string.Join("; ", dropped.Select(d => $"{d.Value:N0} from a {d.Key}"))})" : "") +
-                      "; iOS erases a deleted event, so deleted is true only for a cancelled one; reminders are not read";
+                      "; iOS erases a deleted event, so no deleted flag is set (a cancelled event shows status Cancelled); reminders are not read";
         return (facts, removed);
     }
 }
