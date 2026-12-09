@@ -270,7 +270,8 @@ public sealed class MobileAndroidTests
             Assert.Equal(new[] { "org.mozilla.firefox" }, facts.Where(f => f.SubArtifact == "App Usage").Select(f => f.Fields["package"]));
             Assert.Contains("2 of 3 packages removed", log);
 
-            Assert.DoesNotContain(fake.Calls, c => c.Contains("content query")); // no fallback needed
+            // the Collector app replaces the message, call and contact provider reads; the SIM read (siminfo) is by design always over adb
+            Assert.DoesNotContain(fake.Calls, c => c.Contains("content query") && !c.Contains("content://telephony/siminfo"));
             Assert.Contains(fake.Calls, c => c.Contains("install -g"));
             Assert.Contains(fake.Calls, c => c.Contains("uninstall app.forensight.collector"));
             Assert.Contains(fake.Calls, c => c.Contains("forward --remove"));
