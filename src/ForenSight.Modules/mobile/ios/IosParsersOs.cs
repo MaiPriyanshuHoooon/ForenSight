@@ -30,7 +30,7 @@ internal static partial class IosParsers
 
     internal static string TccSetting(long? authValue, long? legacyAllowed) => authValue switch
     {
-        0 => "Denied", 1 => "Ask", 2 => "Allowed", 3 => "Limited",
+        0 => "Denied", 1 => "Not decided", 2 => "Allowed", 3 => "Limited",
         { } n => $"Other (value {n})",
         null => legacyAllowed switch { 1 => "Allowed", 0 => "Denied", _ => "Not recorded" },
     };
