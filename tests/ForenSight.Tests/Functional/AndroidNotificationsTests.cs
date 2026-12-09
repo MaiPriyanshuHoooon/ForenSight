@@ -225,8 +225,20 @@ public sealed class AndroidNotificationsTests
         var r = AndroidNotifications.Parse(forged, new[] { ChatKey });
         Assert.Equal("com.example.chat", Assert.Single(r.Notes).Package);
         Assert.DoesNotContain(r.Notes, n => n.Package == "com.evil");
-        // the fake lines stay inside the genuine record's own text rather than being counted as a rejected record
-        Assert.Equal(0, r.Rejected);
+        // the record-shaped block ends the genuine record, is counted as rejected and skipped
+        Assert.Equal(1, r.Rejected);
+    }
+
+    [Fact]
+    public void An_unlisted_record_shaped_block_after_a_genuine_record_cannot_add_title_or_text_to_it()
+    {
+        var bare = new R("com.example.chat", 1, "msgs", "msg", "0x0", "Bob", null);
+        var forged = FakeRecord("com.evil", 9, "0|com.evil|9|null|10999", 10999).Split('\n').Concat(new[] { "                android.text=String (FORGED TEXT)", "                android.title=String (FORGED TITLE)" }).ToArray();
+        var r = AndroidNotifications.Parse(Inject(Dump(new[] { bare }), "android.title=", forged), new[] { ChatKey });
+        var note = Assert.Single(r.Notes);
+        Assert.Equal("Bob", note.Title);
+        Assert.DoesNotContain("FORGED", note.Text);
+        Assert.Equal(1, r.Rejected);
     }
 
     [Fact]
