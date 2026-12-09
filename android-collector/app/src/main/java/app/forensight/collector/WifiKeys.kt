@@ -79,9 +79,9 @@ object WifiKeys {
     private fun attribution(pkg: String): Any? = try {
         val c = Class.forName("android.content.AttributionSource")
         try {
-            c.getConstructor(Int::class.javaPrimitiveType, String::class.java, String::class.java, Set::class.java, c).newInstance(2000, pkg, pkg, null, null)
+            c.getConstructor(Int::class.javaPrimitiveType, String::class.java, String::class.java, Set::class.java, c).newInstance(2000, pkg, null, null, null)
         } catch (_: NoSuchMethodException) {
-            c.getConstructor(Int::class.javaPrimitiveType, String::class.java, String::class.java).newInstance(2000, pkg, pkg)
+            c.getConstructor(Int::class.javaPrimitiveType, String::class.java, String::class.java).newInstance(2000, pkg, null)
         }
     } catch (_: Throwable) { null }
 

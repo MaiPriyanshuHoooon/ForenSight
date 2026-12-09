@@ -24,7 +24,7 @@ internal sealed class CollectorSession
 
     /// <summary>SHA-256 of the released, lab-signed forensight-collector.apk (android-collector/README.md). An empty
     /// pin refuses the agent; a medium APK that does not match is a hard refusal. Change it only with a rebuilt APK.</summary>
-    public const string PinnedApkSha256 = "49c206216b04d1ba31b6f4cca367c8330c714a535a0ed5f91fc529c2b22ab386";
+    public const string PinnedApkSha256 = "2728cfca08c2eba7f2ae796cac4757de2ae89f3a0cc0d06348e94f959be102a2";
 
     /// <summary>Test seam: a fake APK's hash. Never set by a shipped entry point.</summary>
     internal static string? PinnedApkSha256Override { get; set; }
