@@ -113,10 +113,12 @@ public sealed class AndroidWifiKeysTests
         Assert.Equal("PSK/SAE: *", AndroidWifi.Redact("PSK/SAE: *")); // dumpsys's own mask is not a secret
     }
 
-    private static CollectorSession Session(string? output, string? whyNot, bool want = true)
+    private static CollectorSession Session(string? output, string? whyNot, bool want = true, bool started = true, bool timedOut = false)
     {
         var s = (CollectorSession)RuntimeHelpers.GetUninitializedObject(typeof(CollectorSession));
         s.WantWifiKeys = want;
+        s.WifiHelperStarted = started;
+        s.WifiHelperTimedOut = timedOut;
         typeof(CollectorSession).GetProperty(nameof(CollectorSession.WifiKeysOutput))!.GetSetMethod(true)!.Invoke(s, new object?[] { output });
         typeof(CollectorSession).GetProperty(nameof(CollectorSession.WifiKeysWhyNot))!.GetSetMethod(true)!.Invoke(s, new object?[] { whyNot });
         return s;
@@ -140,6 +142,52 @@ public sealed class AndroidWifiKeysTests
         var none = AndroidPhoneModule.WifiKeysDisclosure(Session(null, "needs Android 11 or later"), AndroidWifiKeys.Parse(null), 0, 0, 0);
         Assert.Contains("needs Android 11 or later", none);
         Assert.Contains("not evidence the networks have none", none);
+    }
+
+    [Fact]
+    public void The_process_disclosure_is_said_on_every_path_once_the_helper_was_started()
+    {
+        var noKeys = AndroidWifiKeys.Parse(null);
+        var noOutput = AndroidPhoneModule.WifiKeysDisclosure(Session(null, "the helper printed nothing (exit 1): boom"), noKeys, 0, 0, 0);
+        Assert.Contains("A process ran on the phone as the adb shell user", noOutput);
+        Assert.Contains("the helper printed nothing", noOutput);
+        Assert.DoesNotContain("It timed out", noOutput);
+
+        var timeout = AndroidPhoneModule.WifiKeysDisclosure(Session(null, "the helper did not finish within 60 s and was stopped on this computer", timedOut: true), noKeys, 0, 0, 0);
+        Assert.Contains("A process ran on the phone", timeout);
+        Assert.Contains("It timed out, and the phone-side process may have outlived the host's kill", timeout);
+
+        var exception = AndroidPhoneModule.WifiKeysDisclosure(Session(null, "the helper failed to start (IOException: x)"), noKeys, 0, 0, 0);
+        Assert.Contains("A process ran on the phone", exception);
+
+        var notStarted = AndroidPhoneModule.WifiKeysDisclosure(Session(null, "needs Android 11 or later; no process was started on the phone", started: false), noKeys, 0, 0, 0);
+        Assert.DoesNotContain("A process ran on the phone", notStarted);
+        Assert.Contains("no process was started", notStarted);
+    }
+
+    [Fact]
+    public void A_key_only_reaches_a_same_name_row_of_a_compatible_security_family()
+    {
+        AndroidWifiKeys.Key Key(string security) => new("Cafe", null, "pw", null, security, false, false);
+        AndroidWifi.Net Row(string? security) => new() { Ssid = "Cafe", Security = security };
+
+        // a WPA2 key must not land on an open network of the same name; it gets its own row instead
+        var open = new List<AndroidWifi.Net> { Row("Open") };
+        var (m, added, _) = AndroidWifiKeys.Apply(open, new[] { Key("WPA/WPA2-Personal") });
+        Assert.Equal((0, 1), (m, added));
+        Assert.Null(open[0].Password);
+        Assert.Equal(2, open.Count);
+
+        var enterprise = new List<AndroidWifi.Net> { Row("Enterprise (802.1X)") };
+        Assert.Equal(0, AndroidWifiKeys.Apply(enterprise, new[] { Key("WPA/WPA2-Personal") }).Matched);
+
+        // personal families (WPA2 and WPA3), an unknown security and a missing security are compatible
+        foreach (var rowSecurity in new string?[] { "WPA3-Personal", "WPA/WPA2-Personal", "Unknown", null })
+        {
+            var rows = new List<AndroidWifi.Net> { Row(rowSecurity) };
+            Assert.Equal(1, AndroidWifiKeys.Apply(rows, new[] { Key("WPA/WPA2-Personal") }).Matched);
+            Assert.Equal("pw", rows[0].Password);
+        }
     }
 
     // ---- SDK gate: a phone below Android 11 starts no process ----
