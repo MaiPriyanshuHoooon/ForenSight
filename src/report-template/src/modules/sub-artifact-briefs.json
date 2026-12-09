@@ -1701,7 +1701,7 @@
       "When it was posted and whether it is still showing",
       "Notification channel and category"
     ],
-    "matters": "A chat app's notification can show message text that its own database does not give to a USB reader. Only what is on the phone now is listed: dismissed notifications are not kept in readable form. Charging, USB and media-player notices are left out. This has not yet been checked against a real phone."
+    "matters": "A chat app's notification can show message text that its own database does not give to a USB reader. Only what is on the phone now is listed, plus up to five recently dismissed notifications, which carry no text or time. Each current notification is checked against Android's own list, and message text could still be written to imitate one. Charging, USB debugging and other status notices from the system's own packages are left out. This has not yet been checked against a real phone."
   },
   "Bluetooth Devices": {
     "summary": "Bluetooth devices the phone has been paired with.",

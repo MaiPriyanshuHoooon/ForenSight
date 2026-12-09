@@ -28,19 +28,32 @@ internal static partial class AndroidNotifications
         public string Package = "", Channel = "", Category = "", Title = "", Text = "", Posted = "";
         public bool StillShowing, Ongoing;
         public int Records = 1;
+        public string Key = "";
     }
 
-    internal sealed record Result(List<Note> Notes, int Current, int Archived, int Dropped, int Merged);
+    /// <summary>Rejected = records whose header key is not in Android's own key list, whose pkg/uid disagree with their key, or whose key was claimed twice. Listed = keys 'cmd notification list' named (-1 when it was unavailable, so nothing was checked); Missing = listed keys with no accepted record.</summary>
+    internal sealed record Result(List<Note> Notes, int Current, int Archived, int Dropped, int Merged, int Rejected = 0, int Listed = -1, int Missing = 0);
 
     /// <summary>Plan: 1 dump → records. Noise (<see cref="IsNoise"/>) is removed and counted; exact duplicates (same package, text, time, state) merge with a record count.</summary>
-    public static Result Parse(string? dump)
+    // RESIDUAL RISK: --noredact prints message text raw, newlines included, so a chat body can imitate the dump's own structure. With the key list (Parse's keys) a forged record
+    // is accepted only if it copies a REAL listed key together with that key's package and uid (a sender who knows them can still forge the title/text of a record that does not exist
+    // twice), and a forged section end cannot hide later records; without the key list nothing is checked. Message text is therefore evidence of what a notification said, not proof of who sent it.
+    public static Result Parse(string? dump, IReadOnlyCollection<string>? keys = null, IReadOnlyDictionary<string, int>? packageUids = null, IReadOnlySet<string>? systemApps = null)
     {
         var raw = new List<Note>();
         var lines = (dump ?? "").Replace("\r\n", "\n").Split('\n');
-        var i = 0;
+        var keySet = keys is null ? null : new HashSet<string>(keys, StringComparer.Ordinal);
+        int rejected = 0, i = 0;
         for (; i < lines.Length && raw.Count < MaxRecords; i++)
         {
-            if (lines[i] == "  Notification List:") { i = ReadList(lines, i + 1, raw); break; }
+            if (lines[i] == "  Notification List:") { i = ReadList(lines, i + 1, raw, keySet, packageUids, ref rejected); break; }
+        }
+        var dupKeys = 0;
+        if (keySet is not null)
+        {
+            var claimed = raw.GroupBy(n => n.Key, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            rejected += raw.RemoveAll(n => claimed.Contains(n.Key)); // a key claimed twice cannot be told apart: neither claimant is kept
+            dupKeys = claimed.Count;
         }
         var current = raw.Count;
         for (i = 0; i < lines.Length && raw.Count < MaxRecords; i++)
@@ -50,42 +63,73 @@ internal static partial class AndroidNotifications
                 if (ArchiveLine().Match(lines[j]) is { Success: true } m)
                 {
                     var rest = m.Groups["r"].Value;
-                    raw.Add(new Note { Package = m.Groups["p"].Value, Channel = Pick(rest, @"\bchannel=(\S+)"), Category = Pick(rest, @"\bcategory=(\w+)"), StillShowing = false });
+                    raw.Add(new Note { Package = m.Groups["p"].Value, Channel = Scrub(Pick(rest, @"\bchannel=(\S+)")), Category = Scrub(Pick(rest, @"\bcategory=(\w+)")), StillShowing = false });
                 }
             break;
         }
-        var kept = raw.Where(n => !IsNoise(n)).ToList();
+        var kept = raw.Where(n => !IsNoise(n, systemApps)).ToList();
         var merged = new List<Note>();
         var index = new Dictionary<string, Note>(StringComparer.Ordinal);
         foreach (var n in kept)
         {
+            if (!n.StillShowing) { merged.Add(n); continue; } // a dismissed notification has no text or time to tell two apart: each stays its own row
             var key = string.Join('\u0001', n.Package, n.Title, n.Text, n.Posted, n.StillShowing, n.Channel);
             if (index.TryGetValue(key, out var first)) first.Records++;
             else { index[key] = n; merged.Add(n); }
         }
-        return new Result(merged, current, raw.Count - current, raw.Count - kept.Count, kept.Count - merged.Count);
+        return new Result(merged, current, raw.Count - current, raw.Count - kept.Count, kept.Count - merged.Count, rejected, keySet?.Count ?? -1, keySet is null ? 0 : Math.Max(0, keySet.Count - current - dupKeys));
     }
 
-    // Reads NotificationRecord blocks until the section's closing "  " line; returns the index it stopped at.
-    private static int ReadList(string[] lines, int start, List<Note> notes)
+    // Reads NotificationRecord blocks to the end of the section; returns the index it stopped at. Unchecked mode stops at the first "  " line (as AOSP writes it);
+    // with the key list a record starts only at a header whose key Android listed, and a "  " line inside a message cannot end the section early.
+    private static int ReadList(string[] lines, int start, List<Note> notes, HashSet<string>? keySet, IReadOnlyDictionary<string, int>? uids, ref int rejected)
     {
-        var i = start;
-        while (i < lines.Length && lines[i] != "  " && notes.Count < MaxRecords)
+        bool End(string l) => keySet is null ? l == "  "
+            : l.StartsWith("  mArchive=", StringComparison.Ordinal) || l.StartsWith("  Enqueued Notification List:", StringComparison.Ordinal) || l.StartsWith("  Lights List:", StringComparison.Ordinal) || l.StartsWith("  mUseAttentionLight", StringComparison.Ordinal);
+        Match? Header(int idx)
         {
-            var h = RecordHeader().Match(lines[i]);
-            if (!h.Success || i + 1 >= lines.Length || !UidLine().IsMatch(lines[i + 1])) { i++; continue; }
+            var h = RecordHeader().Match(lines[idx]);
+            return h.Success && idx + 1 < lines.Length && UidLine().IsMatch(lines[idx + 1]) ? h : null;
+        }
+        var i = start;
+        while (i < lines.Length && !End(lines[i]) && notes.Count < MaxRecords)
+        {
+            if (Header(i) is not { } h || (keySet is not null && !keySet.Contains(h.Groups["k"].Value)))
+            {
+                if (keySet is not null && Header(i) is not null) rejected++; // a record-shaped block whose key Android never listed
+                i++;
+                continue;
+            }
             var end = i + 1;
-            while (end < lines.Length && lines[end] != "  " && !(RecordHeader().IsMatch(lines[end]) && end + 1 < lines.Length && UidLine().IsMatch(lines[end + 1]))) end++;
-            notes.Add(ReadRecord(h, lines, i + 1, end));
+            while (end < lines.Length && !End(lines[end]) && !(Header(end) is { } nh && (keySet is null || keySet.Contains(nh.Groups["k"].Value)))) end++;
+            var note = ReadRecord(h, lines, i + 1, end);
+            note.Key = h.Groups["k"].Value;
+            if (keySet is not null && !Consistent(note, lines[i + 1], lines, i + 1, end, uids)) rejected++;
+            else notes.Add(note);
             i = end;
         }
         return i;
     }
 
+    // key = "user|package|id|tag|uid": the header package, the uid line, the record's own key line and (when known) the installed package's uid must all agree with it.
+    private static bool Consistent(Note n, string uidLine, string[] lines, int from, int to, IReadOnlyDictionary<string, int>? uids)
+    {
+        var parts = n.Key.Split('|');
+        if (parts.Length < 5 || parts[1] != n.Package) return false;
+        var u = UidLine().Match(uidLine);
+        var uid = Regex.Match(uidLine, @"uid=(\d+) userId=(-?\d+)");
+        if (!u.Success || !uid.Success || uid.Groups[1].Value != parts[^1] || uid.Groups[2].Value != parts[0]) return false;
+        var keyLine = false;
+        for (var k = from; k < to && !keyLine; k++)
+            if (lines[k] == "      key=" + n.Key) keyLine = true;
+        if (!keyLine) return false;
+        return uids is null || !uids.TryGetValue(n.Package, out var known) || !int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var keyUid) || keyUid % 100000 == known % 100000;
+    }
+
     private static Note ReadRecord(Match h, string[] lines, int from, int to)
     {
         var tail = h.Groups["r"].Value;
-        var n = new Note { Package = h.Groups["p"].Value, StillShowing = true, Channel = Pick(tail, @"\bchannel=(\S+)"), Category = Pick(tail, @"\bcategory=(\w+)") };
+        var n = new Note { Package = h.Groups["p"].Value, StillShowing = true, Channel = Scrub(Pick(tail, @"\bchannel=(\S+)")), Category = Scrub(Pick(tail, @"\bcategory=(\w+)")) };
         long created = 0, when = 0;
         var inNotification = false;
         var extras = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -98,7 +142,7 @@ internal static partial class AndroidNotifications
             {
                 if (l.StartsWith("      flags=0x", StringComparison.Ordinal) && long.TryParse(l[14..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var fl)) n.Ongoing = (fl & 0x2) != 0 || (fl & 0x40) != 0;
                 else if (l.StartsWith("      mCreationTimeMs=", StringComparison.Ordinal)) long.TryParse(l[22..], NumberStyles.None, CultureInfo.InvariantCulture, out created);
-                else if (n.Channel.Length == 0 && Regex.Match(l, @"^      effectiveNotificationChannel=NotificationChannel\{mId='([^']*)'") is { Success: true } c) n.Channel = c.Groups[1].Value;
+                else if (n.Channel.Length == 0 && Regex.Match(l, @"^      effectiveNotificationChannel=NotificationChannel\{mId='([^']*)'") is { Success: true } c) n.Channel = Scrub(c.Groups[1].Value);
                 continue;
             }
             if (l.TrimStart().StartsWith("when=", StringComparison.Ordinal) && when == 0) long.TryParse(l.Trim()[5..], NumberStyles.None, CultureInfo.InvariantCulture, out when);
@@ -168,8 +212,13 @@ internal static partial class AndroidNotifications
 
     /// <summary>Noise per the Forensic Relevance Standard 1a: system status (category sys/status/transport: charging, USB debugging, a media player) and ongoing notices from
     /// the system's own packages. An ongoing notice from a user-installed app is KEPT: a persistent foreground-service notice can be the only trace of an always-running (monitoring) app.</summary>
-    internal static bool IsNoise(Note n) =>
-        NoiseCategories.Contains(n.Category) || (SystemPackages.Contains(n.Package) && (n.Ongoing || SystemChannels.Contains(n.Channel)));
+    internal static bool IsNoise(Note n, IReadOnlySet<string>? systemApps = null)
+    {
+        var systemPackage = SystemPackages.Contains(n.Package);
+        var systemApp = systemPackage || (systemApps?.Contains(n.Package) ?? false);
+        // the category rule is for the system's own packages; a user app's media player or ongoing notice is kept (a persistent notice can be the only trace of a monitoring app)
+        return (systemApp && NoiseCategories.Contains(n.Category)) || (systemPackage && (n.Ongoing || SystemChannels.Contains(n.Channel)));
+    }
 
     public static Fact ToFact(string moduleId, Note n, string application) => PhoneFacts.Make(moduleId, SubArtifact, new Dictionary<string, string?>
     {
@@ -187,6 +236,13 @@ internal static partial class AndroidNotifications
 
     private static string? Null(string s) => s.Length == 0 ? null : s;
 
+    /// <summary>One-line, control- and format-character-free text of at most 128 characters, for channel and category names an app wrote.</summary>
+    private static string Scrub(string s)
+    {
+        if (s.Length > 128) s = s[..128];
+        return new string(s.Select(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format ? '?' : c).ToArray());
+    }
+
     private static string Cap(string s)
     {
         if (s.Length > MaxText) s = s[..MaxText];
@@ -195,7 +251,7 @@ internal static partial class AndroidNotifications
 
     private static string Pick(string s, string pattern) => Regex.Match(s, pattern) is { Success: true } m ? m.Groups[1].Value : "";
 
-    [GeneratedRegex(@"^    NotificationRecord\(0x[0-9a-fA-F]+: pkg=(?<p>[A-Za-z0-9._]+) user=\S+ id=-?\d+ tag=.*? importance=-?\d+ key=.*?: Notification\((?<r>.*)$")]
+    [GeneratedRegex(@"^    NotificationRecord\(0x[0-9a-fA-F]+: pkg=(?<p>[A-Za-z0-9._]+) user=\S+ id=-?\d+ tag=.*? importance=-?\d+ key=(?<k>.*?): Notification\((?<r>.*)$")]
     private static partial Regex RecordHeader();
 
     [GeneratedRegex(@"^      uid=\d+ userId=-?\d+\s*$")]
@@ -204,6 +260,7 @@ internal static partial class AndroidNotifications
     [GeneratedRegex(@"^    StatusBarNotification\(pkg=(?<p>[A-Za-z0-9._]+) user=\S+ id=-?\d+ tag=.*? key=.*?: Notification\((?<r>.*)$")]
     private static partial Regex ArchiveLine();
 
-    [GeneratedRegex(@"\btext=(.*?), (?:time|sender|type|extras|sender_person|uri)=")]
+    // Singleline: a message body can hold line breaks. UNVERIFIED: a Bundle holding lazily-parcelled values prints "Bundle[mParcelledData.dataSize=N]" instead of its entries, and then no text is found.
+    [GeneratedRegex(@"\btext=(.*?), (?:time|sender|type|extras|sender_person|uri)=", RegexOptions.Singleline)]
     private static partial Regex MessageText();
 }

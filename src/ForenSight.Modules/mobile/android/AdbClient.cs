@@ -157,7 +157,8 @@ internal sealed partial class AdbClient
         var (exit, stdout, stderr) = await RunAsync(subArtifact, new[] { "shell" }.Concat(tokens).ToArray(), ct);
         if (exit == 0)
             return stdout;
-        var said = MobileTools.Trim(stderr.Length > 0 ? stderr : stdout);
+        // the notification dump's stdout can hold message text (or, unredacted, anything else the phone printed): only stderr is quoted for it
+        var said = subArtifact == AndroidNotifications.SubArtifact && stderr.Length == 0 ? "(output not quoted: it can hold message text)" : MobileTools.Trim(stderr.Length > 0 ? stderr : stdout);
         _footprint.Record(FootprintKind.Other, _moduleId,
             $"{subArtifact}: the phone command failed. 'adb shell {string.Join(' ', tokens)}' exited {exit}: {(subArtifact == AndroidWifi.SubArtifact ? AndroidWifi.Redact(said) : said)}");
         return null;

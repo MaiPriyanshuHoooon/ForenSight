@@ -259,7 +259,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
         facts.Insert(0, PhoneFacts.Make(Id, PhoneFacts.Device, deviceFields));
 
         if (PhoneDataCategories.Selected(selection, PhoneDataCategories.Comms))
-            await ReadNotificationsAsync(context, adb, facts, cancellationToken);
+            await ReadNotificationsAsync(context, adb, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values), cancellationToken);
 
         // 4. Noise rules (Gateway #26 §7), removed at collection and disclosed with counts.
         facts = ApplyNoiseRules(context, facts, (agent?.Apps.Values ?? Enumerable.Empty<AgentStreamParser.AppRecord>()).Concat(fallback.Apps.Values));
@@ -517,27 +517,44 @@ public sealed class AndroidPhoneModule : ICollectorModule
     }
 
     /// <summary>Notifications (Messages & Calls): one 'dumpsys notification --noredact'; system status noise is removed at collection and counted.</summary>
-    private async Task ReadNotificationsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    private async Task ReadNotificationsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, IEnumerable<AgentStreamParser.AppRecord> apps, CancellationToken ct)
     {
-        string? dump;
-        try { dump = await adb.ShellAsync(AndroidNotifications.SubArtifact, ct, "dumpsys", "notification", "--noredact"); }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        async Task<string?> Run(params string[] tokens)
         {
-            Disclose(context, $"Android Phone: Notifications — 'dumpsys notification --noredact' failed ({ex.GetType().Name}: {ex.Message}); no notification was read.");
-            return;
+            try { return await adb.ShellAsync(AndroidNotifications.SubArtifact, ct, tokens); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Disclose(context, $"Android Phone: Notifications — 'adb shell {string.Join(' ', tokens)}' failed ({ex.GetType().Name}: {ex.Message}).");
+                return null;
+            }
         }
+        // Android's own key list first (message text can imitate the dump's structure), then the package uids, then the one dump
+        var keyText = await Run("cmd", "notification", "list");
+        var keys = keyText is null ? null : keyText.Split('\n').Select(l => l.Trim()).Where(l => l.Length is > 0 and <= 512 && l.Count(c => c == '|') >= 4).ToList();
+        var uidText = await Run("pm", "list", "packages", "-U");
+        var uids = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var l in (uidText ?? "").Split('\n'))
+            if (System.Text.RegularExpressions.Regex.Match(l.Trim(), @"^package:([A-Za-z0-9._]+) uid:(\d+)") is { Success: true } um && int.TryParse(um.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var uidValue))
+                uids[um.Groups[1].Value] = uidValue;
+        var dump = await Run("dumpsys", "notification", "--noredact");
         if (dump is null)
         {
             Disclose(context, "Android Phone: Notifications — 'dumpsys notification --noredact' was refused, so no notification was read.");
             return;
         }
-        var r = AndroidNotifications.Parse(dump);
+        var systemApps = apps.Where(a => a.System).Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
+        var r = AndroidNotifications.Parse(dump, keys, uids.Count > 0 ? uids : null, systemApps);
         var labels = facts.Where(f => f.SubArtifact == PhoneFacts.InstalledApplications).GroupBy(f => f.Fields.GetValueOrDefault("package") ?? "")
             .ToDictionary(g => g.Key, g => g.First().Fields.GetValueOrDefault("application") ?? g.Key, StringComparer.Ordinal);
         facts.AddRange(r.Notes.Select(n => AndroidNotifications.ToFact(Id, n, labels.GetValueOrDefault(n.Package) ?? n.Package)));
+        var check = r.Listed < 0
+            ? "'cmd notification list' was unavailable, so the records could NOT be checked against Android's own key list and a message that imitates the dump's structure could have added a row."
+            : $"Every current notification was checked against Android's own key list ('cmd notification list': {r.Listed:N0} key{(r.Listed == 1 ? "" : "s")}) and the package and uid it names: {r.Rejected:N0} record{(r.Rejected == 1 ? "" : "s")} failed the check and were dropped" +
+              (r.Missing > 0 ? $", and {r.Missing:N0} listed notification{(r.Missing == 1 ? "" : "s")} had no readable record in the dump (the dump may have been cut short or altered by message text)." : ".");
         Disclose(context, $"Android Phone: Notifications — {r.Notes.Count:N0} row{(r.Notes.Count == 1 ? "" : "s")} from 'dumpsys notification --noredact' ({r.Current:N0} showing now, {r.Archived:N0} recently dismissed). " +
-            $"{r.Dropped:N0} system status notice{(r.Dropped == 1 ? "" : "s")} (charging, USB debugging, media players, ongoing notices from the system's own packages) were removed at collection as machinery; {r.Merged:N0} exact duplicate{(r.Merged == 1 ? "" : "s")} were merged (record_count). " +
-            "Message notifications are kept, including their text. This is only what is on the phone now: the phone keeps at most the last five dismissed notifications in this dump, and those carry no text or time; Android 11's notification history is kept in a protected folder and cannot be read over USB. " +
+            $"{r.Dropped:N0} system status notice{(r.Dropped == 1 ? "" : "s")} (system-category status and transport notices, charging, USB debugging and ongoing notices from the system's own packages; a user app's media-player or ongoing notice is kept) were removed at collection as machinery; {r.Merged:N0} exact duplicate{(r.Merged == 1 ? "" : "s")} among the current ones were merged (record_count). " +
+            "Message notifications are kept, including their text. Message text can imitate the dump's structure: " + check + " The dump cannot prove who sent a message. " +
+            "This is only what is on the phone now: the phone keeps at most the last five dismissed notifications in this dump, and those carry no text or time (each is its own row); Android 11's notification history is kept in a protected folder and cannot be read over USB. " +
             "Notification text is written by the apps and is untrusted. Unverified on hardware: the parser follows AOSP (NotificationManagerService, NotificationRecord.dump).");
     }
 
