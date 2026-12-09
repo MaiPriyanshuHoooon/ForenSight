@@ -18,13 +18,13 @@ public sealed class AndroidSimSetupMediaTests
     public void Siminfo_content_query_text_is_parsed_with_slot_and_carrier_fallbacks()
     {
         var sims = AndroidSimCards.ParseSimInfo(string.Join("\n",
-            $"Row: 0 _id=1, icc_id={A}, sim_id=0, number=+910000000001, carrier_name=TestTel, mcc=404, mnc=45, display_name=TestTel",
-            $"Row: 1 _id=2, icc_id={B}, sim_id=-1, number=, carrier_name=NULL, mcc=404, mnc=10, display_name=Old Card",
-            "Row: 2 _id=3, icc_id=NULL, sim_id=1, number=NULL, carrier_name=NULL, mcc=0, mnc=0, display_name=NULL",
-            "Row: 3 _id=4, icc_id='; DROP TABLE x, sim_id=0, number=abc, carrier_name=NULL, mcc=0, mnc=0, display_name=NULL"));
+            $"Row: 0 _id=1, icc_id={A}, number=+910000000001, carrier_name=TestTel, mcc=404, mnc=45, sim_id=0",
+            $"Row: 1 _id=2, icc_id={B}, number=, carrier_name=NULL, mcc=404, mnc=10, sim_id=-1",
+            "Row: 2 _id=3, icc_id=NULL, number=NULL, carrier_name=NULL, mcc=0, mnc=0, sim_id=1",
+            "Row: 3 _id=4, icc_id='; DROP TABLE x, number=abc, carrier_name=NULL, mcc=0, mnc=0, sim_id=0"));
         Assert.Equal(new[] { A, B }, sims.Select(s => s.Iccid).ToArray()); // the blank and the hostile rows carry nothing and are dropped
         Assert.Equal(("+910000000001", "TestTel", 0), (sims[0].Number, sims[0].Carrier, sims[0].Slot));
-        Assert.Equal(("Old Card", -1), (sims[1].Carrier, sims[1].Slot));
+        Assert.Equal(("MCC 404 / MNC 10", -1), (sims[1].Carrier, sims[1].Slot)); // no carrier name and no display_name column: the codes are shown
         Assert.Null(sims[1].Number);
 
         var f0 = AndroidSimCards.ToFact(Mod, sims[0]).Fields;
@@ -32,6 +32,65 @@ public sealed class AndroidSimSetupMediaTests
         var f1 = AndroidSimCards.ToFact(Mod, sims[1]).Fields;
         Assert.Equal((null, "false"), (f1["slot"], f1["in_use_at_capture"]));
         Assert.Null(AndroidSimCards.ToFact(Mod, sims[0]).Severity);
+    }
+
+    [Fact]
+    public void The_siminfo_projection_has_a_numeric_column_last_and_no_free_text_display_name()
+    {
+        Assert.Equal(new[] { "_id", "icc_id", "number", "carrier_name", "mcc", "mnc", "sim_id" }, AndroidSimCards.Projection);
+    }
+
+    [Fact]
+    public void A_siminfo_row_missing_a_requested_column_rejects_the_whole_output()
+    {
+        var sims = AndroidSimCards.ParseSimInfo($"Row: 0 _id=1, icc_id={A}, number=+910000000001, carrier_name=TestTel, mcc=404, mnc=45", out var rejected); // sim_id cut off
+        Assert.True(rejected);
+        Assert.Empty(sims);
+    }
+
+    [Fact]
+    public void A_siminfo_value_that_forges_the_next_row_number_rejects_the_whole_output()
+    {
+        // the number holds a line that opens "Row: 1", so the genuine Row: 1 that follows arrives out of sequence
+        var text = $"Row: 0 _id=1, icc_id={A}, number=+91\nRow: 1 _id=7, icc_id={B}, number=+1, carrier_name=Evil, mcc=1, mnc=1, sim_id=0, carrier_name=TestTel, mcc=404, mnc=45, sim_id=0\n" +
+                   $"Row: 1 _id=2, icc_id={B}, number=+910000000002, carrier_name=Real, mcc=404, mnc=10, sim_id=1";
+        var sims = AndroidSimCards.ParseSimInfo(text, out var rejected);
+        Assert.True(rejected);
+        Assert.Empty(sims); // the module then falls back to 'dumpsys isub'
+    }
+
+    [Fact]
+    public void A_well_formed_siminfo_output_is_not_rejected()
+    {
+        AndroidSimCards.ParseSimInfo($"Row: 0 _id=1, icc_id={A}, number=+910000000001, carrier_name=TestTel, mcc=404, mnc=45, sim_id=0", out var rejected);
+        Assert.False(rejected);
+    }
+
+    [Fact]
+    public async Task The_module_falls_back_to_dumpsys_isub_and_discloses_when_siminfo_is_refused()
+    {
+        if (OperatingSystem.IsWindows()) return; // the fake adb is a POSIX script
+        using var dir = new TempDirectory();
+        var forged = $"Row: 0 _id=1, icc_id={A}, number=+91\nRow: 1 _id=7, icc_id={B}, number=+1, carrier_name=Evil, mcc=1, mnc=1, sim_id=0, mnc=45, sim_id=0\nRow: 1 _id=2, icc_id={B}, number=+2, carrier_name=Real, mcc=404, mnc=10, sim_id=1\n";
+        using var fake = new FakeAdb(dir.Path, new[]
+        {
+            ("get-state", "device\n"),
+            ("shell getprop", "[ro.product.model]: [SM-TEST]\n[ro.build.version.release]: [14]\n[ro.build.version.sdk]: [34]\n"),
+            ("content://telephony/siminfo", forged),
+            ("dumpsys isub", $"  SubscriptionInfo{{id=1, iccId={A}, simSlotIndex=0, carrierName=IsubTel, mcc=404, mnc=45, number=+910000000001}}\n"),
+        }, null);
+        var footprint = new FootprintLog();
+        var context = new CollectionContext
+        {
+            TargetPath = "android:R58N91XYZAB", OutputDirectory = Path.Combine(dir.Path, "out"), Progress = new ProgressBroadcaster(), Footprint = footprint,
+            SidecarBaseDirectory = fake.Sidecar, Device = new DeviceTarget(TargetKind.AndroidDevice, "R58N91XYZAB"), PhoneCategories = new HashSet<string> { "os" },
+        };
+        var facts = await new AndroidPhoneModule().CollectAsync(context, CancellationToken.None);
+        var sim = Assert.Single(facts, f => f.SubArtifact == "SIM Cards");
+        Assert.Equal(("IsubTel", A), (sim.Fields["carrier"], sim.Fields["iccid"]));
+        Assert.Contains("dumpsys isub", sim.Fields["sources"]);
+        Assert.Contains(fake.Calls, c => c.Contains("dumpsys isub"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("the siminfo output was refused"));
     }
 
     [Fact]
@@ -52,9 +111,9 @@ public sealed class AndroidSimSetupMediaTests
     [Fact]
     public void Sims_merge_by_iccid_naming_every_source_and_a_row_without_iccid_stays_separate()
     {
-        var one = AndroidSimCards.ParseSimInfo($"Row: 0 _id=1, icc_id={A}, sim_id=-1, number=NULL, carrier_name=TestTel, mcc=0, mnc=0, display_name=NULL");
+        var one = AndroidSimCards.ParseSimInfo($"Row: 0 _id=1, icc_id={A}, number=NULL, carrier_name=TestTel, mcc=0, mnc=0, sim_id=-1");
         var two = AndroidSimCards.ParseIsub($"SubscriptionInfo{{id=1, iccId={A}, simSlotIndex=0, number=+910000000001, carrierName=Other}}");
-        var noIccid = AndroidSimCards.ParseSimInfo("Row: 0 _id=9, icc_id=NULL, sim_id=0, number=+910000000002, carrier_name=NULL, mcc=0, mnc=0, display_name=NULL");
+        var noIccid = AndroidSimCards.ParseSimInfo("Row: 0 _id=9, icc_id=NULL, number=+910000000002, carrier_name=NULL, mcc=0, mnc=0, sim_id=0");
         var merged = AndroidSimCards.Merge(one.Concat(two).Concat(noIccid));
         Assert.Equal(2, merged.Count);
         var m = merged[0];
