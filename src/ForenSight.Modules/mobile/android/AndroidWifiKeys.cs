@@ -21,7 +21,7 @@ internal static partial class AndroidWifiKeys
     internal sealed record Outcome(List<Key> Keys, string? State, string? Message, int Malformed);
 
     /// <summary>Why no helper ran, or the helper's raw stdout (saved to the case folder as received). Call only while the Collector app is installed.</summary>
-    public static async Task<(string? Output, string? WhyNot)> RunAsync(AdbClient adb, int? sdk, CancellationToken ct)
+    public static async Task<(string? Output, string? WhyNot)> RunAsync(AdbClient adb, int? sdk, CancellationToken ct, CollectorSession? session = null)
     {
         if (sdk is null or < 30)
             return (null, $"needs Android 11 or later, or root (this phone reports {(sdk is { } v ? "Android SDK " + v : "no SDK level")}); no process was started on the phone");
@@ -30,7 +30,14 @@ internal static partial class AndroidWifiKeys
         if (apk is null)
             return (null, "the installed Collector app's path could not be read ('pm path'), so the privileged helper could not be started");
         // adb joins these into one sh command line: the path is the phone's own text, so it is checked against a strict shape first (no spaces, quotes, ; | $ or backticks)
-        var run = await adb.RunAsync(AndroidWifi.SubArtifact, new[] { "shell", "CLASSPATH=" + apk, "app_process", "/system/bin", HelperClass }, ct, HelperTimeout);
+        if (session is not null) session.WifiHelperStarted = true; // set BEFORE the spawn: every path after this point has put a process on the phone
+        (int ExitCode, string StdOut, string StdErr) run;
+        try { run = await adb.RunAsync(AndroidWifi.SubArtifact, new[] { "shell", "CLASSPATH=" + apk, "app_process", "/system/bin", HelperClass }, ct, HelperTimeout); }
+        catch (TimeoutException)
+        {
+            if (session is not null) session.WifiHelperTimedOut = true;
+            return (null, $"the helper did not finish within {HelperTimeout.TotalSeconds:N0} s and was stopped on this computer");
+        }
         if (run.StdOut.Length == 0)
             return (null, $"the helper printed nothing (exit {run.ExitCode}): {MobileTools.Trim(AndroidWifi.Redact(run.StdErr))}");
         return (run.StdOut, null);
@@ -103,7 +110,14 @@ internal static partial class AndroidWifiKeys
     {
         if (string.IsNullOrEmpty(v)) return null;
         if (v.Length >= 2 && v[0] == '"' && v[^1] == '"') v = v[1..^1];
-        return v.Length == 0 || v is "*" or "null" or "<removed>" or "<redacted>" or "<none>" ? null : v;
+        return v.Length == 0 || v is "*" or "null" or "<removed>" or "<redacted>" or "<none>" ? null : ScrubControl(v);
+    }
+
+    /// <summary>Control and bidi-control characters become '?'; every visible character of a password is kept exactly (a passphrase cannot legitimately hold these).</summary>
+    internal static string ScrubControl(string v)
+    {
+        if (!v.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069' or '\u200E' or '\u200F' or '\u061C')) return v;
+        return new string(v.Select(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069' or '\u200E' or '\u200F' or '\u061C' ? '?' : c).ToArray());
     }
 
     // WifiConfiguration.KeyMgmt bit numbers: NONE 0, WPA_PSK 1, WPA_EAP 2, IEEE8021X 3, WPA2_PSK 4, OSEN 5, FT_PSK 6, FT_EAP 7, SAE 8, OWE 9, SUITE_B_192 10, WPA_PSK_SHA256 11, WPA_EAP_SHA256 12.
@@ -123,7 +137,7 @@ internal static partial class AndroidWifiKeys
         {
             if (key.Password is null && key.Identity is null) continue; // an open network has no secret to add
             var row = nets.FirstOrDefault(n => n.NetworkId is not null && n.NetworkId == key.NetworkId && n.Ssid == key.Ssid)
-                ?? nets.FirstOrDefault(n => n.Ssid == key.Ssid && n.Password is null && n.Identity is null);
+                ?? nets.FirstOrDefault(n => n.Ssid == key.Ssid && n.Password is null && n.Identity is null && SameFamily(n.Security, key.Security));
             if (row is null)
             {
                 if (key.NotUser) { skipped++; continue; } // Passpoint, app-suggested, temporary or carrier networks are not ones the person joined
@@ -137,6 +151,14 @@ internal static partial class AndroidWifiKeys
             row.Sources.Add("getPrivilegedConfiguredNetworks (shell helper)");
         }
         return (matched, added, skipped);
+    }
+
+    // Personal (WPA/WPA3), enterprise, open/OWE and WEP are separate families; an unknown or missing security on either side is compatible.
+    private static bool SameFamily(string? a, string? b)
+    {
+        static string? Family(string? s) => s is null or { Length: 0 } || s.StartsWith("Unknown", StringComparison.Ordinal) ? null
+            : s.Contains("Personal") ? "personal" : s.StartsWith("Enterprise") ? "enterprise" : s is "Open" or "Enhanced Open (OWE)" ? "open" : s;
+        return Family(a) is not { } fa || Family(b) is not { } fb || fa == fb;
     }
 
     private static string? Str(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

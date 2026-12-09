@@ -58,6 +58,11 @@ internal sealed class CollectorSession
 
     public string? WifiKeysWhyNot { get; private set; }
 
+    /// <summary>True once the helper process was spawned on the phone (set before the spawn); a timeout also says the phone-side process may have outlived the host kill.</summary>
+    public bool WifiHelperStarted { get; internal set; }
+
+    public bool WifiHelperTimedOut { get; internal set; }
+
     /// <summary>Why the agent did not run, or null when it ran. Disclosed by the module.</summary>
     public string? Refusal { get; private set; }
 
@@ -164,7 +169,7 @@ internal sealed class CollectorSession
             await ReadStreamAsync(p, parser, StreamPath, secret, ct);
             if (WantWifiKeys)
             {
-                try { (WifiKeysOutput, WifiKeysWhyNot) = await AndroidWifiKeys.RunAsync(_adb, PhoneSdk, ct); }
+                try { (WifiKeysOutput, WifiKeysWhyNot) = await AndroidWifiKeys.RunAsync(_adb, PhoneSdk, ct, this); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { WifiKeysWhyNot = $"the helper failed to start ({ex.GetType().Name}: {ex.Message})"; }
             }
             if (!parser.HelloOk)

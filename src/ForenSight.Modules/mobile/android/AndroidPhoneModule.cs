@@ -537,12 +537,17 @@ public sealed class AndroidPhoneModule : ICollectorModule
     /// <summary>The footprint line for the password column: what ran on the phone, what it found, or exactly why there is no password.</summary>
     internal static string WifiKeysDisclosure(CollectorSession session, AndroidWifiKeys.Outcome keys, int withPassword, int keyOnly, int keySkipped)
     {
-        const string ran = "A process ran on the phone as the adb shell user (app_process started from the installed Collector app's code, calling the Wi-Fi service's getPrivilegedConfiguredNetworks); it wrote nothing to the phone, but the phone's own logs (logcat, system and audit logs) may record that it ran and the service call. ";
+        // said on every path once the process was started: output, no output, timeout or exception
+        var ran = session.WifiHelperStarted
+            ? "A process ran on the phone as the adb shell user (app_process started from the installed Collector app's code, calling the Wi-Fi service's getPrivilegedConfiguredNetworks); it wrote nothing to the phone, but the phone's own logs (logcat, system and audit logs) may record that it ran and the service call." +
+              (session.WifiHelperTimedOut ? " It timed out, and the phone-side process may have outlived the host's kill of the adb command." : "") + " "
+            : "";
+        const string none = "The password column is empty; that is not evidence the networks have none.";
         if (session.WifiKeysOutput is null)
-            return "Android Wi-Fi Networks: no Wi-Fi passwords were read — " + (session.WifiKeysWhyNot ?? (session.WantWifiKeys ? "the Collector app did not run, and the password helper ships inside it" : "OS Artifacts were not selected")) + ". The password column is empty; that is not evidence the networks have none.";
+            return "Android Wi-Fi Networks: " + ran + "No Wi-Fi passwords were read — " + (session.WifiKeysWhyNot ?? (session.WantWifiKeys ? "the Collector app did not run, and the password helper ships inside it" : "OS Artifacts were not selected")) + ". " + none;
         if (keys.State != "ok")
             return "Android Wi-Fi Networks: " + ran + $"No passwords came back — {keys.State ?? "no status line"}{(keys.Message is null ? "" : ": " + AndroidWifi.Redact(keys.Message))}. " +
-                (keys.State is "unsupported" or "refused" ? "Reading saved Wi-Fi passwords needs Android 11 or later, or root. " : "") + "The password column is empty; that is not evidence the networks have none.";
+                (keys.State is "unsupported" or "refused" ? "Reading saved Wi-Fi passwords needs Android 11 or later, or root. " : "") + none;
         return "Android Wi-Fi Networks: " + ran + $"The helper returned {keys.Keys.Count:N0} saved network{(keys.Keys.Count == 1 ? "" : "s")}; {withPassword:N0} password/identity value{(withPassword == 1 ? "" : "s")} were put on the matching rows, {keyOnly:N0} network{(keyOnly == 1 ? "" : "s")} with a password had no row and got their own, " +
             $"{keySkipped:N0} Passpoint, app-suggested, temporary or carrier network{(keySkipped == 1 ? "" : "s")} were skipped. Passwords are recorded in full in the password column and shown in Keys & Secrets; the helper's raw lines are saved with the evidence. " +
             (keys.Malformed > 0 ? $"{keys.Malformed:N0} helper line{(keys.Malformed == 1 ? "" : "s")} were not understood. " : "");
