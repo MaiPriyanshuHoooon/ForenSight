@@ -40,3 +40,31 @@ test("on a computer report the wallet-file rows were never filtered by the phone
   const m = keysModel([fact("Wallet Contents", { private_keys: "k" }, { ModuleId: "crossplatform.filecategory" })], false);
   assert.equal(m.wallets.length, 1);
 });
+
+// The row title: a keychain item is called a private key only when its shape is one (64 hex, a PEM header or a WIF key); a PIN or password is a Keychain Secret.
+const { mount } = await import("../src/next/screens/keys.js");
+const labels = (node, out = []) => { const a = node.attributes?.["aria-label"]; if (a?.endsWith(". Open Details.")) out.push(a); (node.children ?? []).forEach((c) => labels(c, out)); return out; };
+async function titlesFor(secretValue, extra = {}) {
+  const host = document.createElement("div");
+  const wallet = fact("Wallet Contents", { app: "Example Wallet", wallet_format: "ios_keychain", keychain_secret: secretValue, ...extra });
+  mount(host, { isPhone: true, meta: {}, allFacts: async () => [wallet], openRecord() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  return labels(host);
+}
+
+test("a keychain_secret of 64 hex characters is titled Private Key", async () => {
+  assert.deepEqual(await titlesFor("a".repeat(64)), ["Private Key (Example Wallet). Open Details."]);
+  assert.deepEqual(await titlesFor("0x" + "B".repeat(64)), ["Private Key (Example Wallet). Open Details."]);
+});
+
+test("a PIN-like or password-like keychain_secret is titled Keychain Secret, not Private Key", async () => {
+  assert.deepEqual(await titlesFor("482913"), ["Keychain Secret (Example Wallet). Open Details."]);
+  assert.deepEqual(await titlesFor("hunter2-synthetic"), ["Keychain Secret (Example Wallet). Open Details."]);
+});
+
+test("a real private_keys field is always titled Private Key", async () => {
+  const host = document.createElement("div");
+  mount(host, { isPhone: true, meta: {}, allFacts: async () => [fact("Wallet Contents", { app: "W", private_keys: "1234" })], openRecord() {} });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(labels(host), ["Private Key (W). Open Details."]);
+});
