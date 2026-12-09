@@ -46,7 +46,9 @@ internal static class IosSim
     {
         var rows = new Dictionary<string, Row>(StringComparer.Ordinal);
         var notes = new List<string>();
-        Row Get(string iccid) => rows.TryGetValue(iccid, out var r) ? r : rows[iccid] = new Row { Iccid = iccid };
+        // ICCIDs are trimmed, upper-cased and stripped of the trailing F pad so the same SIM merges across sources
+        static string Norm(string iccid) => iccid.Trim().ToUpperInvariant().TrimEnd('F');
+        Row Get(string raw) { var iccid = Norm(raw); return rows.TryGetValue(iccid, out var r) ? r : rows[iccid] = new Row { Iccid = iccid }; }
         long dbRows = 0, dbNoIccid = 0;
 
         // ---- CellularUsage.db ----
@@ -94,6 +96,7 @@ internal static class IosSim
         // ---- com.apple.commcenter.plist ----
         string? voiceIccid = null, dataIccid = null, lastKnown = null, bundle = null, lineNumber = null;
         long walletEntries = 0, activeEntries = 0;
+        bool multiPresent = false, listPresent = false;
         if (IosOsFiles.Plist(backup, Wireless, CommCenter, "SIM cards (commcenter.plist)", notes) is { } cc)
         {
             bundle = IosOsFiles.Text(cc.GetValueOrDefault("CarrierBundleName"));
@@ -116,7 +119,9 @@ internal static class IosSim
                 }
             if (cc.GetValueOrDefault("kLocalMultiSimPreferencesKey") is Dictionary<string, object?> multi)
             {
-                voiceIccid = IosOsFiles.Text(multi.GetValueOrDefault("kVoiceSimIccidKey"));
+                multiPresent = true;
+                listPresent = multi.GetValueOrDefault("kActiveSimIdListKey") is List<object?>;
+                voiceIccid = IosOsFiles.Text(multi.GetValueOrDefault("kVoiceSimIccidKey")) is { } v ? Norm(v) : null;
                 dataIccid = IosOsFiles.Text(multi.GetValueOrDefault("kDataSimIccidKey"));
                 foreach (var item in (multi.GetValueOrDefault("kActiveSimIdListKey") as List<object?>)?.OfType<Dictionary<string, object?>>() ?? Enumerable.Empty<Dictionary<string, object?>>())
                     if (IosOsFiles.Text(item.GetValueOrDefault("kActiveSimIdIccidKey")) is { } iccid)
@@ -124,12 +129,18 @@ internal static class IosSim
                         activeEntries++;
                         var row = Get(iccid);
                         row.Active = true;
+                        row.Records++;
                         row.Files.Add("com.apple.commcenter.plist");
                         row.Number ??= IosOsFiles.Text(item.GetValueOrDefault("kActiveSimIdPhNumKey"));
                     }
             }
-            if (lastKnown is not null && !rows.ContainsKey(lastKnown))
-                Get(lastKnown).Files.Add("com.apple.commcenter.plist");
+            if (lastKnown is not null)
+            {
+                var known = Get(lastKnown);
+                if (known.Files.Add("com.apple.commcenter.plist"))
+                    known.Records++;
+                lastKnown = known.Iccid;
+            }
         }
 
         // ---- com.apple.commcenter.shared.plist ----
@@ -137,12 +148,15 @@ internal static class IosSim
         if (IosOsFiles.Plist(backup, "HomeDomain", Shared, "SIM cards (commcenter.shared.plist)", notes) is { } sh)
             voiceSlot = sh.GetValueOrDefault("UserDefaultVoiceSlot") is long slot ? slot.ToString(CultureInfo.InvariantCulture) : null;
 
-        // the carrier bundle and the line number describe the SIM the phone is registered with now, so they are applied to an active SIM only
+        // the carrier bundle and the line number are single values for the phone, so they name a SIM only when exactly one SIM is active (a dual-SIM or eSIM phone gets neither)
         foreach (var row in rows.Values.Where(r => r.Active))
         {
-            row.Network ??= Plmn(bundle);
-            if (row.Number is null && Digits(lineNumber).Length > 0)
-                row.Number = lineNumber;
+            if (activeEntries == 1)
+            {
+                row.Network ??= Plmn(bundle);
+                if (row.Number is null && Digits(lineNumber).Length > 0)
+                    row.Number = lineNumber;
+            }
             if (row.Slot is null && row.Iccid == voiceIccid)
                 row.Slot = voiceSlot;
         }
@@ -163,8 +177,8 @@ internal static class IosSim
                 ["sources"] = string.Join("; ", r.Files),
             })).ToList();
 
-        // lockdown reports no SIM state through the backup; the Device row gets READY when the active list names a SIM, ABSENT when the list is empty
-        var state = activeEntries > 0 ? "READY" : walletEntries + dbRows > 0 || voiceIccid is not null ? "ABSENT" : null;
+        // READY when the active list names a SIM, ABSENT only when the multi-SIM record is present with an empty list; missing keys say nothing
+        var state = activeEntries > 0 ? "READY" : multiPresent && listPresent ? "ABSENT" : null;
         var line = $"iPhone SIM cards: {facts.Count:N0} SIM{(facts.Count == 1 ? "" : "s")} (one row per ICCID) — CellularUsage.db {dbRows:N0} subscriber row{(dbRows == 1 ? "" : "s")}{(dbNoIccid > 0 ? $" ({dbNoIccid:N0} with no ICCID, left out)" : "")}, " +
                    $"commcenter.plist {walletEntries:N0} wallet entr{(walletEntries == 1 ? "y" : "ies")} and {activeEntries:N0} active SIM{(activeEntries == 1 ? "" : "s")}, commcenter.shared.plist read for the default voice slot. " +
                    "No source in the backup records when a SIM was first inserted, so first_seen_utc stays empty; last_seen_utc is CellularUsage.db's last update for the subscriber. The carrier is the network code the SIM last registered on, not a name." +
