@@ -7,8 +7,8 @@ namespace ForenSight.Modules.Mobile.Android;
 /// SIM Cards: every SIM the phone has seen. Primary read is <c>content query --uri content://telephony/siminfo</c> (AOSP SubscriptionProvider,
 /// the "siminfo" table of TelephonyProvider: one row per SIM ever inserted — _id, icc_id, sim_id = slot index or -1 when not inserted, number,
 /// carrier_name, display_name, mcc, mnc); the fallback is <c>dumpsys isub</c> (SubscriptionController.dump prints SubscriptionInfo.toString per
-/// subscription). The siminfo table has no insert or last-seen time, and the IMSI is not readable by the shell user (it needs
-/// READ_PRIVILEGED_PHONE_STATE since Android 10), so first_seen_utc, last_seen_utc and imsi stay empty rather than invented. Android 10+ may
+/// subscription). The siminfo table has no insert or last-seen time, and this read does not query the IMSI (AOSP's Shell manifest does hold
+/// READ_PRIVILEGED_PHONE_STATE, so it may be reachable another way, but siminfo has no such column), so first_seen_utc, last_seen_utc and imsi stay empty rather than invented. Android 10+ may
 /// blank icc_id and number for a caller without carrier privileges; dumpsys prints the ICCID with its tail masked. Both outputs are untrusted text:
 /// every value is shape-checked. UNVERIFIED ON HARDWARE.
 /// </summary>
@@ -16,7 +16,9 @@ internal static partial class AndroidSimCards
 {
     public const string SubArtifact = "SIM Cards";
     private const int MaxSims = 64;
-    internal static readonly string[] Projection = { "_id", "icc_id", "sim_id", "number", "carrier_name", "mcc", "mnc", "display_name" }; // display_name last: free text
+    // Numeric column last and no display_name: a SIM-written name or number can hold a line that imitates "Row: N ..." (ContentQueryParser), so a row missing any requested column
+    // (the sign of a value that was cut by such a line) rejects the whole output.
+    internal static readonly string[] Projection = { "_id", "icc_id", "number", "carrier_name", "mcc", "mnc", "sim_id" };
 
     internal sealed class Sim
     {
@@ -25,14 +27,22 @@ internal static partial class AndroidSimCards
         public SortedSet<string> Sources = new(StringComparer.Ordinal);
     }
 
-    public static List<Sim> ParseSimInfo(string? text)
+    public static List<Sim> ParseSimInfo(string? text) => ParseSimInfo(text, out _);
+
+    public static List<Sim> ParseSimInfo(string? text, out bool rejected)
     {
+        rejected = false;
         var sims = new List<Sim>();
         if (string.IsNullOrWhiteSpace(text)) return sims;
-        foreach (var row in ContentQueryParser.Parse(text, Projection))
+        var rows = ContentQueryParser.Parse(text, Projection, out var ambiguous);
+        if (ambiguous || rows.Any(r => Projection.Any(c => !r.ContainsKey(c))))
         {
-            if (!row.ContainsKey("_id")) continue;
-            var carrier = Clean(row.GetValueOrDefault("carrier_name")) ?? Clean(row.GetValueOrDefault("display_name"))
+            rejected = true; // out-of-sequence row numbers or a truncated row: the text cannot be split safely, so none of it is used
+            return sims;
+        }
+        foreach (var row in rows)
+        {
+            var carrier = Clean(row.GetValueOrDefault("carrier_name"))
                 ?? (row.GetValueOrDefault("mcc") is { Length: > 0 } mcc && mcc != "0" ? $"MCC {Clean(mcc)} / MNC {Clean(row.GetValueOrDefault("mnc"))}" : null);
             var sim = new Sim { Iccid = Iccid(row.GetValueOrDefault("icc_id")), Number = Number(row.GetValueOrDefault("number")), Carrier = carrier, Slot = Slot(row.GetValueOrDefault("sim_id")) };
             sim.Sources.Add("content://telephony/siminfo");
@@ -88,7 +98,7 @@ internal static partial class AndroidSimCards
     {
         ["iccid"] = s.Iccid,
         ["phone_number"] = s.Number,
-        ["imsi"] = null, // not readable by the shell user (READ_PRIVILEGED_PHONE_STATE)
+        ["imsi"] = null, // not read by this query (siminfo has no IMSI column)
         ["carrier"] = s.Carrier,
         ["slot"] = s.Slot is >= 0 ? (s.Slot.Value + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : null, // 1-based, as the phone's own labels
         ["first_seen_utc"] = null, // siminfo keeps no insert time

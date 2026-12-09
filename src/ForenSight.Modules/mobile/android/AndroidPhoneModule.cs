@@ -457,7 +457,7 @@ public sealed class AndroidPhoneModule : ICollectorModule
     }
 
     /// <summary>SIM Cards (OS Artifacts): the siminfo table via 'content query'; 'dumpsys isub' only when that gives nothing usable.</summary>
-    private async Task<bool> ReadSimCardsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
+    private async Task ReadSimCardsAsync(CollectionContext context, AdbClient adb, List<Fact> facts, CancellationToken ct)
     {
         async Task<string?> Run(params string[] tokens)
         {
@@ -468,18 +468,19 @@ public sealed class AndroidPhoneModule : ICollectorModule
                 return null;
             }
         }
-        var sims = AndroidSimCards.ParseSimInfo(await Run("content", "query", "--uri", "content://telephony/siminfo", "--projection", string.Join(':', AndroidSimCards.Projection)));
+        var sims = AndroidSimCards.ParseSimInfo(await Run("content", "query", "--uri", "content://telephony/siminfo", "--projection", string.Join(':', AndroidSimCards.Projection)), out var simRejected);
         var how = "'content query --uri content://telephony/siminfo'";
         if (sims.Count == 0)
         {
             sims = AndroidSimCards.ParseIsub(await Run("dumpsys", "isub"));
             how = sims.Count == 0 ? "'content query' (siminfo) and 'dumpsys isub' both gave no SIM" : "'dumpsys isub' (siminfo gave nothing usable)";
+            if (simRejected)
+                Disclose(context, "Android Phone: SIM Cards — the siminfo output was refused: its row numbering broke sequence or a row was cut short, which means a stored value (a SIM-written name or number) contains a line that imitates a new row. None of it was used.");
         }
         var merged = AndroidSimCards.Merge(sims);
         facts.AddRange(merged.Select(m => AndroidSimCards.ToFact(Id, m)));
-        Disclose(context, $"Android Phone: SIM Cards — {merged.Count:N0} SIM{(merged.Count == 1 ? "" : "s")} from {how}, merged by ICCID. The siminfo table keeps no insert or last-seen time and the IMSI needs a privileged permission the shell user lacks, so first seen, last seen and IMSI are empty. " +
+        Disclose(context, $"Android Phone: SIM Cards — {merged.Count:N0} SIM{(merged.Count == 1 ? "" : "s")} from {how}, merged by ICCID. The siminfo table keeps no insert or last-seen time and has no IMSI column, so first seen, last seen and IMSI are empty (the IMSI is not read by this query). " +
             "Android 10 and later can blank or mask the ICCID and number for the shell user: a masked ICCID is shown as the phone printed it and cannot be merged. Unverified on hardware: the provider columns and the dumpsys format follow AOSP (TelephonyProvider, SubscriptionController).");
-        return merged.Count > 0;
     }
 
     /// <summary>Setup and Reset History (OS Artifacts): one 'stat' of five default storage folders, two 'settings get', and the install times already collected.</summary>
