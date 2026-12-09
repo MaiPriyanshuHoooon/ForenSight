@@ -13,13 +13,10 @@ internal static class IosSetupHistory
     private const string Backup = "Library/Preferences/com.apple.MobileBackup.plist";
     private const string Buddy = "Library/Preferences/com.apple.purplebuddy.plist";
 
-    // RestoreInfo's key names are taken from public references and have not been seen on a real phone; the first key present wins.
-    private static readonly string[] RestoreDate = { "RestoreDate", "date", "Date", "RestoreTimestamp" };
-    private static readonly string[] RestoreCloud = { "RestoredFromCloud", "IsCloud", "isCloud", "Cloud", "FromCloud" };
-    private static readonly string[] BackupOs = { "BackupProductVersion", "BackupSystemVersion", "BackupVersion", "SourceProductVersion", "BackupBuildVersion", "SourceBuildVersion" };
-    private static readonly string[] DeviceOs = { "RestoreProductVersion", "RestoreSystemVersion", "RestoreBuildVersion", "ProductVersion", "BuildVersion" };
+    // RestoreInfo's keys, as iLEAPP's public mobileBackupplist parser reads them: RestoreDate, WasCloudRestore, BackupBuildVersion, DeviceBuildVersion.
+    private static readonly string[] RestoreKeys = { "RestoreDate", "WasCloudRestore", "BackupBuildVersion", "DeviceBuildVersion" };
 
-    private static object? First(Dictionary<string, object?> d, string[] keys) => keys.Select(k => d.GetValueOrDefault(k)).FirstOrDefault(v => v is not null);
+    private static string? Build(object? v) => IosOsFiles.Text(v) is { } b ? "build " + b : null;
 
     private static string? When(object? v) => v is DateTimeOffset t ? PhoneFacts.Utc(t) : null;
 
@@ -37,13 +34,12 @@ internal static class IosSetupHistory
         {
             if (mb.GetValueOrDefault("RestoreInfo") is Dictionary<string, object?> ri)
             {
-                var used = new HashSet<string>(RestoreDate.Concat(RestoreCloud).Concat(BackupOs).Concat(DeviceOs), StringComparer.Ordinal);
-                var cloud = First(ri, RestoreCloud) as bool?;
-                var rest = ri.Where(kv => !used.Contains(kv.Key) && kv.Value is string or long or bool or DateTimeOffset)
+                var rest = ri.Where(kv => !RestoreKeys.Contains(kv.Key) && kv.Value is string or long or bool or DateTimeOffset)
                     .Select(kv => $"{kv.Key}: {(kv.Value is DateTimeOffset t ? PhoneFacts.Utc(t) : kv.Value)}").ToList();
-                facts.Add(Row("Restored from backup", When(First(ri, RestoreDate)), cloud is null ? null : cloud.Value ? "iCloud" : "computer",
-                    IosOsFiles.Text(First(ri, BackupOs)), IosOsFiles.Text(First(ri, DeviceOs)), rest.Count > 0 ? string.Join("; ", rest) : null));
-                restoreNote = "a RestoreInfo record was present (its key names are unverified on a real phone)";
+                var cloud = ri.GetValueOrDefault("WasCloudRestore") as bool?;
+                facts.Add(Row("Restored from backup", When(ri.GetValueOrDefault("RestoreDate")), cloud is null ? null : cloud.Value ? "iCloud" : "computer",
+                    Build(ri.GetValueOrDefault("BackupBuildVersion")), Build(ri.GetValueOrDefault("DeviceBuildVersion")), rest.Count > 0 ? string.Join("; ", rest) : null));
+                restoreNote = "a RestoreInfo record was present (the two version fields hold build numbers, not marketing versions)";
             }
             else
                 restoreNote = "no RestoreInfo record: this phone shows no restore from a backup in this file";
