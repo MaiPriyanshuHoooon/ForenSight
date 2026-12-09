@@ -50,22 +50,33 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
     }
 
     [Fact]
-    public void Stage1_only_matched_entries_have_zero_atime_mtime_ctime_mutation()
+    public void Stage1_only_entries_and_the_read_wallet_file_have_no_size_mtime_ctime_mutation_and_no_atime_mutation_on_linux()
     {
         if (_fixture.Skipped) return;
 
-        // Exodus wallet DIR (presence-only stat) and the Electrum wallet FILE (filename-glob
-        // match, no signature) are never opened by Stage-1 — a plain stat() never touches
-        // atime on ANY mount policy, so this is asserted unconditionally, unlike the Stage-2
-        // case below.
+        // The Exodus wallet DIR is presence-only (a plain stat never touches atime on any mount policy).
+        // The Electrum wallet FILE is opened and read by the Live wallet deep parse (9f0e61cb), so its atime is
+        // asserted only on Linux, where ReadOnlyOpen uses O_NOATIME; macOS and Windows have no equivalent.
+        // Size, mtime and ctime are asserted everywhere.
         foreach (var path in new[] { _fixture.ExodusWalletDir, _fixture.ElectrumWalletFile })
         {
             var before = _fixture.HomeBefore[path];
             var after = _fixture.HomeAfter[path];
-            Assert.True(before.AtimeEpoch == after.AtimeEpoch, $"{path}: atime changed — Stage-1 opened a file body it should never touch.");
+            Assert.True(before.SizeBytes == after.SizeBytes, $"{path}: size changed.");
             Assert.True(before.MtimeEpoch == after.MtimeEpoch, $"{path}: mtime changed.");
             Assert.True(before.CtimeEpoch == after.CtimeEpoch, $"{path}: ctime changed.");
+            if (path == _fixture.ExodusWalletDir || OperatingSystem.IsLinux())
+                Assert.True(before.AtimeEpoch == after.AtimeEpoch, $"{path}: atime changed.");
         }
+        Assert.Equal(System.IO.File.ReadAllText(_fixture.ElectrumWalletFile), "synthetic electrum wallet fixture, not real key material\n");
+
+        // The wallet read discloses that it can touch a file's last-access time outside Linux.
+        using var footprint = ParseFootprint();
+        Assert.Contains(footprint.RootElement.EnumerateArray(), e =>
+        {
+            var d = e.GetProperty("Detail").GetString()!;
+            return d.StartsWith("Wallet deep parse:", StringComparison.Ordinal) && d.Contains("atime") && d.Contains("Windows");
+        });
     }
 
     [Fact]
