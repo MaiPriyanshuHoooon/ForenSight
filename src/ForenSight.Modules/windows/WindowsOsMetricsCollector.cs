@@ -485,10 +485,19 @@ internal static class WindowsOsMetricsCollector
             return keys;
         }
 
-        var facts = new List<Fact>();
+        // Every profile is read (no count cap), but all the key reads together share one time budget so a machine with thousands of profiles cannot stall the scan.
+        var budget = System.Diagnostics.Stopwatch.StartNew();
+        var attempted = 0;
         foreach (var name in profileNames)
         {
             ct.ThrowIfCancellationRequested();
+            if (budget.Elapsed > KeyReadBudget)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Saved Wi-Fi passwords: keys read for {attempted:N0} of {profileNames.Count:N0} profiles; the rest were not read because the {KeyReadBudget.TotalMinutes:N0}-minute time budget ran out.");
+                break;
+            }
+            attempted++;
             var (keyExit, keyOut, _) = await ProcessRunner.RunAsync(
                 netsh, new[] { "wlan", "show", "profile", $"name={name}", "key=clear" },
                 moduleId, "Saved Wi-Fi Passwords", context.Footprint, ct, NetshTimeout);
@@ -509,6 +518,8 @@ internal static class WindowsOsMetricsCollector
 
         return keys;
     }
+
+    private static readonly TimeSpan KeyReadBudget = TimeSpan.FromMinutes(3);
 
     // ---- Shared helpers -----------------------------------------------------------------------
 
