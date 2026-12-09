@@ -75,7 +75,7 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
         Assert.Contains(footprint.RootElement.EnumerateArray(), e =>
         {
             var d = e.GetProperty("Detail").GetString()!;
-            return d.StartsWith("Wallet deep parse:", StringComparison.Ordinal) && d.Contains("atime") && d.Contains("Windows");
+            return d.StartsWith("Wallet deep parse:", StringComparison.Ordinal) && d.Contains("last-access time") && d.Contains("Windows");
         });
     }
 

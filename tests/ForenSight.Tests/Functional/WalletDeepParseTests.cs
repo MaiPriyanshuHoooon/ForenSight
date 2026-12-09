@@ -320,6 +320,19 @@ public sealed class WalletDeepParseTests
     }
 
     [Fact]
+    public async Task The_wallet_footprint_does_not_claim_access_times_are_preserved_on_macOS()
+    {
+        var context = NewContext(HostOs.MacOS);
+        using var scratch = new TempDirectory();
+        await WalletFileParser.RunAsync("test.atime", Array.Empty<Fact>(), scratch.Path, context, CancellationToken.None);
+        var line = Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("Wallet deep parse:", StringComparison.Ordinal)).Detail;
+        Assert.DoesNotContain("relatime", line);
+        Assert.DoesNotContain("atime is preserved", line);
+        Assert.Contains("O_NOATIME", line);
+        Assert.Contains("on macOS and Windows reading a wallet file can update its last-access time", line);
+    }
+
+    [Fact]
     public async Task Bitcoin_Core_bdb_legacy_wallet_uses_the_disclosed_byte_pattern_heuristic()
     {
         using var dir = new TempDirectory();
