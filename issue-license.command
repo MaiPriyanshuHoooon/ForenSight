@@ -18,7 +18,7 @@ OSA
 pick() { osascript - "$@" <<'OSA'
 on run argv
   activate
-  return POSIX path of (choose file with prompt (item 1 of argv) of type {"json", "public.json"})
+  return POSIX path of (choose file with prompt (item 1 of argv) of type {"json", "public.json", "txt", "public.plain-text"})
 end run
 OSA
 }
@@ -34,7 +34,7 @@ OSA
 [ -f "$PROV" ] || { echo "No signing key at $PROV — this Mac is not the signing station. Nothing issued."; exit 1; }
 
 echo "ForenSight licence issuing — answer the dialogs; cancel any of them to stop."
-REQUEST=$(pick "Choose the customer's forensight-request.json:")
+REQUEST=$(pick "Choose the customer's forensight-request (.txt or .json):")
 LICENSEE=$(ask "Licensee (customer / agency name, recorded in the licence and the ledger):" "")
 TIER=$(choose)
 [ "$TIER" = "false" ] && { echo "Cancelled."; exit 1; }
