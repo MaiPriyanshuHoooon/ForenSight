@@ -139,3 +139,7 @@ Route each sub-artifact to the mechanism that fits its *nature*, not a one-size 
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+## Amendment, 2026-12-30: Bluetooth, format dates
+
+`Bluetooth Devices` and the system volume creation date were added on the operator's request. On Windows, pairing keys are used only to mark a device as paired and are never recorded.

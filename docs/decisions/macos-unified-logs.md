@@ -182,3 +182,7 @@ Collect the categories tier-1 tools surface from the unified log, with the noise
 - It is started first and awaited last, the same as the Live tier, so it overlaps FSEvents/Spotlight
   inside that module.
 - Timeout: 10 min.
+
+## Amendment, 2026-12-30: AirDrop and Bluetooth move to Live
+
+The operator asked for both on scene. The two clauses moved unchanged from the Lab tier to a separate Live pass (23.5 s and 178 rows on the dev host, run beside the existing pass). Lab mode does not query them again.

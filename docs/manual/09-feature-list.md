@@ -397,6 +397,10 @@ medium.
 | USB Device History | Yes | Volume names and mount points only | Yes, from retained kernel logs |
 | Saved Wi-Fi Networks, with saved passwords on an elevated scan | Yes | Yes (macOS may withhold them with FileVault on Apple Silicon) | Yes |
 | Mapped Network Drives | Yes | Yes | Yes |
+| User File Counts (PDF, Word, Excel, image, video and other files per folder) | Yes | Yes | Yes |
+| User File List (name, type, size and dates; up to 100,000 files) | Yes | Yes | Yes |
+| Bluetooth Devices | - | Yes | - |
+| Application Installs and Removals | - | Yes, with last use for applications no longer found | - |
 
 `[O1]` USB history on Windows recovers vendor, product, serial and connection times, including for
 devices that are no longer attached. macOS keeps no equivalent record: no serial number or attach time
@@ -411,6 +415,9 @@ survives. Applications that are operating-system plumbing are left out by design
   Critical Findings, Malware Detection, Search and Scan Integrity, plus a page for every artifact type
   with a plain-language note on what it shows and why it matters. Phone reports add Device Summary, Call
   Logs, Call Network and Financial Activity. `[P2]`
+- **Key Details.** A Dashboard card with system set-up, cloud accounts, remote access, USB drives, files on
+  other drives, Bluetooth, AirDrop (Mac), applications and files by type, each opening its System Summary section.
+- **File Type groups.** Tables that name files can be filtered by type, with a count for each type.
 - **Complete record.** `facts.json` holds every collected artifact and is never capped. `case.sqlite`
   holds the same artifacts (disable with `--no-db`). `[P3]`
 - **Scan Activity Log.** `footprint.json` and the Scan Integrity page list every child program run

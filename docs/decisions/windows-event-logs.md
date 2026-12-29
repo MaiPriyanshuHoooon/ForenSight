@@ -524,3 +524,7 @@ Extension of the approved gateway, no new gateway (docs/PLAN-USB-DEVICE-HISTORY.
   (400/410/420) are now read by `UsbRegistryCollector` (`windows.artifacts`, sub-artifact `USB Device History`), which
   folds them into one row per physical device. `windows.eventlogs` (Live) never reads them and Lab drops them via
   `IsHighValueRecord`, so there is no double count. DriverFrameworks-UserMode/Operational is not read by either module.
+
+## Amendment, 2026-12-30: installer events
+
+MsiInstaller 1033 and 1034 in the Application log go to `Application Installs and Removals`. The 8-channel Live list is unchanged: `Application` was already on it. The provider name is checked, because other programs reuse those event numbers.

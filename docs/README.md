@@ -136,6 +136,7 @@ One record per module or feature, written before the code. Each states the optio
 | [os-artifacts-metrics.md](decisions/os-artifacts-metrics.md) | Gateway 1: OS artifacts and operating-system metrics |
 | [browser-artifacts.md](decisions/browser-artifacts.md) | Gateway 2: browser artifacts |
 | [file-category.md](decisions/file-category.md) | Gateway 3: file category scanner |
+| [user-file-list-and-app-history.md](decisions/user-file-list-and-app-history.md) | User file list, and applications no longer on a Mac |
 | [keyword-hash.md](decisions/keyword-hash.md) | Gateway 4: keyword hits and hash matching |
 | [encryption-fde.md](decisions/encryption-fde.md) | Gateway 5: encryption and full-disk-encryption detection |
 | [live-ioc.md](decisions/live-ioc.md) | Gateway 6: live system artifacts and indicator radar |

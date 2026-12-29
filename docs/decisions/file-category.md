@@ -364,3 +364,7 @@ in full, on laptop and phone.
 This is a read-only, offline capability: it never writes to the target and opens no socket. It is a
 policy reversal within the existing File Category and RAM gateways, not a new artifact family, so no
 new gateway is required — recorded here as the decision of record.
+
+## Amendment, 2026-12-30: files each user keeps
+
+`User File Counts` and `User File List` were added on the operator's request. Options and ceilings: `user-file-list-and-app-history.md`.

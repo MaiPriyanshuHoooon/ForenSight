@@ -185,6 +185,9 @@ These modules run on Windows, macOS and Linux. The module id, the artifact type 
 | `USB Device History` | Which external media was attached |
 | `Saved Wi-Fi Networks` | Which networks this machine has joined |
 | `Mapped Network Drives` | Which shares it reaches |
+| `Bluetooth Devices` | Which Bluetooth devices were paired or remembered. Windows also gives the last connection; Linux gives only the date the record was written; macOS dates are in `Unified Logs` |
+
+`OS Install Info` also gives the date the system volume was created (`system_volume_formatted_utc`): the first `$MFT` record on Windows, the Data volume on macOS, the root file system on Linux. Only the latest format is known. `USB Device History` gives the volume creation date and, on Windows, `reformatted_between` when one device later appears with a new volume serial number.
 
 #### In plain language
 
@@ -467,6 +470,8 @@ field — there is deliberately **one** sub-artifact per category, never a paral
 `VPN Apps` · `Messaging Apps` · `Encryption & Anti-Forensics` · `Gaming Apps` ·
 `Virtual Machine Apps` · `Virtual Machine Disk Files` · plus `File Hash`, `Archive Contents` and
 the encryption file-triage sub-artifacts described in §4.
+
+Two more list what each user keeps, from folder listings only (no file is opened): `User File Counts` (files per type, folder and user) and `User File List` (name, type, size and dates of each file, up to 100,000, most recently modified first). Library, AppData, hidden items, app packages and developer dependency folders are not covered.
 
 #### In plain language
 
@@ -1245,6 +1250,7 @@ clusters still hold.
 | `Shimcache` | Live | `SYSTEM` hive `AppCompatCache` blob | Executables the OS saw, even unrun |
 | `BAM/DAM` | Live | `SYSTEM` hive `Services\bam` and `dam`, per user SID | When each program was last run, per user account |
 | `UserAssist` | Live | Each user's `NTUSER.DAT`, `Explorer\UserAssist` | Programs launched from the desktop or Start menu, with counts |
+| `Outgoing RDP Connections` | NTUSER.DAT `Terminal Server Client`: computers each user connected to with the built-in Remote Desktop app, and the account name used. The time is when the entry was last saved |
 | `ShellBags` | Live | `NTUSER.DAT` and `UsrClass.dat`, `BagMRU` | Folders browsed in File Explorer, including removable media no longer attached |
 | `Run Keys` | Live | `SOFTWARE` + every `NTUSER.DAT` | Autostart persistence |
 | `Scheduled Tasks` | Live | Task Scheduler XML under `%WINDIR%\System32\Tasks` (and `SysWOW64\Tasks`) | Tasks set to run automatically, one row per `Exec` action |
@@ -1423,6 +1429,7 @@ runs. `$MFT` and `$UsnJrnl` are complementary: `$MFT` is the current state of ev
 | `Logon Events` | 4624/4625/4634/4647/4648/4672/4776: logon type, account, source IP | Live, Lab |
 | `Interactive Sessions` | Terminal Services LocalSessionManager 21–25 where the record's own address is the local console | Live, Lab |
 | `RDP Sessions` | RemoteConnectionManager 1149, and LocalSessionManager 21–25 where the record's address is remote | Live, Lab |
+| `Application Installs and Removals` | Application log, MsiInstaller 1033 (installed) and 1034 (removed). Programs with their own uninstaller do not write these | Live, Lab |
 | `Account Changes` | 4720/4722/4726/4728/4732/4756 | Live, Lab |
 | `Service Installs` | 7045/7034/7036/4697 | Live, Lab |
 | `Process Execution` | 4688 (with command line where audited)/4104/4103 | Live, Lab |
@@ -1481,6 +1488,7 @@ The Live and Lab tiers share one parser (`EvtxParser.cs`) and one channel-readin
 | `Recent Items (MRU)` | Per-app Shared File List (`*.sfl2`/`*.sfl3`/`*.sfl4`) |
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
 | `OS Install Log` | `/var/log/install.log` |
+| `Application Installs and Removals` | `/Library/Receipts/InstallHistory.plist`, `App Usage` rows and `~/Library/Saved Application State`. Applications with usage traces and no copy in the Applications folders read "No longer found", with the last use. macOS keeps no removal date |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
 | `Unified Logs` | One curated `log show` pass (Gateway #25): sudo, SSH, screen-share and console logins, screen unlock, rejected passwords, password changes, Gatekeeper/XProtect checks and detections, manual profile installs |
 
@@ -1552,6 +1560,13 @@ evidence (the broad predicate was 896,853 rows in 193 s; the curated one is ~107
 | File Path, Risk Indicator | Gatekeeper destination URL (decoded) and risk category; XProtect `status_message` / `caused_by` |
 | Logging Process, Records Merged, Log Message | Rows of one act within 2 s merge; every original message is kept verbatim |
 
+`AirDrop Transfer` and `Bluetooth Device Activity` rows are also collected in Live Triage, in their own pass:
+
+| Event | Source | Notes |
+|---|---|---|
+| AirDrop Transfer | `sharingd` `AirDrop.TransferResult` metric; `Successfully issued sandbox extension for` | Direction (Sent/Received), size bucket, success, source app; the sandbox line gives the file path (best-effort) |
+| Bluetooth Device Activity | `bluetoothd` `Server.TimeLine.Device` | **One row per device per UTC day**: first/last seen, connect/disconnect counts. At most 20 raw messages kept per row, disclosed |
+
 Ceilings, disclosed in the Scan Activity Log: only the ring-buffer's retained window (about 11 days on the
 dev host) is covered; Apple redacts dynamic arguments as `<private>` at write time and root does not
 unredact; the `log` child may update the atime of `tracev3` files; USB attach events are not collected
@@ -1588,8 +1603,6 @@ the Live clauses already run in `macos.artifacts`, so nothing is duplicated.
 
 | Event | Source | Notes |
 |---|---|---|
-| AirDrop Transfer | `sharingd` `AirDrop.TransferResult` metric; `Successfully issued sandbox extension for` | Direction (Sent/Received), size bucket, success, source app; the sandbox line gives the file path (best-effort) |
-| Bluetooth Device Activity | `bluetoothd` `Server.TimeLine.Device` | **One row per device per UTC day**: first/last seen, connect/disconnect counts. At most 20 raw messages kept per row, disclosed |
 | System Sleep / System Wake | `powerd` `sleepWake` | Reason field. Maintenance, Sleep Service and Notification Wake rows are dropped as machinery |
 | Screen Locked / User Logout | `loginwindow` | Pattern of life |
 | Application Crash | `ReportCrash` `recordCrashEvent` | Application name from the report filename; file path is the `.ips` report. Rows with an empty `log:` are dropped |

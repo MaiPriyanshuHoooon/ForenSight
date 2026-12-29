@@ -769,4 +769,5 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 | Android Wi-Fi Networks | Logged "UNVERIFIED ON HARDWARE" | `mobile/android/AndroidWifi.cs:17` |
 | iPhone Photos, Notes, Wi-Fi, Contact Interactions; iPhone Sysdiagnose module outputs | No hardware entry | `mobile/ios/*`, `PhoneFacts.cs:22-34` |
 | Phone watchlist matching | No hardware entry | `analyzers/PhoneChecks.cs:139` |
+| Bluetooth Devices on Windows and Linux; Outgoing RDP Connections; Application Installs and Removals on Windows; USB reformat detection; system format date on Windows and Linux | Built 2026-12-30, fixture tests only, no real-host run | `common/BluetoothDevices.cs`, `windows/OutgoingRdpCollector.cs`, `windows/EventLogsCollector.cs`, `windows/UsbDeviceCorrelator.cs` |
 | Online update check | Does not exist (offline bundle only) | no HttpClient outside `ExternalIpProbe.cs` |
