@@ -23,6 +23,24 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class FileCategoryModuleTests
 {
+    // ---- user file counts ----------------------------------------------------------------
+    [Fact]
+    public async Task User_file_counts_group_by_type_and_leave_program_folders_out()
+    {
+        using var home = new TempDirectory();
+        void Put(string rel, string body = "x") { var f = Path.Combine(home.Path, rel); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, body); }
+        Put("Documents/a.pdf", "12345"); Put("Documents/deep/er/B.PDF"); Put("Documents/c.docx"); Put("Documents/noext"); Put("loose.xlsx");
+        Put("Library/x.pdf"); Put("Documents/node_modules/y.pdf"); Put("Documents/.hidden/z.pdf"); Put("Documents/Tool.app/q.pdf"); Put("Documents/.DS_Store");
+
+        var ctx = new CollectionContext { TargetPath = home.Path, OutputDirectory = Path.Combine(home.Path, "Documents", "report"), Progress = new ProgressBroadcaster(), Footprint = new FootprintLog(), HostOs = HostOs.MacOS };
+        Put("Documents/report/own.pdf");
+        var facts = await UserFileCounts.RunAsync("m", new[] { home.Path }, ctx, default);
+
+        Assert.Equal(new[] { "Documents/Other=1", "Documents/PDF=2", "Documents/Word=1", "Home folder/Excel=1" },
+            facts.Select(f => $"{f.Fields["folder"]}/{f.Fields["file_type"]}={f.Fields["file_count"]}").Order(StringComparer.Ordinal));
+        Assert.Equal("6", facts.Single(f => f.Fields["file_type"] == "PDF").Fields["total_size_bytes"]);
+    }
+
     // ---- catalog parsing -----------------------------------------------------------------
     [Fact]
     public void Embedded_catalog_covers_all_11_v1_categories_and_every_OS()
@@ -566,6 +584,7 @@ public sealed class FileCategoryModuleTests
         {
             TargetPath = placeholder,
             OutputDirectory = placeholder,
+            HomeDirectoryOverride = Path.Combine(placeholder, "forensight-no-such-home"),   // never count the developer's own files
             Progress = new ProgressBroadcaster(),
             Footprint = new FootprintLog(),
             HostOs = hostOs,

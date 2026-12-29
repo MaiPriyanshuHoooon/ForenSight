@@ -74,6 +74,9 @@ public sealed class MacUnifiedLogRelevanceTests
             Row(T(6, 1), "opendirectoryd", $"Authentication failed for <private> ({guid}): bad", "auth"),
             Row(T(7), "CoreServicesUIAgent", "malwareCheckEnded: { LSDownloadDestinationURLKey = \"file:///Users/a/Downloads/x.dmg\"; }"),
             Row(T(8), "XProtectRemediatorFoo", "{\"status_message\":\"bad\"}", "XPEvent.structured", "com.apple.XProtectFramework.PluginAPI"),
+            Row(T(22), "bluetoothd", "Device ready - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"),
+            Row(T(23), "bluetoothd", "Device disconnected - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"),
+            Row(T(25), "sharingd", "Successfully issued sandbox extension for /Users/x/a.jpg to [1]"),
             Row(T(9), "mdmclient", "Installing profile Source: Manual", "", "com.apple.ManagedClient"));
     }
 
@@ -86,10 +89,7 @@ public sealed class MacUnifiedLogRelevanceTests
             Row(T(11), Lw, Lock),
             Row(T(20), "powerd", "Wake from Deep Idle [X] : due to smc.sysState.Wake(0x7) lid UserActivity Assertion", "sleepWake"),
             Row(T(21), Lw, "x | ************* logout state: LogoutComplete"),
-            Row(T(22), "bluetoothd", "Device ready - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"),
-            Row(T(23), "bluetoothd", "Device disconnected - {cbuuid: AAAA-1111, devicename: iPhone}", "Server.TimeLine.Device"),
             Row(T(24), "securityd", "displaying keychain prompt for Chrome Safe Storage"),
-            Row(T(25), "sharingd", "Successfully issued sandbox extension for /Users/x/a.jpg to [1]"),
             Row(T(26), "ReportCrash", "recordCrashEvent; isBeta false, log: '/Users/x/Library/Logs/DiagnosticReports/App-2026-01-02-214608.ips'"),
             Row(T(27), "sysextd", "extension com.v.e/teamID(\"ABCDE12345\") version 9 now in state activated_enabled"),
             Row(T(28), "NetAuthSysAgent", "URL = smb://server/share"),
@@ -105,6 +105,7 @@ public sealed class MacUnifiedLogRelevanceTests
             Assert.Equal(clauses.Count, clauses.Distinct().Count());
         }
         var lab = MacUnifiedLogCollector.LabPasses;
+        Assert.Contains(MacUnifiedLogCollector.LivePasses, p => p.Predicate.Contains("sharingd") && p.Predicate.Contains("bluetoothd"));   // AirDrop and Bluetooth need no Lab scan
         var usb = Assert.Single(lab, p => p.Predicate.Contains("USBMSC"));
         Assert.Equal(TimeSpan.FromSeconds(180), usb.Timeout);
         Assert.All(MacUnifiedLogCollector.LivePasses.Concat(lab.Where(p => p != usb)), p => Assert.True(p.Timeout > usb.Timeout));
@@ -165,8 +166,8 @@ public sealed class MacUnifiedLogRelevanceTests
     [Fact]
     public void P4_bluetooth_matches_device_ready_and_groups_per_device_across_days()
     {
-        Assert.Contains("Device ready", MacUnifiedLogCollector.LabPredicate);
-        Assert.Contains("Device connected", MacUnifiedLogCollector.LabPredicate); // both wordings count as a connect
+        Assert.Contains("Device ready", MacUnifiedLogCollector.Predicate);
+        Assert.Contains("Device connected", MacUnifiedLogCollector.Predicate); // both wordings count as a connect
         const string cat = "Server.TimeLine.Device";
         var f = P(
             Row(T(1), "bluetoothd", "Device ready - {cbuuid: AAAA-1111, devicename: iPhone, lmHandle: 0x5c, result: 0}", cat),

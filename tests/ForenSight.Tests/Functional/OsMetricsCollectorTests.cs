@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Modules.Crossplatform;
 using ForenSight.Modules.Linux;
 using ForenSight.Modules.Windows;
@@ -20,6 +21,63 @@ namespace ForenSight.Tests.Functional;
 [Collection("RealWindowsVolume")]
 public sealed class OsMetricsCollectorTests
 {
+    [Fact]
+    public void Outgoing_rdp_merges_the_server_and_recent_lists_into_one_row_per_host()
+    {
+        var root = new SyntheticKey("ROOT");
+        var client = root.Key(@"Software\Microsoft\Terminal Server Client");
+        var server = client.Key(@"Servers\10.0.0.5").Str("UsernameHint", @"CORP\alice");
+        server.LastWriteUtc = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        client.Key("Default").Str("MRU0", "10.0.0.5").Str("MRU1", "files.example");
+
+        var rows = OutgoingRdpCollector.FromHive("windows.artifacts", "bob", SyntheticHive.Build(root)).ToDictionary(f => f.Fields["remote_computer"]!, f => f.Fields);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(@"CORP\alice", rows["10.0.0.5"]["signed_in_as"]);
+        Assert.Equal("1", rows["10.0.0.5"]["recent_position"]);
+        Assert.StartsWith("2026-01-02T03:04:05", rows["10.0.0.5"]["last_saved_utc"]);
+        Assert.Null(rows["files.example"]["last_saved_utc"]);
+    }
+
+    [Fact]
+    public void Bluetooth_devices_decode_on_all_three_systems_and_never_carry_the_pairing_key()
+    {
+        var root = new SyntheticKey("ROOT");
+        var p = root.Key(@"ControlSet001\Services\BTHPORT\Parameters");
+        p.Key(@"Devices\a4f6e859e5f8").Bin("Name", "Pixel\0"u8.ToArray()).FileTime("LastConnected", new(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc));
+        p.Key(@"Devices\001122334455").Bin("Name", "Heard only\0"u8.ToArray());
+        p.Key(@"Keys\ffeeddccbbaa").Bin("a4f6e859e5f8", [0xDE, 0xAD, 0xBE, 0xEF, 0xDE, 0xAD]);
+        var win = BluetoothDevices.FromWindowsHive("m", SyntheticHive.Build(root), "ControlSet001").ToDictionary(f => f.Fields["name"]!, f => f.Fields);
+        Assert.Equal(("A4:F6:E8:59:E5:F8", "yes"), (win["Pixel"]["address"], win["Pixel"]["paired"]));
+        Assert.StartsWith("2026-05-06T07:08:09", win["Pixel"]["last_connected_utc"]);
+        Assert.Equal("no", win["Heard only"]["paired"]);
+        Assert.DoesNotContain(win.Values.SelectMany(f => f.Values), v => v is not null && v.Contains("DEAD", StringComparison.OrdinalIgnoreCase));
+
+        using var tmp = new TempDirectory();
+        var dir = Directory.CreateDirectory(Path.Combine(tmp.Path, "FF:EE:DD:CC:BB:AA", "A4:F6:E8:59:E5:F8")).FullName;
+        File.WriteAllText(Path.Combine(dir, "info"), "[General]\nName=Car Kit\nClass=0x240420\n\n[LinkKey]\nKey=DEADBEEF\nName=wrong\n");
+        Directory.CreateDirectory(Path.Combine(tmp.Path, "FF:EE:DD:CC:BB:AA", "cache"));
+        var ctx = new CollectionContext { TargetPath = tmp.Path, OutputDirectory = tmp.Path, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() };
+        var linux = Assert.Single(BluetoothDevices.FromLinux("m", ctx, tmp.Path)).Fields;
+        Assert.Equal(("Car Kit", "yes", "Audio or video: car audio"), (linux["name"], linux["paired"], linux["device_type"]));
+        Assert.DoesNotContain("DEADBEEF", linux.Values);
+
+        var mac = Assert.Single(BluetoothDevices.ParseMac("m", """{"SPBluetoothDataType":[{"device_connected":[{"Buds":{"device_address":"90:DA:07:9F:5D:DE","device_minorType":"Headset"}}]}]}""")).Fields;
+        Assert.Equal(("Buds", "yes"), (mac["name"], mac["connected_now"]));
+    }
+
+    [Fact]
+    public void System_format_date_is_the_creation_time_of_mft_record_zero()
+    {
+        var record = new byte[1024];
+        "FILE"u8.CopyTo(record);
+        BitConverter.GetBytes((ushort)0x38).CopyTo(record, 0x14);
+        record[0x38] = 0x10;
+        BitConverter.GetBytes((ushort)0x18).CopyTo(record, 0x38 + 0x14);
+        BitConverter.GetBytes(new DateTime(2024, 3, 2, 1, 0, 0, DateTimeKind.Utc).ToFileTimeUtc()).CopyTo(record, 0x50);
+        Assert.StartsWith("2024-03-02T01:00:00", WindowsOsMetricsParsers.MftCreatedUtc(record));
+        Assert.Null(WindowsOsMetricsParsers.MftCreatedUtc(new byte[1024]));
+    }
+
     // ---- path tripwires (real host, matching OS only) --------------------------------------------
 
     [Fact]

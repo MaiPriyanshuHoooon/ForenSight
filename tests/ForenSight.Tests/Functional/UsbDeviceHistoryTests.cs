@@ -208,6 +208,18 @@ public sealed class UsbDeviceHistoryTests
         facts.ToDictionary(f => f.Fields.GetValueOrDefault("serial_number") ?? f.Fields["volume_name"], StringComparer.OrdinalIgnoreCase);
 
     [Fact]
+    public void A_new_volume_serial_between_two_connections_is_a_reformat()
+    {
+        DateTime At(int day) => new(2025, 6, day, 9, 0, 0, DateTimeKind.Utc);
+        UsbPartitionEvent E(int day, params byte[][] vbrs) => P(At(day), @"USB\VID_0781&PID_5581\1", "1", 1_000, null, vbrs);
+
+        Assert.Null(UsbDeviceCorrelator.ReformattedBetween([E(1, Fat32Vbr(1)), E(2, Fat32Vbr(1))]));
+        Assert.Null(UsbDeviceCorrelator.ReformattedBetween([E(1, Fat32Vbr(1)), E(2, new byte[512]), E(3, Fat32Vbr(1), ExfatVbr(2))]));   // unreadable record; second partition added
+        Assert.Equal("2025-06-02T09:00:00Z and 2025-06-05T09:00:00Z",
+            UsbDeviceCorrelator.ReformattedBetween([E(5, ExfatVbr(9)), E(1, Fat32Vbr(1)), E(2, Fat32Vbr(1))]));
+    }
+
+    [Fact]
     public void One_row_per_physical_device_and_every_class_is_handled()
     {
         var (inputs, ctx) = Fixture();

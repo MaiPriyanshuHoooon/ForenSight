@@ -659,6 +659,24 @@ public sealed class EventLogTargetSetTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Installer_events_name_the_program_in_both_string_layouts(bool oneArray)
+    {
+        string[] parts = ["Eraser", "6.2", "1033", "0", "Heidi"];
+        var data = oneArray ? new Dictionary<string, string?> { ["Data"] = string.Join('\0', parts) }
+            : parts.Select((v, i) => (Key: i == 0 ? "Data" : $"Data_{i}", v)).ToDictionary(x => x.Key, x => (string?)x.v);
+        EvtxParser.EventRecord Rec(int id, string provider) => new(1, DateTime.UnixEpoch, id, null, provider, null, "Application", "HOST", "S-1-5-21-1", 1, 1, 4, 0, null, data, null);
+
+        Assert.Null(EventLogsCollector.BucketOf("Application", Rec(1034, "Software Protection Platform Service")));   // same id, unrelated provider
+        var removed = Rec(1034, "MsiInstaller");
+        Assert.Equal(EventLogsCollector.SubInstalls, EventLogsCollector.BucketOf("Application", removed));
+        var f = EventLogsCollector.ToFact("windows.eventlogs", EventLogsCollector.SubInstalls, "Application", removed).Fields;
+        Assert.Equal(("Eraser", "Removed", "6.2", "Heidi", "Successful"), (f["application"], f["action"], f["version"], f["publisher"], f["result"]));
+        Assert.DoesNotContain(f.Keys, k => k.StartsWith("data_Data", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("Security", 1102)]
     [InlineData("System", 104)]
     public void Log_clearing_survives_both_gates(string channel, int eventId)
