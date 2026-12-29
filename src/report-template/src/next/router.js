@@ -22,7 +22,7 @@ function notice(title, text, detail) {
 
 export function startRouter(host, app) {
   let current = null, seq = 0, lastHash = null, enterT = 0, stopBuild = () => {};
-  async function apply() {
+  async function apply(rebuild = false) {
     const my = ++seq, { head } = parse(), s = segs();
     if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
     // programs and network left the Machine summary; old deep links land on their new home
@@ -33,8 +33,8 @@ export function startRouter(host, app) {
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
-    // a new page fades in and builds up; the flag goes after its entrance, so later redraws inside the page stay still
-    clearTimeout(enterT); host.page.toggleAttribute("data-enter", keepY == null); stopBuild(); stopBuild = keepY == null ? buildUp(host.page) : () => {}; enterT = setTimeout(() => host.page.removeAttribute("data-enter"), 1200);
+    // a new page, or a time-zone switch, fades in and builds up; the flag goes after its entrance, so later redraws inside the page stay still
+    clearTimeout(enterT); const enter = keepY == null || rebuild; host.page.toggleAttribute("data-enter", enter); stopBuild(); stopBuild = enter ? buildUp(host.page) : () => {}; enterT = setTimeout(() => host.page.removeAttribute("data-enter"), 1200);
     host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
@@ -60,8 +60,8 @@ export function startRouter(host, app) {
     if (keepY != null) { window.scrollTo(0, keepY); return; }
     requestAnimationFrame(() => window.scrollTo(0, 0));   // after the page's first layout, not a forced one
   }
-  window.addEventListener("hashchange", apply);
-  onDisplayTimezoneChange(apply);
+  window.addEventListener("hashchange", () => apply());
+  onDisplayTimezoneChange(() => apply(true));
   window.addEventListener("fs-theme", () => current?.redraw?.());
   apply();
 }

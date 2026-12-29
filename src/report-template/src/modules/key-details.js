@@ -27,7 +27,7 @@ export function keyDetails({ facts, meta = {}, modules = [], footprint = [] }) {
   const idOf = (F) => [F.account_id, F.account_cid, F.account_label, F.account_host_id].find(has);
   const cloudRows = accounts.map((f) => ({ k: f.Fields.provider ?? "Cloud account", v: idOf(f.Fields) ?? (f.Fields.account_bound === "False" ? "Not signed in" : "No account ID recorded"), sub: join(f.Fields.display_name, f.Fields.account_type), fact: f }));
   const named = new Set(accounts.map((f) => String(f.Fields.provider ?? "").toLowerCase().split(" ")[0]));
-  for (const f of cloud) if (f.Fields.record_type === "installed item" && !named.has(String(f.Fields.app ?? "").toLowerCase().split(" ")[0])) cloudRows.push({ k: f.Fields.app, v: "Folder or app present", sub: "No account ID recorded", fact: f });
+  for (const f of cloud) if (f.Fields.record_type === "installed item" && !named.has(String(f.Fields.app ?? "").toLowerCase().split(" ")[0]) && named.add(String(f.Fields.app ?? "").toLowerCase().split(" ")[0])) cloudRows.push({ k: f.Fields.app, v: "Folder or app present", sub: "No account ID recorded", fact: f });
   add("cloud", "Cloud Accounts", "cloud", cloudRows, ran("crossplatform.filecategory"));
 
   // ---- remote access, both directions ----
@@ -39,7 +39,7 @@ export function keyDetails({ facts, meta = {}, modules = [], footprint = [] }) {
   // Linux sign-ins that name another computer, one row per person and address
   const linux = new Map();
   for (const f of facts) if (/^Auth/.test(f.SubArtifact) && !/BOOT|RUN_LVL/.test(f.Fields.type ?? "")) {
-    const F = f.Fields, from = F.remote_ip ?? F.remote ?? F.remote_host_or_addr; if (!has(from) || /^(:|0\.0\.0\.0|::1?$|127\.|localhost)/.test(from)) continue;
+    const F = f.Fields, from = String(F.remote_ip ?? F.remote ?? F.remote_host_or_addr ?? "").replace(/^(\d+(?:\.\d+){3}):\d+$/, "$1"); if (!from || /^(local$|:|0\.0\.0\.0|::1?$|127\.|localhost)/.test(from)) continue;
     const failed = F.source === "btmp" || /fail|invalid/i.test(F.event_type ?? ""), at = F.timestamp_utc ?? F.login_utc ?? "", key = `${failed}|${F.user}|${from}`;
     const r = linux.get(key) ?? linux.set(key, { n: 0, failed, who: F.user, from, at, f }).get(key); r.n++; if (at > r.at) { r.at = at; r.f = f; }
   }
@@ -85,7 +85,7 @@ export function keyDetails({ facts, meta = {}, modules = [], footprint = [] }) {
   const pkgs = facts.filter((f) => /^Package History \(/.test(f.SubArtifact)).map((f) => [f, /\b(?:remove|purge|Erased?|Removed):?\s+([^\s:]+)/.exec(f.Fields.raw_line ?? "")]).filter(([, m]) => m)
     .map(([f, m]) => ({ k: m[1], v: `Removed ${/\d{4}-\d\d-\d\d/.exec(f.Fields.raw_line)?.[0] ?? ""}`.trim(), sub: null, fact: f })).reverse();
   const gone = (f) => f.Fields.action === "Removed" || f.Fields.action === "No longer found", removed = [...events.filter(gone).map(app), ...pkgs], installs = events.filter((f) => !gone(f)).map(app);
-  const looked = os === "Linux" ? ran("linux.artifacts") : noted(os === "MacOS" ? /^Application Installs and Removals:/ : /^Outgoing RDP Connections:/) && (os === "MacOS" || ran("windows.eventlogs"));
+  const looked = os === "Linux" ? ran("linux.artifacts.lab") || facts.some((f) => /^Package History \(/.test(f.SubArtifact)) : noted(os === "MacOS" ? /^Application Installs and Removals:/ : /^Outgoing RDP Connections:/) && (os === "MacOS" || ran("windows.eventlogs"));
   const inst = subs("Installed Applications");
   add("apps", "Applications", "box", [
     ...(inst.length ? [{ k: "Installed now", v: plural(inst.length, "application"), sub: null, fact: inst[0] }] : []),
