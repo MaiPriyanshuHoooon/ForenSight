@@ -65,14 +65,15 @@ internal static class MacUnifiedLogCollector
         new("login window", new[] { CLogin }, Timeout),
         new("accounts, downloads, sudo, ssh, screen sharing", new[] { COd, CGk, CSudo, CSsh, CScreenShare }, Timeout),
         new("XProtect and configuration profiles", new[] { CXp, CMdm }, Timeout),
+        new("AirDrop and Bluetooth", new[] { CAirDrop, CBt }, Timeout),
     };
 
     internal static readonly Pass[] LabPasses =
     {
         new("kernel USB storage (unverified)", new[] { CKernelUsb }, UsbTimeout),
         new("login window lock and logout", new[] { CLabLogin }, LabTimeout),
-        new("AirDrop, crashes, extensions, shares, firewall", new[] { CAirDrop, CCrash, CSysExt, CNetAuth, CFirewall }, LabTimeout),
-        new("power, Bluetooth, keychain", new[] { CPower, CBt, CKeychain }, LabTimeout),
+        new("crashes, extensions, shares, firewall", new[] { CCrash, CSysExt, CNetAuth, CFirewall }, LabTimeout),
+        new("power, keychain", new[] { CPower, CKeychain }, LabTimeout),
     };
 
     internal static string Predicate => string.Join(" OR ", LivePasses.SelectMany(p => p.Clauses));
@@ -234,8 +235,8 @@ internal static class MacUnifiedLogCollector
             templates +
             $" Reading the diagnostics store may update the access time of tracev3 files, /var/db/uuidtext and the dyld shared-cache string files; the {passCount} 'log' children are themselves recorded in the unified log." +
             (sub == LabSub
-                ? " Bluetooth devices are summarised across the whole retained window ('Device ready' and 'Device connected' both count as a connect; the audited macOS logs only 'ready'). Categories not queried: Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
-                : " USB attach events are not collected by this Live tier.");
+                ? " AirDrop and Bluetooth rows are in Unified Logs. Categories not queried: Wi-Fi association (every SSID is redacted), volume mounts (volume name is <private>), app launches (knowledgeC App Usage covers them), TCC prompts (TCC.db is collected)."
+                : " Bluetooth devices are summarised across the whole retained window ('Device ready' and 'Device connected' both count as a connect; the audited macOS logs only 'ready'). USB attach events are not collected by this Live tier.");
     }
 
     // ---- account resolution (dslocal user plists; root-only on a live host, degrades to unresolved) ---------
