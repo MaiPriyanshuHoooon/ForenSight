@@ -102,6 +102,7 @@ internal static class FactFilePaths
             "Unified Logs (Lab)", "Package History (dnf/yum)", "Package History (dpkg/apt)", "Package History RPMDB", "Gatekeeper Configuration", "Privacy Grants (TCC)", "App Usage", "App Usage Day",
             "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Outgoing RDP Connections", "Application Installs and Removals", "Event Record",
             "EFS Encrypted File", "Archive Encryption", "BitLocker Recovery Key", "FDE Volume State", "Volume Header Signature" }),
+        ("lists every file in the user folders; hashing them all would read the whole disk", new[] { "User File List" }),
         (Unverified, new[] { "Download Provenance (Quarantine)", "Downloads Without Source URL" }),
         (Phone, new[] { "Accounts", "Contact Interactions", "Photos", "iPhone Wi-Fi Networks", "SIM Cards", "Setup and Reset History", "App Permissions", "Notes", "Notifications", "Android Wi-Fi Networks", "Bluetooth Devices", "Calendar", "Call Log", "Contacts", "Crash Logs", "Screenshot Text", "Phone Documents",
             "Shutdown Delays", "Running Processes", "App Install History", "Activation History", "Process Activity", "iPhone Unified Log Events", "Device", "Media", "Messages", "Crash History",

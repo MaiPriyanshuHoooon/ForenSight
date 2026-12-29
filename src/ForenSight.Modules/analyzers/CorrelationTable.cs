@@ -1523,7 +1523,7 @@ internal static class CorrelationTable
         ["WhatsApp Group Summary"] = "per-chat roll-up of the WhatsApp Group Events rows, which carry each notice's own time and actor; it counts them and records no act of its own",
         ["Device"] = "the phone's identity and settings; records no act", ["Contacts"] = "address book entries; names people, records no act (joined through Messages and Call Log)",
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
-        ["User File Counts"] = Inventory,
+        ["User File Counts"] = Inventory, ["User File List"] = Inventory,
         ["Outgoing RDP Connections"] = "saved client history; the time is when the entry was last written, not when a connection was made",
         ["Application Installs and Removals"] = "installer log; names no actor reliably, and a program update writes the same removal and install pair",
         ["Notifications"] = "an app's alert posted to the phone; it records a message or event arriving, not something the person did (the messages themselves are read from Messages)",
