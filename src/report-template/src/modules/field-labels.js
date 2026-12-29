@@ -24,6 +24,7 @@ const FIELD_LABELS = {
   volume_created: "Formatted On",
   reformatted_between: "Reformatted Between",
   system_volume_formatted_utc: "System Drive Formatted",
+  system_volume_formatted_note: "Format Date Note",
   remote_computer: "Remote Computer",
   signed_in_as: "Signed In As",
   last_saved_utc: "Last Saved",

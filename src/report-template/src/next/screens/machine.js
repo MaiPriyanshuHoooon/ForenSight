@@ -38,7 +38,7 @@ export async function mount(host, app, { args = [] } = {}) {
   if (os?.computer_name) idRows.push(kv("Name", cleanText(os.computer_name)));
   if (os?.os_version) idRows.push(kv("System", cleanText(os.os_version), [os.display_version, os.build && !String(os.os_version).includes(os.build) ? `build ${os.build}` : null, os.edition].filter((x) => !ABSENT(x)).join(" · ") || null));
   if (os?.install_date_utc) idRows.push(kv("Installed", day(os.install_date_utc), /proxy/i.test(os.install_date_source ?? "") ? "Approximate: set-up file creation time" : null));
-  if (os?.system_volume_formatted_utc) idRows.push(kv("System drive formatted", day(os.system_volume_formatted_utc), "When the current system volume was created. An earlier format leaves no date."));
+  if (os?.system_volume_formatted_utc) idRows.push(kv("System drive formatted", day(os.system_volume_formatted_utc), os.system_volume_formatted_note ?? "When the current system volume was created. An earlier format leaves no date."));
   if (os?.time_zone) idRows.push(kv("Time zone", os.time_zone, os.time_zone_utc_offset));
   if (hw) idRows.push(kv("Hardware", [hw.system_manufacturer, hw.model_name].filter((x) => !ABSENT(x)).join(" "), [hw.cpu_type, String(hw.physical_memory ?? "").replace(/\s*\(.*$/, "")].filter((x) => !ABSENT(x) && x).join(" · ") || null));
   const serial = hw?.serial_number ?? hw?.machine_guid ?? hw?.platform_uuid;

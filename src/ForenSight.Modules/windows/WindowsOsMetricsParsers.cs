@@ -14,6 +14,13 @@ namespace ForenSight.Modules.Windows;
 internal static class WindowsOsMetricsParsers
 {
     /// <summary>$STANDARD_INFORMATION creation time of an MFT record (record 0 = the $MFT itself), or null.</summary>
+    /// <summary>A volume cannot be formatted after Windows was installed on it, so a later date means the clock was changed.</summary>
+    internal static string? FormatDateNote(string? formattedUtc, string? installedUtc) =>
+        DateTimeOffset.TryParse(formattedUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var f)
+        && DateTimeOffset.TryParse(installedUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var i) && f > i
+            ? "This date is later than the Windows install date. The computer's clock was probably changed during setup, so the exact time is not reliable."
+            : null;
+
     internal static string? MftCreatedUtc(ReadOnlySpan<byte> record)
     {
         if (record.Length < 0x30 || !record[..4].SequenceEqual("FILE"u8)) return null;

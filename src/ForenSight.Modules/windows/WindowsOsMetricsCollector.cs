@@ -265,6 +265,8 @@ internal static class WindowsOsMetricsCollector
             "value (Unix epoch) — Windows rewrites it on a major feature upgrade, so it dates the current " +
             "build's install, not necessarily the machine's first install.");
 
+        var installed = cv is null ? null : WindowsOsMetricsParsers.UnixSecondsToUtc(Val(cv, "InstallDate"));
+        var formatted = SystemVolumeFormatted(moduleId, context, raw);
         return new List<Fact>
         {
             new(moduleId, "OS Install Info", FactClassification.SystemContextMetric,
@@ -284,9 +286,10 @@ internal static class WindowsOsMetricsCollector
                     ["computer_name"] = Clean(computerName is null ? null : Val(computerName, "ComputerName")),
                     ["owner_user_name"] = Clean(cv is null ? null : Val(cv, "RegisteredOwner")),
                     ["registered_organization"] = Clean(cv is null ? null : Val(cv, "RegisteredOrganization")),
-                    ["install_date_utc"] = cv is null ? null : WindowsOsMetricsParsers.UnixSecondsToUtc(Val(cv, "InstallDate")),
+                    ["install_date_utc"] = installed,
                     ["install_date_source"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\InstallDate",
-                    ["system_volume_formatted_utc"] = SystemVolumeFormatted(moduleId, context, raw),
+                    ["system_volume_formatted_utc"] = formatted,
+                    ["system_volume_formatted_note"] = WindowsOsMetricsParsers.FormatDateNote(formatted, installed),
                     ["time_zone"] = Clean(tz is null ? null : Val(tz, "TimeZoneKeyName")),
                     // Bias is a SIGNED minute count in a REG_DWORD; read unsigned it renders India's
                     // -330 as 4294966966, which is what the first real Windows run reported.
