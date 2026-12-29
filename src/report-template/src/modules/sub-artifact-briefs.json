@@ -1450,13 +1450,13 @@
     "matters": "Records when the Mac was in use and what was connected to it."
   },
   "Collection Blocked": {
-    "summary": "Browser data that was found but could not be read, typically due to a macOS privacy protection.",
+    "summary": "Browser data or a Trash folder that was found but could not be read, typically due to a macOS privacy protection.",
     "shows": [
-      "Browser and user account",
+      "Browser or Trash, and the user account",
       "Folder that could not be read, and the error",
       "Change needed to collect it next time"
     ],
-    "matters": "Shows that browser evidence exists but is missing from this report, so an empty browser section is not read as no activity."
+    "matters": "Shows that evidence may exist but is missing from this report, so an empty section is not read as no activity."
   },
   "Known-Bad Process Image": {
     "summary": "A program whose hash value matches a known-bad file in the loaded hash lists.",
