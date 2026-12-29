@@ -35,6 +35,14 @@ test("not checked and none recorded stay apart", () => {
   assert.equal(run("MacOS", [], ["Bluetooth Devices: 0 remembered devices were listed."]).bluetooth.state, "None recorded");
 });
 
+test("Linux sign-ins fold by address and leave out local ones; one cloud app is one row", () => {
+  const a = (remote) => f("Auth / Logons (journald)", { user: "root", remote, timestamp_utc: "2026-01-01T00:00:00Z" });
+  const g = run("Linux", [a("10.0.0.9:5001"), a("10.0.0.9:5002"), a("local"), f("Cloud-Sync", { record_type: "installed item", app: "Dropbox" }), f("Cloud-Sync", { record_type: "installed item", app: "Dropbox" })], [], ["linux.artifacts", "crossplatform.osmetrics"]);
+  assert.deepEqual(g.remote.rows.map((r) => r.v), ["10.0.0.9"]);
+  assert.equal(g.cloud.rows.length, 1);
+  assert.equal(g.apps.rows.find((r) => r.k === "Removed").v, "Not checked");
+});
+
 test("file types group by extension and skip rows that name no file", () => {
   assert.deepEqual(["a.PDF", "C:\\x\\b.docx", "/x/noext", "c.zzz"].map(typeOf), ["PDF", "Word", "Other", "Other"]);
   assert.deepEqual(typeCounts(["a.pdf", "b.pdf", "c", "d.docx"]), [["PDF", 2], ["Word", 1], ["Other", 1]]);
