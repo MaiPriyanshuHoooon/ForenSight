@@ -361,7 +361,7 @@ internal static class RecycleTrashCollector
     private static IEnumerable<string> SafeEnumerateDirs(string dir) => SafeEnumerate(() => Directory.EnumerateDirectories(dir));
     private static IEnumerable<string> SafeEnumerateFiles(string dir) => SafeEnumerate(() => Directory.EnumerateFiles(dir));
     // .Trashes is d-wx--x--t: attributes read fine while listing is refused, so test the listing itself.
-    private static string? ListingDenied(string dir)
+    internal static string? ListingDenied(string dir)
     {
         try { using var e = Directory.EnumerateFileSystemEntries(dir).GetEnumerator(); e.MoveNext(); return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }

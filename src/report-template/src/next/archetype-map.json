@@ -1748,6 +1748,9 @@
    "archetype": "connection-graph",
    "secondary": "lifespan",
    "os": [
+    "windows",
+    "macos",
+    "linux",
     "android",
     "ios"
    ],
@@ -1968,6 +1971,32 @@
     "android"
    ],
    "why": "Dated, discrete events: each notification is one headline with the chat text it carried."
+  },
+  "User File Counts": {
+   "archetype": "file-explorer",
+   "secondary": null,
+   "os": [
+    "windows",
+    "macos",
+    "linux"
+   ],
+   "why": "Counts per type, user and folder: chips by file type over a sortable table."
+  },
+  "Outgoing RDP Connections": {
+   "archetype": "connection-graph",
+   "secondary": null,
+   "os": [
+    "windows"
+   ],
+   "why": "This computer to each remote computer it controlled: a short sortable table."
+  },
+  "Application Installs and Removals": {
+   "archetype": "event-timeline",
+   "secondary": null,
+   "os": [
+    "windows"
+   ],
+   "why": "Sparse, discrete events: a vertical day-grouped timeline with one plain-language headline per event."
   }
  }
 }

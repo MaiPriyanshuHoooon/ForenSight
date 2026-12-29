@@ -7,7 +7,7 @@ internal static class UsbColumns
     {
         "volume_name", "device_name", "attached_now", "physical_device", "possibly_same_device",
         "vendor", "product", "vendor_id", "product_id", "serial_number", "serial_is_unique", "revision",
-        "capacity", "filesystem", "volume_guid", "volume_serial", "volume_created", "mount_point",
+        "capacity", "filesystem", "volume_guid", "volume_serial", "volume_created", "reformatted_between", "mount_point",
         "first_connected", "last_connected", "last_removed", "connection_count", "connect_times",
         "users", "is_examiner_media",
     };

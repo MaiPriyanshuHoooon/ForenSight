@@ -44,13 +44,19 @@ internal static class LinuxOsMetricsCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Installed Applications",
             () => Task.FromResult(CollectInstalledPackages(moduleId, context, ct)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "OS Install Info",
-            () => Task.FromResult(CollectOsInstallInfo(moduleId, context)), ct);
+            () => CollectOsInstallInfoAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Hardware Footprint",
             () => Task.FromResult(CollectHardwareFootprint(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
             () => Task.FromResult(CollectMappedDrives(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
             () => Task.FromResult(CollectUsbDevices(moduleId, context, ct)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, BluetoothDevices.Sub, () =>
+        {
+            var devices = BluetoothDevices.FromLinux(moduleId, context);
+            BluetoothDevices.Disclose(moduleId, context, devices.Count);
+            return Task.FromResult(devices);
+        }, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Saved Wi-Fi Networks",
             () => Task.FromResult(CollectSavedWifi(moduleId, context, ct)), ct);
 
@@ -373,7 +379,7 @@ internal static class LinuxOsMetricsCollector
     }
 
     // ---- OS install info (os-release, machine-id, time zone) ----------------------------------
-    private static IReadOnlyList<Fact> CollectOsInstallInfo(string moduleId, CollectionContext context)
+    private static async Task<IReadOnlyList<Fact>> CollectOsInstallInfoAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         var os = ReadKeyValueFile("/etc/os-release") ?? ReadKeyValueFile("/usr/lib/os-release");
         var machineId = ReadFirstLine("/etc/machine-id");
@@ -399,6 +405,19 @@ internal static class LinuxOsMetricsCollector
             "OS Install Info: read from /etc/os-release, /etc/machine-id and /etc/hostname. " +
 "'install_date_utc' is the modification time of /etc/machine-id, written once at first boot after install. It is a proxy, not a recorded install time, and is wrong where the machine-id was regenerated on a cloned or imaged system.");
 
+        // .NET does not expose a birth time on Linux; stat prints 0 where the file system records none.
+        string? formattedUtc = null;
+        var stat = new[] { "/usr/bin/stat", "/bin/stat" }.FirstOrDefault(File.Exists);
+        if (stat is not null)
+        {
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(stat, new[] { "--format=%W", "/" }, moduleId, "OS Install Info", context.Footprint, ct, TimeSpan.FromSeconds(10));
+            if (exit == 0 && long.TryParse(stdout.Trim(), out var born) && born is > 0 and < 253_402_300_800)
+                formattedUtc = DateTimeOffset.FromUnixTimeSeconds(born).UtcDateTime.ToString("O");
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "OS Install Info: 'system_volume_formatted_utc' is the creation time of the root folder, made when the system volume was formatted. " +
+                "A machine deployed from a ready-made disk image shows the date the image was built.");
+        }
+
         return new List<Fact>
         {
             new(moduleId, "OS Install Info", FactClassification.SystemContextMetric,
@@ -414,6 +433,7 @@ internal static class LinuxOsMetricsCollector
                     ["time_zone"] = TimeZoneInfo.Local.Id,
                     ["install_date_utc"] = installDateUtc,
                     ["install_date_source"] = installDateUtc is null ? null : "/etc/machine-id mtime (proxy)",
+                    ["system_volume_formatted_utc"] = formattedUtc,
                 }),
         };
     }

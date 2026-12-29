@@ -190,7 +190,7 @@ internal static class EventLogsCollector
 
         IEnumerable<EvtxParser.EventRecord> records = parsed.Records;
         if (curatedOnly)
-            records = records.Where(r => Bucket(channel, r.EventId) is not null);
+            records = records.Where(r => BucketOf(channel, r) is not null);
 
         // §6 Q4: disclosed cap, NEWEST-first — taken after curated-ID filtering (a cap applied before
         // filtering could silently drop every curated match in a channel dominated by non-curated
@@ -210,7 +210,7 @@ internal static class EventLogsCollector
         {
             var before = materialized.Count;
             materialized = materialized
-                .Where(r => Bucket(channel, r.EventId) is not null || EventLogChannels.IsHighValueRecord(channel, r.EventId))
+                .Where(r => BucketOf(channel, r) is not null || EventLogChannels.IsHighValueRecord(channel, r.EventId))
                 .ToList();
             if (before > materialized.Count)
                 dismissedByChannel[channel] = before - materialized.Count;
@@ -228,7 +228,7 @@ internal static class EventLogsCollector
         var fourSixEightEightTotal = 0;
         foreach (var r in selected)
         {
-            var bucket = curatedOnly ? Bucket(channel, r.EventId)! : (Bucket(channel, r.EventId) ?? "Event Record");
+            var bucket = curatedOnly ? BucketOf(channel, r)! : (BucketOf(channel, r) ?? "Event Record");
             // D-RDP label: LSM (see LsmChannel) fires 21-25 for a LOCAL console session too, not just
             // RDP — "RDP Sessions" is reserved for a record whose OWN Address names a real remote
             // one; LOCAL, or no Address at all (a shape this exhibit never showed), reads as local.
@@ -812,6 +812,9 @@ internal static class EventLogsCollector
 
         // D-RDP / §1b: LSM's <User> is the ACTOR who logged on; user_sid above is the WRITER (LSM
         // always runs as SYSTEM, S-1-5-18) and names nobody who was ever at the keyboard.
+        if (subArtifact == SubInstalls)
+            AddInstallFields(fields, r);
+
         if ((subArtifact is "RDP Sessions" or "Interactive Sessions")
             && fields.GetValueOrDefault("data_User") is { Length: > 0 } lsmUser)
             fields["user_account"] = lsmUser;
@@ -911,6 +914,29 @@ internal static class EventLogsCollector
             default:
                 return null;
         }
+    }
+
+    internal const string SubInstalls = "Application Installs and Removals";
+
+    // Application-channel ids are reused by unrelated providers, so MsiInstaller is matched by provider too.
+    internal static string? BucketOf(string channel, EvtxParser.EventRecord r) =>
+        channel == "Application"
+            ? r.EventId is 1033 or 1034 && string.Equals(r.Provider, "MsiInstaller", StringComparison.OrdinalIgnoreCase) ? SubInstalls : null
+            : Bucket(channel, r.EventId);
+
+    /// <summary>MsiInstaller 1033 (installed) and 1034 (removed): name, version, language, status, manufacturer, as one string array or as separate Data items.</summary>
+    private static void AddInstallFields(Dictionary<string, string?> fields, EvtxParser.EventRecord r)
+    {
+        var data = r.EventData.Where(kv => kv.Key == "Data" || kv.Key.StartsWith("Data_", StringComparison.Ordinal)).Select(kv => kv.Value ?? "").ToList();
+        if (data.Count > 0 && data[0].Contains('\0')) data = data[0].Split('\0').ToList();
+        string? At(int i) => i < data.Count && data[i].Trim() is { Length: > 0 } v && v != "(NULL)" ? v : null;
+        foreach (var key in fields.Keys.Where(k => k.StartsWith("data_Data", StringComparison.Ordinal)).ToList())
+            fields.Remove(key);   // replaced by the named fields below
+        fields["application"] = At(0);
+        fields["action"] = r.EventId == 1034 ? "Removed" : "Installed";
+        fields["version"] = At(1);
+        fields["publisher"] = At(4);
+        fields["result"] = At(3) switch { "0" => "Successful", null => null, var code => $"Failed (code {code})" };
     }
 
     /// <summary>D-RDP: true only when the LSM record's own <c>Address</c> names something other than

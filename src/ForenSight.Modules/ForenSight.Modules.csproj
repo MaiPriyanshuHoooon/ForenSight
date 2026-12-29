@@ -30,6 +30,8 @@
        (see FileCategoryCatalog). Embedded as ForenSight.Modules.Resources.file-categories.json. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\file-categories.json" />
+    <!-- The report groups files by the same list. -->
+    <EmbeddedResource Include="..\report-template\src\modules\file-types.json" LogicalName="ForenSight.Modules.Resources.file-types.json" />
   </ItemGroup>
 
   <!-- Gateway #18 (docs/decisions/scan-templates.md §6.1 point 2): the embedded default scan-

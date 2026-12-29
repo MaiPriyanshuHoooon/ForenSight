@@ -83,7 +83,7 @@ internal static class FactFilePaths
     /// <summary>Artifact types whose objects this pass does not read, each with the reason. Their stores are still hashed.</summary>
     internal static readonly IReadOnlyDictionary<string, string> NoLiveFile = Build(
         (Folder, new[] { "Cloud-Sync", "Crypto Wallet Apps", "Dark-Web Apps", "Encryption & Anti-Forensics", "Gaming Apps", "Messaging Apps", "P2P Apps", "VPN Apps",
-            "Installed Applications", "Docker Volume", "Podman Volume", "Podman Container" }),
+            "Installed Applications", "User File Counts", "Docker Volume", "Podman Volume", "Podman Container" }),
         (Command, new[] { "Run Keys", "Scheduled Tasks", "Service Installs", "Persistence (systemd units)", "Persistence (XDG autostart)", "Persistence (cron)", "Persistence (rc.local)",
             "Shell Command History", "UserAssist", "BAM/DAM", "Prefetch", "Persistence Path Evasion", "Suspicious Command Behaviour", "Binary Integrity Heuristic", "Account Changes", "Log Tampering" }),
         (Deleted, new[] { "NTFS $MFT (Deleted)", "ext4 Journal (Deleted)", "XFS Log (Deleted)", "Btrfs Backup Roots / Orphaned Leaves (Deleted)", "APFS Snapshot (Deleted)",
@@ -100,7 +100,7 @@ internal static class FactFilePaths
             "Recently Logged-On Users", "Saved Wi-Fi Networks", "USB Device History", "User Accounts", "Accounts (passwd/group)", "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)",
             "Auth / Logons (wtmpdb/lastlog2)", "Auth/Sudo Log", "Last Login (lastlog)", "Mount Config (fstab)", "SSH Keys/Trust", "System Journal (journald)", "System Log (syslog/messages)", "Unified Logs",
             "Unified Logs (Lab)", "Package History (dnf/yum)", "Package History (dpkg/apt)", "Package History RPMDB", "Gatekeeper Configuration", "Privacy Grants (TCC)", "App Usage", "App Usage Day",
-            "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Event Record",
+            "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Outgoing RDP Connections", "Application Installs and Removals", "Event Record",
             "EFS Encrypted File", "Archive Encryption", "BitLocker Recovery Key", "FDE Volume State", "Volume Header Signature" }),
         (Unverified, new[] { "Download Provenance (Quarantine)", "Downloads Without Source URL" }),
         (Phone, new[] { "Accounts", "Contact Interactions", "Photos", "iPhone Wi-Fi Networks", "SIM Cards", "Setup and Reset History", "App Permissions", "Notes", "Notifications", "Android Wi-Fi Networks", "Bluetooth Devices", "Calendar", "Call Log", "Contacts", "Crash Logs", "Screenshot Text", "Phone Documents",

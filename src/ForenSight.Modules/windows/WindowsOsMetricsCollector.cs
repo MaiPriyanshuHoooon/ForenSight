@@ -73,12 +73,19 @@ internal static class WindowsOsMetricsCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Recently Logged-On Users",
             () => Task.FromResult(CollectLastLoggedOnUser(moduleId, context, software)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "OS Install Info",
-            () => Task.FromResult(CollectOsInstallInfo(moduleId, context, software, system, controlSet)), ct);
+            () => Task.FromResult(CollectOsInstallInfo(moduleId, context, raw, software, system, controlSet)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Hardware Footprint",
             () => Task.FromResult(CollectHardwareFootprint(moduleId, context, software, system, controlSet)), ct);
         // Same module on every OS (macOS/Linux emit this sub-artifact here too); SYSTEM/SOFTWARE/NTUSER hit the shared parse cache.
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
             () => Task.FromResult(UsbRegistryCollector.Collect(moduleId, context, raw, ct)), ct);
+        if (system is not null && controlSet is not null)
+            await SubArtifactRunner.RunAsync(moduleId, context, facts, BluetoothDevices.Sub, () =>
+            {
+                var devices = BluetoothDevices.FromWindowsHive(moduleId, system, controlSet);
+                BluetoothDevices.Disclose(moduleId, context, devices.Count);
+                return Task.FromResult(devices);
+            }, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
             () => Task.FromResult(CollectMappedDrives(moduleId, context, raw, ct)), ct);
         // Passwords are gathered first so they can be stamped onto the network rows as a COLUMN —
@@ -239,7 +246,7 @@ internal static class WindowsOsMetricsCollector
 
     // ---- OS install info (owner, install date, build, time zone) ------------------------------
     private static IReadOnlyList<Fact> CollectOsInstallInfo(
-        string moduleId, CollectionContext context, RegistryHive? software, RegistryHive? system, string? controlSet)
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, RegistryHive? software, RegistryHive? system, string? controlSet)
     {
         var cv = software?.GetKey(@"Microsoft\Windows NT\CurrentVersion");
         var tz = controlSet is null ? null : system?.GetKey($@"{controlSet}\Control\TimeZoneInformation");
@@ -279,6 +286,7 @@ internal static class WindowsOsMetricsCollector
                     ["registered_organization"] = Clean(cv is null ? null : Val(cv, "RegisteredOrganization")),
                     ["install_date_utc"] = cv is null ? null : WindowsOsMetricsParsers.UnixSecondsToUtc(Val(cv, "InstallDate")),
                     ["install_date_source"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\InstallDate",
+                    ["system_volume_formatted_utc"] = SystemVolumeFormatted(moduleId, context, raw),
                     ["time_zone"] = Clean(tz is null ? null : Val(tz, "TimeZoneKeyName")),
                     // Bias is a SIGNED minute count in a REG_DWORD; read unsigned it renders India's
                     // -330 as 4294966966, which is what the first real Windows run reported.
@@ -286,6 +294,27 @@ internal static class WindowsOsMetricsCollector
                     ["time_zone_utc_offset"] = bias.UtcOffset,
                 }),
         };
+    }
+
+    /// <summary>The $MFT is created when the volume is formatted and a Windows upgrade does not recreate it.</summary>
+    private static string? SystemVolumeFormatted(string moduleId, CollectionContext context, WindowsRawVolumeReader? raw)
+    {
+        var windowsRoot = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        if (raw is null || !string.Equals(windowsRoot, Path.GetPathRoot(Path.GetFullPath(context.TargetPath)), StringComparison.OrdinalIgnoreCase))
+            return null; // the raw handle is on the target volume; its date says nothing about another drive
+        try
+        {
+            using var mft = raw.OpenMftStream();
+            var record = new byte[1024];
+            if (mft is null || mft.ReadAtLeast(record, record.Length, throwOnEndOfStream: false) < record.Length)
+                return null;
+            var at = WindowsOsMetricsParsers.MftCreatedUtc(record);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "OS Install Info: 'system_volume_formatted_utc' is the creation time of the $MFT, written when the Windows volume was formatted. " +
+                "A disk restored from an image keeps the date of the original volume.");
+            return at;
+        }
+        catch (IOException) { return null; }
     }
 
     // ---- Hardware footprint / machine identity ------------------------------------------------
@@ -529,7 +558,7 @@ internal static class WindowsOsMetricsCollector
     /// profile path (never a hardcoded C:\Users) and is host-rooted, so the same S1 disclosure the
     /// other per-user hive collectors make applies here too.
     /// </summary>
-    private static IEnumerable<(string UserName, RegistryHive Hive)> EnumerateUserHives(
+    internal static IEnumerable<(string UserName, RegistryHive Hive)> EnumerateUserHives(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string sub, CancellationToken ct)
     {
         var usersRoot = Directory.GetParent(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))?.FullName;

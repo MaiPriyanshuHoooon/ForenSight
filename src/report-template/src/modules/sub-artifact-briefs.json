@@ -1428,20 +1428,20 @@
     "matters": "Provides the complete event record for review in the lab."
   },
   "Unified Logs": {
-    "summary": "Security events from the Mac's main system log: sign-ins, administrator commands and malware checks.",
+    "summary": "Security and sharing events from the Mac's main system log: sign-ins, administrator commands, AirDrop, Bluetooth and malware checks.",
     "shows": [
       "Administrator (sudo) commands and the account that ran them",
       "Remote logins (SSH, Screen Sharing) and screen unlocks",
       "Wrong passwords",
+      "AirDrop transfers sent and received, and Bluetooth devices that connected",
       "Gatekeeper and XProtect checks and malware detections",
       "Manually installed configuration profiles"
     ],
-    "matters": "Records who used the Mac, what was run with administrator rights and whether downloaded software was flagged, with the time of each."
+    "matters": "Records who used the Mac, what was shared or connected and what was run with administrator rights, with the time of each."
   },
   "Unified Logs (Lab)": {
     "summary": "Additional user-activity events from the Mac's main system log, gathered in Lab mode.",
     "shows": [
-      "AirDrop transfers and Bluetooth device connections",
       "Away sessions: sleep, wake and logout times",
       "App crashes and system extensions",
       "USB storage and network share connections",
@@ -1704,12 +1704,13 @@
     "matters": "A chat app's notification can show message text that its own database does not give to a USB reader. Only what is on the phone now is listed, plus up to five recently dismissed notifications, which carry no text or time. Each current notification is checked against Android's own list, and message text could still be written to imitate one. Charging, USB debugging and other status notices from the system's own packages are left out. This has not yet been checked against a real phone."
   },
   "Bluetooth Devices": {
-    "summary": "Bluetooth devices the phone has been paired with.",
+    "summary": "Bluetooth devices the computer or phone remembers.",
     "shows": [
-      "Device name and hardware address",
-      "Bluetooth type"
+      "Device name, type and hardware address",
+      "Whether it was paired",
+      "Last connection time, where the system records one"
     ],
-    "matters": "Links the phone to other devices, such as a car, headphones, a watch or another phone, which can hold evidence themselves."
+    "matters": "Links this device to others, such as a phone, a car, headphones or a watch, which can hold evidence themselves."
   },
   "Calendar": {
     "summary": "Events in the phone's calendars.",
@@ -1991,5 +1992,32 @@
       "What the search could not look for"
     ],
     "matters": "Explains what the key search covered, so a missing key is not read as proof that none existed."
+  },
+  "Outgoing RDP Connections": {
+    "summary": "Other computers this user connected to with Remote Desktop (RDP).",
+    "shows": [
+      "Name or address of the remote computer",
+      "Account name used to sign in",
+      "When the entry was last saved"
+    ],
+    "matters": "Establishes which other machines this computer was used to control."
+  },
+  "Application Installs and Removals": {
+    "summary": "Programs installed on or removed from this computer, from the Windows Installer log.",
+    "shows": [
+      "Program name, version and publisher",
+      "Whether it was installed or removed, and when",
+      "Whether it succeeded"
+    ],
+    "matters": "Shows software that is no longer on the computer, such as a wiping or messaging tool removed before the examination. An update also writes a removal followed by an install."
+  },
+  "User File Counts": {
+    "summary": "How many files of each type every user keeps, folder by folder.",
+    "shows": [
+      "Number of PDF, Word, Excel, image, video and other files",
+      "Total size and date of the newest file",
+      "User and folder"
+    ],
+    "matters": "Shows at a glance where a user's documents and media are kept and how much there is to examine."
   }
 }

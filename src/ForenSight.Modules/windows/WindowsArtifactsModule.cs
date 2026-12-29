@@ -88,6 +88,7 @@ public sealed class WindowsArtifactsModule : ICollectorModule
                 ("BAM/DAM", raw => BamCollector.Collect(Id, context, raw, cancellationToken)),
                 ("Page & Hibernation Files", raw => PageHibernationFilesCollector.Collect(Id, context, raw, cancellationToken)),
                 ("UserAssist", raw => UserAssistCollector.Collect(Id, context, raw, cancellationToken)),
+                (OutgoingRdpCollector.Sub, raw => OutgoingRdpCollector.Collect(Id, context, raw, cancellationToken)),
                 ("ShellBags", raw => ShellBagsCollector.Collect(Id, context, raw, cancellationToken)),
             },
         };

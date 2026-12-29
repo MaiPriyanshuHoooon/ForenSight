@@ -39,6 +39,12 @@ internal static class MacOsMetricsCollector
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
             () => CollectUsbDevicesAsync(moduleId, context, ct), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, BluetoothDevices.Sub, async () =>
+        {
+            var devices = await BluetoothDevices.FromMacAsync(moduleId, context, ct);
+            BluetoothDevices.Disclose(moduleId, context, devices.Count);
+            return devices;
+        }, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Recently Logged-On Users",
             () => CollectLoggedOnUsersAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Installed Applications",
@@ -1291,6 +1297,16 @@ $"Found {wifiItems} AirPort network-password item(s) across {ssids.Count} saved 
                 "OS Install Info: could not read the install-date marker. Permission was denied.");
         }
 
+        const string dataVolume = "/System/Volumes/Data";
+        string? formattedUtc = null;
+        if (Directory.Exists(dataVolume))
+        {
+            formattedUtc = Directory.GetCreationTimeUtc(dataVolume).ToString("O");
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "OS Install Info: 'system_volume_formatted_utc' is the creation time of the top folder of the Data volume, made when the disk was last erased. " +
+                "On a Mac that was never erased it is the factory date. A macOS update does not change it.");
+        }
+
         var facts = new List<Fact>
         {
             new(moduleId, "OS Install Info", FactClassification.SystemContextMetric,
@@ -1303,6 +1319,7 @@ $"Found {wifiItems} AirPort network-password item(s) across {ssids.Count} saved 
                     ["time_zone"] = TimeZoneInfo.Local.Id,
                     ["install_date_utc"] = installDateUtc,
                     ["install_date_source"] = installDateUtc is null ? null : "/var/db/.AppleSetupDone creation time (proxy)",
+                    ["system_volume_formatted_utc"] = formattedUtc,
                 }),
         };
 

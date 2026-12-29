@@ -13,6 +13,19 @@ namespace ForenSight.Modules.Windows;
 /// </summary>
 internal static class WindowsOsMetricsParsers
 {
+    /// <summary>$STANDARD_INFORMATION creation time of an MFT record (record 0 = the $MFT itself), or null.</summary>
+    internal static string? MftCreatedUtc(ReadOnlySpan<byte> record)
+    {
+        if (record.Length < 0x30 || !record[..4].SequenceEqual("FILE"u8)) return null;
+        var attr = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(record[0x14..]);
+        if (attr + 0x18 > record.Length || System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(record[attr..]) != 0x10) return null;
+        var content = attr + System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(record[(attr + 0x14)..]);
+        if (content + 8 > record.Length) return null;
+        var ft = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(record[content..]);
+        try { return ft > 0 ? DateTime.FromFileTimeUtc(ft).ToString("O") : null; }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
     /// <summary>
     /// Decodes the 16-byte SYSTEMTIME the NetworkList keys store. Windows writes these in the
     /// machine's LOCAL time, so the value is rendered as recorded with no zone suffix and no

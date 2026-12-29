@@ -1,0 +1,14 @@
+{
+  "PDF": ["pdf"],
+  "Word": ["doc", "docx", "docm", "dot", "dotx", "odt", "rtf", "pages"],
+  "Excel": ["xls", "xlsx", "xlsm", "xlsb", "csv", "tsv", "ods", "numbers"],
+  "PowerPoint": ["ppt", "pptx", "pptm", "pps", "ppsx", "odp", "key"],
+  "Text": ["txt", "md", "log", "tex", "epub", "xps", "html", "htm", "json", "xml"],
+  "Images": ["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "svg", "raw", "cr2", "cr3", "nef", "arw", "dng", "psd", "ai", "ico"],
+  "Videos": ["mp4", "mov", "avi", "mkv", "wmv", "flv", "webm", "m4v", "mpg", "mpeg", "3gp", "mts"],
+  "Audio": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma", "amr", "aiff"],
+  "Email": ["eml", "emlx", "msg", "pst", "ost", "mbox", "vcf", "ics"],
+  "Archives": ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "cab", "iso", "dmg", "vmdk", "vdi", "vhd", "vhdx", "qcow2", "img"],
+  "Applications": ["exe", "msi", "msix", "appx", "app", "pkg", "deb", "rpm", "appimage", "apk", "ipa", "bat", "cmd", "ps1", "vbs", "sh", "command", "jar", "dll", "sys", "dylib", "so", "scr"],
+  "Databases": ["db", "sqlite", "sqlite3", "mdb", "accdb", "sql"]
+}

@@ -749,6 +749,7 @@ internal static class UsbDeviceCorrelator
         if (vsns.Count > 0) Put("volume_serial", string.Join("; ", vsns));
         var fs = vbrs.Select(v => v.Filesystem).Distinct().ToList();
         if (fs.Count > 0) Put("filesystem", string.Join("; ", fs));
+        Put("reformatted_between", ReformattedBetween(g.Partition));
         var cap = g.Partition.Where(p => p.Capacity > 0).Select(p => p.Capacity!.Value).DefaultIfEmpty(0).Max();
         if (cap > 0) Put("capacity", Common.HardwareText.DescribeCapacity(cap));
 
@@ -761,6 +762,21 @@ internal static class UsbDeviceCorrelator
             f["is_examiner_media"] = "yes";
 
         return (f, last ?? first, cap);
+    }
+
+    /// <summary>Formatting writes a new volume serial, so two connections of one drive that share no serial bracket a reformat.</summary>
+    internal static string? ReformattedBetween(IEnumerable<UsbPartitionEvent> events)
+    {
+        var spans = new List<string>();
+        (DateTime At, HashSet<string> Serials)? prev = null;
+        foreach (var e in events.Where(p => p.Connect).OrderBy(p => p.TimeUtc))
+        {
+            var now = e.Vbrs.Select(UsbEventSources.ParseVbr).Where(v => v is not null).Select(v => v!.VolumeSerial).ToHashSet(StringComparer.Ordinal);
+            if (now.Count == 0) continue; // encrypted or unreadable boot records prove nothing
+            if (prev is { } p && !p.Serials.Overlaps(now)) spans.Add($"{Fmt(p.At)} and {Fmt(e.TimeUtc)}");
+            prev = (e.TimeUtc, now);
+        }
+        return spans.Count == 0 ? null : string.Join("; ", spans);
     }
 
     /// <summary>Connection times: 1006 arrivals plus Kernel-PnP 400/410, merged within two minutes so one plug-in is one entry.</summary>

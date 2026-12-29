@@ -201,7 +201,11 @@ public sealed class FileCategoryModule : ICollectorModule
         if (absorbed.Count > 0)
             facts = facts.Where(f => f.SubArtifact != VirtualMachineCollector.DiskSubArtifact || !absorbed.Contains(f.Fields.GetValueOrDefault("path") ?? "")).ToList();
 
-        var result = facts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).Concat(walletDeepParseFacts).ToList();
+        var countFacts = new List<Fact>();
+        await SubArtifactRunner.RunAsync(Id, context, countFacts, UserFileCounts.Sub,
+            () => UserFileCounts.RunAsync(Id, BrowserHomes.ResolveHomeDirectories(Id, context), context, cancellationToken), cancellationToken);
+
+        var result = facts.Concat(countFacts).Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).Concat(walletDeepParseFacts).ToList();
 
         // Where any stage wrote into a sub-artifact the walk also populated, the walk's own rows are
         // labelled so the report can split that sub-artifact into one panel per record shape instead
