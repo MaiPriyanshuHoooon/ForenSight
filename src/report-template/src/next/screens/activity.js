@@ -1,4 +1,5 @@
 // User Activity: recorded user activity (calendar, last 7 days, timeline, documents opened, programs run, USB sessions, cloud accounts).
+import { loading } from "../shell/motion.js";
 import { el, fmtN } from "../../modules/dom.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { SYSTEM_ACCT, hm, dkey, dlabel, when, base } from "../../modules/insight-kit.js";
@@ -20,7 +21,7 @@ const GLYPH = { Ran: "▶", Opened: "▤", Web: "◍", USB: "⏏", Search: "⌕"
 const kindTag = (k) => el("span", { class: "tag", style: "color:var(--tint-strong);min-width:78px;display:inline-flex;gap:6px" }, [el("span", { "aria-hidden": "true" }, GLYPH[k]), k]);
 
 export async function mount(host, app, { args = [] } = {}) {
-  host.append(pageHead("User Activity", "Activity recorded on this machine."), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Loading user activity…")));
+  host.append(pageHead("User Activity", "Activity recorded on this machine."), loading("Loading user activity…"));
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `Unable to load user activity. ${e?.message ?? e}`)); return {}; }
   host.lastChild.remove();

@@ -4,6 +4,7 @@ import { parseVerdict, reasonDetail, shortGap, shortNote, headingFor, indicatorH
 import { sv } from "../shell/icons.js";
 import { tip, sheet, landOn } from "../shell/kit.js";
 import { cleanText } from "../shell/text.js";
+import { countUp } from "../shell/motion.js";
 import { matchText, objectName } from "../../modules/correlation-display.js";
 import { moduleLabel, displayName } from "../shell/names.js";
 import { subRoute } from "../shell/sidebar.js";
@@ -13,7 +14,6 @@ const plural = (n, one, many = `${one}s`) => `${fmtN(n)} ${n === 1 ? one : many}
 const TIER = { SEIZE: "Seize", REVIEW: "Review on scene", LOW: "Low priority", UNKNOWN: "Unrecognised" };
 const KF_MAX = 6;
 const tierVar = (V) => (V.tier === "SEIZE" ? "var(--sev-critical)" : V.tier === "REVIEW" ? "var(--sev-medium)" : V.tier === "LOW" ? "var(--sev-low)" : "var(--label-3)");
-const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const h4 = (t) => el("h4", {}, t);
 const fieldOf = (f, keys) => { for (const k of keys) { const v = f.Fields?.[k]; if (v != null && v !== "" && v !== "None") return String(v); } return ""; };
 /** Finding id -> the finding's fields (title, rule_id, steps), from the Correlated Finding facts. */
@@ -129,13 +129,7 @@ function decidedSheet(ctx, notExamined, focus) {
   if (focus?.ind) setTimeout(() => landOn(s.querySelector(`[data-ind="${CSS.escape(focus.ind)}"]`)), 380);
 }
 
-function countUp(node, to, arc) {
-  const paint = (v) => { node.textContent = String(Math.round(v)); arc?.setAttribute("stroke-dasharray", `${Math.max(0, v)} 100`); if (arc) arc.style.opacity = v > 0 ? "1" : "0"; };
-  if (reduced() || to <= 0) { paint(to); return; }
-  const t0 = performance.now(), D = 900;
-  const step = (t) => { const k = Math.min(1, (t - t0) / D); paint(to * (1 - (1 - k) ** 3)); if (k < 1 && node.isConnected) requestAnimationFrame(step); };
-  paint(0); requestAnimationFrame(step);
-}
+const scoreUp = (node, to, arc) => countUp(to, (v) => { node.textContent = String(Math.round(v)); arc.setAttribute("stroke-dasharray", `${Math.max(0, v)} 100`); arc.style.opacity = v > 0 ? "1" : "0"; });
 
 /** A semicircle dial of the 0 to 100 score; the arc is the verdict colour, the number sits inside it. */
 function gauge(score, col, num) {
@@ -213,6 +207,6 @@ export function buildVerdict(app, fact, truncations, counts) {
     const grid = hero.querySelector(".hero-grid"), left = hero.querySelector(".hero-left"), H = (n) => (n ? n.offsetHeight : 0);
     new ResizeObserver(() => { const extra = H(actions) + H(note) + 16, L = H(left), R = H(lenses); const right = Math.max(L, R + extra) < Math.max(L + extra, R); if (grid.classList.contains("act-right") !== right) grid.classList.toggle("act-right", right); }).observe(hero);
   }
-  countUp(scoreNum, V.score, dial.arc);
+  scoreUp(scoreNum, V.score, dial.arc);
   return { hero, V };
 }

@@ -2,6 +2,7 @@
 import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
 import { cleanText as ct } from "./text.js";
+import { reduced as reducedMotion, slideIn } from "./motion.js";
 import "../screens/top.css";
 
 /** Tooltip spec -> node: { title, rows: [[label, value]], note }. */
@@ -60,7 +61,6 @@ export function menu(anchor, items) {
 
 let cur = null;
 const FOCUSABLE = 'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
-const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 // holds the page at its current dim for one frame so a sheet swapped for an artifact view (or back) does not flash the page
 const still = () => { const p = document.querySelector(".page"); if (!p) return; p.style.transition = "none"; requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = ""; })); };
 // flags a panel-to-panel hand-over for two frames so the next panel (sheet or record drawer) opens in place, with no slide or fade
@@ -73,6 +73,7 @@ function close(instant) {
   if (instant) return done();
   s.classList.add("pre"); scrim.classList.remove("in"); setTimeout(done, 300);
 }
+const slideView = (dir) => slideIn([cur.s.querySelector(".sheet-head > div"), cur.s.querySelector(".sheet-body")], dir);
 // paints one view of the stack: header (with Back when deeper than one), body and foot
 function paint() {
   const { s, stack } = cur, v = stack.at(-1), head = s.querySelector(".sheet-head"), body = s.querySelector(".sheet-body");
@@ -87,7 +88,7 @@ function paint() {
 }
 function pop() {
   if (!cur || cur.stack.length < 2) return;
-  cur.stack.pop(); paint(); (cur.s.querySelector("[data-back]") ?? cur.s.querySelector("[data-close]"))?.focus({ preventScroll: true });
+  cur.stack.pop(); paint(); slideView(-1); (cur.s.querySelector("[data-back]") ?? cur.s.querySelector("[data-close]"))?.focus({ preventScroll: true });
 }
 /** Detail sheet: { label, title, sub, body: Node|Node[], foot: Node|Node[], onClose }. Esc, scrim and [data-close] close it; focus is trapped and restored. */
 function open({ label, title, sub, body, foot, onClose }) {
@@ -106,7 +107,7 @@ function open({ label, title, sub, body, foot, onClose }) {
 function push(spec) {
   if (!cur) return open(spec);
   const top = cur.stack.at(-1); top.scroll = cur.s.querySelector(".sheet-body").scrollTop;
-  cur.stack.push(spec); paint(); cur.s.querySelector("[data-back]")?.focus({ preventScroll: true });
+  cur.stack.push(spec); paint(); slideView(1); cur.s.querySelector("[data-back]")?.focus({ preventScroll: true });
   return cur.s;
 }
 /** Snapshot of the open sheet (its views and the scroll of the top one); the returned function reopens it, or undefined when no sheet is open. Used as a drawer's onBack. */

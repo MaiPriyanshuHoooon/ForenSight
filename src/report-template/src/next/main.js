@@ -6,6 +6,7 @@ import "./styles/theme-more.css";
 import "./styles/theme-paper.css";
 import "./styles/screens.css";
 import "./styles/shell.css";
+import "./styles/motion.css";
 import { el, clear } from "../modules/dom.js";
 import { readInjectedData } from "../modules/data.js";
 import { createApp } from "./app.js";

@@ -1,4 +1,5 @@
 // System Summary: what this computer is, from static artifacts only (identity, volumes and encryption, accounts, security posture, coverage).
+import { loading } from "../shell/motion.js";
 import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildConclusions } from "../../modules/machine-conclusions.js";
 import { ABSENT } from "../../modules/correlation-ui.js";
@@ -19,7 +20,7 @@ const day = (iso) => (iso ? fmtInstant(iso).slice(0, 10) : null);
 const lastWord = (s) => String(s ?? "").split("\\").pop();
 
 export async function mount(host, app, { args = [] } = {}) {
-  host.append(pageHead("System Summary"), el("p", { class: "t-subhead c-3" }, "Loading system summary…"));
+  host.append(pageHead("System Summary"), loading("Loading system summary…"));
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.textContent = `Unable to load system summary. ${e?.message ?? e}`; return {}; }
   host.lastChild.remove();

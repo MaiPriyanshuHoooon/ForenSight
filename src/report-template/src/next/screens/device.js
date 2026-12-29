@@ -1,5 +1,6 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus the Money view and the contact drawer.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
+import { loading } from "../shell/motion.js";
 import { moduleLabel } from "../shell/names.js";
 import { ct, lbl, el, clear, S, ico, seg, pickChip, svgCard, vizCard, tipShow, tipHide, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
@@ -211,7 +212,7 @@ const LEADS = { money: ["Financial Activity", "Money in and out, read from bank 
 export function mountTab(host, app, tab) {
   let alive = true, child = null;
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading device artifacts…"));
+  host.appendChild(loading("Loading device artifacts…"));
   load(app).then(({ facts, ds }) => {
     if (!alive) return;
     clear(host);
@@ -227,7 +228,7 @@ export function mountTab(host, app, tab) {
 export function mount(host, app, opts = {}) {
   let alive = true;
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading device artifacts…"));
+  host.appendChild(loading("Loading device artifacts…"));
   load(app).then(({ facts, ds }) => {
     if (!alive) return;
     clear(host);

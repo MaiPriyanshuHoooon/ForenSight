@@ -1,4 +1,5 @@
 // Call Logs: who was called, when, and for how long. Shared helpers (dataset, filters, items drawer) are exported for Call Network.
+import { loading } from "../shell/motion.js";
 import { ct, el, clear, S, seg, pickChip, svgCard, vizCard, tipShow, tipHide, SERIES, fmt, emptyState } from "./evkit.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { toLocal } from "../../modules/correlation-ui.js";
@@ -89,7 +90,7 @@ const BK = [["under 30s", 1, 30], ["30s to 1m", 30, 60], ["1 to 2m", 60, 120], [
 export function mount(host, app) {
   let alive = true, cards = [];
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading call logs…"));
+  host.appendChild(loading("Loading call logs…"));
   load(app).then((ds) => {
     if (!alive) return;
     clear(host);

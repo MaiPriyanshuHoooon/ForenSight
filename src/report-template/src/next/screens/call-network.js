@@ -1,4 +1,5 @@
 // Call Network: phone owner, channels, then people. Frequent contacts are drawn; smaller groups collapse into one node until opened.
+import { loading } from "../shell/motion.js";
 import ForceGraph from "force-graph";
 import { el, clear, chip, vizCard, tipShow, tipHide, rgbVar, SERIES, fmt, emptyState } from "./evkit.js";
 import { load, filters, pageHead, tiles, personRows, openCalls, openPerson, sum } from "./calls.js";
@@ -17,7 +18,7 @@ export function mount(host, app) {
   // edges flow continuously; paused off screen, in print and under reduced motion
   const animate = () => { const want = onScreen && !printing && !reduced(); if (G && want !== animating) { animating = want; G.autoPauseRedraw(!want); } cal?.redraw(); };
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading call network…"));
+  host.appendChild(loading("Loading call network…"));
   load(app).then((ds) => {
     if (!alive) return;
     clear(host);

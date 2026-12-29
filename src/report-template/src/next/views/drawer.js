@@ -9,6 +9,7 @@ import { cleanText } from "../shell/text.js";
 import { displayName, moduleLabel } from "../shell/names.js";
 import { severityTier } from "../../modules/theme.js";
 import { zoomImage, zoomButton } from "./lightbox.js";
+import { slideIn } from "../shell/motion.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "../../modules/content-viewer.js";
 
 let cur = null;
@@ -101,7 +102,7 @@ export function openRecord(app, fact, opts = {}) {
     const own = (t) => (t && t !== f.SubArtifact ? t : null); // callers that pass the artifact type name as a title get the artifact's own headline instead
     const title = cleanText(own(typeof opts.title === "function" ? opts.title(f) : opts.title) ?? headlineOf(f) ?? headline(f, fields));
     const pvNote = () => ({ title, note: F.matchedValue ? `Matched: ${F.matchedValue}` : "" });
-    if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, pvNote())); }
+    if (preview) { preview.append(zoomButton(F, pvNote)); preview.addEventListener("click", () => zoomImage(F, { ...pvNote(), origin: preview })); }
     const modName = f.ModuleId ? moduleLabel(f.ModuleId) : "", subName = displayName(f.SubArtifact ?? "");
     const kind = typeof opts.subtitle === "function" ? opts.subtitle(f) : (opts.subtitle ?? (modName ? `${subName} · ${modName}` : subName));
     const jl = jargonLine(f.SubArtifact, modName, f.SubArtifact), ms = factTime(f);
@@ -129,7 +130,7 @@ export function openRecord(app, fact, opts = {}) {
     pos.textContent = idx >= 0 ? `${(idx + 1).toLocaleString("en-US")} of ${siblings.length.toLocaleString("en-US")}` : "";
     opts.onShow?.(f);
   }
-  const go = (d) => { const n = idx + d; if (n >= 0 && n < siblings.length) { idx = n; show(siblings[n]); } };
+  const go = (d) => { const n = idx + d; if (n >= 0 && n < siblings.length) { idx = n; show(siblings[n]); slideIn([head.firstElementChild, body], d); } };
   prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1));
   cur.go = go;
   sheet.addEventListener("keydown", (e) => {

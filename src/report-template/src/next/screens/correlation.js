@@ -1,4 +1,5 @@
 // Correlated Findings: stat cards, findings grouped by what the person was doing, a row opens its steps in place.
+import { loading } from "../shell/motion.js";
 import { moduleLabel, displayName } from "../shell/names.js";
 import { ct, btn, el, clear, sevPill as pill, ico, emptyState, fmt, plural, TIER_RANK, TIER_LABEL, tipHide, tipBind } from "./evkit.js";
 import { parseFinding, CORRELATION_MODULE } from "../../modules/correlation.js";
@@ -22,7 +23,7 @@ const SHOW = 3, PATH_RE = /[\\/]/, MATCH_SUB = /keyword|hash|yara|regex|pattern|
 export function mount(host, app, opts = {}) {
   let alive = true;
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading correlated findings…"));
+  host.appendChild(loading("Loading correlated findings…"));
   app.allFacts().then((facts) => { if (alive) build(host, app, facts, opts.args?.[0]); }).catch((e) => { clear(host); host.appendChild(emptyState("Unable to load correlated findings.", `${String(e?.message ?? e)} The full record is in facts.json.`)); });
   return { unmount() { alive = false; host._offPrint?.(); tipHide(); sheet.close(true); } };
 }

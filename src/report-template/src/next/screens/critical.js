@@ -1,4 +1,5 @@
 // Critical Findings: every High or Critical finding. Critical splits into encryption (solid pill, lock) and live indicator (outlined, target).
+import { loading } from "../shell/motion.js";
 import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, seg, chip, emptyState, fmt, plural, ct, lbl, sevPill } from "./evkit.js";
 import "./dossier.css";
@@ -113,7 +114,7 @@ export function mount(host, app, { args = [] } = {}) {
   const before = () => { printNow = true; redraw?.(); }, after = () => { printNow = false; redraw?.(); };
   window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading findings…"));
+  host.appendChild(loading("Loading findings…"));
   app.allFacts().then((facts) => { if (alive) build(facts); });
   function build(facts) {
     clear(host);

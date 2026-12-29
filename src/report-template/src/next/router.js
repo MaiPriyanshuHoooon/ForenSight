@@ -20,7 +20,7 @@ function notice(title, text, detail) {
 }
 
 export function startRouter(host, app) {
-  let current = null, seq = 0, lastHash = null;
+  let current = null, seq = 0, lastHash = null, enterT = 0;
   async function apply() {
     const my = ++seq, { head } = parse(), s = segs();
     if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
@@ -32,6 +32,8 @@ export function startRouter(host, app) {
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
+    // a new page fades in; the flag goes after its entrance, so later redraws inside the page stay still
+    clearTimeout(enterT); host.page.toggleAttribute("data-enter", keepY == null); enterT = setTimeout(() => host.page.removeAttribute("data-enter"), 1200);
     host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {
