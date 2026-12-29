@@ -10,7 +10,7 @@ export function countUp(to, paint, D = 900) {
   if (reduced() || document.hidden || document.documentElement.dataset.printMode || !(to > 0)) return paint(to);
   let done = false; const t0 = performance.now();
   const end = () => { if (done) return; done = true; removeEventListener("beforeprint", end); paint(to); };
-  const step = (t) => { if (done) return; const k = Math.max(0, (t - t0) / D); if (k >= 1) return end(); paint(to * (1 - (1 - k) ** 3)); requestAnimationFrame(step); };
+  const step = (t) => { if (done) return; const k = Math.max(0, (t - t0) / D); if (k >= 1) return end(); paint(to * (1 - 2 ** (-10 * k))); requestAnimationFrame(step); };
   addEventListener("beforeprint", end); setTimeout(end, D + 300); paint(0); requestAnimationFrame(step);
 }
 
@@ -18,6 +18,43 @@ export function countUp(to, paint, D = 900) {
 export function slideIn(nodes, dir) {
   if (reduced()) return;
   for (const n of nodes) n?.animate?.([{ opacity: .3, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
+}
+
+// What builds up when a module opens. ITEM: enters from the left, one after another. BAR: fills left to right. CHART: is drawn left to right. FIGURE: rolls up from 0.
+const ITEM = [".page-head", ".vw-head", ".vw-viewbar", ".card", ".sect", ".kf-row", ".lens", ".cx-reg", ".row", ".frow", ".crow", ".krow", ".kv", ".ks-row", ".cited-row", ".bar-row", ".count-row>*", ".stage-grid>*", ".int-tiles>*", ".dz-tiles>*", ".story-strip>*", ".st-stats>*", ".st-row", ".vw-card", ".vw-row", ".av-row", ".tl-row", ".ex-row", ".pt-row", ".ec-card", ".filters>.chip", "tbody>tr", ".hg-cell", ".ct-row>.ct-tile", ".sf-tile", ".pe-card"].join();
+const BAR = ".meter > i, .track > i, .dz-bar, .ev-mbar", CHART = ["svg.chart", "svg.ev-chart", "svg.av-svg", ".story-card svg[width]", ".acal-grid", ".hg-grid"].join(), FIGURE = ".v, .stat .n, .pip";
+const STEP = 35, MOST = 24, OUT = "cubic-bezier(.2,.8,.2,1)";   // SANGRAH: 35 ms between items, .42 s to enter, .7 s to fill, .9 s to count
+
+/** Builds a newly opened page up piece by piece, including parts that load late; stops for good at the reader's first press so later redraws stay still. Returns stop(). */
+export function buildUp(page) {
+  if (reduced() || document.hidden || document.documentElement.dataset.printMode) return () => {};
+  const began = new WeakMap(), wait = new WeakMap(), kids = new WeakMap(), live = new Set();
+  // a list redrawn midway (a table re-measuring itself) carries on where it was instead of starting again
+  const since = (box) => { const now = performance.now(); if (!began.has(box)) began.set(box, now); return now - began.get(box); };
+  const play = (n, frames, duration, delay) => { if (delay + duration <= 0) return; const a = n.animate(frames, { duration, delay, easing: OUT, fill: "backwards" }); live.add(a); a.onfinish = () => live.delete(a); };
+  const base = (n) => { for (let p = n.parentElement; p && p !== page; p = p.parentElement) if (wait.has(p)) return wait.get(p); return 0; };
+  const each = (root, sel, fn) => { if (root.matches(sel)) fn(root); root.querySelectorAll(sel).forEach(fn); };
+  const item = (n) => {
+    const box = n.parentElement; let order = kids.get(box);
+    if (!order || !order.has(n)) kids.set(box, order = new Map([...box.children].filter((c) => c.matches(ITEM)).map((c, i) => [c, i])));
+    const i = order.get(n), d = base(n) + Math.min(i, 12) * STEP; wait.set(n, d);
+    if (i < MOST) play(n, { opacity: [0, 1], translate: ["-24px 6px", "0 0"] }, 420, d - since(box));
+  };
+  const fill = (n) => play(n, { clipPath: ["inset(0 100% 0 0)", "inset(0)"] }, 700, base(n) + 120 - since(n.parentElement));
+  const roll = (n) => {
+    const t = n.firstChild; if (n.childNodes.length !== 1 || t.nodeType !== 3 || !/^\d[\d,]*$/.test(t.nodeValue)) return;
+    const text = t.nodeValue, to = Number(text.replace(/,/g, "")); let last = text;
+    // writes the text node, never the element, and lets go if the page has changed it
+    countUp(to, (v) => { if (t.nodeValue === last) t.nodeValue = last = v === to ? text : Math.round(v).toLocaleString("en-US"); });
+  };
+  const run = (root) => { each(root, ITEM, item); each(root, BAR, fill); each(root, CHART, fill); each(root, FIGURE, roll); };
+  const mo = new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.isConnected) run(n); });
+  const settle = () => { stop(); live.forEach((a) => a.finish()); };   // a print never catches a half-built page
+  const stop = () => { mo.disconnect(); clearTimeout(end); removeEventListener("pointerdown", stop, true); removeEventListener("keydown", stop, true); removeEventListener("beforeprint", settle); };
+  const end = setTimeout(stop, 5000);
+  addEventListener("pointerdown", stop, true); addEventListener("keydown", stop, true); addEventListener("beforeprint", settle);
+  mo.observe(page, { childList: true, subtree: true });
+  return stop;
 }
 
 /** Runs `apply` (a synchronous theme change) and reveals the result as a circle growing from `from`. */

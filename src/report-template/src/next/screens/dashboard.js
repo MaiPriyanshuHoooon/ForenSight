@@ -12,7 +12,7 @@ import { buildCards } from "./correlation-cards.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { heroCounts, lookFirst, trio, trio2 } from "../dash/phone.js";
 import { buildModel } from "./constellation-model.js";
-import { countUp, loading } from "../shell/motion.js";
+import { loading } from "../shell/motion.js";
 import "./top.css";
 
 const section = (h, aside) => el("div", { class: "section-h" }, [el("h2", {}, h), aside ? el("span", { class: "aside" }, aside) : null]);
@@ -34,17 +34,11 @@ function exploreCard(app) {
   ]);
 }
 
-/** A whole number counts up to its figure; anything else (a duration) is shown as it is. */
-function figure(value) {
-  const n = el("div", { class: "v" }, value), to = /^[\d,]+$/.test(value) ? Number(value.replace(/,/g, "")) : 0;
-  if (to) countUp(to, (v) => { n.textContent = fmtN(Math.round(v)); });
-  return n;
-}
 /** The count cards (equal height, filling the row) with a small link to Scan Integrity under them. */
 function countsBlock(app, elapsed) {
   const cards = countCards({ meta: app.meta, summary: app.summary, footprint: app.footprint, truncations: app.truncations, elapsed });
   return el("div", { class: "dash-counts" }, [
-    el("div", { class: "count-row", style: `--n:${cards.length}` }, cards.map((c) => el("div", { class: "card stat count-card", title: c.title ?? null }, [figure(String(c.value)), el("div", { class: "l" }, c.label)])))]);
+    el("div", { class: "count-row", style: `--n:${cards.length}` }, cards.map((c) => el("div", { class: "card stat count-card", title: c.title ?? null }, [el("div", { class: "v" }, c.value), el("div", { class: "l" }, c.label)])))]);
 }
 
 export function mount(host, app) {
@@ -52,7 +46,7 @@ export function mount(host, app) {
   const elapsed = fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc);
   const ran = modulesRan(meta);
   const elev = app.footprint.filter((e) => e.Kind === "Elevation").length;
-  const body = el("div", { class: app.isPhone ? "dash-in" : "dash-stack dash-in" });
+  const body = el("div", { class: app.isPhone ? "" : "dash-stack" });
   host.append(
     el("div", { class: "page-head" }, [el("div", {}, el("h1", {}, "Dashboard")), el("div", { class: "flex gap2" }, [elev > 0 ? el("span", { class: "chip" }, [icon("key"), "Elevated Scan"]) : null, el("span", { class: "chip" }, [icon("shield"), `${fmtN(ran)} ${ran === 1 ? "module" : "modules"} ran`])])]), body);
 
