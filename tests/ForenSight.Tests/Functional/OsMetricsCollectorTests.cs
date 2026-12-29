@@ -76,6 +76,9 @@ public sealed class OsMetricsCollectorTests
         BitConverter.GetBytes(new DateTime(2024, 3, 2, 1, 0, 0, DateTimeKind.Utc).ToFileTimeUtc()).CopyTo(record, 0x50);
         Assert.StartsWith("2024-03-02T01:00:00", WindowsOsMetricsParsers.MftCreatedUtc(record));
         Assert.Null(WindowsOsMetricsParsers.MftCreatedUtc(new byte[1024]));
+        Assert.Contains("clock", WindowsOsMetricsParsers.FormatDateNote("2026-09-01T09:07:07.4636701Z", "2026-09-01T08:18:57.0000000Z"));
+        Assert.Null(WindowsOsMetricsParsers.FormatDateNote("2024-03-02T01:00:00.0000000Z", "2026-09-01T08:18:57.0000000Z"));
+        Assert.Null(WindowsOsMetricsParsers.FormatDateNote(null, "2026-09-01T08:18:57.0000000Z"));
     }
 
     // ---- path tripwires (real host, matching OS only) --------------------------------------------
