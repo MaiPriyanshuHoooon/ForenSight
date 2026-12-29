@@ -37,8 +37,12 @@ public sealed class FileCategoryModuleTests
         var facts = await UserFileCounts.RunAsync("m", new[] { home.Path }, ctx, default);
 
         Assert.Equal(new[] { "Documents/Other=1", "Documents/PDF=2", "Documents/Word=1", "Home folder/Excel=1" },
-            facts.Select(f => $"{f.Fields["folder"]}/{f.Fields["file_type"]}={f.Fields["file_count"]}").Order(StringComparer.Ordinal));
-        Assert.Equal("6", facts.Single(f => f.Fields["file_type"] == "PDF").Fields["total_size_bytes"]);
+            facts.Where(f => f.SubArtifact == UserFileCounts.Sub).Select(f => $"{f.Fields["folder"]}/{f.Fields["file_type"]}={f.Fields["file_count"]}").Order(StringComparer.Ordinal));
+        var listed = facts.Where(f => f.SubArtifact == UserFileCounts.FilesSub).ToDictionary(f => f.Fields["file_name"]!);
+        Assert.Equal(new[] { "B.PDF", "a.pdf", "c.docx", "loose.xlsx", "noext" }, listed.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(("5", "PDF"), (listed["a.pdf"].Fields["size_bytes"], listed["a.pdf"].Fields["file_type"]));
+        Assert.All(listed.Values, f => Assert.True(File.Exists(f.Fields["path"])));
+        Assert.Equal("6", facts.Single(f => f.SubArtifact == UserFileCounts.Sub && f.Fields["file_type"] == "PDF").Fields["total_size_bytes"]);
     }
 
     // ---- catalog parsing -----------------------------------------------------------------

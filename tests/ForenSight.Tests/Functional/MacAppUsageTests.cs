@@ -300,4 +300,19 @@ public sealed class MacAppUsageTests
         await Analyze(new List<Fact>(), log);
         Assert.Contains(log.Snapshot(), e => e.Detail.Contains("Off-hours activity: not assessed"));
     }
+
+    [Fact]
+    public void App_history_folds_updates_and_lists_only_apps_that_are_gone()
+    {
+        static Dictionary<string, object?> Row(string name, string id, string version, int day) => new()
+            { ["displayName"] = name, ["displayVersion"] = version, ["date"] = new DateTimeOffset(2026, 1, day, 0, 0, 0, TimeSpan.Zero), ["packageIdentifiers"] = new List<object?> { id } };
+        var installed = Assert.Single(MacAppHistoryCollector.FromHistory("m", new List<object?> { Row("Zoom", "us.zoom.pkg", "1", 2), Row("Zoom", "us.zoom.pkg", "2", 9), Row("iMovie", "com.apple.pkg.iMovie", "1", 3) }));
+        Assert.Equal(("2", "2"), (installed.Fields["install_count"], installed.Fields["version"]));
+        Assert.StartsWith("2026-01-02", installed.Fields["first_installed_utc"]);
+
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Brave };
+        var gone = Assert.Single(MacAppHistoryCollector.Missing("m", new (string, string?, string)[]
+            { (Brave, "2026-01-01", "App Usage"), (Brave + ".helper", null, "App Usage"), ("com.apple.finder", null, "App Usage"), ("org.gone.app", "2026-01-03", "App Usage"), ("org.gone.app", "2026-01-05", "Saved Application State") }, present));
+        Assert.Equal(("org.gone.app", "2026-01-05", "No longer found"), (gone.Fields["package_id"], gone.Fields["last_used_utc"], gone.Fields["action"]));
+    }
 }
