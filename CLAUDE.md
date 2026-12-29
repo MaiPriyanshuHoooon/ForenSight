@@ -13,25 +13,7 @@ Two founding documents remain: `Planning.md` (original architecture and governan
 system; shipped tokens live in the report and GUI style files, see its status note). Where they differ from
 this file or the code, this file and the code win.
 
-### Where things are
-
-| Path | Contains |
-|---|---|
-| `src/ForenSight.Core` | Fact model, module registry, ephemeral store, `ScanRunner`, report generator, `CaseNumber` rules |
-| `src/ForenSight.Modules` | Every collector and analyzer, plus shared parsers (`common/`), `licensing/` and `search/` |
-| `src/ForenSight.Cli` | The `triage` command surface |
-| `src/ForenSight.Gui` | Avalonia shell |
-| `src/report-template` | Vite + Tailwind + Chart.js, built to one inlined `template.html` |
-| `tests/ForenSight.Tests` | xUnit: functional plus the forensic-integrity suite |
-| `docs/manual/` | The manual: installation through the writing standard, in reading order (see `docs/README.md`) |
-| `docs/internal/` | The feature-list evidence appendix (legal backing, not for customers) |
-| `docs/presentation/` | Demo and technical Q&A, the product guide and the phone-triage PDFs |
-| `docs/decisions/` | Every Gateway Review, approved and declined: the decision record |
-| `docs/course/` | The teaching course (cites working notes since removed; they remain in git history) |
-| `docs/dist/` | The shipped Installation Guide PDF, packaged by the release workflow |
-| `docs/product/` | Customer PDFs: User Guide, Technical Specifications, Brochure |
-| `sidecar/` | Operator-supplied inputs: keywords, hashsets, YARA, acquirers, OCR, OUI |
-| `tools/` | Packaging, bundling, sidecar provisioning, VM seed and verify scripts |
+`docs/internal/` is not for customers. `docs/course/` cites working notes that remain only in git history.
 
 ### Reference docs
 
@@ -45,12 +27,6 @@ this file or the code, this file and the code win.
 - `docs/manual/13-architecture.md`: architecture, scan pipeline and cross-cutting mechanisms (parallel scheduling, content identity, hit aggregation, collected-file hashing).
 
 ### Commands
-
-```bash
-dotnet build ForenSight.sln -c Release
-dotnet test tests/ForenSight.Tests -c Release
-dotnet publish src/ForenSight.Cli -c Release -r osx-arm64   # or win-x64 / linux-x64
-```
 
 The .NET build does **not** depend on npm. When the report front-end changes, rebuild `template.html` by hand
 and commit the checked-in copy. `dist-next/` is gitignored and the copy under `Resources/` is the build input:
@@ -71,7 +47,7 @@ misses one is a defect even if its tests pass.
 |---|---|---|
 | Parallel scan | Declare `LoadFor` (`ModuleLoad.VolumeScan` / `BulkOutput` / `VolatileFirst`) correctly. Inner loops take their degree from `context.Workers` or `context.CapWorkers(formula)`, never a bare constant or raw `Environment.ProcessorCount`, so `--workers` and the GUI Settings page reach them. | `ICollectorModule.cs`, manual 8.7a |
 | Performance | Stream, don't buffer. Read each store once. No per-row re-reads or child-process spawns in a loop. | manual 8.7a |
-| Noise reduction | Apply the Forensic Relevance Standard below, per sub-artifact. | below |
+| Noise reduction | Apply the Forensic Relevance Standard, per sub-artifact. | `src/ForenSight.Modules/CLAUDE.md` |
 | "About this artifact" brief | Every sub-artifact name needs an entry (`summary` / `shows` / `matters`, plain language) in `src/report-template/src/modules/sub-artifact-briefs.json`. Then rebuild `template.html`. | that file |
 | Correlation projection | Every sub-artifact is either projected in `CorrelationTable.cs` or listed there as not-an-act with a reason. A tripwire test fails on any brief key that is neither. | `docs/decisions/correlation-engine.md` |
 | Content identity | A module that reads, extracts, OCRs or YARA-scans file bodies takes the digest from `ContentIdentity` (`common/ContentIdentity.cs`, SHA-256 once per scan, `ReadOnlyOpen`) and reads one file per content. Live Triage never hashes the walk. | manual 8.7a |
@@ -89,87 +65,9 @@ approved does not need re-approval to be fixed or extended.
 
 ## The Forensic Relevance Standard
 
-ForenSight is an on-site, air-gapped, rapid triage tool for law enforcement, defence, incident responders and
-forensic investigators. Its philosophy is a **high signal-to-noise ratio**: surface user intent and attacker
-execution, and remove ambient OS noise.
-
-### 1. Keep and parse: user intent and execution
-
-- **User-generated data**: files under Desktop, Downloads, Documents, AppData\Local, `/home/*`, `~/*`; deleted user files, carved items, user-encrypted containers.
-- **Execution and activity**: UserAssist, Prefetch, Amcache/Shimcache (non-standard binaries), LNK, Jump Lists, Shellbags, recent files, process execution tied to user sessions.
-- **Identity and communications**: shell histories, browser profile data, chat and mail stores, saved Wi-Fi profiles, SSH keys, cloud-sync folders.
-- **User-level persistence**: user startup entries, Run keys, cron, scheduled tasks, launch agents, custom scripts.
-- **Targeted scanning hits**: YARA, regex and PII hits inside user files and non-system directories.
-
-### 1a. The test is direct user interaction, not a user-controlled path
-
-A path under `/Users`, `/home` or `~` is necessary but not sufficient. Ask: **does this record an act a person
-performed** (opening, editing, saving, creating, deleting, downloading, running, plugging in, logging in)?
-Machinery operating on a user's data (cloud-sync daemons, indexers, thumbnail generators, backup churn,
-atomic-write staging, WAL/SHM sidecars, auto-update and telemetry) is noise even inside a home directory.
-Heuristic: if the person had been asleep, would this row still exist? If yes, exclude it.
-
-**Exception, checked before excluding:** where a background record is the only surviving evidence that a user
-object existed (a sync log naming a deleted file, a backup catalogue entry for a wiped volume), keep it. Exclude
-the daemon's bookkeeping, never a daemon's record that names a user object nothing else accounts for.
-
-### 1b. A filter signal must describe the object or the actor, never the writer
-
-macOS `_kMDItemOwnerUserID` names the **object**, so it is safe to filter on. Linux journald `uid` names the
-process that **wrote** the line (`sshd-session` and `sudo` run as root while authenticating a human), so
-filtering uid 0 would delete every sudo command. auditd `login_uid` names the actor but is unset during the very
-login being recorded, so it is also unsafe. Before keying a rule on a uid, SID, owner or account field, state
-whether it names the thing acted on, the person who acted, or merely the code that wrote the record; and for an
-actor field, check its lifecycle.
-
-### 1c. Reason from the investigator's chair
-
-Before any noise rule, state: (a) the examiner's on-scene questions; (b) rows that answer them (kept); (c) rows
-that never can, and why (removed); (d) the edge case where a boring row is key evidence (deleted traces, log
-clearing or timestomping, encrypted containers, removable media, cloud-sync of deleted files) and how the rule
-keeps it. A rule whose (d) is unanswered is not built. Data shape alone never justifies removal.
-
-### 2. Exclude: system operational noise
-
-Ambient OS and system logs, default OS binaries and libraries (`System32`, `/usr/bin`, `/System/Library`) unless
-tampered or matched to an IOC, OS temp and installation caches (WinSxS, package-manager caches), and system
-caches and service artifacts. Prefer a native OS signal over a hand-built denylist: for Linux installed
-applications, keep what the user installed or what ships a desktop entry, and drop auto-installed libraries.
-
-### 2a. How: system noise is removed, never hidden
-
-Noise does not ship in `facts.json` or `report.html`; it is not stamped and hidden behind a toggle.
-
-- **Hard-exclude at collection**: never parsed, never emitted. For high-volume zero-intent OS noise decidable from the path or record alone.
-- **Classify, then drop**: `NoiseClassifier` stamps `noise_class` + `noise_reason`, and `ScanRunner.DropSystemNoise` removes every stamped fact. Use it where the judgement needs fields the collector cannot see, or where the bucket is suspect-writable (temp staging, third-party sandboxes). A stamped fact an analyzer scored **Medium or above**, and every Critical finding, is kept regardless.
-
-Either way the removal is disclosed per sub-artifact, with counts, in the footprint log. A rule that removes zero rows on a real sweep must be visible as such.
-
-### 2b. Reason per sub-module; do not pattern-match
-
-Each sub-artifact needs its own judgement of what is relevant for that artifact. A pre-installed application the
-suspect actually used is evidence, so "only manually installed packages" would be wrong.
-
-### 2c. Aggregate multi-record events
-
-One act is one row. When records share a correlating key (auditd `SYSCALL`+`PROCTITLE`+`PATH` on
-(timestamp, serial); sudo/PAM session opened, command, closed on pid and time window), merge them into one row
-with a `record_count` and every original `raw_line`, and decode payloads (auditd `PROCTITLE` is hex). One matched
-value seen in many files or fields is one hit listing every place (`alsoFoundAt`, `records`, `occurrences`).
-
-### 3. Module requirements
-
-1. Path exclusions by default for stock OS directories in every file scanner, YARA module and carver.
-2. Parsers over OS-maintained meta-artifacts (registry hives, system event logs) return only entries involving non-default, user-initiated or untrusted software and paths.
-3. Speed and resource discipline; zero cloud or network.
-4. Investigator-centric grouping: User Execution & Activity, User Files & Storage, Network & Communications, Persistence & Non-Standard Executables.
-
-### 4. Column intelligence
-
-Plain-language column names (no raw OS field names); decode flags, bitmasks and epochs; synthesise derived
-columns (`Risk Indicator`, `Decoded Command Line`, `User Context`) instead of echoing rows; prune static and
-mostly-empty columns. **Severity stays in the analyzer layer.** A collector emits `Severity = null` without
-exception; a `Risk Indicator` is a decoded fact ("path is under `/tmp`"), never a score.
+Lives in `src/ForenSight.Modules/CLAUDE.md` (sections 1 to 4), with the macOS System/Data volume split. Read that
+file before touching any collector or analyzer, any noise rule (including `ScanRunner.DropSystemNoise` in Core),
+or reviewing or designing either.
 
 ## Non-negotiable technical constraints
 
@@ -211,15 +109,6 @@ Before an OS-specific collector change is reported as done:
 4. Never trust an API to enumerate OS locations without checking it. `DriveInfo.GetDrives()` on macOS omits `/System/Volumes/Data`.
 5. If you cannot run it on the real host, say so and state exactly what remains unverified.
 
-### macOS System/Data volume split
-
-Since Catalina `/` is the read-only System volume and user data lives on the Data volume. `.fseventsd`,
-`.Spotlight-V100` and `.DocumentRevisions-V100` exist only on the Data volume; `/Users`, `/var/log/install.log`,
-`/Library/LaunchAgents`, the TCC database and cron tabs are firmlinked and reachable from both. Never assume a
-macOS artifact is under `/`. `Path.GetRelativePath` breaks across firmlinks. Resolve the holding volume with
-`stat -f %Sd` then `diskutil info` (see `MacDeletedCollector.ResolveTargetAsync`), except in Gateway #15 modules,
-which may not spawn child processes (`OsArtifactsCliIntegrityTests.No_gateway15_module_spawns_a_child_process`).
-
 ## Architecture shape
 
 Single-process modular monolith, one-directional data flow:
@@ -246,9 +135,7 @@ Target System -> Collectors -> Ephemeral in-memory store -> Analyzers -> Report 
 ## Tech stack (settled)
 
 - C# / .NET 8+, self-contained single-file publish per OS (`win-x64`, `osx-arm64`/`osx-x64`, `linux-x64`); no universal runtime-detecting binary. Not NativeAOT. Python was rejected for packaging.
-- Desktop GUI: Avalonia (XAML + MVVM).
 - Report: static HTML, Tailwind (precompiled) + vendored Chart.js, Vite + `vite-plugin-singlefile` into one embedded `template.html`, JSON injected at generation time. Never load assets from a CDN.
-- Storage: SQLite, in-memory or temp-scoped only.
 
 ## Design rules (UI.md)
 
