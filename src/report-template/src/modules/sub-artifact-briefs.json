@@ -2003,13 +2003,14 @@
     "matters": "Establishes which other machines this computer was used to control."
   },
   "Application Installs and Removals": {
-    "summary": "Programs installed on or removed from this computer, from the Windows Installer log.",
+    "summary": "Programs installed on or removed from this computer, from the Windows Installer log or the macOS install history.",
     "shows": [
       "Program name, version and publisher",
       "Whether it was installed or removed, and when",
-      "Whether it succeeded"
+      "Whether it succeeded (Windows)",
+      "On a Mac: applications with usage traces that are no longer found, and when they were last used"
     ],
-    "matters": "Shows software that is no longer on the computer, such as a wiping or messaging tool removed before the examination. An update also writes a removal followed by an install."
+    "matters": "Shows software that is no longer on the computer, such as a wiping or messaging tool removed before the examination. On Windows an update also writes a removal followed by an install. macOS records no removal date."
   },
   "User File Counts": {
     "summary": "How many files of each type every user keeps, folder by folder.",
@@ -2019,5 +2020,14 @@
       "User and folder"
     ],
     "matters": "Shows at a glance where a user's documents and media are kept and how much there is to examine."
+  },
+  "User File List": {
+    "summary": "Every file in the user folders, with its type, size and dates.",
+    "shows": [
+      "File name, type and folder",
+      "Size",
+      "When it was created, modified and last accessed"
+    ],
+    "matters": "Lets an examiner find a file by name, type or date without opening the original drive."
   }
 }

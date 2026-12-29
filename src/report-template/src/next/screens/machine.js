@@ -9,6 +9,7 @@ import { sheet, sevPill, sectionNav, landOn } from "../shell/kit.js";
 import { icon } from "../shell/icons.js";
 import { pageHead, plural, h4, kvRows, preBox } from "../shell/ui.js";
 import { subRoute } from "../shell/sidebar.js";
+import { keyDetails } from "../../modules/key-details.js";
 import { volumeLabel, foldFootprint, supportInfo } from "../../modules/mac-volumes.js";
 
 const SYSTEM_NAME = /^(daemon|nobody|root|systemprofile|localservice|networkservice|_.*)$/i;
@@ -37,12 +38,22 @@ export async function mount(host, app, { args = [] } = {}) {
   if (os?.computer_name) idRows.push(kv("Name", cleanText(os.computer_name)));
   if (os?.os_version) idRows.push(kv("System", cleanText(os.os_version), [os.display_version, os.build && !String(os.os_version).includes(os.build) ? `build ${os.build}` : null, os.edition].filter((x) => !ABSENT(x)).join(" · ") || null));
   if (os?.install_date_utc) idRows.push(kv("Installed", day(os.install_date_utc), /proxy/i.test(os.install_date_source ?? "") ? "Approximate: set-up file creation time" : null));
+  if (os?.system_volume_formatted_utc) idRows.push(kv("System drive formatted", day(os.system_volume_formatted_utc), "When the current system volume was created. An earlier format leaves no date."));
   if (os?.time_zone) idRows.push(kv("Time zone", os.time_zone, os.time_zone_utc_offset));
   if (hw) idRows.push(kv("Hardware", [hw.system_manufacturer, hw.model_name].filter((x) => !ABSENT(x)).join(" "), [hw.cpu_type, String(hw.physical_memory ?? "").replace(/\s*\(.*$/, "")].filter((x) => !ABSENT(x) && x).join(" · ") || null));
   const serial = hw?.serial_number ?? hw?.machine_guid ?? hw?.platform_uuid;
   if (serial) idRows.push(kv(hw?.serial_number ? "Serial number" : hw?.machine_guid ? "Machine GUID" : "Platform UUID", el("span", { class: "mono" }, serial)));
   if (meta.ScanStartUtc) idRows.push(kv("Examined", fmtInstant(new Date(meta.ScanStartUtc).toISOString()), meta.PrivilegeLevel));
   if (idRows.length) sections.push({ id: "identity", label: "Identity", el: sect("Identity", idRows) });
+
+  // ---- first questions: cloud, remote access, USB, Bluetooth, AirDrop, applications, files ----
+  const FIRST = 8;
+  for (const g of keyDetails({ facts, meta, modules: app.shown, footprint: app.footprint })) {
+    const line = (r) => (r.fact ? kvb(() => sheet.open({ title: r.k, sub: g.label, body: fields(r.fact.Fields), foot: openPage(r.fact) }), r.k, r.v, r.sub) : r.ex ? kvb(() => sheet.open({ title: r.k, sub: r.v, body: [h4("Examples"), preBox(r.ex)] }), r.k, r.v, r.sub) : kv(r.k, r.v, r.sub));
+    const rows = g.state ? [kv(g.label, g.state)] : g.rows.slice(0, FIRST).map(line);
+    if (g.rows.length > FIRST) { const more = el("button", { type: "button", class: "btn", style: "margin-top:12px", onClick: () => more.replaceWith(...g.rows.slice(FIRST).map(line)) }, `Show ${fmtN(g.rows.length - FIRST)} More`); rows.push(more); }
+    sections.push({ id: g.id, label: g.label, el: sect(g.label, rows) });
+  }
 
   // ---- volumes and encryption ----
   const volRows = [], seen = new Set();

@@ -21,6 +21,20 @@ import { scrubModuleIds } from "../next/shell/names.js";
 
 /** Explicit headers where prettifying the key is not good enough. */
 const FIELD_LABELS = {
+  volume_created: "Formatted On",
+  reformatted_between: "Reformatted Between",
+  system_volume_formatted_utc: "System Drive Formatted",
+  remote_computer: "Remote Computer",
+  signed_in_as: "Signed In As",
+  last_saved_utc: "Last Saved",
+  recent_position: "Position in Recent List",
+  connected_now: "Connected Now",
+  record_written_utc: "Record Last Written",
+  first_installed_utc: "First Installed",
+  install_count: "Times Installed or Updated",
+  last_used_utc: "Last Used",
+  package_id: "Package ID",
+  newest_modified_utc: "Newest File Modified",
   sourceModuleId: "Source Module",
   raw_xml: "Event Record",
   checksumValid: "Checksum",

@@ -1,5 +1,5 @@
 // Dashboard: Triage Assessment card, Evidence Map, Scan Activity chart, and the count cards.
-import { el, fmtN, fmtDuration } from "../../modules/dom.js";
+import { el, fmtN, fmtDuration, fmtInstant } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
 import { cleanText } from "../shell/text.js";
 import { tierCounts } from "./critical.js";
@@ -12,6 +12,7 @@ import { buildCards } from "./correlation-cards.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { heroCounts, lookFirst, trio, trio2 } from "../dash/phone.js";
 import { buildModel } from "./constellation-model.js";
+import { keyDetails } from "../../modules/key-details.js";
 import { loading } from "../shell/motion.js";
 import "./top.css";
 
@@ -32,6 +33,19 @@ function exploreCard(app) {
       el("div", { class: "cx-prev" }, m.hubs.map(tile))]),
     el("p", { class: "cx-print-note" }, "The interactive Evidence Map is available in the HTML report."),
   ]);
+}
+
+/** Key Details: the first questions about a computer, each tile opening its System Summary section. */
+function keyCard(app, facts) {
+  const os = facts.find((f) => f.SubArtifact === "OS Install Info")?.Fields, day = (v) => (v ? fmtInstant(v).slice(0, 10) : "Not recorded");
+  const setup = { id: "identity", label: "System Setup", icon: "laptop", rows: [{ k: "Installed", v: day(os?.install_date_utc) }, { k: "Drive formatted", v: day(os?.system_volume_formatted_utc) }] };
+  const tile = (g) => el("a", { class: "cx-reg", href: `#/machine/${g.id}`, "aria-label": `${g.label}: open in System Summary` }, [
+    el("div", { class: "cx-rn" }, [icon(g.icon), el("b", {}, g.label), g.total ? el("em", { class: "kd-n" }, fmtN(g.total)) : null]),
+    el("div", { class: "cx-mods" }, g.state ? el("span", { class: "cx-m" }, g.state) : g.rows.slice(0, 3).map((r) => el("span", { class: "cx-m" }, [el("span", { class: "n", title: r.k }, r.k), el("em", { class: "kd-v", title: r.v }, r.v)])))]);
+  const tiles = [setup, ...keyDetails({ facts, meta: app.meta, modules: app.shown, footprint: app.footprint })];
+  return el("section", { class: "card kd-card", "aria-label": "Key Details" }, [
+    el("div", { class: "cx-head" }, [el("h3", { class: "t-headline" }, "Key Details"), el("a", { class: "cx-go no-print", href: "#/machine" }, ["Open", icon("chevron")])]),
+    el("div", { class: `cx-prev${tiles.length % 3 ? " kd-four" : ""}` }, tiles.map(tile))]);
 }
 
 /** The count cards (equal height, filling the row) with a small link to Scan Integrity under them. */
@@ -73,7 +87,7 @@ export function mount(host, app) {
     const linked = buildCards(facts).findings.length;
     const { hero } = buildVerdict(app, vf, app.truncations, { critical: tierCounts(facts, meta.HostOs).critical, findings: linked, os: OS[meta.HostOs], facts });
     const fp = app.footprint.length ? footprintCard(app) : null;
-    body.replaceChildren(...[warnCard, hero, exploreCard(app), fp, countsBlock(app, elapsed)].filter(Boolean));
+    body.replaceChildren(...[warnCard, hero, keyCard(app, facts), exploreCard(app), fp, countsBlock(app, elapsed)].filter(Boolean));
   }).catch((e) => body.replaceChildren(el("div", { class: "card" }, [el("h3", {}, "Unable to load the Triage Assessment"), el("p", { class: "t-subhead c-2" }, "The report data is damaged. The full record is in facts.json."), el("p", { class: "mono t-footnote c-3" }, String(e?.message ?? e))])));
   return { unmount() { dead = true; stops.forEach((s) => s()); } };
 }

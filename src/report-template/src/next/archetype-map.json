@@ -1994,9 +1994,20 @@
    "archetype": "event-timeline",
    "secondary": null,
    "os": [
-    "windows"
+    "windows",
+    "macos"
    ],
    "why": "Sparse, discrete events: a vertical day-grouped timeline with one plain-language headline per event."
+  },
+  "User File List": {
+   "archetype": "file-explorer",
+   "secondary": null,
+   "os": [
+    "windows",
+    "macos",
+    "linux"
+   ],
+   "why": "Paths with sizes and dates: the folder tree with file-type groups."
   }
  }
 }

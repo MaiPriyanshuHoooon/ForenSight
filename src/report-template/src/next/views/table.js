@@ -1,5 +1,6 @@
 // The modern table every sub-artifact falls back to: virtualised rows, sort, per-column filters, export.
-import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, PREVIEW_KEY } from "./ui.js";
+import { el, icon, sevPill, isScored, fmtBytes, downloadBlob, btn, pickChip, PREVIEW_KEY } from "./ui.js";
+import { fileOf, typeOf, typeCounts } from "../../modules/file-types.js";
 import { fmtInstant, isInstant, fmtN, onDisplayTimezoneChange, instantSearchSpellings } from "../../modules/dom.js";
 import { collectColumns } from "../../modules/data.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField, isRedundantField } from "../../modules/field-labels.js";
@@ -92,6 +93,11 @@ export function mountTable(host, app, opts) {
   }
 
   let sort = null;
+  // file-type groups: shown only when the rows name files of more than one type
+  const groups = typeCounts(facts.map(fileOf)), typeSel = new Set();
+  if (groups.length) for (const e of entries) { const p = fileOf(e.fact); e.type = p == null ? null : typeOf(p); }
+  const typeChips = groups.map(([t, n]) => pickChip(t, typeSel, t, () => refilter(), fmtN(n)));
+  const typeBar = groups.length ? el("div", { class: "vw-types no-print", role: "group", "aria-label": "File Type" }, [el("span", { class: "k" }, "File Type"), ...typeChips]) : null;
   const colState = new Map();
   let measure = null;
   const hdrW = (label) => { const g = (measure ??= document.createElement("canvas").getContext("2d")); g.font = `600 12px ${getComputedStyle(document.body).fontFamily}`; return Math.ceil(g.measureText(label).width) + 52; };
@@ -119,7 +125,7 @@ export function mountTable(host, app, opts) {
 
   // ---- controls ----
   const status = el("span", { class: "vw-status", "aria-live": "polite" }, "");
-  const clearBtn = btn("Clear Filters", null, () => { sort = null; query = ""; searchIn.value = ""; for (const c of colState.values()) Object.assign(c.state, newColumnState()); refilter(); }, "ghost");
+  const clearBtn = btn("Clear Filters", null, () => { sort = null; query = ""; searchIn.value = ""; for (const c of colState.values()) Object.assign(c.state, newColumnState()); typeSel.clear(); typeChips.forEach((b) => b.setAttribute("aria-pressed", "false")); refilter(); }, "ghost");
   clearBtn.hidden = true;
 
   // The top bar owns the time-zone switch; tables only re-render when it changes.
@@ -306,10 +312,10 @@ export function mountTable(host, app, opts) {
   function refilter() {
     const active = new Map([...colState].filter(([, c]) => isActive(c.kind, c.state)));
     // noise is a filter like any other and the first thing a search overrides, as on main
-    const out = entries.filter((e) => (query || showNoise || !e.fact.Fields?.[NOISE]) && (!query || rowMatches(e, query)) && (!active.size || rowPasses(e.fact.Fields, active)));
+    const out = entries.filter((e) => (query || showNoise || !e.fact.Fields?.[NOISE]) && (!query || rowMatches(e, query)) && (!active.size || rowPasses(e.fact.Fields, active)) && (!typeSel.size || typeSel.has(e.type)));
     matched = sort ? sortRows(out, sort.col, colState.get(sort.col)?.kind ?? "text", sort.dir) : out;
-    clearBtn.hidden = !(active.size || sort || query);
-    const how = [query ? `search \u201c${query}\u201d` : "", active.size ? `${active.size} column filter${active.size > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+    clearBtn.hidden = !(active.size || sort || query || typeSel.size);
+    const how = [query ? `search \u201c${query}\u201d` : "", active.size ? `${active.size} column filter${active.size > 1 ? "s" : ""}` : "", [...typeSel].join(" + ")].filter(Boolean).join(", ");
     status.textContent = how ? `${fmtN(matched.length)} of ${plural(facts.length, "artifact", "artifacts")} (${how})` : ""; // the page head already counts them
     page = 0; syncPager();
     scroll.scrollTop = 0;
@@ -325,7 +331,7 @@ export function mountTable(host, app, opts) {
     const nice = (l) => l.replace(/^Macos\b/, "macOS").replace(/^Ios\b/, "iOS");
     const kv = el("div", { class: "vw-flow" }, columns.filter((c) => !blank(f.Fields?.[c])).map((c) => { const t = cellText(c, f.Fields[c]); return el("section", { class: `vw-card${t.length > 600 ? " wide" : ""}`, style: "--min:280px" }, [el("h3", {}, nice(labels[columns.indexOf(c)])), el("p", { class: `ss-prose${MONO_RE.test(String(f.Fields[c])) ? " mono" : ""}` }, t.length > 1500 ? t.slice(0, 1500) : t)]); }));
     host.append(kv, btn("Open Full Record", null, () => openRecord(app, f, { siblings: [f] }), "ghost"));
-  } else host.append(root);
+  } else { if (typeBar) host.append(typeBar); host.append(root); }
   if (constant.length) host.appendChild(el("p", { class: "vw-same" }, `Same on every artifact: ${constant.map((c) => `${fieldLabelFor(c)} = ${cellText(c, facts[0].Fields[c])}`).join(" · ")}`));
   if (emptied.length) host.appendChild(el("p", { class: "vw-same" }, `Mostly empty: ${emptied.map((c) => fieldLabelFor(c)).join(" · ")}`));
   refilter();
@@ -337,7 +343,7 @@ export function mountTable(host, app, opts) {
   return {
     node: root,
     matched: () => matched.map((e) => e.fact),
-    destroy() { if (viewExport.cur === me) viewExport.cur = null; bar.remove(); ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
+    destroy() { if (viewExport.cur === me) viewExport.cur = null; bar.remove(); typeBar?.remove(); ro.disconnect(); closePop(); document.removeEventListener("pointerdown", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); },
     relayout: () => renderRows(true),
   };
 }

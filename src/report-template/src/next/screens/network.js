@@ -24,7 +24,7 @@ const day = (iso) => (iso ? fmtInstant(iso).slice(0, 10) : null);
 const sect = (id, title, body) => ({ id, label: title, el: el("section", { class: "sect wide", "aria-label": title }, [el("div", {}, [el("h2", {}, title)]), el("div", {}, body)]) });
 const srcLine = (f) => `${f.SubArtifact} · ${moduleLabel(f.ModuleId)}`;
 // the other network records, each linking to its own artifact type table; keys name the field that identifies a row
-const OTHER = [["Connected Devices (ARP)", "ip", "Connected Devices", ""], ["VPN Apps", "app|profile_name", "VPN Apps", ""], ["Mapped Network Drives", "remote_path|path|drive", "Mapped Network Drives", ""], ["RDP Sessions", "", "RDP Sessions", "Remote Desktop logins"], ["SSH Keys/Trust", "host|artifact", "SSH Keys and Trusted Hosts", ""], ["Docker Daemon Socket", "path", "Docker Control Socket", "Lets a program control Docker"]];
+const OTHER = [["Connected Devices (ARP)", "ip", "Connected Devices", ""], ["VPN Apps", "app|profile_name", "VPN Apps", ""], ["Mapped Network Drives", "remote_path|path|drive", "Mapped Network Drives", ""], ["RDP Sessions", "", "RDP Sessions", "Remote Desktop logins"], ["Outgoing RDP Connections", "remote_computer", "Outgoing RDP Connections", "Remote computers this PC connected to"], ["SSH Keys/Trust", "host|artifact", "SSH Keys and Trusted Hosts", ""], ["Docker Daemon Socket", "path", "Docker Control Socket", "Lets a program control Docker"]];
 const row = (k, v, sub, onClick) => el("button", { type: "button", class: "kv", onClick }, [el("span", { class: "k" }, k), el("span", { class: "v rowpill" }, [el("span", {}, [v, sub]), icon("chevron", "chev")])]);
 
 export async function mount(host, app, { args = [] } = {}) {
