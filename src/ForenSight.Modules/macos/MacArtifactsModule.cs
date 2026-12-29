@@ -94,6 +94,8 @@ public sealed class MacArtifactsModule : ICollectorModule
                 await RunTier("Recent/MRU", () => Task.FromResult(MacRecentItemsCollector.Collect(Id, context)));
                 await RunTier("Shell History", () => Task.FromResult(MacShellHistoryCollector.Collect(Id, context)));
                 await RunTier("Install/Gatekeeper", () => MacInstallLogCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
+                List<Fact> soFar; lock (facts) soFar = facts.ToList();   // the log pass still adds rows meanwhile
+                await RunTier("Application History", () => Task.FromResult(MacAppHistoryCollector.Collect(Id, context, soFar)));
             });
         }
         finally { await logTask; }
