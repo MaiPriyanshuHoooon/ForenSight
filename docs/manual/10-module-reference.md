@@ -187,7 +187,7 @@ These modules run on Windows, macOS and Linux. The module id, the artifact type 
 | `Mapped Network Drives` | Which shares it reaches |
 | `Bluetooth Devices` | Which Bluetooth devices were paired or remembered. Windows also gives the last connection; Linux gives only the date the record was written; macOS dates are in `Unified Logs` |
 
-`OS Install Info` also gives the date the system volume was created (`system_volume_formatted_utc`): the first `$MFT` record on Windows, the Data volume on macOS, the root file system on Linux. Only the latest format is known. `USB Device History` gives the volume creation date and, on Windows, `reformatted_between` when one device later appears with a new volume serial number.
+`OS Install Info` also gives the date the system volume was created (`system_volume_formatted_utc`): the first `$MFT` record on Windows, the Data volume on macOS, the root file system on Linux. Only the latest format is known. On Windows, a format date later than the install date carries a note that the clock was probably changed during setup. `USB Device History` gives the volume creation date and, on Windows, `reformatted_between` when one device later appears with a new volume serial number.
 
 #### In plain language
 
