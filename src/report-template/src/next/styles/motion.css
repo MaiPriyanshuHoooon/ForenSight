@@ -28,13 +28,13 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.seg, .vw-seg, .cn-seg, .sb-scroll)::before { transition: top var(--t-base) var(--ease), left var(--t-base) var(--ease), width var(--t-base) var(--ease), height var(--t-base) var(--ease); }
 
-  /* a new page fades in; Dashboard cards rise one after another and their meters fill */
+  /* every module and screen opens left to right, with the distance, speed and spring of the SANGRAH panes; Dashboard cards follow one after another and their meters fill */
   @keyframes m-fade { from { opacity: 0; } }
-  @keyframes m-rise { from { opacity: 0; transform: translateY(12px); } }
+  :root { --spring: linear(0,.022 1.1%,.088 2.3%,.338 5.2%,.68 9.6%,.863 13.3%,.97 17.6%,1.025 22.3%,1.04 26%,1.037 30.6%,1.011 41.3%,.999 55.5%,1); --t-open: 320ms; }
+  @keyframes m-open { from { opacity: 0; transform: translateX(-24px); } }
   @keyframes m-grow { from { transform: scaleX(0); } }
-  .page[data-enter] > * { animation: m-fade var(--t-base) var(--ease) backwards; }
-  .dash-in > * { animation: m-rise var(--t-sheet) var(--ease) backwards; }
-  .dash-in > :nth-child(2) { animation-delay: 60ms; } .dash-in > :nth-child(3) { animation-delay: 120ms; } .dash-in > :nth-child(n+4) { animation-delay: 180ms; }
+  .page[data-enter] > :not(.dash-in, .vw-page, .cn), .dash-in > *, #page:not([data-still]) > .vw-page > * { animation: m-open var(--t-open) var(--spring) backwards; }
+  .dash-in > :nth-child(2) { animation-delay: 35ms; } .dash-in > :nth-child(3) { animation-delay: 70ms; } .dash-in > :nth-child(n+4) { animation-delay: 105ms; }
   :is(.dash-in, .page[data-enter]) .meter > i { transform-origin: left; animation: m-grow 700ms var(--ease) 160ms backwards; }
 
   /* menus grow out of the control that opened them */
@@ -65,4 +65,4 @@
   /* theme change: the new colours open as a circle from the picker (shell/motion.js drives the clip) */
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 }
-@media print { .page > *, .dash-in > *, .meter > i { animation: none !important; } }
+@media print { .page > *, .dash-in > *, .vw-page > *, .meter > i { animation: none !important; } }
