@@ -154,7 +154,7 @@ USB-bound offline licensing: device fingerprint (storage-media controller serial
 signature verification against an embedded public key, and a signed acquirer manifest verified before any RAM
 acquirer runs. There is no binary self-hash at launch. Treat a change here as a security change.
 
-- **The gate fails closed** at two independent sites: the CLI at launch and `ScanRunner` again before it creates `--output`. No free tier, no silent default. Tests opt out only through the greppable `UnenforcedLicenseGate.Instance` sentinel; don't add a second way out.
+- **The gate fails closed** at two independent sites: the CLI at launch and `ScanRunner` again before it creates `--output`. No free tier, no silent default. Tests opt out only through the greppable `UnenforcedLicenseGate.Instance` sentinel, which lives in the test project and never ships; don't add a second way out.
 - **Entitlement filtering belongs in the registry** (`ForHost(os, entitlement)`), never as per-fact tier checks in module code. Lab tiers are separate module ids (`windows.artifacts.lab`).
 - **`dev-provisioning.json` holds the Ed25519 private seed and content key.** It is gitignored and stays off-repo. A new module id also needs `assets/release-anchors/entitlements.bin` resealed and its pin updated, or a release refuses it. The public artifacts under `Modules/Resources` are safe to commit.
 - **State the limits; never soften them:** clock rollback is detected, not prevented; a licensed attacker can memory-dump their own valid install; a spoofed known-legitimate serial remains possible. Never call it tamper-proof.

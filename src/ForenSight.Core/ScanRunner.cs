@@ -282,8 +282,7 @@ public static class ScanRunner
 
         // Q7 FAIL-CLOSED (docs/decisions/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
         // it is a refusal. A field caller that forgets the argument must run NOTHING, never everything
-        // unlicensed. The in-process legacy test harness opts out EXPLICITLY with the greppable
-        // UnenforcedLicenseGate.Instance sentinel; there is no silent default that runs modules.
+        // unlicensed. No shipped assembly holds an "allow everything" gate; the tests carry their own.
         if (licenseGate is null)
             throw new InvalidOperationException(
                 "A license check is required. Pass a verified license gate. A missing gate blocks the scan and no module runs.");

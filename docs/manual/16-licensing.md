@@ -28,8 +28,8 @@ This is enforced at two independent sites: the CLI refuses at launch, and `ScanR
 before it creates `--output`. A missing gate is **not** "no enforcement" — it is a refusal. A caller
 that forgets the argument runs **nothing**, never everything.
 
-The in-process test harness opts out explicitly with a greppable `UnenforcedLicenseGate.Instance`
-sentinel. There is deliberately no silent default that runs modules.
+The shipped program contains no "allow everything" gate. The automated tests use one that exists only in
+the test project (`UnenforcedLicenseGate`), so it never reaches a released build.
 
 ---
 

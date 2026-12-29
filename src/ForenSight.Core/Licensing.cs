@@ -104,29 +104,3 @@ public interface ILicenseGate
     /// re-decryption fails now (tamper detected between launch and dispatch).</summary>
     bool ReVerifyEntitled(string moduleId);
 }
-
-/// <summary>
-/// The EXPLICIT, deliberately-named "no licence enforcement" sentinel (docs/decisions/licensing.md §7
-/// M2 fail-closed fix). It exists ONLY so the in-process legacy test harness can run the shared
-/// <see cref="ScanRunner"/>/<see cref="ModuleRegistry"/> core without a real licence, by passing this
-/// value ON PURPOSE. The field code path NEVER constructs it: <see cref="ScanRunner"/> and
-/// <see cref="ModuleRegistry.ForHost(HostOs?, IModuleEntitlement)"/> now treat a <c>null</c> gate/
-/// entitlement as a HARD FAIL (refuse), so a caller that simply forgets the argument fails CLOSED
-/// (nothing runs) instead of silently running everything unlicensed. Choosing "no enforcement" is a
-/// visible, greppable act, never an accidental default.
-/// </summary>
-public sealed class UnenforcedLicenseGate : ILicenseGate, IModuleEntitlement
-{
-    public static readonly UnenforcedLicenseGate Instance = new();
-
-    private UnenforcedLicenseGate() { }
-
-    public LicenseDecision Decision { get; } = new(
-        LicenseStatus.Valid, "UNENFORCED (in-process test harness)", "UNENFORCED",
-        IssueUtc: null, ExpiryUtc: null, BoundFingerprint: null, new HashSet<string>(),
-        ClockRollbackSuspected: false, FailureReason: "",
-        new[] { "LICENCE ENFORCEMENT DISABLED — explicit in-process test-harness sentinel, never a field path." });
-
-    public bool ReVerifyEntitled(string moduleId) => true;
-    public bool Allows(string moduleId) => true;
-}

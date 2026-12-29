@@ -57,16 +57,13 @@ public sealed class ModuleRegistry
     /// Modules applicable to the host AND entitled by the verified licence (docs/decisions/licensing.md
     /// §7 Q6, LOCKED). This is the single licence-tier/LE gate — the registry reads the entitlement,
     /// nothing downstream adds a second ad-hoc check. FAIL-CLOSED (§7 M2): a null entitlement is a hard
-    /// error, NOT "no filtering" — a caller that forgets it must not silently expose every module. The
-    /// in-process test harness that genuinely wants no filtering passes
-    /// <see cref="UnenforcedLicenseGate.Instance"/> on purpose (its <see cref="IModuleEntitlement.Allows"/>
-    /// returns true), making that intent visible and greppable.
+    /// error, NOT "no filtering" — a caller that forgets it must not silently expose every module. No
+    /// shipped assembly holds an "allow everything" entitlement; the tests carry their own.
     /// </summary>
     public IReadOnlyList<ICollectorModule> ForHost(HostOs? os, IModuleEntitlement entitlement, TargetKind targetKind = TargetKind.Computer)
     {
         ArgumentNullException.ThrowIfNull(entitlement,
-            "A license entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
-            "for the in-process test harness — a null entitlement fails closed.");
+            "A license entitlement is required. Pass a verified entitlement; a null entitlement fails closed.");
         return ForHost(os, targetKind).Where(m => entitlement.Allows(m.Id)).ToArray();
     }
 
