@@ -1,4 +1,5 @@
 // Network Activity: endpoints map and flagged connections, Wi-Fi networks, external IP, and the other network artifacts.
+import { loading } from "../shell/motion.js";
 import { el, fmtN, fmtInstant } from "../../modules/dom.js";
 import { buildEndpoints, isListen, progOf as rawProg, hostOf, placeOf } from "../../modules/correlation-endpoints.js";
 import { CORRELATION_MODULE, parseFinding } from "../../modules/correlation.js";
@@ -27,7 +28,7 @@ const OTHER = [["Connected Devices (ARP)", "ip", "Connected Devices", ""], ["VPN
 const row = (k, v, sub, onClick) => el("button", { type: "button", class: "kv", onClick }, [el("span", { class: "k" }, k), el("span", { class: "v rowpill" }, [el("span", {}, [v, sub]), icon("chevron", "chev")])]);
 
 export async function mount(host, app, { args = [] } = {}) {
-  host.append(pageHead("Network Activity"), el("p", { class: "t-subhead c-3" }, "Loading network activity…"));
+  host.append(pageHead("Network Activity"), loading("Loading network activity…"));
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.textContent = `Unable to load network activity. ${e?.message ?? e}`; return {}; }
   host.lastChild.remove();

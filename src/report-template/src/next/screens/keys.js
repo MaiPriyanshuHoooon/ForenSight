@@ -9,6 +9,7 @@ import { hueOf } from "../views/archetypes/shared.js";
 import { relativeHref } from "../../modules/ram-manifest.js";
 import { subRoute } from "../shell/sidebar.js";
 import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
+import { copyText, confirmOn, loading } from "../shell/motion.js";
 import "./keys.css";
 
 const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
@@ -49,20 +50,11 @@ export function keysModel(facts, phone) {
 
 const printing = () => !!document.documentElement.dataset.printMode;
 
-function copyText(t) {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(t).catch(() => legacyCopy(t));
-  legacyCopy(t); return Promise.resolve();
-}
-function legacyCopy(t) {
-  const a = el("textarea", { style: "position:fixed;opacity:0", readonly: "" }); a.value = t; document.body.appendChild(a); a.select();
-  try { document.execCommand("copy"); } catch { /* no clipboard in this browser */ } a.remove();
-}
-
 /** A value shown in full with a Copy control — ForenSight reveals every secret it collects. */
 function secret(full, label) {
   const v = el("span", { class: "ks-v num" }, ct(String(full)));
   const cp = el("button", { type: "button", class: "btn ghost ks-act", "aria-label": `Copy ${label}` }, "Copy");
-  cp.addEventListener("click", () => copyText(String(full)).then(() => { cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1400); }));
+  cp.addEventListener("click", () => copyText(String(full)).then((ok) => confirmOn(cp, ok, ok ? "Copied" : "Not Copied")));
   return el("div", { class: "ks-sec" }, [v, cp]);
 }
 
@@ -102,7 +94,7 @@ const dot = (...p) => p.filter(has).join(" · ");
 export function mount(host, app) {
   let alive = true, redraw = null;
   clear(host);
-  host.appendChild(el("div", { class: "card empty" }, "Loading keys and secrets…"));
+  host.appendChild(loading("Loading keys and secrets…"));
   app.allFacts().then((facts) => { if (alive) build(facts); }).catch((e) => { if (alive) { clear(host); host.appendChild(el("div", { class: "card" }, [el("h3", {}, "Unable to load keys and secrets"), el("p", { class: "t-subhead c-2" }, `The report data is damaged. The full record is in facts.json. ${e?.message ?? ""}`)])); } });
 
   function build(facts) {

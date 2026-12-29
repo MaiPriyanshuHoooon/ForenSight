@@ -1,6 +1,7 @@
 // Hash router: '#/dashboard', '#/m/<moduleId>/<sub>', '#/search/<term>'... Screens come from screens/*.js (dynamic registry), sub-artifact pages from views/page.js.
 import { el, clear, onDisplayTimezoneChange } from "../modules/dom.js";
 import { icon } from "./shell/icons.js";
+import { buildUp } from "./shell/motion.js";
 import { SCREEN_NAMES as NAMES } from "./shell/names.js";
 
 const screens = import.meta.glob("./screens/*.js");
@@ -20,7 +21,7 @@ function notice(title, text, detail) {
 }
 
 export function startRouter(host, app) {
-  let current = null, seq = 0, lastHash = null;
+  let current = null, seq = 0, lastHash = null, enterT = 0, stopBuild = () => {};
   async function apply() {
     const my = ++seq, { head } = parse(), s = segs();
     if (head === "modules") { location.replace("#/dashboard"); return; } // the All modules tab is gone; old links land on the dashboard
@@ -32,6 +33,8 @@ export function startRouter(host, app) {
     const keepY = lastHash === location.hash ? scrollY : null; lastHash = location.hash;
     current?.unmount?.(); current = null;
     clear(host.page);
+    // a new page fades in and builds up; the flag goes after its entrance, so later redraws inside the page stay still
+    clearTimeout(enterT); host.page.toggleAttribute("data-enter", keepY == null); stopBuild(); stopBuild = keepY == null ? buildUp(host.page) : () => {}; enterT = setTimeout(() => host.page.removeAttribute("data-enter"), 1200);
     host.setActive(s[0] === "m" ? `#/m/${s.slice(1).filter(Boolean).map(encodeURIComponent).join("/")}` : `#/${s.filter(Boolean).map(encodeURIComponent).join("/") || "dashboard"}`);
     const mount = async () => {
       if (head === "m" && s[1] && s[2]) {

@@ -1,4 +1,5 @@
 // Timeline: how a machine was used, as chapters of use separated by quiet gaps, with the recent weeks day by day. A finding opens in Correlated Findings.
+import { loading } from "../shell/motion.js";
 import { el, fmtN } from "../../modules/dom.js";
 import { flowCard } from "../dash/flow.js";
 import { hm, dkey } from "../../modules/insight-kit.js";
@@ -20,7 +21,7 @@ const tierOf = (a) => a.f?.tier ?? "medium";
 const mark = (a) => a.kind === "Finding" ? el("span", { class: "dia", style: `background:var(--sev-${tierOf(a)})`, "aria-hidden": "true" }) : el("span", { class: "dot", style: `background:${KC[a.kind]}`, "aria-hidden": "true" });
 
 export async function mount(host, app, { args = [] } = {}) {
-  host.append(pageHead("Timeline"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Loading timeline…")));
+  host.append(pageHead("Timeline"), loading("Loading timeline…"));
   let facts;
   try { facts = await app.allFacts(); } catch (e) { host.lastChild.replaceChildren(el("p", { class: "t-subhead c-2" }, `Unable to load the timeline. ${e?.message ?? e}`)); return {}; }
   host.replaceChildren();

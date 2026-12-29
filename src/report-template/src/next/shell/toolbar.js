@@ -7,6 +7,7 @@ import { printExhibit, completePages, installNativePrint } from "./print.js";
 import { fmtN } from "../../modules/dom.js";
 import { viewExport } from "./viewexport.js";
 import { getTheme, themePicker } from "./theme.js";
+import { copyText, confirmOn } from "./motion.js";
 
 const MAC = /Mac|iP/.test(navigator.platform);
 
@@ -18,23 +19,34 @@ function zoneToggle() {
   return el("div", { class: "seg no-print", role: "group", "aria-label": "Time zone for timestamps" }, bs.map((x) => x.b));
 }
 
+/** The label with the typed letters marked. */
+const marked = (label, q) => { const i = label.toLowerCase().indexOf(q); return i < 0 ? label : [label.slice(0, i), el("mark", {}, label.slice(i, i + q.length)), label.slice(i + q.length)]; };
+
 function searchBox(app) {
-  const input = el("input", { type: "search", placeholder: "Search Artifacts", "aria-label": "Search all artifact types", autocomplete: "off" });
-  const pop = el("div", { class: "menu nav-search-pop", role: "listbox", hidden: "" });
+  const input = el("input", { type: "search", placeholder: "Search Artifacts", "aria-label": "Search all artifact types", autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-controls": "nav-search-pop", "aria-autocomplete": "list" });
+  const pop = el("div", { class: "menu nav-search-pop", id: "nav-search-pop", role: "listbox", "aria-label": "Search results", hidden: "" });
   const items = () => import("./sidebar.js").then((m) => m.navItems(app));
-  const hide = () => { pop.hidden = true; };
+  let at = -1;   // the option the arrow keys are on; focus stays in the box
+  const point = (i) => { at = i; [...pop.children].forEach((b, k) => { b.setAttribute("aria-selected", String(k === i)); }); if (i < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", pop.children[i].id); };
+  const hide = () => { pop.hidden = true; input.setAttribute("aria-expanded", "false"); point(-1); };
   const go = (route) => { hide(); input.value = ""; input.blur(); app.go(route); };
+  const opt = (route, ic, kids) => el("button", { type: "button", role: "option", tabindex: "-1", onClick: () => go(route) }, [icon(ic), ...kids]);
+  const searchAll = () => `#/search/${encodeURIComponent(input.value.trim())}`;
   input.addEventListener("input", async () => {
     const q = input.value.trim().toLowerCase();
     if (!q) return hide();
     const hits = (await items()).filter((i) => i.label.toLowerCase().includes(q)).slice(0, 7);
-    pop.replaceChildren(...hits.map((i) => el("button", { role: "option", onClick: () => go(i.route) }, [icon("doc"), el("span", { class: "grow" }, i.label), el("span", { class: "c-3 t-footnote" }, i.moduleName)])),
-      el("button", { role: "option", onClick: () => go(`#/search/${encodeURIComponent(input.value.trim())}`) }, [icon("search"), el("span", { class: "grow" }, `Search all artifacts for "${input.value.trim()}"`)]));
-    pop.hidden = false;
+    if (input.value.trim().toLowerCase() !== q) return;   // a newer keystroke owns the list
+    pop.replaceChildren(...hits.map((i) => opt(i.route, "doc", [el("span", { class: "grow" }, marked(i.label, q)), el("span", { class: "c-3 t-footnote" }, i.moduleName)])),
+      opt(searchAll(), "search", [el("span", { class: "grow" }, `Search all artifacts for "${input.value.trim()}"`)]));
+    [...pop.children].forEach((b, k) => { b.id = `nav-opt-${k}`; });
+    pop.hidden = false; input.setAttribute("aria-expanded", "true"); point(-1);
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && input.value.trim()) go(`#/search/${encodeURIComponent(input.value.trim())}`);
-    if (e.key === "Escape") { hide(); input.blur(); }
+    const n = pop.hidden ? 0 : pop.children.length;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) { e.preventDefault(); point(e.key === "ArrowDown" ? (at + 1) % n : (at <= 0 ? n : at) - 1); }
+    if (e.key === "Enter" && input.value.trim()) { if (n && at >= 0) pop.children[at].click(); else go(searchAll()); }
+    if (e.key === "Escape") { e.preventDefault(); if (input.value) { input.value = ""; hide(); } else input.blur(); }   // clears first, then leaves
   });
   document.addEventListener("pointerdown", (e) => { if (!pop.contains(e.target) && e.target !== input) hide(); });
   document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); input.focus(); input.select(); } });
@@ -47,12 +59,7 @@ export function buildToolbar(app) {
   const scanned = hasDisplayZone() ? fmtInstantZone(meta.ScanStartUtc) : fmtDateTimeUtc(meta.ScanStartUtc ?? "");
   const pick = themePicker();
   window.addEventListener("fs-theme", () => { pick.value = getTheme(); });   // the constellation has its own picker; keep this one in step
-  const copyLink = async () => {
-    const url = location.href;
-    try { await navigator.clipboard.writeText(url); return; } catch { /* file:// pages may refuse the async clipboard */ }
-    const t = el("textarea", { style: "position:fixed;opacity:0" }); t.value = url; document.body.append(t); t.select();
-    try { document.execCommand("copy"); } finally { t.remove(); }
-  };
+  const copyLink = async () => { const ok = await copyText(location.href); confirmOn(exp, ok, ok ? "Link Copied" : "Link Not Copied"); };
   const exp = el("button", { class: "btn no-print", "aria-haspopup": "menu", onClick: () => {
     const v = viewExport.cur;
     menu(exp, [
@@ -68,8 +75,8 @@ export function buildToolbar(app) {
       ["Copy Link to This View", copyLink],
     ]);
     const m = document.querySelector(".menu"); // right-align under the button, inside the window
-    if (m) { m.style.left = "auto"; m.style.right = Math.max(12, innerWidth - exp.getBoundingClientRect().right) + "px"; }
-  } }, [icon("download"), "Export"]);
+    if (m) { m.style.transformOrigin = "top right"; m.style.left = "auto"; m.style.right = Math.max(12, innerWidth - exp.getBoundingClientRect().right) + "px"; }
+  } }, [icon("download", "ic-dl"), "Export"]);
   return el("header", { class: "toolbar" }, [
     el("div", { class: "tb-ctx" }, [
       el("span", {}, [icon("laptop"), app.isPhone ? (src.Model ?? src.Identifier ?? "Phone") : (meta.HostOs ?? "Computer")]),

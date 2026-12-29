@@ -1,4 +1,5 @@
 // Search: one term across every collected artifact (metadata only), smart match with listed expansions, module scope, suggestions.
+import { loading } from "../shell/motion.js";
 import { moduleLabel } from "../shell/names.js";
 import { el, clear, ico, sevPill, chip, emptyState, fmt, ct, lbl, SEV, TIER_LABEL } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
@@ -53,7 +54,7 @@ export function mount(host, app, opts = {}) {
   let sevBase = sevArg;
   let alive = true, scope = null, sevScope = null, smart = true; const onUnmount = [];
   clear(host);
-  if (!W.facts) host.appendChild(el("div", { class: "card empty" }, "Loading search…"));
+  if (!W.facts) host.appendChild(loading("Loading search…"));
   Promise.resolve(W.facts ?? app.allFacts()).then((all) => { W.facts ??= all; if (alive) build(all); });
   function build(all) {
     clear(host);

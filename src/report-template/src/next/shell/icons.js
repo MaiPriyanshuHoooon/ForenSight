@@ -26,7 +26,7 @@ export const PATHS = {
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     alert: '<path d="M12 4l9 15.5H3z"/><path d="M12 10v4M12 16.8v.2"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    download: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/>',
+    download: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11"/><path d="M5 19.5h14"/>',
     filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
     usb: '<path d="M12 3.5v14M12 7.5l-3.5 2.5M12 12l4-2.5"/><circle cx="12" cy="19" r="1.8"/><circle cx="8" cy="10" r="1.2"/><rect x="14.5" y="7.5" width="3" height="2.5" rx=".6"/>',
     wifi: '<path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a8 8 0 0 1 11 0M9.5 16a4 4 0 0 1 5 0"/><circle cx="12" cy="19" r=".8"/>',

@@ -1,12 +1,13 @@
 // Picture zoom: click-to-open lightbox with wheel / pinch / button zoom, drag to pan, reset, next/previous and a same-value panel, click anywhere or Esc to close; the match region stays drawn on the picture.
 import { el, icon, previewEl, thumbSrc, sevPill } from "./ui.js";
+import { reduced, slideIn } from "../shell/motion.js";
 import { flatPhotos, indexOfPhoto, photosOf, stepCard } from "./gallery-nav.js";
 
 let open = null;
 const MIN = 1, MAX = 8;
 
-/** Opens a picture. `nav` ({ cards, card, pi, info(card) -> { note, action } }) adds next/previous over the cards' photos and the same-value panel; `from` is the element focus returns to. */
-export function zoomImage(F, { title = "Picture", note = "", action = null, nav = null, from = null } = {}) {
+/** Opens a picture. `nav` ({ cards, card, pi, info(card) -> { note, action } }) adds next/previous over the cards' photos and the same-value panel; `from` is the element focus returns to; `origin` is the thumbnail the picture grows out of. */
+export function zoomImage(F, { title = "Picture", note = "", action = null, nav = null, from = null, origin = from } = {}) {
   if (!thumbSrc(F) || open) return;
   const opener = from ?? document.activeElement, t = { k: 1, x: 0, y: 0 };
   const flat = nav ? flatPhotos(nav.cards) : [{ card: null, pi: 0, pic: { F, file: title } }];
@@ -85,9 +86,9 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
     panel.replaceChildren(head, col, ...(pcol ? [pcol] : []), ...(where ? [where] : []));
   }
   function go(i) {
-    cur = i; const { card, pi, pic } = flat[cur], inf = nav ? nav.info(card) : { note, action };
+    const dir = Math.sign(i - cur); cur = i; const { card, pi, pic } = flat[cur], inf = nav ? nav.info(card) : { note, action };
     pv = previewEl(pic.F); if (!pv) return;
-    layer.replaceChildren(pv); layer.classList.remove("has-hot"); reset();
+    layer.replaceChildren(pv); layer.classList.remove("has-hot"); reset(); if (dir) slideIn([pv], dir);
     capTitle.textContent = pic.file || title; capNote.textContent = inf.note || "";
     actSlot.replaceChildren(...(inf.action ? [el("button", { type: "button", class: "vw-btn vw-lb-act", onClick: () => { close(); inf.action.onClick(); } }, inf.action.label)] : []));
     if (nav) { const n = nav.cards.length, ci = nav.cards.indexOf(flat[cur].card); pos.textContent = `${ci + 1} / ${n}`; prevB.disabled = ci === 0; nextB.disabled = ci === n - 1; } // counts facts, not photos
@@ -96,10 +97,16 @@ export function zoomImage(F, { title = "Picture", note = "", action = null, nav 
     if (!card?.matches) items[pi]?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
   const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (nav && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.stopPropagation(); go(stepCard(flat, cur, e.key === "ArrowLeft" ? -1 : 1)); } else if ((e.key === "+" || e.key === "=")) zoomAt(1.5); else if (e.key === "-") zoomAt(1 / 1.5); else if (e.key === "0") reset(); };
-  function close() { window.removeEventListener("keydown", esc, true); root.remove(); open = null; opener?.focus?.({ preventScroll: true }); }
+  function close() { window.removeEventListener("keydown", esc, true); open = null; if (reduced()) root.remove(); else { root.style.pointerEvents = "none"; root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).finished.finally(() => root.remove()); } opener?.focus?.({ preventScroll: true }); }
+  // the picture opens out of its thumbnail, so the reader sees which one it was
+  function growFrom(src) {
+    const a = src?.isConnected && src.getBoundingClientRect(), b = stage.getBoundingClientRect(); if (reduced() || !a?.width) return;
+    const w = pv?.offsetWidth || b.width * .6;
+    layer.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${Math.min(1, a.width / w)})` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.32,.72,0,1)" });
+  }
   window.addEventListener("keydown", esc, true); // capture: Esc closes the picture only, never the drawer beneath it
   document.body.appendChild(root); open = { close };
-  go(cur); closeBtn.focus({ preventScroll: true });
+  go(cur); growFrom(origin); closeBtn.focus({ preventScroll: true });
 }
 
 /** Opens the photo `pi` of `card` among `cards` (the gallery's shown order); `info(card)` gives { note, action }. */

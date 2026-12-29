@@ -1,4 +1,5 @@
 // Gallery: every picture that carries a matched value, from every source, as one filterable catalogue; click a tile for the zoomable picture.
+import { loading } from "../shell/motion.js";
 import "../views/views.css";
 import "../views/archetypes.css";
 import "./gallery.css";
@@ -18,7 +19,7 @@ const SIZES = [{ key: "112px", label: "Small" }, { key: "150px", label: "Medium"
 const SEV = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 
 export async function mount(host, app) {
-  host.append(pageHead("Media Gallery"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-3" }, "Loading media gallery…")));
+  host.append(pageHead("Media Gallery"), loading("Loading media gallery…"));
   let pics;
   try { pics = await app.pictures(); } catch (e) { host.replaceChildren(pageHead("Media Gallery"), el("div", { class: "card flat" }, el("p", { class: "t-subhead c-2" }, `Unable to load the media gallery. ${e?.message ?? e}`))); return {}; }
   const { tiles, facts } = pics, open = opener(app);

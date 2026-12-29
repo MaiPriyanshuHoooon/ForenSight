@@ -44,7 +44,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       return;
     }
     if (dead) return;
-    page.replaceChildren(head);
+    [...page.children].forEach((n) => { if (n !== head) n.remove(); }); // the head stays in place, so its entrance does not restart
     const right = head.querySelector(".vw-head-r");
     const count = right.querySelector(".vw-count");
     const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it

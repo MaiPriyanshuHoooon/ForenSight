@@ -1,0 +1,63 @@
+/* Motion layer: calm, short, and only where it answers a click or shows where something came from. All movement sits behind prefers-reduced-motion. */
+
+/* slashed zero: 0 and O are told apart in keys, hashes and paths */
+.mono, .vw-sheet .mono, .ks-v { font-variant-numeric: tabular-nums slashed-zero; }
+
+/* waiting card */
+.sk { display: block; height: 12px; margin-top: var(--s4); border-radius: var(--r-chip); background: var(--fill-1); }
+
+/* toolbar search: matched letters and the option the arrow keys are on */
+.nav-search-pop mark { background: var(--tint-fill); color: inherit; border-radius: 3px; }
+.nav-search-pop [aria-selected="true"] { background: var(--fill-1); }
+
+/* sliding highlight: one pill moves (position and width together) to the pressed segment or the open page; older browsers keep the plain fill */
+.seg, .vw-seg { --on-bg: rgba(255,255,255,.14); --on-sh: 0 1px 0 rgba(255,255,255,.12) inset, 0 2px 6px rgba(0,0,0,.35); }
+[data-theme="blue"] .seg { --on-bg: rgba(150,195,255,.18); --on-sh: 0 1px 0 rgba(180,215,255,.16) inset, 0 2px 6px rgba(0,4,14,.4); }
+[data-theme="paper"] .seg { --on-bg: #fff; --on-sh: 0 0 0 1px rgba(40,36,28,.08), 0 2px 6px rgba(60,48,25,.12); }
+.vw-seg { --on-bg: var(--fill-1); --on-sh: 0 0 0 1px var(--hairline-strong) inset, 0 2px 6px rgba(0,0,0,.18); }
+.cn-seg, .sb-scroll { --on-bg: var(--tint-fill); --on-sh: none; }
+.sb-scroll { --on-sh: 0 0 0 1px var(--hairline-strong) inset; }
+@supports (anchor-scope: all) {
+  .seg, .vw-seg, .cn-seg, .sb-scroll { position: relative; isolation: isolate; anchor-scope: --on; }
+  :is(.seg, .vw-seg, .cn-seg) button[aria-pressed="true"], .sb-scroll .nav-item[aria-current="page"] { anchor-name: --on; background: none !important; box-shadow: none !important; }
+  :is(.seg, .vw-seg, .cn-seg, .sb-scroll)::before { content: ""; position: absolute; z-index: -1; position-anchor: --on; top: anchor(top); left: anchor(left); width: anchor-size(width); height: anchor-size(height); border-radius: 8px; background: var(--on-bg); box-shadow: var(--on-sh); pointer-events: none; }
+  .cn-seg::before { border-radius: 999px; }
+  .sb-scroll::before { border-radius: var(--r-control); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.seg, .vw-seg, .cn-seg, .sb-scroll)::before { transition: top var(--t-base) var(--ease), left var(--t-base) var(--ease), width var(--t-base) var(--ease), height var(--t-base) var(--ease); }
+
+  /* a new page fades in while shell/motion.js builds its content up from the left */
+  @keyframes m-fade { from { opacity: 0; } }
+  .page[data-enter] > * { animation: m-fade 320ms cubic-bezier(.2, .8, .2, 1) backwards; }
+
+  /* menus grow out of the control that opened them */
+  @keyframes m-pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+  .menu:not([hidden]), .vw-pop { transform-origin: top left; animation: m-pop 180ms var(--ease); }
+  .nav-search-pop:not([hidden]) { transform-origin: top; }
+  .nav-mod.open > .nav-sub { animation: m-unfold 220ms var(--ease); }
+  @keyframes m-unfold { from { opacity: 0; transform: translateY(-6px); } }
+
+  /* stage focus: the category under the pointer stays lit, its neighbours step back */
+  .cx-reg { transition: background var(--t-fast) var(--ease), opacity var(--t-base) var(--ease); }
+  .cx-prev:has(.cx-reg:is(:hover, :focus-visible)) .cx-reg:not(:hover, :focus-visible) { opacity: .5; }
+
+  /* icons that act out what they do */
+  .tick path { stroke-dasharray: 24; animation: m-draw 320ms var(--ease) backwards; }
+  @keyframes m-draw { from { stroke-dashoffset: 24; } }
+  button[aria-label^="Reset"] svg { transition: transform 500ms var(--ease); }
+  button[aria-label^="Reset"]:active svg { transform: rotate(360deg); transition: none; }
+  .ic-dl path:first-child { transition: transform var(--t-base) var(--ease); }
+  .btn:hover .ic-dl path:first-child { transform: translateY(2px); }
+  button.chip { transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+  button.chip:active { scale: .97; }
+
+  .vw-lb { animation: m-fade 200ms var(--ease); }
+  .sk { animation: m-breathe 1.4s ease-in-out infinite alternate; }
+  @keyframes m-breathe { to { opacity: .45; } }
+
+  /* theme change: the new colours open as a circle from the picker (shell/motion.js drives the clip) */
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+}
+@media print { .page > * { animation: none !important; } }
