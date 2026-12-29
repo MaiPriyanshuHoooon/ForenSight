@@ -59,6 +59,8 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             var hidden = 0;
             foreach (var f in recovered)
             {
+                // Coverage rows describe the scan, not a deleted file, so no folder filter applies to them.
+                if (IsCoverageRow(f)) { kept.Add(f); continue; }
                 bool? scope = null;
                 if (context.DeletedScopeRoots.Count > 0)
                 {
@@ -150,6 +152,9 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
 
         return facts;
     }
+
+    internal static bool IsCoverageRow(Fact fact) =>
+        fact.SubArtifact is BrowserDenials.SubBlocked or RecycleTrashCollector.SubDisclosure;
 
     /// <summary>Every recorded original-location field this fact carries, across every tier's field
     /// name, normalised to one spelling. Shared by <see cref="InDeletedScope"/> and

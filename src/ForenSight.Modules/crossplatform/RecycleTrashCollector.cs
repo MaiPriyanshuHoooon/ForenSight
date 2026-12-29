@@ -20,7 +20,7 @@ internal static class RecycleTrashCollector
     private const int ItemCap = 50_000;           // bound the walk — triage, not an exhaustive crawl
     private const string SubRecycleBin = "Recycle Bin";
     private const string SubTrash = "Trash";
-    private const string SubDisclosure = "Recoverability Disclosure";
+    internal const string SubDisclosure = "Recoverability Disclosure";
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -63,6 +63,7 @@ internal static class RecycleTrashCollector
         foreach (var sidDir in SafeEnumerateDirs(binRoot))
         {
             var sid = Path.GetFileName(sidDir);
+            if (ReportDenied(moduleId, context, facts, sidDir, SubRecycleBin, sid)) continue;
             foreach (var metaPath in SafeEnumerateFiles(sidDir))
             {
                 ct.ThrowIfCancellationRequested();
@@ -141,7 +142,7 @@ internal static class RecycleTrashCollector
             var trashRoot = Path.Combine(home, ".local", "share", "Trash");
             var filesDir = Path.Combine(trashRoot, "files");
             var infoDir = Path.Combine(trashRoot, "info");
-            if (!SafeDirExists(filesDir))
+            if (!SafeDirExists(filesDir) || ReportDenied(moduleId, context, facts, filesDir, SubTrash, home))
                 continue;
 
             if (!disclosed)
@@ -224,7 +225,11 @@ internal static class RecycleTrashCollector
     private static void CollectMacTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
-            ReadMacTrashDir(moduleId, Path.Combine(home, ".Trash"), "/", home, facts, ct);
+        {
+            var trash = Path.Combine(home, ".Trash");
+            if (!SafeDirExists(trash) || ReportDenied(moduleId, context, facts, trash, SubTrash, home)) continue;
+            ReadMacTrashDir(moduleId, trash, "/", home, facts, ct);
+        }
         CollectVolumeTrashes(moduleId, context, facts, ct, "/Volumes");
     }
 
@@ -246,11 +251,9 @@ internal static class RecycleTrashCollector
                     $"The Trash on volume '{volume}' was skipped. It holds this scan's output folder, so its trash is the examiner's, not the target's.");
                 continue;
             }
+            if (ReportDenied(moduleId, context, facts, trashes, SubTrash, volume)) continue;
             var before = facts.Count;
             var owners = SafeEnumerateEntries(trashes).ToList();
-            if (owners.Count == 0 && ListingDenied(trashes) is { } denied)
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"The Trash on volume '{volume}' could not be listed. '.Trashes' could not be listed ({denied}) — run elevated to read it.");
             foreach (var owner in owners)
                 ReadMacTrashDir(moduleId, owner, volume, $"uid {Path.GetFileName(owner)} on {volume}", facts, ct);
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -362,6 +365,24 @@ internal static class RecycleTrashCollector
     {
         try { using var e = Directory.EnumerateFileSystemEntries(dir).GetEnumerator(); e.MoveNext(); return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
+    }
+
+    // A refused folder becomes a visible row; without it a blocked Trash reads as an empty one.
+    private static bool ReportDenied(string moduleId, CollectionContext context, List<Fact> facts, string dir, string location, string owner)
+    {
+        if (ListingDenied(dir) is not { } error) return false;
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"The {location} of '{owner}' could not be read. Listing '{dir}' was refused ({error}). This does not mean it is empty.");
+        facts.Add(new Fact(moduleId, BrowserDenials.SubBlocked, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["location"] = location,
+                ["home_folder"] = owner,
+                ["path"] = dir,
+                ["error"] = error,
+                ["fix"] = BrowserDenials.Fix(context.HostOs),
+            }));
+        return true;
     }
 
     private static IEnumerable<string> SafeEnumerateEntries(string dir) => SafeEnumerate(() => Directory.EnumerateFileSystemEntries(dir));

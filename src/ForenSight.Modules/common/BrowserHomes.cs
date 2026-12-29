@@ -164,11 +164,13 @@ internal sealed class BrowserDenials
             $"{browser} ('{user}'): access denied reading '{path}' — {ex.GetType().Name}: {ex.Message}. Not 'no browsing': the data was blocked.");
     }
 
+    public static string Fix(HostOs os) => os == HostOs.MacOS
+        ? "Grant ForenSight Full Disk Access: System Settings > Privacy & Security > Full Disk Access, then re-run the scan."
+        : "Re-run ForenSight elevated or fix the permissions on this path, then re-run the scan.";
+
     public IEnumerable<Fact> ToFacts(string moduleId, CollectionContext context)
     {
-        var fix = context.HostOs == HostOs.MacOS
-            ? "Grant ForenSight Full Disk Access: System Settings > Privacy & Security > Full Disk Access, then re-run the scan."
-            : "Re-run ForenSight elevated or fix the permissions on this path, then re-run the scan.";
+        var fix = Fix(context.HostOs);
         foreach (var g in _items.GroupBy(i => (i.Browser, i.User)))
             yield return new Fact(moduleId, SubBlocked, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
