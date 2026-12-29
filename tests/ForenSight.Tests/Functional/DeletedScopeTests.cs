@@ -1,5 +1,6 @@
 using ForenSight.Core;
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Tests.ForensicIntegrity;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -23,4 +24,32 @@ public sealed class DeletedScopeTests
     [Fact]
     public void A_file_with_no_recorded_location_is_unknown_not_outside() =>
         Assert.Null(DeletedFileRecoveryModule.InDeletedScope(With("original_path", null), new[] { "/Users/alice/Desktop" }));
+
+    [Fact]
+    public async Task A_refused_Trash_is_reported_even_when_a_folder_filter_is_set()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return; // needs Unix modes that bind the caller
+        using var home = new TempDirectory();
+        using var output = new TempDirectory();
+        var trash = Path.Combine(home.Path, OperatingSystem.IsMacOS() ? ".Trash" : ".local/share/Trash/files");
+        Directory.CreateDirectory(trash);
+        File.SetUnixFileMode(trash, UnixFileMode.None);
+        try
+        {
+            var facts = await new DeletedFileRecoveryModule().CollectAsync(new CollectionContext
+            {
+                TargetPath = home.Path,
+                OutputDirectory = output.Path,
+                Progress = new ProgressBroadcaster(),
+                Footprint = new FootprintLog(),
+                HostOs = OperatingSystem.IsMacOS() ? HostOs.MacOS : HostOs.Linux,
+                HomeDirectoryOverride = home.Path,
+                DeletedScopeRoots = new[] { "/Users/alice/Desktop" },
+            }, CancellationToken.None);
+
+            Assert.Contains(facts, f => f.SubArtifact == "Collection Blocked" && f.Fields["path"] == trash);
+            Assert.Contains(facts, f => f.SubArtifact == "Recoverability Disclosure");
+        }
+        finally { File.SetUnixFileMode(trash, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
 }

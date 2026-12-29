@@ -63,6 +63,7 @@ public sealed class HideUnknownLocationDeletedTests
             e.Detail.Contains("per recovery tier: Trash/Recycle Bin ")); // counts are disclosed per tier
         // Every surviving row is one HasRecordedLocation would keep — a row with none would have
         // been counted into the disclosure above and excluded here.
-        Assert.All(facts, f => Assert.True(DeletedFileRecoveryModule.HasRecordedLocation(f)));
+        // Coverage rows (blocked folder, recoverability) are never filtered.
+        Assert.All(facts.Where(f => !DeletedFileRecoveryModule.IsCoverageRow(f)), f => Assert.True(DeletedFileRecoveryModule.HasRecordedLocation(f)));
     }
 }
