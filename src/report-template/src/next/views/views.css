@@ -47,6 +47,7 @@
 /* notices */
 .vw-note { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3) var(--s4); border-radius: var(--r-row); background: var(--fill-2); box-shadow: 0 0 0 1px var(--hairline) inset; color: var(--label-2); font-size: var(--fs-subhead); line-height: var(--lh-subhead); margin-bottom: var(--s4); }
 .vw-note svg { flex: none; margin-top: 1px; }
+.vw-more { display: flex; gap: var(--s2); margin-top: var(--s2); }
 .vw-note b { color: var(--label-1); font-weight: 600; }
 .vw-note.warn .vw-note.warn svg { color: var(--sev-medium); }
 .vw-note.bad .vw-note.bad svg { color: var(--sev-high); }

@@ -2,7 +2,7 @@
 // Beyond the contract: rawIndex, shown (modules minus correlation records), summary, truncations, footprint, subs(moduleId) -> Map<sub, Fact[]> in view grouping,
 // subFacts(moduleId, sub), truncationOf(moduleId, sub), loadPayload(), theme/zone helpers live in shell/.
 import { setDisplayTimeZone } from "../modules/dom.js";
-import { readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
+import { readModuleFacts, moduleFactsNow, overflowOf, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
 import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
 import { CORRELATION_MODULE } from "../modules/correlation.js";
 import { buildCards } from "./screens/correlation-cards.js";
@@ -99,6 +99,7 @@ export async function createApp(shell, hooks = {}) {
       if (!modules.some((m) => m.Id === CORRELATION_MODULE)) return null;
       return (await readModuleFacts(CORRELATION_MODULE)).find((f) => f.SubArtifact === "Triage Verdict") ?? null;
     },
+    overflowOf,
     truncationOf: (moduleId, sub) => resolveTruncation(moduleId, sub, truncations),
     async loadPayload() { return { ScanMetadata: meta, Facts: await app.verbatimFacts(), FootprintEntries: footprint, Truncations: truncations }; },
     go(route) { if (location.hash === route) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = route; },

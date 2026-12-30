@@ -904,9 +904,10 @@ public static class ScanRunner
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             stageClock.Restart();
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
+            var overflow = ReportBudget.Overflow(allFacts, reportFacts);
             RecordStageTime(footprint, "Report size limit, artifacts carried into report.html", reportFacts.Count, stageClock);
             footprint.Record(FootprintKind.Other, "report",
-                ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
+                ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count, overflow.Count));
             // The inline subset of the hit previews: report.html's copy only, capped and most severe first.
             stageClock.Restart();
             footprint.Record(FootprintKind.Other, ThumbnailStage.ModuleId, ReportBudget.InlineThumbnails(reportFacts, output));
@@ -941,7 +942,7 @@ public static class ScanRunner
                 reportFootprint.AddRange(footprint.Snapshot().Skip(completeFootprint.Count));
             metadata = metadata with { FootprintEntryTotalCount = completeFootprint.Count };
 
-            var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations);
+            var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations, overflow);
             var reportPath = Path.Combine(output, "report.html");
             await ReportGenerator.WriteAsync(output, payload, cancellationToken);
 

@@ -59,7 +59,7 @@ public sealed record FactTruncation(string ModuleId, string SubArtifact, int Car
 public static class ReportBudget
 {
     /// <summary>Facts per sub-artifact carried into report.html. Gateway #19 §5 Q4.</summary>
-    public const int DefaultPerSubArtifactCap = 5_000;
+    public const int DefaultPerSubArtifactCap = 50_000;
 
     /// <summary>Field the Gateway #19 classifier sets; mirrored here (rather than referenced) because
     /// Core must not depend on Modules.</summary>
@@ -180,6 +180,15 @@ public static class ReportBudget
         }
 
         return (carried, truncations);
+    }
+
+    /// <summary>The rows <see cref="Apply"/> left out, embedded as on-demand parts. Document text and analyser hits stay in facts.json only:
+    /// their views are re-grouped across modules, so a part could not be placed. Call before <see cref="InlineThumbnails"/>, which replaces records.</summary>
+    public static List<Fact> Overflow(IReadOnlyList<Fact> facts, List<Fact> carried)
+    {
+        if (carried.Count == facts.Count) return new List<Fact>();
+        var kept = new HashSet<Fact>(carried, ReferenceEqualityComparer.Instance);
+        return facts.Where(f => !kept.Contains(f) && f.ModuleId != ContentExtractionModuleId && !f.ModuleId.StartsWith("analyzers.", StringComparison.Ordinal)).ToList();
     }
 
     /// <summary>Caps ONE partition of a (module, sub-artifact) group — the whole group when it isn't
@@ -473,7 +482,7 @@ public static class ReportBudget
 
     /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
     /// notice has to be meaningful (Gateway #19 §5 Q6), so this is recorded either way.</summary>
-    public static string DescribeForFootprint(IReadOnlyList<FactTruncation> truncations, int cap, int totalFacts)
+    public static string DescribeForFootprint(IReadOnlyList<FactTruncation> truncations, int cap, int totalFacts, int onDemand = 0)
     {
         if (truncations.Count == 0)
             return $"Report size limit not reached: all {totalFacts:N0} artifacts are in report.html. " +
@@ -484,8 +493,9 @@ public static class ReportBudget
             (t.PerSource is null ? "" : $" [{t.PerSource}]")));
         var dropped = truncations.Sum(t => t.Total - t.Carried);
         return $"Report size limit: {dropped:N0} artifacts across {truncations.Count} artifact types " +
-               $"are not in report.html, which holds at most {cap} per artifact type ({detail}). " +
-               "Every omitted artifact is in facts.json in this folder, complete and unchanged. " +
+               $"are past the limit of {cap} per artifact type that report.html loads at the start ({detail}). " +
+               $"{onDemand:N0} of them are also inside report.html and load from the page of their artifact type; the other {dropped - onDemand:N0} are in facts.json only. " +
+               "Every artifact is in facts.json in this folder, complete and unchanged. " +
                "No table exceeds the limit, findings included. Artifacts an analyser scored Medium or above, and every Critical " +
                "encryption or live-indicator finding, are carried first, most severe first and newest first within a severity. " +
                "A trimmed table drops its least severe and oldest rows, and unscored artifacts are carried only after every finding is. " +

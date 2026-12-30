@@ -14,6 +14,7 @@ import { displayName, reasonText } from "../shell/names.js";
 
 const plural = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+const MAX_ROWS = 1_200_000; // rows held at once: past this, loading a part releases the parts before it
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
 const briefOf = (sub) => (Object.hasOwn(briefs, sub) ? briefs[sub] : null);
@@ -35,7 +36,20 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   const tools = el("div", { class: "vw-viewbar no-print" }); // search and download (or the noise toggle) on one line above the content; hidden when empty
   page.append(head, el("p", { class: "vw-status" }, "Loading artifacts…"));
 
-  (async () => {
+  const more = app.overflowOf?.(moduleId, subArtifact) ?? [];
+  let extra = [], from = 0, next = 0; // loaded on-demand rows, and which parts they came from
+  // loads the next part (or every part left), then draws the page again with the added rows
+  const loadMore = async (all, base) => {
+    let rows = extra.reduce((n, l) => n + l.length, base);
+    do {
+      if (extra.length && rows + more[next].count > MAX_ROWS) { extra = []; from = next; rows = base; }
+      const l = await more[next].load(); if (dead) return;
+      extra.push(l); rows += l.length; next++;
+    } while (all && next < more.length);
+    await draw();
+  };
+
+  const draw = async () => {
     let facts;
     try { facts = await app.subFacts(moduleId, subArtifact); }
     catch (err) {
@@ -44,16 +58,21 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
       return;
     }
     if (dead) return;
+    const base = facts.length;
+    if (extra.length) facts = [facts, ...extra].flat();
+    parts.destroy.splice(0).forEach((f) => f());
     [...page.children].forEach((n) => { if (n !== head) n.remove(); }); // the head stays in place, so its entrance does not restart
     const right = head.querySelector(".vw-head-r");
     const count = right.querySelector(".vw-count");
+    right.replaceChildren(count);
     const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
     count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artifact type."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
-    if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} artifacts. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json.`));
+    if (more.length) page.appendChild(moreNote(facts.length, tr?.Total ?? facts.length, base));
+    else if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} artifacts. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json.`));
 
     if (facts.length === 0) {
       if (!mod?.NotRun) page.appendChild(el("div", { class: "vw-empty" }, [el("p", {}, "No artifacts recorded.")])); // the Not run note above already covers it
@@ -94,7 +113,20 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     const lay = withToc(stage); // right-hand "On this page" index appears when the view draws 3 or more sections
     page.appendChild(lay.node); lay.scan();
     parts.destroy.push(() => current?.destroy?.(), lay.destroy);
-  })();
+  };
+
+  function moreNote(shown, total, base) {
+    const done = next >= more.length, left = more.slice(next).reduce((n, p) => n + p.count, 0);
+    const btn = (label, all) => el("button", { type: "button", class: "btn", onClick: (e) => {
+      box.querySelectorAll("button").forEach((b) => { b.disabled = true; }); e.currentTarget.textContent = "Loading…";
+      setTimeout(() => loadMore(all, base).catch((err) => { if (!dead) box.replaceWith(note("bad", "warn", el("b", {}, "Unable to load more artifacts. "), `The full record is in facts.json. ${err?.message ?? err}`)); }), 30); // lets the button repaint first
+    } }, label);
+    const box = note("", "info", el("b", {}, shown >= total ? `All ${fmtN(total)} artifacts are loaded. ` : `Showing ${fmtN(shown)} of ${fmtN(total)} artifacts. `),
+      from > 0 ? "Earlier rows were released to save memory. " : "", shown < total && !done ? "The rest are in this report and load here when needed. " : "", "Timeline and Search use the rows loaded at the start.",
+      done ? null : el("div", { class: "vw-more no-print" }, [btn(`Load ${fmtN(more[next].count)} More`, false), total <= MAX_ROWS && more.length - next > 1 ? btn(`Load All ${fmtN(left)}`, true) : null]));
+    return box;
+  }
+  draw();
 
   return { unmount() { dead = true; parts.destroy.forEach((f) => f()); host.replaceChildren(); } };
 }

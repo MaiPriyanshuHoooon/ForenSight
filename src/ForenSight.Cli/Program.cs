@@ -172,7 +172,7 @@ var sinceOption = new Option<int?>("--since")
 };
 var reportCapOption = new Option<int?>("--report-fact-cap")
 {
-    Description = "Maximum artifacts per artifact type shown in report.html (default 5000, 0 = no limit). The limit keeps the report small enough to open in a browser. It applies to findings too: artifacts scored Medium or above and every Critical encryption or live-indicator finding are carried first (most severe, then newest), so they are trimmed last. facts.json is never limited.",
+    Description = "Maximum artifacts per artifact type that report.html loads at the start (default 50000, 0 = no limit). The rest are inside report.html too and load from the page of their artifact type; document text and analyser matches past the limit are in facts.json only. It applies to findings too: artifacts scored Medium or above and every Critical encryption or live-indicator finding are carried first (most severe, then newest), so they are trimmed last. facts.json is never limited.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
 {

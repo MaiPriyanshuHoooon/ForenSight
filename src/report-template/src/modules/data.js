@@ -26,7 +26,8 @@ const DATA_ELEMENT_ID = "forensight-data";
  * the footprint log, truncations, and a manifest naming one island per module. Facts arrive
  * through `readModuleFacts` below, one module at a time, on first request. */
 let injectedShell;
-let islandIdByModule = new Map();
+let islandIdsByModule = new Map(); // a large module is split over several islands
+let overflowParts = []; // rows past the start-up limit, decoded only when the operator loads them
 
 export function readInjectedData() {
   // Memoized as the PROMISE, and BEFORE the release below, not as an optimization: once the island
@@ -40,7 +41,7 @@ export function readInjectedData() {
 // returning null: only the shell decode is allowed to degrade into the template-preview state; a
 // module island that fails must reach a caller that can say so out loud, because a view rendered
 // empty is indistinguishable from a module that legitimately collected nothing.
-async function decodeIsland(elementId) {
+async function decodeIsland(elementId, keep = false) {
   const node = document.getElementById(elementId);
   if (!node) throw new Error(`report data '${elementId}' is missing`);
   const raw = node.textContent?.trim();
@@ -56,7 +57,7 @@ async function decodeIsland(elementId) {
   // ever read the string again. Measured on a real macOS report: 18.8 MB of the ~55 MB the page
   // cost, and it scales with the payload — a 12x report held ~200 MB of dead string.
   // Emptied rather than removed so the element stays where the data contract says it is.
-  node.textContent = "";
+  if (!keep) node.textContent = "";
   return parsed;
 }
 
@@ -106,7 +107,9 @@ async function decodeInjectedData() {
   try {
     const parsed = await decodeIsland(DATA_ELEMENT_ID);
     if (!parsed || typeof parsed !== "object") return null;
-    islandIdByModule = new Map((parsed.ModuleIslands ?? []).filter((m) => !HIDDEN_MODULES.has(m.ModuleId)).map((m) => [m.ModuleId, m.ElementId]));
+    islandIdsByModule = new Map();
+    for (const m of parsed.ModuleIslands ?? []) if (!HIDDEN_MODULES.has(m.ModuleId)) (islandIdsByModule.get(m.ModuleId) ?? islandIdsByModule.set(m.ModuleId, []).get(m.ModuleId)).push(m.ElementId);
+    overflowParts = (parsed.OverflowParts ?? []).map((p) => ({ ...p, RealId: p.ModuleId, ModuleId: reportModuleOf(p.ModuleId, p.SubArtifact) ?? p.ModuleId }));
     const md = parsed.ScanMetadata; if (Array.isArray(md?.ModulesRun)) md.ModulesRun = md.ModulesRun.filter((m) => !HIDDEN_MODULES.has(m.Id));
     if (Array.isArray(parsed.FootprintEntries)) parsed.FootprintEntries = parsed.FootprintEntries.filter((e) => !HIDDEN_MODULES.has(e.ModuleId));
     regroupShell(parsed);
@@ -122,8 +125,11 @@ const realPromises = new Map();
 function readRealIsland(realId) {
   let p = realPromises.get(realId);
   if (!p) {
-    const elementId = islandIdByModule.get(realId);
-    p = elementId ? decodeIsland(elementId).then((facts) => (Array.isArray(facts) ? facts : [])) : Promise.resolve([]);
+    p = (async () => { // one island at a time, so the page can paint between blocks
+      const lists = [];
+      for (const id of islandIdsByModule.get(realId) ?? []) { const l = await decodeIsland(id); if (Array.isArray(l)) lists.push(l); }
+      return lists.length === 1 ? lists[0] : lists.flat();
+    })();
     p = p.then((facts) => {
       if (regroupedReal.has(realId))
         for (const f of facts) {
@@ -159,6 +165,18 @@ export function readModuleFacts(moduleId) {
     moduleFactsPromises.set(moduleId, promise);
   }
   return promise;
+}
+
+/** The on-demand parts of one artifact type, in order: [{ count, load() }]. load() can be called again after its rows were released. */
+export function overflowOf(moduleId, sub) {
+  return overflowParts.filter((p) => p.ModuleId === moduleId && p.SubArtifact === sub).map((p) => ({
+    count: p.Count,
+    async load() {
+      const facts = await decodeIsland(p.ElementId, true);
+      if (p.RealId !== p.ModuleId) for (const f of facts) { f.CollectorModuleId = p.RealId; f.ModuleId = p.ModuleId; }
+      return facts;
+    },
+  }));
 }
 
 /** This module's facts if its island is already decoded, else undefined. Synchronous on purpose. */

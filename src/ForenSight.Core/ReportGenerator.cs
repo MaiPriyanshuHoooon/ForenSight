@@ -20,6 +20,9 @@ public sealed record ModuleRun(string Id, string DisplayName, string? Incomplete
 /// <summary>One module's facts island: the module id and the script element carrying its facts.</summary>
 public sealed record ReportModuleIsland(string ModuleId, string ElementId);
 
+/// <summary>One on-demand part: rows of an artifact type past the start-up limit, decoded only when the operator loads them.</summary>
+public sealed record ReportOverflowPart(string ModuleId, string SubArtifact, string ElementId, int Count);
+
 /// <summary>
 /// Precomputed per (module, sub-artifact) counts and severity mix. The narrow carve-out to
 /// 12-data-formats.md's "no aggregate counts precomputed" rule: the Dashboard and the sidebar
@@ -113,7 +116,8 @@ public sealed record ReportShell(
     ScanMetadata ScanMetadata,
     List<FootprintEntry> FootprintEntries,
     List<FactTruncation>? Truncations,
-    List<ReportModuleIsland> ModuleIslands);
+    List<ReportModuleIsland> ModuleIslands,
+    List<ReportOverflowPart>? OverflowParts = null);
 
 /// <summary>Root object injected into the report's data island. PascalCase per the contract.</summary>
 public sealed record ReportPayload(
@@ -123,7 +127,9 @@ public sealed record ReportPayload(
     /// Gateway #19 §4 Option C: sub-artifacts whose facts did not all fit the report's volume budget.
     /// Empty on an ordinary scan. The frontend renders one banner per entry stating carried/total;
     /// the omitted facts are in facts.json, which is always complete.
-    List<FactTruncation>? Truncations = null);
+    List<FactTruncation>? Truncations = null,
+    /// Rows past the start-up limit, embedded as on-demand parts (see <see cref="ReportOverflowPart"/>).
+    IReadOnlyList<Fact>? Overflow = null);
 
 /// <summary>
 /// Injects a scan's data into the embedded single-file HTML report shell
@@ -178,13 +184,17 @@ public static class ReportGenerator
     /// <summary>Element id of each per-module facts island: this prefix plus the module's index.</summary>
     private const string ModuleIslandPrefix = "forensight-data-m";
 
+    /// <summary>Unpacked JSON bytes per island. Chromium cannot hold one string over about 512 MB, and a smaller block also keeps each decode short.</summary>
+    internal static int IslandBytes = 48 * 1024 * 1024; // tests lower it
+
     /// <summary>Render <paramref name="payload"/> into report.html inside <paramref name="outputDirectory"/>.</summary>
     public static async Task WriteAsync(string outputDirectory, ReportPayload payload, CancellationToken cancellationToken)
     {
         var template = LoadTemplate();
         // The token must occur exactly once: 0 means a broken/stale template (injection
         // silently no-ops), 2+ means a duplicated island (two data blobs, undefined frontend).
-        var tokenCount = template.Split(DataToken).Length - 1;
+        var halves = template.Split(DataToken);
+        var tokenCount = halves.Length - 1;
         if (tokenCount != 1)
             throw new InvalidOperationException(
                 $"Report template must contain '{DataToken}' exactly once but found {tokenCount}. " +
@@ -205,32 +215,60 @@ public static class ReportGenerator
             byModule[at].Value.Add(fact);
         }
 
+        // The shell names every island and is written first, so the islands are packed before it.
         var islands = new List<ReportModuleIsland>(byModule.Count);
-        for (var i = 0; i < byModule.Count; i++)
-            islands.Add(new ReportModuleIsland(byModule[i].Key, ModuleIslandPrefix + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var packed = new List<(string Id, string Data)>();
+        string Add(string data) { var id = ModuleIslandPrefix + packed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture); packed.Add((id, data)); return id; }
+        foreach (var (moduleId, facts) in byModule)
+            foreach (var (data, _) in Pack(facts, cancellationToken))
+                islands.Add(new ReportModuleIsland(moduleId, Add(data)));
+
+        var parts = new List<ReportOverflowPart>();
+        foreach (var g in (payload.Overflow ?? Array.Empty<Fact>()).GroupBy(f => (f.ModuleId, f.SubArtifact)))
+            foreach (var (data, count) in Pack(g, cancellationToken))
+                parts.Add(new ReportOverflowPart(g.Key.ModuleId, g.Key.SubArtifact, Add(data), count));
 
         var shell = new ReportShell(
             payload.ScanMetadata with { SubArtifactStats = Summarize(byModule, payload.Truncations) },
             payload.FootprintEntries,
             payload.Truncations,
-            islands);
+            islands,
+            parts.Count == 0 ? null : parts);
 
         // One textual substitution point still. The token sits INSIDE the template's own
         // <script id="forensight-data"> tag, so the injected text closes that tag and opens one
-        // more per module; the template's own trailing </script> closes the last. Every '<' here
+        // more per island; the template's own trailing </script> closes the last. Every '<' here
         // is ours — the payloads themselves are base64, whose alphabet cannot express one.
-        var injected = new System.Text.StringBuilder();
-        injected.Append(GzipBase64(Serialize(shell)));
-        for (var i = 0; i < byModule.Count; i++)
+        // Written piece by piece, so a large report is never held as one string.
+        await using var html = new StreamWriter(Path.Combine(outputDirectory, "report.html"), append: false);
+        await html.WriteAsync(halves[0].AsMemory(), cancellationToken);
+        await html.WriteAsync(GzipBase64(Serialize(shell)).AsMemory(), cancellationToken);
+        foreach (var (id, data) in packed)
         {
-            injected.Append("</script>\n<script id=\"").Append(islands[i].ElementId)
-                .Append("\" type=\"application/json\">")
-                .Append(GzipBase64(Serialize(byModule[i].Value)));
+            await html.WriteAsync($"</script>\n<script id=\"{id}\" type=\"application/json\">".AsMemory(), cancellationToken);
+            await html.WriteAsync(data.AsMemory(), cancellationToken);
         }
+        await html.WriteAsync(halves[1].AsMemory(), cancellationToken);
+    }
 
-        // Single replace: the token appears exactly once in the template.
-        var html = template.Replace(DataToken, injected.ToString());
-        await File.WriteAllTextAsync(Path.Combine(outputDirectory, "report.html"), html, cancellationToken);
+    /// <summary>Packs facts as one or more gzip+base64 JSON arrays of about <see cref="IslandBytes"/> each, in order.</summary>
+    private static IEnumerable<(string Data, int Count)> Pack(IEnumerable<Fact> facts, CancellationToken ct)
+    {
+        var type = (JsonTypeInfo<Fact>)CompactOptions.GetTypeInfo(typeof(Fact));
+        using var json = new MemoryStream();
+        var n = 0;
+        foreach (var fact in facts)
+        {
+            json.WriteByte(n++ == 0 ? (byte)'[' : (byte)',');
+            JsonSerializer.Serialize(json, fact, type);
+            if (json.Length < IslandBytes) continue;
+            ct.ThrowIfCancellationRequested();
+            yield return (Close(), n);
+            json.SetLength(0);
+            n = 0;
+        }
+        if (n > 0) yield return (Close(), n);
+        string Close() { json.WriteByte((byte)']'); return GzipBase64(json.GetBuffer().AsSpan(0, (int)json.Length)); }
     }
 
     // SerializeToUtf8Bytes, not Serialize: gzip wants bytes, and a 97 MB report's JSON as a
@@ -303,7 +341,7 @@ public static class ReportGenerator
     /// 96,860,877-byte island SmallestSize gave 15,552,360 base64 bytes in 2,658 ms against Optimal's
     /// 15,898,572 in 945 ms — 2.2% smaller for 2.8x the time, on a file already 6x under the old one.
     /// Both land far under the 20 MB ceiling; the cheaper one wins.</summary>
-    private static string GzipBase64(byte[] utf8Json)
+    private static string GzipBase64(ReadOnlySpan<byte> utf8Json)
     {
         using var compressed = new MemoryStream(utf8Json.Length / 4);
         using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
