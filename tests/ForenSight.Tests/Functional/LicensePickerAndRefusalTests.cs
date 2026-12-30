@@ -9,6 +9,10 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
+/// <summary>Runs after the parallel tests: beside them the UI thread is starved and its waits time out on slow machines.</summary>
+[CollectionDefinition("HeadlessAvalonia", DisableParallelization = true)]
+public sealed class HeadlessAvaloniaCollection;
+
 internal static class HeadlessAvaloniaBoot
 {
     private static readonly object Gate = new();

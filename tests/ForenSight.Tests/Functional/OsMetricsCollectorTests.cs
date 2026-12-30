@@ -53,9 +53,10 @@ public sealed class OsMetricsCollectorTests
         Assert.DoesNotContain(win.Values.SelectMany(f => f.Values), v => v is not null && v.Contains("DEAD", StringComparison.OrdinalIgnoreCase));
 
         using var tmp = new TempDirectory();
-        var dir = Directory.CreateDirectory(Path.Combine(tmp.Path, "FF:EE:DD:CC:BB:AA", "A4:F6:E8:59:E5:F8")).FullName;
+        string Folder(string address) => OperatingSystem.IsWindows() ? address.Replace(':', '-') : address; // Windows allows no ":" in a name
+        var dir = Directory.CreateDirectory(Path.Combine(tmp.Path, Folder("FF:EE:DD:CC:BB:AA"), Folder("A4:F6:E8:59:E5:F8"))).FullName;
         File.WriteAllText(Path.Combine(dir, "info"), "[General]\nName=Car Kit\nClass=0x240420\n\n[LinkKey]\nKey=DEADBEEF\nName=wrong\n");
-        Directory.CreateDirectory(Path.Combine(tmp.Path, "FF:EE:DD:CC:BB:AA", "cache"));
+        Directory.CreateDirectory(Path.Combine(tmp.Path, Folder("FF:EE:DD:CC:BB:AA"), "cache"));
         var ctx = new CollectionContext { TargetPath = tmp.Path, OutputDirectory = tmp.Path, Progress = new ProgressBroadcaster(), Footprint = new FootprintLog() };
         var linux = Assert.Single(BluetoothDevices.FromLinux("m", ctx, tmp.Path)).Fields;
         Assert.Equal(("Car Kit", "yes", "Audio or video: car audio"), (linux["name"], linux["paired"], linux["device_type"]));

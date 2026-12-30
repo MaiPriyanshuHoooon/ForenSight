@@ -215,7 +215,7 @@ public sealed class FindRetentionTests
         using var t = new TempDirectory();
         var target = Directory.CreateDirectory(Path.Combine(t.Path, "vol")).FullName;
         var output = Directory.CreateDirectory(Path.Combine(t.Path, "out")).FullName;
-        var a = Path.Combine(target, "a:b.txt"); var b = Path.Combine(target, "a_b.txt"); var m = Path.Combine(target, "evidence-manifest.csv");
+        var a = Path.Combine(target, OperatingSystem.IsWindows() ? "ab.txt" : "a:b.txt"); /* Windows allows no ":" in a name */ var b = Path.Combine(target, "a_b.txt"); var m = Path.Combine(target, "evidence-manifest.csv");
         var files = new[] { (a, "first"), (b, "second"), (m, "third") };
         foreach (var (p, text) in files) File.WriteAllText(p, text);
         var facts = files.SelectMany(f => new[] { Row(f.Item1), Finding("Keyword Hit", f.Item1) }).ToList();
