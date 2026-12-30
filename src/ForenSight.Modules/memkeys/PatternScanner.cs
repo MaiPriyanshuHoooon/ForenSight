@@ -142,7 +142,7 @@ internal sealed class PatternScanner
                 var strictlyIncreasing = true;
                 for (var k = 1; k < runWords.Count && strictlyIncreasing; k++) strictlyIncreasing = runWords[k] > runWords[k - 1];
                 if (strictlyIncreasing) Interlocked.Increment(ref WordlistEchoDrops);   // the wordlist loaded in this program's own heap
-                else
+                else if (JsonHelpers.Bip39WordsVaried(runWords.Take(24).ToList()))
                 {
                     var take = Math.Min(runWords.Count, 24);
                     var phrase = string.Join(' ', words.Skip(runStart).Take(take).Select(x => x.W));

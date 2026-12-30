@@ -48,6 +48,9 @@ internal static class JsonHelpers
     /// the word's 11 bits of the mnemonic, so this is what makes checksum validation possible.</summary>
     public static int Bip39Index(string word) => Bip39Words.Value.TryGetValue(word, out var i) ? i : -1;
 
+    /// <summary>A real phrase is random, so its words hardly ever repeat; "true false true" and the published sample phrases do not reach eight different ones.</summary>
+    public static bool Bip39WordsVaried(IReadOnlyCollection<int> indexes) => indexes.Distinct().Count() >= 8;
+
     /// <summary>Length cap for a Fact value built from untrusted JSON/wallet content. The tool shows
     /// every value it collects — this no longer redacts secret shapes, it only bounds volume so a
     /// pathological value cannot blow up a Fact. <paramref name="fieldName"/>/<paramref name="moduleId"/>/

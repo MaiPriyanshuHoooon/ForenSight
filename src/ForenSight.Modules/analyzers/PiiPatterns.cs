@@ -759,7 +759,7 @@ internal static class PiiPatterns
         if (Array.IndexOf(MnemonicWordCounts, byNumber.Count) < 0 || Enumerable.Range(1, byNumber.Count).Any(k => !byNumber.ContainsKey(k)))
             return false;
         var ordered = Enumerable.Range(1, byNumber.Count).Select(k => byNumber[k]).ToList();
-        if (!MnemonicChecksumValid(ordered))
+        if (!Varied(ordered) || !MnemonicChecksumValid(ordered))
             return false;
         hits.Add(new PiiHit(PiiKind.SeedPhrase, string.Join(' ', ordered.Select(w => text[w.Start..w.End])), ordered.Min(w => w.Start), ChecksumValid: true));
         var chars = text.ToCharArray();
@@ -767,6 +767,8 @@ internal static class PiiPatterns
         blanked = new string(chars);
         return true;
     }
+
+    private static bool Varied(List<(int Start, int End, int Index)> words) => Common.JsonHelpers.Bip39WordsVaried(words.Select(w => w.Index).ToList());
 
     private static void EmitFromRun(string text, List<(int Start, int End, int Index)> run, List<PiiHit> hits)
     {
@@ -780,7 +782,7 @@ internal static class PiiPatterns
             for (var offset = 0; offset + length <= run.Count; offset++)
             {
                 var window = run.GetRange(offset, length);
-                if (!MnemonicChecksumValid(window))
+                if (!Varied(window) || !MnemonicChecksumValid(window))
                     continue;
                 hits.Add(new PiiHit(PiiKind.SeedPhrase, MnemonicText(text, window), window[0].Start, ChecksumValid: true, PartialRun: window.Count < run.Count)); // 4-bit check passes by chance 1 in 16 per window
                 return; // one mnemonic per run — a valid window is the reading, not one of several
@@ -797,7 +799,7 @@ internal static class PiiPatterns
         // nouns, and the sliding window would then fire on any twelve consecutive wordlist words
         // anywhere in a document. A run that is exactly 12/15/18/21/24 words long, with non-wordlist
         // text on both sides, is somebody having written a phrase down; a 40-word run is prose.
-        if (Array.IndexOf(MnemonicWordCounts, run.Count) >= 0)
+        if (Array.IndexOf(MnemonicWordCounts, run.Count) >= 0 && Varied(run))
             hits.Add(new PiiHit(PiiKind.SeedPhrase, MnemonicText(text, run), run[0].Start, ChecksumValid: false));
     }
 
