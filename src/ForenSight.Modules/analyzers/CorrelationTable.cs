@@ -26,7 +26,7 @@ internal enum TimeKind { Undated, Exact, List, Range, Bound }
 /// <summary>The identifier slots a record can name. Two records link only through the SAME slot with an equal value. Sha1 is the content-hash slot: it also carries a file's SHA-256 (Norm.Sha256), and a 40-digit and a 64-digit digest never equal each other.</summary>
 internal enum JoinKind { Path, Sha1, Vol, Endpoint, Pid, Sid, Name, Group, Actor, Parent, Target, NameSize, Fingerprint, User, Code, Url, Payee }
 
-internal enum Norm { Path, CommandPath, Sha1, Sha256, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender, AttachHash }
+internal enum Norm { Path, CommandPath, Sha1, Sha256, Vol, Sid, Name, Endpoint, FileName, PidRef, Raw, VolPath, CommandTarget, ToolName, NameSize, Fingerprint, FileUrl, ShellPath, CronCommand, ParentDir, QuarantineTarget, AppStem, AppName, BundleApp, SearchTool, BundleStem, BrowserProfile, SudoTarget, CronUser, RootAlways, SystemScopeRoot, LoginEndpoint, TorrentContent, FileOwner, Counterpart, Code, Url, Payee, PayeeSelf, PayId, Sender, AttachHash }
 
 /// <summary>How a step's item path relates to the previous step's: the candidate is the folder holding it, or sits inside the folder it names (equal counts).</summary>
 internal enum PathRel { None, FolderOfPrev, InsidePrev }
@@ -229,6 +229,8 @@ internal static class CorrelationTable
         "COR-DOCPROG-01" => "Document Launched a Program",
         "COR-RAT-01" => "Remote Access Tool Ran",
         "COR-RATSCREEN-01" => "Remote-Control App Can See the Screen",
+        "COR-SEARCHINST-01" => "Tool Searched For, Then Installed",
+        "COR-APPGONE-01" => "Installed App No Longer Found",
         "COR-REMOTERUN-01" => "Remote Access Then New Program",
         "COR-C2ORIGIN-01" => "Connection to a Listed Address",
         "COR-PWGUESS-01" or "COR-ACCTREVIVE-01" => "Account Takeover Pattern",
@@ -347,6 +349,36 @@ internal static class CorrelationTable
             },
             Note: "macOS only. Shows that the permission was allowed, not that the screen was recorded or that anyone connected. Items link by app name. An installer with a version number in its name is not linked, and the permission is still reported. High when the permission is linked to a download, a control permission or a run; Medium on its own.",
             Rate: s => s.Skip(1).Any(x => x is not null) ? Severity.High : Severity.Medium),
+
+        new("COR-SEARCHINST-01", "Privacy or Remote-Access Tool Searched For, Then Installed", Triage.Hiding,
+            new[]
+            {
+                new Step("Searched for", new[] { ActKind.Browsed }, e => e.Proj.Tag == "toolsearch"),
+                new Step("Installed", new[] { ActKind.Installed }, e => e.Proj.Tag == "pkginstall", JoinKind.Name,
+                    Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks >= a.Ticks && b.Ticks - a.Ticks <= TimeSpan.TicksPerDay),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Name, Optional: true),
+            },
+            new[]
+            {
+                "Encryption or remote-access software used for work or to protect personal files.",
+                "An existing user looking up the program's website before an update.",
+            },
+            Note: "Covers known encryption, anonymity, wiping and remote-access tools named in a web search and installed within one day. Items link by program name. Only an installer package leaves an install record, so an application copied into place by hand is not linked. An install record can also be an update."),
+
+        new("COR-APPGONE-01", "Downloaded App Installed, Used and No Longer Found", Triage.Execution,
+            new[]
+            {
+                new Step("Installed", new[] { ActKind.Installed }, e => e.Proj.Tag == "pkginstall"),
+                new Step("Downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Unordered: true, Pair: (a, b) => a.Orderable && b.Orderable && b.Ticks <= a.Ticks),
+                new Step("Last used, and no longer found", new[] { ActKind.Executed }, e => e.Proj.Tag == "appgone", JoinKind.Name, AllowUndated: true, From: 0),
+            },
+            new[]
+            {
+                "Ordinary removal of software no longer needed.",
+                "The application was moved to another folder or drive.",
+            },
+            Note: "macOS only. macOS records no removal date, so the last use is shown. Items link by application name.",
+            Rate: _ => Severity.Low),
 
         new("COR-DLRUN-01", "Script Downloaded and Run", Triage.Internet,
             new[]
@@ -1156,7 +1188,8 @@ internal static class CorrelationTable
             new Projection(ActKind.Downloaded, TimeKind.Exact, F("start_utc", "visit_time_utc", "quarantined_utc"),
             Account: F("profile:target_path"), Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path"), K(JoinKind.Name, Norm.AppStem, "target_path")), Item: F("target_path", "source_url"), Detail: F("Source|source_url"), Group: Triage.Internet, Sig: Sig.Family, When: IsRemoteInstaller));
         Add(Br, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Item: F("url"), Group: Triage.Internet));
-        Add(Br, "Search Terms", new Projection(ActKind.Browsed, TimeKind.Exact, F("searched_at_utc"), Item: F("term"), Group: Triage.Internet));
+        Add(Br, "Search Terms", new Projection(ActKind.Browsed, TimeKind.Exact, F("searched_at_utc"), Item: F("term"), Group: Triage.Internet, When: f => SearchTool(f.Fields.GetValueOrDefault("term")) is null),
+            new Projection(ActKind.Browsed, TimeKind.Exact, F("searched_at_utc"), Keys: Ks(K(JoinKind.Name, Norm.SearchTool, "term")), Item: F("term"), Group: Triage.Internet, Tag: "toolsearch", When: f => SearchTool(f.Fields.GetValueOrDefault("term")) is not null));
         Add(Br, "Bookmarks", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_added_utc"), Item: F("url"), Group: Triage.Internet));
         Add(Br, "Autofill (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_last_used_utc"), Item: F("field_name"), Group: Triage.Internet));
         Add(Br, "Saved Logins (Metadata)", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_created_utc"), Item: F("origin_url"), Group: Triage.Internet));
@@ -1347,8 +1380,13 @@ internal static class CorrelationTable
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
         Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),
             Item: F("file_name", "responsible_app_name"), Detail: F("Arrived by|arrival_method"), Group: Triage.Internet));
+        // NoCount: an installer record names no person and an update writes one too, so it feeds the install rules only
+        Add(Mac.Concat(WinEvt).ToArray(), "Application Installs and Removals", new Projection(ActKind.Installed, TimeKind.Exact, F("time_created_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppName, "application")),
+            Item: F("application"), Detail: F("Version|version", "Source|source"), Tag: "pkginstall", NoCount: true, When: f => f.Fields.GetValueOrDefault("action") == "Installed"));
+        Add(Mac, "Removed Applications", new Projection(ActKind.Executed, TimeKind.Bound, F("last_used_utc"), Keys: Ks(K(JoinKind.Name, Norm.BundleApp, "package_id")),
+            Item: F("application"), Detail: F("State|action", "Source|source"), Tag: "appgone", NoCount: true));
         Add(Mac, "AirDrop History", new Projection(ActKind.Downloaded, TimeKind.Exact, F("transfer_time_utc"), When: f => f.Fields.GetValueOrDefault("direction") == "Received",
-            Item: F("direction"), Detail: F("Items|item_count", "Source|source"), Group: Triage.Internet));
+            Item: F("file_names", "direction"), Detail: F("Items|item_count", "Source|source"), Group: Triage.Internet));
         Add(Mac, "Recent Items (MRU)", new Projection(ActKind.Opened, Account: F("profile:source_file"), When: f => !(f.Fields.GetValueOrDefault("fidelity") ?? "").StartsWith("REDUCED", StringComparison.Ordinal),   // a reduced row holds no decoded path
             Keys: Ks(K(JoinKind.Path, Norm.Path, "path")), Item: F("path"), Detail: F("List|list")));
         Add(Mac, "Persistence (On-Disk Catalog)", new Projection(ActKind.Persisted, Account: F("profile:source_file"),
@@ -1549,8 +1587,6 @@ internal static class CorrelationTable
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
         ["User File Counts"] = Inventory, ["User File List"] = Inventory,
         ["Outgoing RDP Connections"] = "saved client history; the time is when the entry was last written, not when a connection was made",
-        ["Removed Applications"] = "an application that left traces and is no longer found; the removal has no recorded time",
-        ["Application Installs and Removals"] = "installer log; names no actor reliably, and a program update writes the same removal and install pair",
         ["Notifications"] = "an app's alert posted to the phone; it records a message or event arriving, not something the person did (the messages themselves are read from Messages)",
         ["Setup and Reset History"] = "device-state record kept to answer whether the phone was wiped or restored; the setup time is when Setup Assistant last exited, which an update also writes, so it is not projected as a person's act",
         ["App Permissions"] = "standing privacy settings; the time is when a setting last changed (by a prompt answer, Settings or the system) and many rows share a day, so it is not projected as a single act",
@@ -1590,6 +1626,12 @@ internal static class CorrelationTable
         "anydesk", "teamviewer", "screenconnect", "connectwisecontrol", "rustdesk", "ngrok", "splashtop", "atera", "ateraagent", "meshagent",
         "tacticalrmm", "simplehelp", "remotepc", "supremo", "ultraviewer",
     };
+
+    private static readonly Lazy<Dictionary<string, Family>> KnownTools = new(() => CatalogueFamilies(null));
+
+    /// <summary>The first word of a web search that names a known encryption, anonymity, wiping or remote-access tool.</summary>
+    internal static string? SearchTool(string? term) =>
+        term?.ToLowerInvariant().Split(' ', '+', '-', '.', ',', '/', '"', '?').FirstOrDefault(w => w.Length > 2 && KnownTools.Value.ContainsKey(w));
 
     private static bool IsRemoteName(string? stem) => stem is not null && RemoteAccessNames.Contains(stem);
 

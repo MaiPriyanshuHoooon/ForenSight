@@ -250,6 +250,15 @@ internal static class JoinKeys
         return n;
     }
 
+    /// <summary><see cref="AppStem"/> without a trailing version, so "VeraCrypt 1.26.30" and VeraCrypt.app name one thing.</summary>
+    public static string? AppName(string? value) =>
+        AppStem(value) is { } n ? System.Text.RegularExpressions.Regex.Replace(n, @"(?<=.)[ _-]+v?\d+[.\d].*$", "", System.Text.RegularExpressions.RegexOptions.CultureInvariant) : null;
+
+    /// <summary><see cref="BundleStem"/>, or the part before it when the last part is a generic word (com.visicom.ManyCam.application gives manycam).</summary>
+    public static string? BundleApp(string? bundleId) =>
+        BundleStem(bundleId) is not { } last ? null
+        : last is "application" or "app" or "desktop" or "mac" or "macos" or "client" ? BundleStem(bundleId![..bundleId!.LastIndexOf('.')]) : last;
+
     /// <summary>For an xattr command that deletes the com.apple.quarantine flag: the <see cref="AppStem"/> of the item it names; null for every other command.</summary>
     public static string? QuarantineTarget(string? command)
     {

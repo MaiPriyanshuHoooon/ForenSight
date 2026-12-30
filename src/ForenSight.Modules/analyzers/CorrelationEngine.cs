@@ -571,6 +571,9 @@ internal sealed class CorrelationEngine
                 Norm.ParentDir => JoinKeys.ParentDir(raw),
                 Norm.QuarantineTarget => JoinKeys.QuarantineTarget(raw),
                 Norm.AppStem => JoinKeys.AppStem(raw),
+                Norm.AppName => JoinKeys.AppName(raw),
+                Norm.BundleApp => JoinKeys.BundleApp(raw),
+                Norm.SearchTool => CorrelationTable.SearchTool(raw),
                 Norm.BundleStem => JoinKeys.BundleStem(raw),
                 Norm.RootAlways => "root",
                 Norm.FileOwner => JoinKeys.PathKey(raw) is { } fo ? (fo.StartsWith("/root/", StringComparison.Ordinal) ? "root" : JoinKeys.ProfileOf(fo)) : null,   // the account whose home holds the file
