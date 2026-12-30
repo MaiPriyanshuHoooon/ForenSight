@@ -36,7 +36,7 @@ export function networkMap(E, flagOf, open) {
   card.node.classList.add("net-map");
 
   const ac = new AbortController(), sig = { signal: ac.signal }; let io = null, ro = null, dead = false;   // one abort and two disconnects release everything the map listens to
-  let G = null, cal = null, nodes = [], links = [], hov = null, last = { clientX: 0, clientY: 0 }, fitted = false, lastW = 0, cols = 0, C = {}, animating = false;
+  let G = null, cal = null, nodes = [], links = [], hov = null, last = { clientX: 0, clientY: 0 }, lastW = 0, cols = 0, C = {}, animating = false;
   const size = () => G?.width(host.clientWidth).height(host.clientHeight);
   // fit the whole drawing, pill extents included, with padding on every side
   const fit = () => {
@@ -94,15 +94,11 @@ export function networkMap(E, flagOf, open) {
         y += hOf(g);
       }
     });
-    const jit = reduced() ? 40 : 120;   // a wider scatter settles visibly; reduced motion lays out unseen
-    nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * jit; n.y = n.ty + (Math.random() - 0.5) * jit; n.vx = n.vy = 0; });
+    nodes.forEach((n) => { n.x = n.tx; n.y = n.ty; });   // drawn in place: nothing moves on opening or expanding
     const progs = groups.length;
     count.textContent = `${plural(progs, "program")}, ${plural(nodes.length - progs, "address", "addresses")}`;
     empty.hidden = nodes.length > 0;
-    fitted = false; size();
-    if (!reduced()) G.cooldownTicks(150);   // nodes visibly settle onto their rows
-    G.graphData({ nodes, links });
-    if (!reduced() && nodes.length) { fitted = true; fit(); }
+    size(); G.graphData({ nodes, links }); fit();
   }
   const pill = (g, n, s, k) => {
     const H = n.h ?? PH, x = n.x - n.w / 2, y = n.y - H / 2, col = colour(n.m);
@@ -128,7 +124,7 @@ export function networkMap(E, flagOf, open) {
   const rowsFor = (o) => tipRows(o.fs);
   const related = (n) => hov == null || hov === n || (hov.kind ? links.some((l) => (l.source === hov || l.target === hov) && (l.source === n || l.target === n)) : hov.source === n || hov.target === n);
   const titleFor = (o) => (o.kind ? o.full : `${o.from} → ${o.listen ? "listening" : o.target.full}`);
-  const relayout = () => cal?.relayout(() => nodes.forEach((n) => { n.x = n.tx + (Math.random() - 0.5) * 120; n.y = n.ty + (Math.random() - 0.5) * 120; }));
+  const relayout = () => cal?.relayout();   // each box eases back from wherever it was dragged
 
   function ensure() {
     if (G || dead) return;
@@ -144,7 +140,7 @@ export function networkMap(E, flagOf, open) {
         if (l.listen) g.setLineDash([4 / z, 3 / z]); else { g.setLineDash([7 / z, 6 / z]); g.lineDashOffset = flowOffset(26) / z; }
         g.stroke(); g.setLineDash([]);
         // chevrons travel program to remote end along connected edges
-        if (!l.listen && !dim) { g.globalAlpha = 1; g.lineWidth = 1.6 / z; flowChevrons(g, c, s, { n: hot ? 3 : 2, seed: (l.index ?? 0) * 0.37 }); }
+        if (!l.listen && !dim) { g.globalAlpha = 1; g.lineWidth = 1.6 / z; flowChevrons(g, l, c, s, { n: hot ? 3 : 2, seed: (l.index ?? 0) * 0.37 }); }
         g.beginPath(); g.moveTo(c[6] + 1, c[7]); g.lineTo(c[6] - 7, c[7] - 3.6); g.lineTo(c[6] - 7, c[7] + 3.6); g.closePath(); g.fillStyle = g.strokeStyle; g.fill();
         g.globalAlpha = 1;
       })
@@ -160,7 +156,7 @@ export function networkMap(E, flagOf, open) {
     const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); };
     pull.initialize = (a) => { ns = a; };
     G.d3Force("pull", pull);
-    cal = calm(G, { live: true, warmup: reduced() ? 280 : 0, settle: () => { if (!fitted) { fitted = true; size(); fit(); } animate(); } });
+    cal = calm(G, { live: true, warmup: 0, settle: () => animate() });
     io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }); io.observe(host);
     host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); }, sig);
     host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } }, sig);

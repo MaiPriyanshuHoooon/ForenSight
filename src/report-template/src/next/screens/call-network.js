@@ -120,7 +120,7 @@ export function mount(host, app) {
           const a = active(), hh = a != null && (l.source.id === a || l.target.id === a), dim = a != null && !hh, z = Math.min(s, 2.5), c = bez(l);
           g.beginPath(); g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); g.strokeStyle = chCol(l.ch); g.globalAlpha = hh ? 0.95 : dim ? 0.05 : l.kind === "cp" ? 0.3 : l.kind === "ca" ? 0.25 : 0.55; g.lineWidth = ((hh ? 1.5 : 0.9) * (0.7 + Math.log2(1 + l.n) * 0.33)) / Math.max(0.8, Math.min(s, 2)); g.lineCap = "round"; g.stroke();
           // chevrons run owner to channel to person; the many small person edges flow only when active or when there are few
-          if (!dim && (l.kind === "mc" || hh || links.length <= 120)) { g.globalAlpha = hh ? 1 : 0.8; g.lineWidth = 1.5 / Math.max(0.8, Math.min(s, 2)); flowChevrons(g, c, s, { n: l.kind === "mc" ? 3 : 1, seed: (l.index ?? 0) * 0.31, speed: l.kind === "mc" ? 36 : 30, size: 4.5 }); }
+          if (!dim && (l.kind === "mc" || hh || links.length <= 120)) { g.globalAlpha = hh ? 1 : 0.8; g.lineWidth = 1.5 / Math.max(0.8, Math.min(s, 2)); flowChevrons(g, l, c, s, { n: l.kind === "mc" ? 3 : 1, seed: (l.index ?? 0) * 0.31, speed: l.kind === "mc" ? 36 : 30, size: 4.5 }); }
           g.globalAlpha = 1;
           if (l.kind === "mc" ? !dim : hh) { const mx = (c[0] + c[6]) / 2, my = (c[1] + c[7]) / 2, t = nCalls(l.n); g.font = `${11 / z}px ${FONT_STACK}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 3 / z; g.strokeStyle = C.bg; g.lineJoin = "round"; g.strokeText(t, mx, my); g.fillStyle = chCol(l.ch); g.fillText(t, mx, my); }
         })
