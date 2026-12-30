@@ -506,12 +506,14 @@ $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read 
         if (conn is null)
             return Array.Empty<Fact>();
 
-        var facts = (await ReadQuarantineAsync(conn, moduleId, ct)).ToList();
+        var facts = (await ReadQuarantineAsync(conn, moduleId, ct, MacQuarantineNames.Read(home, context, moduleId, ct))).ToList();
         var airDrop = MacAirDropHistory.FromDownloads(moduleId, facts);
         DiscloseMissingUrls(moduleId, context, facts);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"AirDrop History: {airDrop.Sum(f => int.Parse(f.Fields["item_count"]!, System.Globalization.CultureInfo.InvariantCulture)):N0} items received by AirDrop were read from the macOS download history and listed as {airDrop.Count:N0} transfers (items under 10 seconds apart are one transfer). " +
-            "They are not repeated in the download lists. The history records the time only: not the file name, the sender or anything sent. Sent transfers come from the system log, which keeps only recent days.");
+            $"They are not repeated in the download lists. {airDrop.Count(f => f.Fields["file_names"] is not null):N0} of these transfers have file names. " +
+            "The history itself records no name, so names come from the tag macOS leaves on each received file still in Downloads, Desktop, Documents, Movies, Music, Pictures or Trash. A received file that was deleted, moved elsewhere or stripped of its tag stays unnamed, and a file unpacked from a received archive can carry the same tag. The sender is not recorded. " +
+            "Sent transfers come from the system log, which keeps only recent days and hides the names of sent files.");
         return facts.Concat(airDrop).ToList();
     }
 
@@ -559,14 +561,16 @@ $"The event still records a file arriving and the application that brought it in
 
     /// <summary>Pure query+column-mapping logic against an already-open connection — unit-testable
     /// against a synthetic in-memory DB carrying the real <c>LSQuarantineEvent</c> schema.</summary>
-    internal static async Task<IReadOnlyList<Fact>> ReadQuarantineAsync(SqliteConnection conn, string moduleId, CancellationToken ct)
+    internal static async Task<IReadOnlyList<Fact>> ReadQuarantineAsync(SqliteConnection conn, string moduleId, CancellationToken ct,
+        IReadOnlyDictionary<string, List<string>>? names = null)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
             $"""
             SELECT LSQuarantineTimeStamp, LSQuarantineAgentBundleIdentifier, LSQuarantineAgentName,
-                   LSQuarantineDataURLString, LSQuarantineOriginURLString, LSQuarantineTypeNumber
+                   LSQuarantineDataURLString, LSQuarantineOriginURLString, LSQuarantineTypeNumber,
+                   LSQuarantineEventIdentifier
             FROM LSQuarantineEvent
             ORDER BY LSQuarantineTimeStamp DESC
             LIMIT {RowCap};
@@ -588,10 +592,13 @@ $"The event still records a file arriving and the application that brought it in
                 // No URL was ever written, so the URL-derived columns are omitted entirely rather
                 // than emitted empty. The event itself — a file arrived, at this time, brought in
                 // by this application — is still sound evidence and is reported in full.
+                var files = !reader.IsDBNull(6) ? names?.GetValueOrDefault(reader.GetString(6)) : null;
                 facts.Add(new Fact(moduleId, SubQuarantineNoUrl, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
                         ["quarantined_utc"] = quarantinedUtc,
+                        ["file_name"] = files is null ? null : string.Join("; ", files.Select(p => EncryptionScan.Sanitize(Path.GetFileName(p)))),
+                        ["file_path"] = files is null ? null : string.Join("; ", files.Select(p => EncryptionScan.Sanitize(p))),
                         ["responsible_app_bundle_id"] = bundleId,
                         ["responsible_app_name"] = appName,
                         ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),

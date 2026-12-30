@@ -21,7 +21,8 @@ internal static class MacAirDropHistory
         {
             if (i < items.Count && Time(items[i], "quarantined_utc") - Time(items[i - 1], "quarantined_utc") < SameTransfer)
                 continue;
-            rows.Add(Row(moduleId, items[start].Fields["quarantined_utc"], items[i - 1].Fields["quarantined_utc"], "Received", (i - start).ToString(CultureInfo.InvariantCulture), null, null, "Download history"));
+            rows.Add(Row(moduleId, items[start].Fields["quarantined_utc"], items[i - 1].Fields["quarantined_utc"], "Received", (i - start).ToString(CultureInfo.InvariantCulture), null, null, "Download history",
+                Names(items.Skip(start).Take(i - start), "file_name"), Names(items.Skip(start).Take(i - start), "file_path")));
             start = i;
         }
         rows.Reverse();
@@ -37,11 +38,14 @@ internal static class MacAirDropHistory
             .Select(f => Row(moduleId, f.Fields["event_time"], null, f.Fields["direction"], null, f.Fields.GetValueOrDefault("approx_size"), f.Fields.GetValueOrDefault("outcome"), "System log")).ToList();
     }
 
-    private static Fact Row(string moduleId, string? time, string? last, string? direction, string? items, string? size, string? result, string source) =>
+    private static Fact Row(string moduleId, string? time, string? last, string? direction, string? items, string? size, string? result, string source, string? names = null, string? paths = null) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
-            ["transfer_time_utc"] = time, ["last_item_utc"] = last, ["direction"] = direction, ["item_count"] = items, ["approx_size"] = size, ["result"] = result, ["source"] = source,
+            ["transfer_time_utc"] = time, ["last_item_utc"] = last, ["direction"] = direction, ["file_names"] = names, ["item_count"] = items, ["approx_size"] = size, ["result"] = result, ["source"] = source, ["file_paths"] = paths,
         });
+
+    private static string? Names(IEnumerable<Fact> items, string field) =>
+        items.Select(f => f.Fields.GetValueOrDefault(field)).Where(v => v is not null).ToList() is { Count: > 0 } all ? string.Join("; ", all) : null;
 
     private static DateTimeOffset? Time(Fact f, string key) =>
         DateTimeOffset.TryParse(f.Fields.GetValueOrDefault(key), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;

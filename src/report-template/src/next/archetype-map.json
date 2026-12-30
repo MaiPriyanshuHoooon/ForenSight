@@ -1996,7 +1996,7 @@
    "os": [
     "macos"
    ],
-   "why": "A short sortable table: time, direction and number of items."
+   "why": "A short sortable table: time, direction, file names and number of items."
   },
   "Removed Applications": {
    "archetype": "spec-sheet",

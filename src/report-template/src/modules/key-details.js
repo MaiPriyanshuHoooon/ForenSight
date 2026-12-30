@@ -76,7 +76,7 @@ export function keyDetails({ facts, meta = {}, modules = [], footprint = [] }) {
   // ---- AirDrop, Mac only ----
   if (os === "MacOS") {
     const air = subs("AirDrop History").sort(latest("transfer_time_utc"));
-    add("airdrop", "AirDrop", "pulse", air.map((f) => ({ k: f.Fields.direction, v: day(f.Fields.transfer_time_utc), sub: join(has(f.Fields.item_count) ? plural(Number(f.Fields.item_count), "item") : f.Fields.approx_size, f.Fields.result === "failure" ? "Failed" : null), fact: f })), noted(/^AirDrop History:/));
+    add("airdrop", "AirDrop", "pulse", air.map((f) => ({ k: f.Fields.direction, v: day(f.Fields.transfer_time_utc), sub: join(f.Fields.file_names, has(f.Fields.item_count) ? plural(Number(f.Fields.item_count), "item") : f.Fields.approx_size, f.Fields.result === "failure" ? "Failed" : null), fact: f })), noted(/^AirDrop History:/));
   }
 
   // ---- applications: removed first, then installed with a date ----
