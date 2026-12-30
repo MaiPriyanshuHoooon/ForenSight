@@ -458,7 +458,7 @@ public sealed class CorrelationVerdictTests
         {
             Benign(), Presence("Dark-Web Apps", "Tor Browser"), Presence("VPN Apps", "SynVpn"), Presence("P2P Apps", "SynTorrent"),
             Presence("Encryption & Anti-Forensics", "SynCrypt"), Mod("crossplatform.filecategory", "Encrypted Archive", ("path", "C:/Users/a/Documents/z.zip")),
-            Finding("analyzers.binaryintegrity", "Binary Integrity Heuristic", Severity.Medium, ("path", "C:/Users/a/Downloads/h.exe")),
+            Finding("analyzers.binaryintegrity", "Binary Integrity Heuristic", Severity.Medium, ("subject", "C:/Users/a/Downloads/h.exe")),
             Pii("CreditCard", "True"), Kw("terms"),
         };
         for (var i = 0; i < 500; i++) facts.Add(Presence("Crypto Wallet Apps", "SynWallet" + i));
@@ -467,6 +467,8 @@ public sealed class CorrelationVerdictTests
         Assert.Equal("REVIEW", v.Fields["verdict"]);
         Assert.DoesNotContain(Reasons(v), r => r.GetProperty("class").GetString() is "H");
         Assert.All(Inds(v), i => Assert.NotEqual("H", i.GetProperty("class").GetString()));
+        // every reason names what it was found in, never just the artifact type
+        Assert.All(Inds(v).SelectMany(i => i.GetProperty("cited").EnumerateArray()), c => Assert.NotEqual(c.GetProperty("sub_artifact").GetString(), c.GetProperty("text").GetString()));
     }
 
     // ---- one lens per indicator, no double counting --------------------------------------------------------
