@@ -359,7 +359,7 @@ public sealed class ContentIdentityTests
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"PlanAsync took {watch.Elapsed}");
             Assert.Empty(plan.LeaderOf);   // neither is a copy: each goes to the extractor as unique
             Assert.Empty(plan.ShaOf);
-            Assert.Equal(OperatingSystem.IsLinux() ? 0 : 2, identity.Counters().TimedOut);   // Linux ReadOnlyOpen refuses a FIFO at open (O_NONBLOCK + S_IFREG), so nothing blocks
+            Assert.Equal(0, identity.Counters().TimedOut);   // ReadOnlyOpen refuses a FIFO before it can block
             watch.Restart();
             Assert.Null(await identity.Sha256Async(a, CancellationToken.None));   // the next caller is not parked behind the blocked read
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"second caller waited {watch.Elapsed}");

@@ -1,4 +1,6 @@
+using ForenSight.Modules.Common;
 using ForenSight.Modules.Analyzers;
+using ForenSight.Modules.Common;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -197,6 +199,23 @@ public sealed class PiiExpandedEntityTests
     {
         Assert.NotEmpty(PiiEngine.FindMatches("text_content", $"token: {key}")
             .Where(h => h.Kind == PiiKind.ApiKeySecret));
+    }
+
+    [Fact]
+    public void Key_files_are_read_and_each_private_key_is_its_own_finding()
+    {
+        foreach (var p in new[] { "/h/.env", "/h/p/.env.local", "/h/.ssh/id_rsa", "/h/.ssh/work_key", @"C:\Users\a\.ssh\id_ed25519", "/h/k/server.pem", "/h/.aws/credentials", "/h/.kube/config", "/h/a.yml" })
+            Assert.Equal("text", ContentExtraction.FormatFor(p));
+        foreach (var p in new[] { "/h/.ssh/known_hosts", "/h/.ssh/id_rsa.pub", "/h/tool", "/h/config" })
+            Assert.Null(ContentExtraction.FormatFor(p));
+
+        // the prefixed .env form: '_' before the label is a word character
+        Assert.NotEmpty(PiiEngine.FindMatches("text_content", "OPENAI_API_KEY=k9Xz2LmQ8vR4tYb7WcN1dF5gH3jK6sA0").Where(h => h.Kind == PiiKind.ApiKeySecret));
+
+        string Pem(char c) => "-----BEGIN OPENSSH PRIVATE KEY-----\n" + string.Concat(Enumerable.Range(0, 400).Select(i => (char)(c + i * 7 % 26))) + "\n-----END OPENSSH PRIVATE KEY-----";
+        Assert.Equal(ContentClass.Text, ContentSanitizer.Classify(Pem('A'), out _));   // no spaces and high entropy, but a readable key file
+        string Body(string t) => KeywordHashAnalyzerModule.KeyBody(PiiEngine.FindMatches("text_content", t).Single(h => h.Kind == PiiKind.PrivateKeyBlock), t);
+        Assert.NotEqual(Body(Pem('A')), Body(Pem('a')));
     }
 
     [Fact]

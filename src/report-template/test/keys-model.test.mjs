@@ -1,4 +1,4 @@
-// Keys & Secrets model: a phone report keeps wallet rows (iPhone keychain secrets included), seed phrases and Wi-Fi passwords, and nothing else.
+// Keys & Secrets model: a phone report keeps wallets, seed phrases, Wi-Fi passwords, private keys and tokens, and drops drive and memory keys.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { installDomStub } from "./dom-stub.mjs";
@@ -39,6 +39,21 @@ test("a phone report still drops laptop-only key rows and keeps seed phrases and
 test("on a computer report the wallet-file rows were never filtered by the phone rule", () => {
   const m = keysModel([fact("Wallet Contents", { private_keys: "k" }, { ModuleId: "crossplatform.filecategory" })], false);
   assert.equal(m.wallets.length, 1);
+});
+
+test("keys and tokens from the personal data matches are listed once per value on computers and phones; weak ones are not", () => {
+  const hit = (entityType, matchedValue, confidence, path) => fact("PII Hit", { entityType, matchedValue, confidence, path }, { ModuleId: "analyzers.keywordhash" });
+  const jwt = (head) => `${btoa(JSON.stringify(head))}.e30.sig`;
+  const facts = [
+    hit("API_KEY", "ghp_synthetic", "confirmed: x", "/a"), hit("API_KEY", "ghp_synthetic", "confirmed: x", "/b"),
+    hit("CLOUD_ACCESS_KEY", "AKIASYNTHETIC", "weak: failed example"), hit("JWT", jwt({ alg: "HS256" }), null), hit("JWT", jwt({ v: "1" }), null),
+    hit("PRIVATE_KEY", "-----BEGIN PRIVATE KEY-----", "confirmed"), hit("EMAIL_ADDRESS", "a@b.c", "confirmed"),
+    fact("Android Wi-Fi Networks", { ssid: "NoPw" }),
+  ];
+  for (const phone of [true, false]) {
+    const m = keysModel(facts, phone);
+    assert.deepEqual([m.tokens.length, m.tokens[0].all.length, m.privates.length, m.wifiNoPw, m.rows], [2, 2, 1, 1, 3]);
+  }
 });
 
 // The row title: a keychain item is called a private key only when its shape is one (64 hex, a PEM header or a WIF key); a PIN or password is a Keychain Secret.

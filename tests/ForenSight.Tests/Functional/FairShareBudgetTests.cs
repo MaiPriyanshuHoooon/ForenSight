@@ -48,7 +48,7 @@ public class FairShareBudgetTests
     [Fact]
     public void Every_browser_survives_the_budget_and_the_total_is_exact()
     {
-        var (carried, truncations) = ReportBudget.Apply(Corpus());
+        var (carried, truncations) = ReportBudget.Apply(Corpus(), 5000);
 
         var perBrowser = carried.GroupBy(f => f.Fields["browser"]).ToDictionary(g => g.Key!, g => g.Count());
         Assert.Equal(5000, carried.Count);
@@ -64,7 +64,7 @@ public class FairShareBudgetTests
     [Fact]
     public void Each_source_keeps_its_newest_rows()
     {
-        var (carried, _) = ReportBudget.Apply(Corpus());
+        var (carried, _) = ReportBudget.Apply(Corpus(), 5000);
         var basis = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         foreach (var browser in new[] { "Brave", "Safari" })
@@ -81,7 +81,7 @@ public class FairShareBudgetTests
     [Fact]
     public void Carried_facts_still_read_in_collection_order()
     {
-        var (carried, _) = ReportBudget.Apply(Corpus());
+        var (carried, _) = ReportBudget.Apply(Corpus(), 5000);
         var source = Corpus();
         var positions = carried.Select(f => source.FindIndex(x => x.Fields["url"] == f.Fields["url"])).ToList();
         // Selection, never a sort — the exhibit must not silently reorder the record.
@@ -93,7 +93,7 @@ public class FairShareBudgetTests
     {
         var basis = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var only = Enumerable.Range(0, 6000).Select(i => History("Safari", basis.AddMinutes(i))).ToList();
-        var (carried, truncations) = ReportBudget.Apply(only);
+        var (carried, truncations) = ReportBudget.Apply(only, 5000);
         Assert.Equal(5000, carried.Count);
         Assert.Null(Assert.Single(truncations).PerSource);
     }
@@ -106,7 +106,7 @@ public class FairShareBudgetTests
             new Dictionary<string, string?> { ["browser"] = "Safari", ["url"] = "https://known-bad.test" },
             Severity.High));
 
-        var (carried, _) = ReportBudget.Apply(facts);
+        var (carried, _) = ReportBudget.Apply(facts, 5000);
         Assert.Contains(carried, f => f.Fields["url"] == "https://known-bad.test");
     }
 
@@ -135,10 +135,10 @@ public class FairShareBudgetTests
     [Fact]
     public void Every_chat_is_carried_with_its_newest_messages_and_the_total_is_the_cap()
     {
-        var (carried, truncations) = ReportBudget.Apply(Chats());
+        var (carried, truncations) = ReportBudget.Apply(Chats(), 5000);
         var basis = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-        Assert.Equal(ReportBudget.DefaultPerSubArtifactCap, carried.Count);
+        Assert.Equal(5000, carried.Count);
         var byThread = carried.GroupBy(f => f.Fields["thread_id"]!).ToDictionary(g => g.Key, g => g.ToList());
         Assert.Equal(200, byThread.Count);
 

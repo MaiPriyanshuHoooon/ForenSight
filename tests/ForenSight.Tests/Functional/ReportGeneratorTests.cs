@@ -121,6 +121,37 @@ public sealed class ReportGeneratorTests
         Assert.Equal(4, whole.RootElement.GetProperty("Facts").GetArrayLength());
     }
 
+    /// <summary>A large module is split over several islands, and rows past the limit ride along as on-demand parts: nothing is lost or repeated.</summary>
+    [Fact]
+    public async Task Rows_past_the_limit_are_embedded_as_parts_and_a_large_module_is_split()
+    {
+        Fact Row(string module, string sub, int i) => new(module, sub, FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["i"] = i.ToString(), ["pad"] = new string('x', 200) });
+        var facts = Enumerable.Range(0, 40).Select(i => Row("a.one", "Alpha", i)).Concat(Enumerable.Range(40, 30).Select(i => Row("analyzers.x", "Hit", i))).ToList();
+        var (carried, truncations) = ReportBudget.Apply(facts, 25);
+        var overflow = ReportBudget.Overflow(facts, carried);
+        Assert.Equal(15, overflow.Count);   // 40 - 25; the analyser's 5 stay in facts.json only
+
+        using var dir = new TempDirectory();
+        var before = ReportGenerator.IslandBytes;
+        try
+        {
+            ReportGenerator.IslandBytes = 2000;
+            await ReportGenerator.WriteAsync(dir.Path, new ReportPayload(SamplePayload(new Dictionary<string, string?>()).ScanMetadata, carried, new List<FootprintEntry>(), truncations, overflow), CancellationToken.None);
+        }
+        finally { ReportGenerator.IslandBytes = before; }
+
+        var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
+        using var shell = JsonDocument.Parse(ReportIsland.ShellJson(html));
+        Assert.True(shell.RootElement.GetProperty("ModuleIslands").EnumerateArray().Count(m => m.GetProperty("ModuleId").GetString() == "a.one") > 1);
+        var parts = shell.RootElement.GetProperty("OverflowParts").EnumerateArray().ToList();
+        Assert.True(parts.Count > 1);
+        Assert.Equal(15, parts.Sum(p => p.GetProperty("Count").GetInt32()));
+        using var whole = JsonDocument.Parse(IslandJson(html));
+        var ids = whole.RootElement.GetProperty("Facts").EnumerateArray().Select(f => f.GetProperty("Fields").GetProperty("i").GetString()).ToList();
+        Assert.Equal(65, ids.Distinct().Count());
+        Assert.Equal(65, ids.Count);
+    }
+
     [Fact]
     public void Embedded_template_contains_injection_token_exactly_once()
     {

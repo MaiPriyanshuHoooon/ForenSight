@@ -40,6 +40,23 @@ public sealed class KeywordHashFixRoundTests
         Assert.True(sizeless.HasSizelessSet);
     }
 
+    // A pipe in a temp folder froze a whole --hash-all scan on a real Mac.
+    [Fact]
+    public async Task A_pipe_is_skipped_and_disclosed_and_never_blocks_hashing()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var pipe = Path.Combine(dir.Path, "clr-debug-pipe"); var file = Path.Combine(dir.Path, "a.bin");
+        using (var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mkfifo") { ArgumentList = { pipe } })!) mk.WaitForExit();
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var log = new FootprintLog();
+        var context = new CollectionContext { TargetPath = dir.Path, OutputDirectory = dir.Path, HostOs = HostOs.MacOS, Progress = new ProgressBroadcaster(), Footprint = log };
+        var facts = await Task.Run(() => FileHashProvider.ComputeHashFacts("test.filehash", new (string, long?)[] { (pipe, 0), (file, 3) }, sizeIndex: null, context)).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(file, Assert.Single(facts).Fields["path"]);
+        Assert.Contains(log.Snapshot(), e => e.Detail.Contains("1 special file(s)", StringComparison.Ordinal));
+        Assert.Throws<IOException>(() => ReadOnlyOpen.Open(pipe));
+    }
+
     [Fact]
     public void ComputeHashFacts_with_a_null_sizeIndex_hashes_every_candidate_unconditionally()
     {
