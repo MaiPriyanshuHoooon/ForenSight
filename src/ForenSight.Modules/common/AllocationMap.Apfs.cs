@@ -110,7 +110,7 @@ internal static partial class AllocationMap
         // goes on to succeed, and CarvingModule discloses it in both full-surface and free-only scope —
         // losing it on a refusal used to silently drop the one disclosure that matters most on a carve
         // that falls back to the full surface of an encrypted container.
-        var caveat = ApfsEncryptionCaveat(s, volumeOffset, volumeLength, bs, chk);
+        var caveat = ApfsEncryptionCaveat(s, volumeOffset, volumeLength, bs, chk, out var onlySystemReadable);
 
         if ((chk.IncompatFeatures & 0x100) != 0)
             return FreeSpace.Unrecognised(Fusion(), caveat);
@@ -312,20 +312,21 @@ internal static partial class AllocationMap
                         ? $" + {containerSlackBytes:N0} byte{(containerSlackBytes == 1 ? "" : "s")} of container slack past the container's own declared end " +
                           "(the container is smaller than its partition/surface — over-inclusion, never omission)"
                         : "");
-        return new FreeSpace(true, label, extents, bs, caveat);
+        return new FreeSpace(true, label, extents, bs, caveat, onlySystemReadable);
     }
 
     /// <summary>§4.5 (encryption) + §4.6 (snapshots): both are additive statements about the surface, never
     /// a refusal, so this always returns — null only when there is nothing worth telling the operator
     /// (every volume unencrypted, no snapshots). No keylocker check — declined, see plan §4.5.</summary>
     private static string? ApfsEncryptionCaveat(
-        Stream s, long volumeOffset, long volumeLength, int bs, MacDeletedCollector.ContainerSuperblock nx)
+        Stream s, long volumeOffset, long volumeLength, int bs, MacDeletedCollector.ContainerSuperblock nx, out bool onlySystemReadable)
     {
         var dev = new SplicedStream(s, (volumeOffset, volumeLength));
         var encryptedNames = new List<string>();
         var plainNames = new List<string>();
         int unresolved = 0;
         long totalSnapshots = 0;
+        var userReadable = false;
 
         foreach (var fsOid in nx.FsOids ?? Array.Empty<long>())
         {
@@ -336,9 +337,11 @@ internal static partial class AllocationMap
             if (vol is null) { unresolved++; continue; }
             var v = vol.Value;
             totalSnapshots += v.NumSnapshots;
+            userReadable |= (v.FsFlags & 0x1) != 0 && v.Role is not (0x1 or 0x4 or 0x8 or 0x10 or 0xC0);   // System, Recovery, VM, Preboot, Update
             if ((v.FsFlags & 0x1) != 0) plainNames.Add(v.Name); else encryptedNames.Add(v.Name); // APFS_FS_UNENCRYPTED
         }
 
+        onlySystemReadable = unresolved == 0 && !userReadable && plainNames.Count > 0 && encryptedNames.Count > 0;
         var parts = new List<string>();
         if (unresolved > 0)
             parts.Add($"APFS: the encryption state of {unresolved} volume{(unresolved == 1 ? "" : "s")} could not be read (their " +

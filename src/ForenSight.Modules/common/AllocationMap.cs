@@ -35,7 +35,8 @@ internal static partial class AllocationMap
         string Reason,
         IReadOnlyList<(long Offset, long Length)> Extents,
         long ClusterBytes = 0,
-        string? Caveat = null)
+        string? Caveat = null,
+        bool OnlySystemReadable = false)   // APFS: some volumes are encrypted and every readable one is a macOS system volume
     {
         public long TotalBytes => Extents.Sum(e => e.Length);
 

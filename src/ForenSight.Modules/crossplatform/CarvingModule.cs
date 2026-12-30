@@ -37,6 +37,7 @@ public sealed class CarvingModule : ICollectorModule
     internal static int EncryptedMinSamples = 256;
     internal static long ValidatorBudgetMultiplier = 4;             // H1: validators may read this many times the swept length in total
     internal static long ValidatorBudgetFloorBytes = 256L << 20;
+    private const string SystemFileReason = "macOS system file (user volumes are encrypted)";
     internal static Func<CollectionContext, string, Task<CarveGuard.Result>>? GuardOverride;   // tests only: forces the guard verdict on an image target
     private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
     internal static long MaxHeldBodyBytes = 8L << 20;               // bodies up to this size stay in memory from the hash pass and are decoded/written from there
@@ -119,6 +120,14 @@ public sealed class CarvingModule : ICollectorModule
         // unconditionally and separately from the scope line below.
         if (!string.IsNullOrEmpty(freeSpace.Caveat))
             context.Footprint.Record(FootprintKind.Other, Id, freeSpace.Caveat);
+
+        // Apple Silicon encrypts the Data volume from first use, so not even free space there can hold a readable user file.
+        var alwaysEncrypted = elevatedRaw && OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+        if (freeSpace.OnlySystemReadable)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "User files cannot be carved from this disk. The volumes that hold user data are encrypted, and the only readable volumes belong to macOS itself, so a carved file here is a macOS file. " +
+                (alwaysEncrypted ? "Every carved file is left out" : "Carved files in space still in use are left out; files in free space are kept, because they can date from before encryption was turned on") +
+                " and counted in the Carving Summary. A file on a known-bad hash list is always kept. Deleted user files on this Mac are covered by Trash, snapshots and application databases instead.");
 
         context.Footprint.Record(elevatedRaw ? FootprintKind.Elevation : FootprintKind.Other, Id,
             // N4 (security audit 2026-09-29): the surface length's SOURCE — Stream.Length, Seek(End), or
@@ -279,6 +288,7 @@ public sealed class CarvingModule : ICollectorModule
                 bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
                 if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
                 if (!knownBad && ContentDropReason(hit.Verdict) is { } contentDrop) { Drop(fmt, contentDrop); continue; }
+                if (!knownBad && freeSpace.OnlySystemReadable && (alwaysEncrypted || !AllocationMap.RangeIsFree(freeSpace.Extents, hit.Offset, 1))) { Drop(fmt, SystemFileReason); continue; }
                 var decodeStart = Now();
                 var monogramBg = !knownBad && picture ? MonogramColour(stream, fragments, hit.Verdict, held) : null;
                 decodeTicks += Now() - decodeStart;

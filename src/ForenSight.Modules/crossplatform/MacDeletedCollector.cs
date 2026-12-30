@@ -619,7 +619,7 @@ internal static class MacDeletedCollector
     /// §4.5's per-volume encryption caveat).</param>
     internal readonly record struct VolumeSuperblock(
         string Name, long NumFiles, long NumDirectories, long NumSnapshots,
-        long SnapMetaTreeOid, long RootTreeOid, long VolOmapOid, ulong FsFlags = 0);
+        long SnapMetaTreeOid, long RootTreeOid, long VolOmapOid, ulong FsFlags = 0, int Role = 0);
 
     /// <summary>Parse an APFS volume superblock (apfs_superblock_t). Offsets are pinned to Apple's layout
     /// AND empirically validated against a real hdiutil APFS image (meta_crypto = 20 bytes → omap_oid@0x80,
@@ -639,7 +639,8 @@ internal static class MacDeletedCollector
             SnapMetaTreeOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x98..]), // apfs_snap_meta_tree_oid
             RootTreeOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x88..]),     // apfs_root_tree_oid
             VolOmapOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x80..]),      // apfs_omap_oid
-            FsFlags: BinaryPrimitives.ReadUInt64LittleEndian(b[0x108..]));             // apfs_fs_flags
+            FsFlags: BinaryPrimitives.ReadUInt64LittleEndian(b[0x108..]),              // apfs_fs_flags
+            Role: b.Length >= 0x3C6 ? BinaryPrimitives.ReadUInt16LittleEndian(b[0x3C4..]) : 0);   // apfs_role
     }
 
     /// <summary>Iterate a FIXED-KV-size B-tree LEAF node (btn_flags &amp; BTNODE_FIXED_KV_SIZE). Object maps
