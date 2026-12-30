@@ -4,8 +4,7 @@ import { el, clear, sevPill, fmt, plural, ct, emptyState } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
 import { fmtInstant } from "../../modules/dom.js";
 import { icon } from "../shell/icons.js";
-import { thumbSrc, icon as vIcon } from "../views/ui.js";
-import { hueOf } from "../views/archetypes/shared.js";
+import { thumbSrc } from "../views/ui.js";
 import { relativeHref } from "../../modules/ram-manifest.js";
 import { subRoute } from "../shell/sidebar.js";
 import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
@@ -52,7 +51,7 @@ export function keysModel(facts, phone) {
     else if (s === "Memory Pattern Hits" && /wallet/i.test(F.kind ?? "")) m.wallets.push(f);
     else if (WALLETFILE.has(s) && walletHasSecret(F)) m.wallets.push(f);
     else if (WIFI.has(s)) { if (has(F.password)) m.passwords.push(f); else m.wifiNoPw++; }
-    else if (s === "PII Hit" && isToken(F)) { const t = byToken.get(F.matchedValue); if (t) t.all.push(f); else { const n = { f, all: [f] }; byToken.set(F.matchedValue, n); m.tokens.push(n); } } // one row per value
+    else if (s === "PII Hit" && isToken(F)) { const id = F.fullValue ?? F.matchedValue, t = byToken.get(id); if (t) t.all.push(f); else { const n = { f, all: [f] }; byToken.set(id, n); m.tokens.push(n); } } // one row per value
     else if (s === "PII Hit" && F.entityType === "PRIVATE_KEY") m.privates.push(f);
     else if (s === SUMMARY) m.summary = f;
   }
@@ -67,15 +66,19 @@ export function keysModel(facts, phone) {
 
 const printing = () => !!document.documentElement.dataset.printMode;
 
-/** A value shown in full with a copy symbol beside it, which turns into a drawn tick (or a cross) for 1.4 s. */
+/** One box per value, all the same size: a long value ends in "…" and opens in full under the pointer. The copy symbol copies the whole value and turns into a drawn tick (or a cross) for 1.4 s. */
 function secret(full, label) {
-  const said = el("span", { class: "sr", role: "status" }); let timer;
+  const text = String(full), said = el("span", { class: "sr", role: "status" }), v = el("span", { class: "ks-v" }, ct(text)); let timer;
   const cp = el("button", { type: "button", class: "ks-cp no-print", "aria-label": `Copy ${label}`, title: "Copy" }, [icon("copy", "ks-cp-i"), icon("check", "ks-cp-ok"), icon("x", "ks-cp-no")]);
-  cp.addEventListener("click", () => copyText(String(full)).then((ok) => {
+  cp.addEventListener("click", () => copyText(text).then((ok) => {
     clearTimeout(timer); cp.dataset.st = ok ? "ok" : "no"; said.textContent = ok ? "Copied" : "Not copied";
     timer = setTimeout(() => { delete cp.dataset.st; said.textContent = ""; }, 1400);
   }));
-  return [el("span", { class: "ks-v num" }, ct(String(full))), cp, said];
+  const box = el("div", { class: "ks-box", tabindex: "0", role: "group", "aria-label": label }, [v, cp, said]);
+  // the full text is added only when the box cannot show all of it
+  const open = () => { if (!box.querySelector(".ks-full") && v.scrollWidth > v.clientWidth) box.insertBefore(el("div", { class: "ks-full", "aria-hidden": "true" }, ct(text)), cp); };
+  box.addEventListener("pointerenter", open); box.addEventListener("focus", open);
+  return box;
 }
 
 const PATH_FIELDS = ["path", "file_path", "full_path", "source_file", "original_path", "image_path"];
@@ -94,15 +97,30 @@ function keptIndex(facts) {
   };
 }
 
-/** Preview tile of the kept copy, drawn like a Gallery tile and shown in full (nothing is hidden). */
-function keptTile(src) {
-  const F = src.Fields, file = F.export_file, name = file.split(/[\\/]/).pop(), ext = extOf(name), href = relativeHref(file), img = thumbSrc(F) ?? (IMG.test(ext) ? href : null);
-  const ty = el("div", { class: "ct-type" }, [vIcon("file", 22), el("b", {}, ext || "File")]);
-  const im = img ? el("img", { src: img, alt: "", loading: "lazy" }) : null; im?.addEventListener("error", () => im.replaceWith(ty), { once: true });
-  const pv = el("div", { class: `ct-pv ks-pv shown ${img ? "has" : ""}`, style: `--c:${hueOf(ext || "File")}` }, [im ?? ty]);
-  const open = el("a", { class: "ct-tile ks-kept-a", href, target: "_blank", rel: "noopener", title: name, "aria-label": `Open kept copy ${name}` }, pv);
-  const cap = el("div", { class: "ks-kept-t" }, [el("span", { class: "d" }, "Kept copy"), el("a", { class: "ks-src", href, target: "_blank", rel: "noopener" }, name)]);
-  return el("div", { class: "ks-kept" }, [open, cap]);
+/** The kept copy: a picture is shown, any other file is a link. */
+function keptCopy(src) {
+  const F = src.Fields, file = F.export_file, name = file.split(/[\\/]/).pop(), href = relativeHref(file), img = thumbSrc(F) ?? (IMG.test(extOf(name)) ? href : null);
+  const link = { href, target: "_blank", rel: "noopener", title: name };
+  if (!img) return { link: el("a", { class: "ks-src", ...link }, "Open Kept Copy") };
+  const pic = el("a", { class: "ct-tile ks-kept-a", ...link, "aria-label": `Open kept copy ${name}` }, el("div", { class: "ct-pv ks-pv shown has" }, el("img", { src: img, alt: "", loading: "lazy" })));
+  pic.querySelector("img").addEventListener("error", () => pic.replaceWith(el("a", { class: "ks-src", ...link }, "Open Kept Copy")), { once: true });
+  return { pic };
+}
+
+/** The complete value of a match. Reports made before the scan saved it hold only the start, so the rest is read from the row the match was found in. */
+export function wholeValue(F, facts) {
+  if (has(F.fullValue)) return F.fullValue;
+  const v = String(F.matchedValue ?? ""), pem = PEM_HEADER.test(v.trim()), cut = v.endsWith("…");
+  if (!pem && !cut) return v;
+  const start = cut ? v.slice(0, -1) : v, off = Number(F.offset), len = Number(F.matchLength);
+  for (const f of facts) {
+    const G = f.Fields ?? {}, t = G[F.fieldName]; if (f.SubArtifact !== F.sourceSubArtifact || typeof t !== "string") continue;
+    if (pem) { // every key file starts with the same line, so the file and the position must match too
+      if (pathOf(G) !== F.path || !t.startsWith(start, off)) continue;
+      const m = /^[\s\S]*?-----END [A-Z0-9 ]+-----/.exec(t.slice(off, off + 65536)); if (m) return m[0];
+    } else { const i = t.indexOf(start); if (i >= 0) { const w = len ? t.slice(i, i + len) : /^[\w.-]*[\w-]/.exec(t.slice(i))?.[0] ?? ""; if (w.length > start.length) return w; } }
+  }
+  return pem ? "" : v;
 }
 
 const PEM_HEADER = /^-{3,}\s*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{3,}$/; // a header alone holds no secret material
@@ -140,12 +158,12 @@ export function mount(host, app) {
 
     const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
     const findKept = keptIndex(facts);
-    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept, noSrc }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptTile(sf) : null; return el("div", { class: "ks-row" }, [
-      el("div", { class: "ks-l" }, [
-        el("div", { class: "ks-line" }, [el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, ct(title)), ...(sec != null && sec !== "" ? secret(sec, secLabel ?? title) : [])]),
-        detail ? el("div", { class: "ks-d" }, ct(detail)) : null,
-        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, noSrc ? null : src(f)]), kt]),
-      el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]); };
+    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept, noSrc }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptCopy(sf) : {}; return el("div", { class: "ks-row" }, [
+      el("div", { class: "ks-line" }, [el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, ct(title)),
+        el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]),
+      sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
+      detail ? el("div", { class: "ks-d" }, ct(detail)) : null,
+      el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, noSrc ? null : src(f), kt.link]), kt.pic ?? null]); };
 
     const ramRow = (f) => { const F = f.Fields ?? {};
       return row(f, { title: F.key_type ?? "Encryption key", detail: dot(F.algorithm, has(F.key_bits) ? `${F.key_bits}-bit` : ""), sec: F.key_hex, secLabel: "encryption key",
@@ -191,9 +209,9 @@ export function mount(host, app) {
     const privRow = (f) => { const F = f.Fields ?? {};
       return f.SubArtifact === REC
         ? row(f, { title: F.key_type ?? "RSA private key", detail: dot(has(F.rsa_modulus_bits) ? `${F.rsa_modulus_bits}-bit` : "", has(F.rsa_public_fingerprint) ? `Public fingerprint ${F.rsa_public_fingerprint}` : ""), sec: F.key_hex, secLabel: "private key", meta: dot(F.unlocks_reason, has(F.export_file) ? `Saved as ${F.export_file}` : "") })
-        : row(f, { withKept: true, title: "Private key block", detail: F.path ?? "", sec: PEM_HEADER.test(String(F.matchedValue ?? "").trim()) ? "" : F.matchedValue, secLabel: "private key", meta: "Found in a file", openLink: true }); };
+        : row(f, { withKept: true, title: "Private key block", detail: F.path ?? "", sec: wholeValue(F, facts), secLabel: "private key", meta: "Found in a file", openLink: true }); };
     const tokenRow = ({ f, all }) => { const F = f.Fields, places = [...new Set(all.map((x) => x.Fields.path || x.Fields.sourceSubArtifact).filter(has))];
-      return row(f, { withKept: true, title: TOKEN[F.entityType](F.matchedValue), detail: places.slice(0, 2).join(", "), sec: F.matchedValue, secLabel: "key or token", openLink: true,
+      return row(f, { withKept: true, title: TOKEN[F.entityType](F.matchedValue), detail: places.slice(0, 2).join(", "), sec: wholeValue(F, facts), secLabel: "key or token", openLink: true,
         meta: dot(places.length > 2 ? `${fmt(places.length)} places` : "", F.entityType === "CLOUD_ACCESS_KEY" ? "Names the AWS account; its secret key is stored separately" : "") }); };
     const otherRow = () => { const f = m.other[0] ?? m.summary, F = m.other[0]?.Fields ?? {}, file = has(F.export_file) ? F.export_file : m.summary?.Fields?.unattributed_export_file;
       return row(f, { title: `${fmt(m.otherN)} further ${m.otherN === 1 ? "key" : "keys"} found in memory`, detail: "Not matched to any drive on the selected volume", noConf: true, meta: has(file) ? `Saved as ${file}` : "" }); };

@@ -47,6 +47,7 @@ const FIELD_LABELS = {
   listName: "List Name",
   fieldName: "Field",
   matchedValue: "Matched Value",
+  fullValue: "Full Value",
   seed_phrase: "Seed Phrase",
   master_private_key: "Master Private Key",
   private_keys: "Private Keys",
