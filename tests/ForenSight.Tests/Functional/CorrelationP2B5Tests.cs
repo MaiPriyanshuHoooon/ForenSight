@@ -592,7 +592,7 @@ public sealed class CorrelationP2B5Tests
         Assert.Equal(new[] { "COR-ANON-01", "COR-ROOTCRON-01" }, pbs.Where(p => p.MinSteps > 0).Select(p => p.Id));
         Assert.Equal(new[] { "COR-ANON-01", "COR-BROWSERWIPE-01", "COR-DOCPROG-01", "COR-USBOUT-01", "COR-USBRUN-01", "COR-WALLET-01" }, pbs.Where(p => p.AnchorBy is not null).Select(p => p.Id).OrderBy(x => x));
         Assert.Equal(new[] { "COR-USBOUT-01" }, pbs.SelectMany(p => p.Steps.Where(s => s.OtherVolume).Select(_ => p.Id)));
-        Assert.Equal(new[] { "COR-ANON-01", "COR-FLAGOPEN-01", "COR-GATEKEEPER-01", "COR-PH1-01", "COR-ROOTCRON-01", "COR-SHELLDLRUN-01", "COR-USBOUT-01", "COR-WALLET-01" }, pbs.Where(p => p.Steps.Any(s => s.From >= 0)).Select(p => p.Id).OrderBy(x => x));
+        Assert.Equal(new[] { "COR-ANON-01", "COR-FLAGOPEN-01", "COR-GATEKEEPER-01", "COR-PH1-01", "COR-RATSCREEN-01", "COR-ROOTCRON-01", "COR-SHELLDLRUN-01", "COR-USBOUT-01", "COR-WALLET-01" }, pbs.Where(p => p.Steps.Any(s => s.From >= 0)).Select(p => p.Id).OrderBy(x => x));
         foreach (var pb in pbs) for (var s = 0; s < pb.Steps.Length; s++) Assert.True(pb.Steps[s].From < s, $"{pb.Id} step {s}");   // a step joins an earlier one
         Assert.Equal(LinkType.Value, CorrelationTable.LinkOf(JoinKind.NameSize));
     }

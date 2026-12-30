@@ -473,6 +473,22 @@ public sealed class CorrelationP5W2Tests
         None(new[] { Hist("xattr -dr com.apple.quarantine /Users/raj/Downloads/Foo.app"), Quarantine("Foo.dmg") }, "COR-GATEKEEPER-01");
     }
 
+    // ---- COR-RATSCREEN-01 -------------------------------------------------------------------------------------
+
+    private static Fact Grant(string service, string client = "com.philandro.anydesk", string value = "Allowed") =>
+        Mc("Privacy Grants (TCC)", ("service", service), ("client", client), ("auth_value", value), ("last_modified_utc", T(1)));
+
+    [Fact]
+    public void A_remote_control_app_allowed_to_record_the_screen_links_to_its_download_and_a_refusal_or_another_app_does_not()
+    {
+        var dl = Mod("crossplatform.browser", "Downloads", ("target_path", "/Users/raj/Downloads/anydesk.dmg"), ("start_utc", T(0)), ("source_url", "https://anydesk.com/x"));
+        var f = One(new[] { dl, Grant("kTCCServiceScreenCapture"), Grant("kTCCServiceAccessibility", value: "Denied") }, "COR-RATSCREEN-01");
+        Assert.Equal(Severity.High, f.Severity);
+        Assert.Equal("2 of 4 steps (3 optional)", f.Fields["completeness"]);
+        Assert.Equal(Severity.Medium, One(new[] { Grant("kTCCServiceScreenCapture") }, "COR-RATSCREEN-01").Severity);
+        None(new[] { dl, Grant("kTCCServiceScreenCapture", value: "Denied"), Grant("kTCCServiceScreenCapture", "us.zoom.xos") }, "COR-RATSCREEN-01");
+    }
+
     // ---- COR-WALLET-01 ----------------------------------------------------------------------------------------
 
     [Fact]
