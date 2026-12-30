@@ -1,6 +1,6 @@
 // Record drawer: glass sheet floating over content; Esc closes; decoded + raw per field; prev/next through siblings.
 import { buildCards } from "../screens/correlation-cards.js";
-import { el, icon, sevPill, isScored, tipHide, PREVIEW_KEY, previewEl } from "./ui.js";
+import { el, icon, sevPill, isScored, tipHide, PREVIEW_KEY, previewEl, carvedHref, fmtBytes } from "./ui.js";
 import { fmtInstant, isInstant } from "../../modules/dom.js";
 import { fieldLabelFor, fieldValueFor, isHiddenField, isRedundantField, prettyEnum } from "../../modules/field-labels.js";
 import { headlineOf, jargonLine } from "../screens/constellation-headline.js";
@@ -58,10 +58,20 @@ export function xmlRows(text) {
 
 function fieldRow(key, value, allInstant) {
   const decoded = key === "sourceModuleId" ? moduleLabel(value) : prettyEnum(fmtInstant(fieldValueFor(key, value)));
-  const text = typeof decoded === "string" ? decoded : String(decoded);
+  const text = key === "size_bytes" && /^\d+$/.test(String(value)) ? `${fmtBytes(value)} (${Number(value).toLocaleString("en-US")} bytes)` : typeof decoded === "string" ? decoded : String(decoded);
   const long = text.length > LONG || text.includes("\n");
   const dd = el("dd", { class: long || /path|file|cmd|command|url|hash|sha|raw/i.test(key) ? "mono" : "" }, text);
   return el("div", { class: "vw-field" }, [el("dt", {}, fieldLabelFor(key, isInstant(value))), dd]);
+}
+
+/** A recovered file itself: a player for audio and a link that opens it from the carved/ folder. */
+function recoveredEl(F) {
+  const href = carvedHref(F); if (!href) return null;
+  return el("div", { style: "display:grid;gap:8px;margin:12px 0" }, [
+    /\.wav$/i.test(href) ? el("audio", { controls: "", preload: "none", src: href, style: "width:100%" }) : null,
+    el("a", { class: "vw-btn primary", href, target: "_blank", rel: "noopener", style: "justify-self:start" }, "Open Recovered File"),
+    el("div", { class: "av-meta" }, "Opens from the carved folder. Keep that folder beside the report."),
+  ].filter(Boolean));
 }
 
 /** Opens (or re-targets) the drawer. opts: { title, subtitle, siblings: Fact[], extra: Node|()=>Node, onClose, onBack } (onBack adds a Back button that closes the drawer, then runs it) */
@@ -118,6 +128,7 @@ export function openRecord(app, fact, opts = {}) {
     const extra = typeof opts.extra === "function" ? opts.extra(f) : opts.extra;
     body.replaceChildren(...[
       preview,
+      recoveredEl(F),
       extra,
       citedBy(app, f),
       structured ? el("div", {}, [structured]) : null,

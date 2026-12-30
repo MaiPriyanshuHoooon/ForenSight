@@ -746,6 +746,9 @@ public static class ScanRunner
             stageClock.Restart();
             allFacts = DropSystemNoise(allFacts, footprint, output, removedBodies);
             RecordStageTime(footprint, "Exclusion of system activity, artifacts kept", allFacts.Count, stageClock);
+            stageClock.Restart();
+            allFacts = ThumbnailStage.AttachRecovered(allFacts, footprint, output, context.CapWorkers(Environment.ProcessorCount), cancellationToken, pdfRenderer, sidecar);
+            RecordStageTime(footprint, "Recovered file previews", allFacts.Count, stageClock);
 
             // Keep-only-files-with-a-find (Gateway Review 30): after analysis, copy out the files and phone copies whose rows fed a Keys and Secrets item or an operator list hit.
             if (findRetention is not null)

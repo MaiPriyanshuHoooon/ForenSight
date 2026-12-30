@@ -311,6 +311,45 @@ public static class ThumbnailStage
         return result;
     }
 
+    /// <summary>Previews for carved pictures and PDFs, read from this run's own <c>carved/</c> folder, never from the target.</summary>
+    public static List<Fact> AttachRecovered(IReadOnlyList<Fact> facts, FootprintLog footprint, string outputDirectory, int workers, CancellationToken cancellationToken,
+        PdfPageRenderDelegate? pdfRenderer = null, string? sidecarBaseDirectory = null)
+    {
+        var result = facts.ToList();
+        var carved = Path.Combine(Path.GetFullPath(outputDirectory), "carved");
+        var thumbsDir = Path.Combine(Path.GetFullPath(outputDirectory), ThumbsFolder);
+        var pictures = new List<(int Index, string Path)>();
+        var pdfs = new Dictionary<(string Path, string Value), List<int>>();
+        for (var i = 0; i < result.Count; i++)
+        {
+            if (result[i].ModuleId != "crossplatform.carving" || result[i].Fields.GetValueOrDefault("relative_path") is not { Length: > 0 } rel) continue;
+            var body = Path.Combine(carved, Path.GetFileName(rel));   // the file name only, so a row can never name a path outside carved/
+            if (result[i].SubArtifact == "Recovered Pictures") pictures.Add((i, body));
+            else if (Path.GetExtension(body).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) pdfs[(body, "")] = new List<int> { i };
+        }
+        if (pictures.Count + pdfs.Count == 0) return result;
+
+        var outcomes = new RenderOutcome[pictures.Count];
+        Parallel.For(0, pictures.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, workers), CancellationToken = cancellationToken },
+            k => outcomes[k] = RenderToFile(pictures[k].Path, thumbsDir));
+        for (var k = 0; k < outcomes.Length; k++)
+            if (outcomes[k] is { RelativeFile: { } file } o)
+                result[pictures[k].Index] = result[pictures[k].Index] with
+                {
+                    Fields = new Dictionary<string, string?>(result[pictures[k].Index].Fields)
+                    {
+                        [FileField] = file, [MimeField] = o.Mime,
+                        [SourceWidthField] = o.Width.ToString(System.Globalization.CultureInfo.InvariantCulture), [SourceHeightField] = o.Height.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                };
+        var pdfLine = pdfs.Count == 0 ? "" : " " + AttachPdfPreviews(result, pdfs, pdfs.Count, thumbsDir, sidecarBaseDirectory, pdfRenderer, footprint, Math.Max(1, workers), cancellationToken);
+        var failed = outcomes.Where(o => o.RelativeFile is null).GroupBy(o => o.FailReason ?? "not rendered").Select(g => $"{g.Count():N0} {g.Key}").ToList();
+        footprint.Record(FootprintKind.Other, ModuleId,
+            $"Recovered file previews: {outcomes.Count(o => o.RelativeFile is not null):N0} of {pictures.Count:N0} recovered pictures and {pdfs.Values.Count(v => result[v[0]].Fields.ContainsKey(FileField)):N0} of {pdfs.Count:N0} recovered PDFs have a preview in '{ThumbsFolder}/'. " +
+            $"They were read from the 'carved/' folder of this report, not from the target. Pictures without a preview: {(failed.Count == 0 ? "none" : string.Join("; ", failed))}.{pdfLine}");
+        return result;
+    }
+
     // §A.1 Option A: hands PDF hits to the injected renderer and stamps each fact; returns the footprint sentence.
     private static string AttachPdfPreviews(List<Fact> result, Dictionary<(string Path, string Value), List<int>> groups, int pdfHits, string thumbsDir,
         string? sidecar, PdfPageRenderDelegate? renderer, FootprintLog footprint, int workers, CancellationToken ct)

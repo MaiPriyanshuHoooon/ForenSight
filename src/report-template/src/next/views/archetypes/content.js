@@ -1,5 +1,5 @@
 // Gallery and reader: a Photos-style grid for pictures, media and recovered files; a Notes-style reader for notes and extracted document text.
-import { el, icon, seg, chip, pickChip, fmtBytes, thumbSrc } from "../ui.js";
+import { el, icon, seg, chip, pickChip, fmtBytes, thumbSrc, carvedHref } from "../ui.js";
 import { opener } from "../kit.js";
 import { fmtN, highlight } from "../../../modules/dom.js";
 import { fx, msOf, dayKey, dayLabel, shortDay, fmtDur, searchBox, trunc, hueOf, modulesWith } from "./shared.js";
@@ -31,9 +31,9 @@ export function mount(host, app, ctx) {
 function grid(host, app, ctx) {
   const open = opener(app), carved = /^(Recovered|Carved)/.test(ctx.subArtifact);
   const items = ctx.facts.map((f) => {
-    const x = f.Fields, name = fx(f, "file_name", "original_name", "matched_name") ?? base(fx(f, "path", "original_file_name") ?? "") ?? "No name recorded";
+    const x = f.Fields, name = fx(f, "file_name", "original_name", "matched_name", "name_inside_file") ?? (carvedHref(x) ? x.format : null) ?? base(fx(f, "path", "original_file_name") ?? "") ?? "No name recorded";
     const t = msOf(fx(f, "taken_utc", "timestamp_utc", "modified_utc", "created_utc"));
-    return { f, x, name: name || "No name recorded", ext: extOf(name), kind: kindOf(x, name), t, app: appOf(x), del: String(x.deleted) === "true" || !!x.deleted_utc, hidden: String(x.hidden) === "true", fav: String(x.favorite) === "true", gps: x.gps_latitude != null && x.gps_latitude !== "", thumb: thumbSrc(x) };
+    return { f, x, name: name || "No name recorded", ext: extOf(carvedHref(x) ?? name), kind: kindOf(x, carvedHref(x) ?? name), t, app: appOf(x), del: String(x.deleted) === "true" || !!x.deleted_utc, hidden: String(x.hidden) === "true", fav: String(x.favorite) === "true", gps: x.gps_latitude != null && x.gps_latitude !== "", thumb: thumbSrc(x) };
   }).sort((a, b) => (b.t ?? 0) - (a.t ?? 0));
   const count = (fn) => items.filter(fn).length;
   const kinds = [...items.reduce((m, i) => m.set(i.kind, (m.get(i.kind) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
@@ -58,7 +58,7 @@ function grid(host, app, ctx) {
         el("div", { class: "ct-b tr" }, [i.fav ? el("span", { title: "Favourite" }, "★") : null, i.gps ? el("span", { title: "Has Location" }, icon("target", 11)) : null].filter(Boolean)),
         i.del || i.hidden ? el("div", { class: "ct-b bl" }, [el("span", { class: i.del ? "bad" : "" }, i.del ? "Deleted" : "Hidden")]) : null,
       ]),
-      el("div", { class: "ct-cap" }, [el("div", { class: "ct-name" }, i.name), el("div", { class: "av-meta" }, [i.app, i.x.size_bytes ? fmtBytes(Number(i.x.size_bytes)) : null, i.x.dimensions].filter(Boolean).join(" · "))]),
+      el("div", { class: "ct-cap" }, [el("div", { class: "ct-name" }, i.name), el("div", { class: "av-meta" }, [i.app, i.x.size_bytes ? fmtBytes(Number(i.x.size_bytes)) : null, i.x.dimensions ?? (carved && i.x.contents !== "binary" ? i.x.contents : null)].filter(Boolean).join(" · "))]),
     ]);
     b.addEventListener("click", () => open(i.f, list.map((z) => z.f), { title: i.name, subtitle: [i.kind, i.t ? shortDay(i.t) : "No date recorded"].join(" · ") }));
     return b;

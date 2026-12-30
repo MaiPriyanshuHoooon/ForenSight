@@ -58,6 +58,8 @@ export function sevPill(tierOrFact) {
 export const PREVIEW_KEY = /^(Thumbnail|snippetMatch|matchRegion$)/;
 /** Image source for a hit's preview: inline base64 first, else the thumbs/ file beside the report. Any other value is never used as a src, so a report issues no request outside its folder. */
 export const thumbSrc = (F) => (F?.ThumbnailBase64 && F.ThumbnailMime ? `data:${F.ThumbnailMime};base64,${F.ThumbnailBase64}` : typeof F?.ThumbnailFile === "string" && /^thumbs\/[A-Za-z0-9._-]+$/.test(F.ThumbnailFile) ? `./${F.ThumbnailFile}` : null);
+/** Link to a recovered file in the carved/ folder beside the report; null for any other value. */
+export const carvedHref = (F) => { const p = String(F?.relative_path ?? "").replace(/\\/g, "/"); return /^carved\/[A-Za-z0-9._-]+$/.test(p) ? `./${p}` : null; };
 /** matchRegion "x,y,w,h;..." in source px -> fractions of the source size; [] unless both source dimensions are known. */
 function regions(F) {
   const W = Number(F?.ThumbnailSourceWidth), H = Number(F?.ThumbnailSourceHeight);

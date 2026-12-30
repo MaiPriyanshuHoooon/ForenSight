@@ -158,6 +158,7 @@ const FIELD_LABELS = {
   // $MFT tier above already labels as "File Path" and "Deleted" under different keys — labelled
   // here too so the two deleted-file tiers read identically rather than one saying "Full Path".
   full_path: "File Path",
+  trash_drive: "Trash On Drive",
   deleted_time_utc: "Deleted",
   inode: "Inode Number",
   mode_octal: "Permissions (Octal)",
@@ -170,6 +171,7 @@ const FIELD_LABELS = {
   accessed_utc: "Accessed",
   changed_utc: "Record Changed",
   // Carving (Gateway #12; `format`/`offset`/`relative_path` are shared with other modules so carved-files.js labels those itself): `Recovered *` groups and `Carving Summary`.
+  relative_path: "Saved In Report Folder As",
   dimensions: "Dimensions",
   camera: "Camera (EXIF)",
   taken: "Photo Taken (EXIF)",
