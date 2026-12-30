@@ -332,14 +332,15 @@ export function mount(host, app, { args = [] } = {}) {
   input.addEventListener("focus", () => { if (!input.value.trim()) renderSuggest(); else runSearch(); });
   input.addEventListener("input", () => { clearTimeout(st); if (!input.value.trim()) { hitMods = null; refreshDim(); renderSuggest(); return; } st = setTimeout(runSearch, 160); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); if (e.key === "Escape") { if (input.value || !results.hidden) { input.value = ""; hitMods = null; refreshDim(); closeResults(); input.blur(); e.stopPropagation(); } } });
+  let restCtl = null;
   async function runSearch() {
-    const q = input.value.trim(), tok = ++sTok;
+    const q = input.value.trim(), tok = ++sTok; restCtl?.abort();
     if (!q) { renderSuggest(); return; }
     const cat = searchCatalog(model, briefs, q, expand), intent = INTENTS.find((i) => i.label.toLowerCase() === q.toLowerCase());
     const catEl = cat.length ? [el("div", { class: "rh" }, "Modules and Artifact Types"), ...cat.map((c) => el("button", { type: "button", role: "option", class: "cat", onClick: () => flyTo(c.mod, c.sub) }, [el("span", { class: "tile" }, icon(c.kind === "mod" ? c.mod.ic : iconForModule(c.sub, "", c.mod.group))), el("span", { class: "g" }, [el("b", {}, c.name), el("small", {}, c.kind === "sub" ? `${c.mod.name}` : "Module"), el("em", {}, clip(cleanText(c.desc), 150))]), el("b", { class: "num" }, fmtN(c.count))]))] : [];
     const recHead = el("div", { class: "rh" }, "Searching all artifacts"); results.replaceChildren(...catEl, recHead); results.hidden = false;
     const sets = intent ? [{ substring: intent.words, boundary: [] }] : q.split(/\s+/).filter(Boolean).map((t) => expand(t));
-    const facts = SW.facts ?? (SW.facts = await app.allFacts());
+    const facts = SW.facts ?? (SW.facts = await app.startFacts());
     if (tok !== sTok || !alive) return;
     const hit = []; let n = 0; const by = new Map(); let t0 = performance.now();
     for (let i = 0; i < facts.length; i++) {
@@ -349,9 +350,13 @@ export function mount(host, app, { args = [] } = {}) {
     }
     hitMods = by; refreshDim();
     const top = hit.map((f, i) => ({ f, i, r: RANK[tierOf(f)] ?? 0 })).sort((a, b) => b.r - a.r || a.i - b.i).slice(0, 5).map((x) => x.f);
-    results.replaceChildren(...catEl, el("div", { class: "rh" }, `${fmtN(n)} record${n === 1 ? "" : "s"} match "${q}"`),
+    const count = el("div", { class: "rh" }); const say = (more) => { count.textContent = `${fmtN(n)} ${n === 1 ? "artifact matches" : "artifacts match"} "${q}"${more ? `. ${more}` : ""}`; }; say("");
+    results.replaceChildren(...catEl, count,
       ...top.map((f) => el("button", { type: "button", role: "option", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: top }) }, [el("span", { class: "g" }, [el("b", {}, cleanText(factTitle(f))), el("small", {}, `${names.get(f.ModuleId) ?? f.ModuleId} · ${f.SubArtifact}`)]), tierOf(f) ? sevPill(tierOf(f)) : null])),
       n ? el("button", { type: "button", class: "rf", onClick: () => app.go(`#/search/${encodeURIComponent(q)}`) }, ["Open All in Search", icon("chevron")]) : null);
+    const restN = [...app.overflowCounts().values()].reduce((a, b) => a + b, 0); if (!restN) return;
+    const all = facts.length + restN; restCtl = new AbortController(); say(`Searched ${fmtN(facts.length)} of ${fmtN(all)}`);
+    try { await app.searchRest(sets, 0, (r, done) => { if (tok !== sTok || !alive) return; n += r.n; if (r.n) { by.set(r.mod, (by.get(r.mod) ?? 0) + r.n); refreshDim(); } say(done < restN ? `Searched ${fmtN(facts.length + done)} of ${fmtN(all)}` : ""); }, restCtl.signal); } catch (e) { if (tok === sTok && alive) say("Unable to search every artifact"); }
   }
 
   // ---- analysis panel risen from the dock

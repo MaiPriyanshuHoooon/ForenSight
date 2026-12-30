@@ -84,3 +84,10 @@ export function confirmOn(btn, ok, text) {
 
 /** The waiting card: the words stay readable, quiet bars show that content is on its way. */
 export const loading = (text) => el("div", { class: "card flat sk-card" }, [el("p", { class: "t-subhead c-3", style: "margin:0" }, text), ...[72, 94, 58].map((w) => el("i", { class: "sk", style: `width:${w}%`, "aria-hidden": "true" }))]);
+
+/** A bar that fills with the real progress of a job: set(done, total, text). */
+export function loadBar(text = "") {
+  const fill = el("i", {}), label = el("p", { class: "t-subhead", style: "margin:0", "aria-live": "polite" }, text);
+  const node = el("div", { class: "ld no-print" }, [label, el("div", { class: "ld-bar", "aria-hidden": "true" }, fill)]);
+  return { node, set(done, total, t) { fill.style.width = `${total ? Math.min(100, (done / total) * 100) : 0}%`; if (t != null) label.textContent = t; } };
+}

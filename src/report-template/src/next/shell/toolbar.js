@@ -1,6 +1,6 @@
 // Top bar: scan context, time-zone toggle, search, theme picker, export menu.
 import { el, fmtDateTimeUtc, fmtInstantZone, hasDisplayZone, displayZoneName, isUtcDisplayZone, isZoneTimeDisplay, setZoneTimeDisplay, onDisplayTimezoneChange } from "../../modules/dom.js";
-import { exportCsv, exportJson } from "../../modules/export.js";
+import { exportWhole } from "../../modules/export.js";
 import { icon } from "./icons.js";
 import { menu } from "./kit.js";
 import { printExhibit, completePages, installNativePrint } from "./print.js";
@@ -60,6 +60,13 @@ export function buildToolbar(app) {
   const pick = themePicker();
   window.addEventListener("fs-theme", () => { pick.value = getTheme(); });   // the constellation has its own picker; keep this one in step
   const copyLink = async () => { const ok = await copyText(location.href); confirmOn(exp, ok, ok ? "Link Copied" : "Link Not Copied"); };
+  // the export button shows how far a large export has come
+  const whole = async (kind) => {
+    const label = [...exp.childNodes]; exp.disabled = true;
+    try { await exportWhole(app, kind, (n) => { exp.textContent = `Exporting ${fmtN(n)} artifacts`; }); exp.replaceChildren(...label); }
+    catch { exp.replaceChildren(...label); confirmOn(exp, false, "Export Not Completed"); }
+    finally { exp.disabled = false; }
+  };
   const exp = el("button", { class: "btn no-print", "aria-haspopup": "menu", onClick: () => {
     const v = viewExport.cur;
     menu(exp, [
@@ -69,8 +76,8 @@ export function buildToolbar(app) {
       [`Complete Record (about ${fmtN(completePages(app))} pages)`, () => printExhibit(app, "complete")],
       ...(v ? [["-", `This view: ${v.label}`], [`Rows Shown as CSV (${fmtN(v.rows())})`, v.csv], [`Rows Shown as JSON (${fmtN(v.rows())})`, v.json]] : []),
       ["-", "Whole Report"],
-      ["All Artifacts as CSV", async () => exportCsv(await app.verbatimFacts(), meta)],
-      ["Full Report Data as JSON", async () => exportJson(await app.loadPayload(), meta)],
+      ["All Artifacts as CSV", () => whole("csv")],
+      ["Full Report Data as JSON", () => whole("json")],
       ["-", "Share"],
       ["Copy Link to This View", copyLink],
     ]);

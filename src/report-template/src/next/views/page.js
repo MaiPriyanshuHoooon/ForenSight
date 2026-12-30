@@ -6,7 +6,8 @@ import { fmtN } from "../../modules/dom.js";
 import { highestSeverityTier } from "../../modules/theme.js";
 import briefs from "../../modules/sub-artifact-briefs.json";
 import { mountTable, hasLandTarget } from "./table.js";
-import { MERGED_HIT_SUBS } from "../screens/gallery-model.js";
+import { MERGED_HIT_SUBS, mergeHits } from "../screens/gallery-model.js";
+import { loadBar } from "../shell/motion.js";
 import { archetypeFor } from "./registry.js";
 import { withToc } from "./toc.js";
 import { HIT_SUBS, hitsOf, imageFactsOf, mountHitsGallery } from "./archetypes/hits-gallery.js";
@@ -14,7 +15,8 @@ import { displayName, reasonText } from "../shell/names.js";
 
 const plural = (n) => `${fmtN(n)} ${n === 1 ? "artifact" : "artifacts"}`;
 const title = (t) => String(t).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-const MAX_ROWS = 1_200_000; // rows held at once: past this, loading a part releases the parts before it
+// unzipped text held at once on one page; past this the part loaded longest ago is released. Less on a computer with 4 GB of memory or under.
+const MAX_BYTES = ((navigator.deviceMemory ?? 8) <= 4 ? 320 : 660) * 1024 * 1024, PART_BYTES = 48 * 1024 * 1024;
 const chosen = new Map(); // remembered View/Table choice per sub-artifact for this session
 
 const briefOf = (sub) => (Object.hasOwn(briefs, sub) ? briefs[sub] : null);
@@ -36,42 +38,50 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   const tools = el("div", { class: "vw-viewbar no-print" }); // search and download (or the noise toggle) on one line above the content; hidden when empty
   page.append(head, el("p", { class: "vw-status" }, "Loading artifacts…"));
 
-  const more = app.overflowOf?.(moduleId, subArtifact) ?? [];
-  let extra = [], from = 0, next = 0; // loaded on-demand rows, and which parts they came from
+  const more = app.overflowOf?.(moduleId, subArtifact) ?? [], merges = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);
+  let held = [], last = -1, released = false; // on-demand rows in memory, oldest first: { i, rows, bytes }
+  const heldRows = () => held.reduce((n, p) => n + p.rows.length, 0), isHeld = (i) => held.some((p) => p.i === i);
+  // the next part that is not in memory, going round to the released ones after the last
+  const nextPart = () => { for (let k = 1; k <= more.length; k++) { const i = (last + k) % more.length; if (!isHeld(i)) return i; } return -1; };
   // loads the next part (or every part left), then draws the page again with the added rows
-  const loadMore = async (all, base) => {
-    let rows = extra.reduce((n, l) => n + l.length, base);
-    do {
-      if (extra.length && rows + more[next].count > MAX_ROWS) { extra = []; from = next; rows = base; }
-      const l = await more[next].load(); if (dead) return;
-      extra.push(l); rows += l.length; next++;
-    } while (all && next < more.length);
+  const loadMore = async (all, bar) => {
+    const todo = all ? more.reduce((n, p, i) => n + (isHeld(i) ? 0 : p.count), 0) : more[nextPart()].count;
+    let got = 0, dropped = false; const step = (l) => { got += l.length; bar.set(got, todo, `Loading ${fmtN(got)} of ${fmtN(todo)} artifacts`); };
+    for (let i = nextPart(); i >= 0; i = nextPart()) {
+      const { rows, bytes } = await more[i].load(step); if (dead) return;
+      held.push({ i, rows, bytes }); last = i;
+      while (held.length > 1 && held.reduce((n, p) => n + p.bytes, 0) > MAX_BYTES) { held.shift(); released = dropped = true; } // the zipped copy stays in the page, so these can be loaded again
+      if (!all || dropped) break;
+    }
     await draw();
   };
 
   const draw = async () => {
-    let facts;
-    try { facts = await app.subFacts(moduleId, subArtifact); }
+    let facts, loaded; // loaded: collected artifacts on the page, before equal matches are merged into one row
+    try {
+      facts = await app.subFacts(moduleId, subArtifact); loaded = facts.length;
+      if (merges && more.length) { const raw = await app.rawSub(moduleId, subArtifact); loaded = raw.length; if (held.length) facts = mergeHits([raw, ...held.map((p) => p.rows)].flat()); }
+      else if (held.length) facts = [facts, ...held.map((p) => p.rows)].flat();
+      loaded += heldRows();
+    }
     catch (err) {
       if (dead) return;
       page.replaceChildren(head, note("bad", "warn", el("b", {}, "Unable to load this artifact type. "), `The report data for ${mod?.DisplayName ?? moduleId} is damaged (${err?.message ?? err}). The full record is in facts.json.`));
       return;
     }
     if (dead) return;
-    const base = facts.length;
-    if (extra.length) facts = [facts, ...extra].flat();
     parts.destroy.splice(0).forEach((f) => f());
     [...page.children].forEach((n) => { if (n !== head) n.remove(); }); // the head stays in place, so its entrance does not restart
     const right = head.querySelector(".vw-head-r");
     const count = right.querySelector(".vw-count");
     right.replaceChildren(count);
-    const mergedSub = moduleId === "analyzers.keywordhash" && MERGED_HIT_SUBS.has(subArtifact);   // merged rows: one per value, the raw hit count is shown beside it
-    count.textContent = mergedSub ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
+    count.textContent = merges // merged rows: one per value, the raw hit count is shown beside it
+      ? `${plural(facts.length)}${stat && stat.count > facts.length ? ` from ${fmtN(stat.count)} matches` : ""}` : `${plural(facts.length)}${stat && stat.count > facts.length ? ` of ${fmtN(stat.count)}` : ""}`;
     if (facts.some((f) => f.Severity != null)) right.prepend(sevPill(highestSeverityTier(facts)));
     if (mod?.NotRun) page.appendChild(note("warn", "warn", el("b", {}, "Not run: "), mod.IncompleteReason ? reasonText(mod).replace(/^./, (x) => x.toLowerCase()) : "nothing was collected for this artifact type."));
     else if (mod?.IncompleteReason) page.appendChild(note("warn", "warn", el("b", {}, "Completed with errors: "), reasonText(mod)));
     const tr = app.truncationOf?.(moduleId, subArtifact);
-    if (more.length) page.appendChild(moreNote(facts.length, tr?.Total ?? facts.length, base));
+    if (more.length) page.appendChild(moreNote(loaded));
     else if (tr && tr.Total > tr.Carried) page.appendChild(note("warn", "warn", el("b", {}, `Showing ${fmtN(tr.Carried)} of ${fmtN(tr.Total)} artifacts. `), `The other ${fmtN(tr.Total - tr.Carried)} are in facts.json.`));
 
     if (facts.length === 0) {
@@ -115,15 +125,16 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
     parts.destroy.push(() => current?.destroy?.(), lay.destroy);
   };
 
-  function moreNote(shown, total, base) {
-    const done = next >= more.length, left = more.slice(next).reduce((n, p) => n + p.count, 0);
-    const btn = (label, all) => el("button", { type: "button", class: "btn", onClick: (e) => {
-      box.querySelectorAll("button").forEach((b) => { b.disabled = true; }); e.currentTarget.textContent = "Loading…";
-      setTimeout(() => loadMore(all, base).catch((err) => { if (!dead) box.replaceWith(note("bad", "warn", el("b", {}, "Unable to load more artifacts. "), `The full record is in facts.json. ${err?.message ?? err}`)); }), 30); // lets the button repaint first
-    } }, label);
-    const box = note("", "info", el("b", {}, shown >= total ? `All ${fmtN(total)} artifacts are loaded. ` : `Showing ${fmtN(shown)} of ${fmtN(total)} artifacts. `),
-      from > 0 ? "Earlier rows were released to save memory. " : "", shown < total && !done ? "The rest are in this report and load here when needed. " : "", "Timeline and Search use the rows loaded at the start.",
-      done ? null : el("div", { class: "vw-more no-print" }, [btn(`Load ${fmtN(more[next].count)} More`, false), total <= MAX_ROWS && more.length - next > 1 ? btn(`Load All ${fmtN(left)}`, true) : null]));
+  function moreNote(shown) {
+    const next = nextPart(), left = more.reduce((n, p, i) => n + (isHeld(i) ? 0 : p.count), 0), total = shown + left, fits = more.length * PART_BYTES <= MAX_BYTES;
+    const run = (all) => {
+      const bar = loadBar("Loading…"); box.replaceChildren(el("div", { style: "flex:1" }, [bar.node, ...[72, 94].map((w) => el("i", { class: "sk", style: `width:${w}%`, "aria-hidden": "true" }))]));
+      loadMore(all, bar).catch((err) => { if (!dead) box.replaceWith(note("bad", "warn", el("b", {}, "Unable to load more artifacts. "), `The full record is in facts.json. ${err?.message ?? err}`)); });
+    };
+    const btn = (label, all) => el("button", { type: "button", class: "btn", onClick: () => run(all) }, label);
+    const box = note("", "info", el("b", {}, next < 0 ? `All ${fmtN(total)} artifacts are loaded. ` : `Showing ${fmtN(shown)} of ${fmtN(total)} artifacts. `),
+      next < 0 ? "" : "The rest are in this report and load here when needed. ", released ? "Artifacts loaded earlier were released to save memory and can be loaded again. " : "", next < 0 ? "" : "Search covers all of them.",
+      next < 0 ? null : el("div", { class: "vw-more no-print" }, [btn(`Load ${fmtN(more[next].count)} More`, false), fits && more.length - held.length > 1 ? btn(`Load All ${fmtN(left)}`, true) : null]));
     return box;
   }
   draw();

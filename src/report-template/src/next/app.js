@@ -1,9 +1,9 @@
 // The `app` object every next-UI screen receives. Data plumbing ported from main.js: document-hit reshape, verdict transport, lazy islands.
 // Beyond the contract: rawIndex, shown (modules minus correlation records), summary, truncations, footprint, subs(moduleId) -> Map<sub, Fact[]> in view grouping,
-// subFacts(moduleId, sub), truncationOf(moduleId, sub), loadPayload(), theme/zone helpers live in shell/.
+// subFacts(moduleId, sub), truncationOf(moduleId, sub), theme/zone helpers live in shell/.
 import { setDisplayTimeZone } from "../modules/dom.js";
-import { readModuleFacts, moduleFactsNow, overflowOf, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
-import { splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
+import { readModuleFacts, moduleFactsNow, overflowOf, overflowCounts, readCountedRows, searchOverflow, exportOverflow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "../modules/data.js";
+import { CONTENT_MODULE_ID, splitDocumentViews, splitPairIds, resolveTruncation } from "../modules/document-split.js";
 import { CORRELATION_MODULE } from "../modules/correlation.js";
 import { buildCards } from "./screens/correlation-cards.js";
 import { isPhoneReport } from "../modules/phone.js";
@@ -40,6 +40,8 @@ export async function createApp(shell, hooks = {}) {
   rawIndex.get(CORRELATION_MODULE)?.delete("Triage Verdict");
   const index = new Map();
   for (const [moduleId, subs] of rawIndex) index.set(moduleId, splitGroups.has(moduleId) ? indexFromFacts(splitGroups.get(moduleId)) : subs);
+  // the two document views count their zipped rows as well
+  for (const [sub, b] of index.get(CONTENT_MODULE_ID) ?? []) if (splitGroups.size) { const n = overflowOf(CONTENT_MODULE_ID, sub).reduce((a, p) => a + p.count, 0); b.count += n; b.low += n; }
   for (const [moduleId, subs] of index) if (subs.size === 0) index.delete(moduleId);
 
   // startup counts are raw hits (rows are merged per value only once the module loads), so the nav says so
@@ -70,11 +72,11 @@ export async function createApp(shell, hooks = {}) {
   if ([...(index.get("analyzers.keywordhash")?.keys() ?? [])].some((sub) => MERGED_HIT_SUBS.has(sub))) {
     try {
       const g = await load("analyzers.keywordhash"), subs = new Map(index.get("analyzers.keywordhash"));
-      for (const sub of MERGED_HIT_SUBS) if (subs.has(sub) && g.has(sub)) { const { rawHits, ...old } = subs.get(sub), b = { ...old, ...indexFromFacts(new Map([[sub, g.get(sub)]])).get(sub) }; subs.set(sub, b); }
+      for (const sub of MERGED_HIT_SUBS) if (subs.has(sub) && g.has(sub) && !overflowOf("analyzers.keywordhash", sub).length) { const { rawHits, ...old } = subs.get(sub), b = { ...old, ...indexFromFacts(new Map([[sub, g.get(sub)]])).get(sub) }; subs.set(sub, b); }
       index.set("analyzers.keywordhash", subs); summary = summarizeIndex(rawIndex, index, shown);
     } catch { /* an unreadable island keeps the raw counts */ }
   }
-  let all, pics, cards;
+  let start, all, pics, cards;
   const app = {
     shell, meta, modules, shown, index, rawIndex, summary, truncations, footprint,
     isPhone: isPhoneReport(meta),
@@ -83,9 +85,15 @@ export async function createApp(shell, hooks = {}) {
     async facts(moduleId) { return [...(await load(moduleId)).values()].flat(); },
     async subs(moduleId) { return load(moduleId); },
     async subFacts(moduleId, sub) { return (await load(moduleId)).get(sub) ?? []; },
-    // every island, raw as collected, Triage Verdict excluded
+    // one artifact type exactly as collected, before the display merge of equal values
+    async rawSub(moduleId, sub) { return (await readModuleFacts(moduleId)).filter((f) => f.SubArtifact === sub); },
+    // the artifacts loaded at the start, raw as collected, Triage Verdict excluded; Search reads the rest itself
+    startFacts() {
+      return (start ??= (async () => { const l = []; for (const m of modules) { l.push(await readModuleFacts(m.Id)); await yieldMain(); } return l.flat().filter((f) => f.SubArtifact !== "Triage Verdict"); })()); // one island per task, so paint and input run between decodes
+    },
+    // the same plus every further row of the types a screen counts, so totals, chats and the Timeline are complete
     allFacts() {
-      return (all ??= (async () => { const l = []; for (const m of modules) { l.push(await readModuleFacts(m.Id)); await yieldMain(); } return l.flat().filter((f) => f.SubArtifact !== "Triage Verdict"); })()); // one island per task, so paint and input run between decodes
+      return (all ??= Promise.all([app.startFacts(), readCountedRows()]).then(([a, b]) => (b.length ? a.concat(b) : a)));
     },
     // the Correlated Findings page's own card count, shared by every screen that quotes it
     cardCount() { return (cards ??= app.allFacts().then((fs) => buildCards(fs).findings.length)); },
@@ -93,15 +101,14 @@ export async function createApp(shell, hooks = {}) {
     pictures() {
       return (pics ??= app.allFacts().then((fs) => galleryTiles(fs, moduleLabel)));
     },
-    // verbatim like main's loadPayload: every island including the Triage Verdict
+    // the artifacts loaded at the start, Triage Verdict included: the first piece of a whole-report export
     async verbatimFacts() { return (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(); },
     async verdict() {
       if (!modules.some((m) => m.Id === CORRELATION_MODULE)) return null;
       return (await readModuleFacts(CORRELATION_MODULE)).find((f) => f.SubArtifact === "Triage Verdict") ?? null;
     },
-    overflowOf,
+    overflowOf, overflowCounts, searchRest: searchOverflow, exportRest: exportOverflow,
     truncationOf: (moduleId, sub) => resolveTruncation(moduleId, sub, truncations),
-    async loadPayload() { return { ScanMetadata: meta, Facts: await app.verbatimFacts(), FootprintEntries: footprint, Truncations: truncations }; },
     go(route) { if (location.hash === route) window.dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = route; },
     async openRecord(fact, opts) {
       const m = drawerMods["./views/drawer.js"] && (await drawerMods["./views/drawer.js"]());

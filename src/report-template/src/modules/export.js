@@ -1,12 +1,13 @@
 import { slug } from "./dom.js";
+import { CSV_HEAD, factsCsv } from "./csv.js";
 
 /** UI.md §4 v2.3 Export dropdown — PDF (existing print pipeline), CSV and
  * JSON (the verbatim scan payload — ForenSight shows every value it collects,
  * on screen and in exports alike; nothing is masked). All client-side Blob
  * downloads, zero network — the report never talks to anything but itself. */
 
-function downloadBlob(filename, content, mime) {
-  const blob = new Blob([content], { type: mime });
+function downloadBlob(filename, pieces, mime) {
+  const blob = new Blob(pieces, { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -18,7 +19,7 @@ function downloadBlob(filename, content, mime) {
   // race the browser's own download-start handling (most visible in
   // Firefox) and kill the download before it reads the blob. A macrotask
   // delay lets the click's download kick off first.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // a large file is still being written long after the click
 }
 
 function reportFileStem(scanMetadata) {
@@ -28,47 +29,19 @@ function reportFileStem(scanMetadata) {
 }
 
 
-export function exportJson(payload, scanMetadata) {
-  // ForenSight shows every value it collects — the JSON export is the verbatim
-  // scan payload, nothing masked (same as the on-screen report).
-  downloadBlob(`${reportFileStem(scanMetadata)}.json`, JSON.stringify(payload, null, 2), "application/json");
-}
+const STEP = 5000, pause = () => new Promise((r) => setTimeout(r, 0));
 
-/** Escapes one CSV field per RFC 4180, and defuses CSV/formula injection
- * (OWASP "CSV Injection"): a cell beginning with =, +, -, @, tab, or CR is a
- * live formula in Excel/Sheets when opened — and every field value here is
- * attacker-controlled forensic evidence (SSIDs, app names, raw `last`
- * output), so this is a real risk, not defense-in-depth theater. Prefixing
- * with a leading apostrophe forces spreadsheet apps to read it as text. */
-function csvCell(value) {
-  let s = value == null ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  if (/[",\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
-
-function csvRow(cells) {
-  return cells.map(csvCell).join(",") + "\r\n";
-}
-
-/** Facts as CSV, long format (ModuleId, SubArtifact, Classification, Field,
- * Value) rather than one wide table: sub-artifacts have different field
- * schemas (Wi-Fi passwords vs. network connections vs. installed apps), so a
- * single wide sheet would be ragged/sparse across the whole scan — long
- * format stays a clean rectangular table for every row regardless of which
- * sub-artifact it came from. Every field, credentials included, exports in
- * cleartext — the CSV is the same data the on-screen report shows. */
-export function exportCsv(facts, scanMetadata) {
-  let out = csvRow(["ModuleId", "SubArtifact", "Classification", "Field", "Value"]);
-  for (const fact of facts) {
-    const fields = fact.Fields ?? {};
-    const keys = Object.keys(fields);
-    if (keys.length === 0) {
-      out += csvRow([fact.ModuleId, fact.SubArtifact, fact.Classification, "", ""]);
-      continue;
-    }
-    for (const key of keys)
-      out += csvRow([fact.ModuleId, fact.SubArtifact, fact.Classification, key, fields[key] ?? ""]);
+/** The whole report as CSV or JSON: the artifacts loaded at the start, then every other part, one after another. onProgress(artifactsDone). */
+export async function exportWhole(app, kind, onProgress = () => {}) {
+  const start = await app.verbatimFacts(), pieces = [], csv = kind === "csv";
+  pieces.push(csv ? CSV_HEAD : `{"ScanMetadata":${JSON.stringify(app.meta)},"Facts":[`);
+  for (let i = 0; i < start.length; i += STEP) {
+    const l = start.slice(i, i + STEP);
+    pieces.push(new Blob([csv ? factsCsv(l) : l.map((f, k) => `${i + k ? ",\n" : ""}${JSON.stringify(f)}`).join("")]));
+    onProgress(i + l.length); await pause();
   }
-  downloadBlob(`${reportFileStem(scanMetadata)}-facts.csv`, out, "text/csv");
+  const rest = await app.exportRest(csv ? "csv" : "json", (done) => onProgress(start.length + done));
+  pieces.push(...rest.map((r) => r.blob));
+  if (!csv) pieces.push(`],"FootprintEntries":${JSON.stringify(app.footprint)},"Truncations":${JSON.stringify(app.truncations)}}`);
+  downloadBlob(`${reportFileStem(app.meta)}${csv ? "-facts.csv" : ".json"}`, pieces, csv ? "text/csv" : "application/json");
 }
