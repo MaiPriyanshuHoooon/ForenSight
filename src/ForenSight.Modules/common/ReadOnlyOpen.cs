@@ -105,6 +105,9 @@ internal static class ReadOnlyOpen
                 return FromFd(path, fd);
         }
 
+        // macOS: opening a FIFO waits forever for a writer, so anything that is not a regular file is refused before the open. A raw disk (/dev/rdiskN) is read by carving.
+        if (OperatingSystem.IsMacOS() && !path.StartsWith("/dev/", StringComparison.Ordinal) && ForenSight.Core.HostFileStat.IsRegularFile(path) == false && !Directory.Exists(path))
+            throw new IOException($"'{path}' is not a regular file (FIFO or socket); not read.");
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 

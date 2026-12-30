@@ -61,6 +61,7 @@ internal static class FileHashProvider
         var results = new List<Fact>();
         var pending = new List<(string Path, long Size, FormatVerdict Verdict)>();
         var inertSkipped = 0;
+        int cloudOnly = 0, special = 0;
         var mismatches = 0;
         foreach (var (path, declaredSize) in candidates)
         {
@@ -81,6 +82,9 @@ internal static class FileHashProvider
                     "does not raise the size limit. Its absence from the hash results is not a clearance.");
                 continue;
             }
+
+            if (HostFileStat.IsRegularFile(path) == false) { special++; continue; }   // opening a FIFO waits forever
+            if (HostFileStat.IsDataless(path)) { cloudOnly++; continue; }             // reading makes iCloud download it
 
             // Stages 1-2 of the malware pipeline: a
             // 32-byte header read decides whether this file can be skipped without hashing it.
@@ -144,6 +148,11 @@ internal static class FileHashProvider
             }
             pending.Clear();
         }
+
+        if (cloudOnly + special > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Hash: {cloudOnly:N0} cloud-only file(s) and {special:N0} special file(s) (pipe, socket or device) were not read. Reading a cloud-only file would download it to this disk, " +
+                "and a pipe can block forever. They were not matched against any hashset.");
 
         if (inertSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
