@@ -72,3 +72,9 @@ test("a row at 2025-03-31T20:00Z on a +05:30 target falls on 2025-04-01 in Const
     assert.equal(new Date(dayMs(d)).toISOString().slice(0, 10), "2025-04-01"); assert.equal(new Date(toLocal(t)).toISOString().slice(0, 10), "2025-04-01");   // Story's local day key
   } finally { setZoneTimeDisplay(false); }
 });
+test("the newest stretch is in use at the scan only when the scan came within 14 days of its last activity", async () => {
+  const { buildModel } = await import("../src/next/screens/story-model.js");
+  const day = { ModuleId: "analyzers.correlation", SubArtifact: "Activity Day", Fields: { account: "a", day_utc: "2026-01-10", total_acts: "4", quarter_hour_counts: ["4", ...Array(95).fill("0")].join() } };
+  assert.equal(buildModel([day], Date.parse("2026-01-20T12:00:00Z")).ongoing, true);
+  assert.equal(buildModel([day], Date.parse("2026-03-01T12:00:00Z")).ongoing, false);
+});
