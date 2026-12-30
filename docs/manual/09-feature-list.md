@@ -438,7 +438,7 @@ survives. Applications that are operating-system plumbing are left out by design
   `--keep-servicing-artifacts`, `--all-container-logs`). `[P7]`
 - **Age filter (opt-in).** `--since <days>` removes older artifacts from the outputs unless an analyser
   rated them Medium or above or a correlated finding cites them. Off by default. `[P8]`
-- **Export.** CSV, JSON (credentials masked) and PDF from the report, generated in the browser with no
+- **Export.** CSV, JSON and PDF from the report, with values in clear text, generated in the browser with no
   network. A print layout summarises and cites the complete record. `[P9]`
 - **Severity.** Four fixed tiers: Low, Medium, High, Critical. Critical covers two classes: active
   full-disk encryption or a running encryptor, and a live indicator (a known-bad program running or a

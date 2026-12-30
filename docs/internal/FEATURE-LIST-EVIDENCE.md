@@ -701,7 +701,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 - Real-host record: Option text only; no log entry. Flagged.
 
 ### P9
-- Claim: - **Export.** CSV, JSON (credentials masked) and PDF from the report, generated in the browser with no network. A print layout summarises and cites the complete record. 
+- Claim: - **Export.** CSV, JSON and PDF from the report, with values in clear text, generated in the browser with no network. A print layout summarises and cites the complete record. 
 - Code: `src/report-template/src/modules/export.js:54,63-97`; `src/report-template/src/modules/print-modes.js`
 - Real-host record: Ubuntu ARM64 VM: docs/LINUX-VM-PROGRESS.md (three print modes; Complete record print never produced a PDF there: open item) / Windows VM (ARM64) + physical Windows laptop: docs/WINDOWS-VM-PROGRESS.md (print theme confirmed in real browser)
 
