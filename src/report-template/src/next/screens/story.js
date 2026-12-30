@@ -92,7 +92,7 @@ export async function mount(host, app, { args = [] } = {}) {
     const bl = st.order === "new" ? [...M.blocks].reverse() : M.blocks, nowA = M.chapters[M.chapters.length - 1]?.a, parts = [];
     bl.forEach((b, i) => {
       if (i) { const p = bl[i - 1], [lo, hi] = st.order === "new" ? [b.b, p.a] : [p.b, b.a], n = daysBetween(addDays(lo, 1), addDays(hi, -1)) + 1; if (n > 0) parts.push(el("div", { class: "story-gap" }, [el("span", {}, [el("b", {}, `Quiet for ${span(n)}`), ` · ${range(addDays(lo, 1), addDays(hi, -1))}`])])); }
-      parts.push(b.sparse ? sparse(b) : chapter(b, b.a === nowA));
+      parts.push(b.sparse ? sparse(b) : chapter(b, b.a === nowA && M.ongoing));
     });
     seq.replaceChildren(...parts);
   }
@@ -113,7 +113,7 @@ export async function mount(host, app, { args = [] } = {}) {
       if (c.len > MONTH_LADDER_DAYS) body.append(...ladder(c));
     }
     const head = el("button", { type: "button", class: "ch-head", "aria-expanded": String(open), onClick: () => { open ? st.open.delete(c.a) : st.open.add(c.a); draw(); } }, [
-      el("div", { class: "ch-t" }, [el("span", { class: "d" }, range(c.a, c.b)), el("span", { class: "badge" }, isNow ? "ongoing at the scan" : span(c.len))]), el("div", { class: "cline" }, line), icon("chevron", "chev")]);
+      el("div", { class: "ch-t" }, [el("span", { class: "d" }, range(c.a, c.b)), el("span", { class: "badge" }, isNow ? "still in use at the scan" : span(c.len))]), el("div", { class: "cline" }, line), icon("chevron", "chev")]);
     return el("section", { class: `card story-card chap${open ? " open" : ""}`, "data-ch": c.a, "aria-label": range(c.a, c.b) }, [head, open ? body : null]);
   }
 

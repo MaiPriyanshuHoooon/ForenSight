@@ -191,5 +191,7 @@ export function buildModel(facts, ref, rng = null) {
   const sum = (m, a, b) => { let n = 0; for (const [k, v] of m) if (k >= a && k <= b) n += v; return n; };
   for (const c of chapters) { c.key = topActs(all.filter((x) => x.day >= c.a && x.day <= c.b)); c.web = sum(web, c.a, c.b); c.search = sum(sea, c.a, c.b); }
   const undated = rng ? [] : findings.filter((f) => f.t0 == null), hiddenUndated = rng ? findings.filter((f) => f.t0 == null).length : 0;
-  return { range: rng, hiddenUndated, counts, pre, firstUse, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length && !rng ? recentDays(appRows) : new Map() };
+  // the newest stretch is still running when the scan came within the quiet days that would have ended it
+  const end = chapters[chapters.length - 1]?.b, ongoing = !rng && end != null && daysBetween(end, localKey(ref)) <= GAP_DAYS;
+  return { ongoing, range: rng, hiddenUndated, counts, pre, firstUse, chapters, blocks, all, raw, dated, undated, appRows, off, first: [...counts.keys()].sort()[0], last: [...counts.keys()].sort().pop(), activeDays: counts.size, days: appRows.length && !rng ? recentDays(appRows) : new Map() };
 }
