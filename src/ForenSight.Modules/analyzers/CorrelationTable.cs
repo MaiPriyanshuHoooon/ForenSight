@@ -228,6 +228,7 @@ internal static class CorrelationTable
         "COR-GATEKEEPER-01" => "Downloaded Program Opened",
         "COR-DOCPROG-01" => "Document Launched a Program",
         "COR-RAT-01" => "Remote Access Tool Ran",
+        "COR-RATSCREEN-01" => "Remote-Control App Can See the Screen",
         "COR-REMOTERUN-01" => "Remote Access Then New Program",
         "COR-C2ORIGIN-01" => "Connection to a Listed Address",
         "COR-PWGUESS-01" or "COR-ACCTREVIVE-01" => "Account Takeover Pattern",
@@ -330,6 +331,22 @@ internal static class CorrelationTable
                 "Remote support installed by the organisation.",
                 "Remote access to this machine by its owner from another location.",
             }),
+
+        new("COR-RATSCREEN-01", "Remote-Control App Allowed to Record the Screen", Triage.Internet,
+            new[]
+            {
+                new Step("Allowed to record the screen", new[] { ActKind.Persisted }, e => e.Proj.Tag == "screengrant" && e.Family == Family.RemoteAccess),
+                new Step("Installer downloaded", new[] { ActKind.Downloaded }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true, From: 0),
+                new Step("Allowed to control the computer", new[] { ActKind.Persisted }, e => e.Proj.Tag == "controlgrant", JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true, From: 0),
+                new Step("Program ran", new[] { ActKind.Executed }, null, JoinKind.Name, Optional: true, AllowUndated: true, Unordered: true, From: 0),
+            },
+            new[]
+            {
+                "Remote support from an employer's IT desk, or help from a relative.",
+                "Remote access to this Mac by its owner from another location.",
+            },
+            Note: "macOS only. Shows that the permission was allowed, not that the screen was recorded or that anyone connected. Items link by app name. An installer with a version number in its name is not linked, and the permission is still reported. High when the permission is linked to a download, a control permission or a run; Medium on its own.",
+            Rate: s => s.Skip(1).Any(x => x is not null) ? Severity.High : Severity.Medium),
 
         new("COR-DLRUN-01", "Script Downloaded and Run", Triage.Internet,
             new[]
@@ -1135,7 +1152,9 @@ internal static class CorrelationTable
 
         // -- Browser
         Add(Br, "Downloads", new Projection(ActKind.Downloaded, TimeKind.Exact, F("start_utc", "visit_time_utc", "quarantined_utc"),
-            Account: F("profile:target_path"), Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path")), Item: F("target_path", "source_url"), Detail: F("Source|source_url"), Group: Triage.Internet, Sig: Sig.Family));
+            Account: F("profile:target_path"), Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path")), Item: F("target_path", "source_url"), Detail: F("Source|source_url"), Group: Triage.Internet, Sig: Sig.Family, When: f => !IsRemoteInstaller(f)),
+            new Projection(ActKind.Downloaded, TimeKind.Exact, F("start_utc", "visit_time_utc", "quarantined_utc"),
+            Account: F("profile:target_path"), Keys: Ks(K(JoinKind.Path, Norm.Path, "target_path"), K(JoinKind.Name, Norm.AppStem, "target_path")), Item: F("target_path", "source_url"), Detail: F("Source|source_url"), Group: Triage.Internet, Sig: Sig.Family, When: IsRemoteInstaller));
         Add(Br, "Browsing History", new Projection(ActKind.Browsed, TimeKind.Exact, F("visit_time_utc"), Item: F("url"), Group: Triage.Internet));
         Add(Br, "Search Terms", new Projection(ActKind.Browsed, TimeKind.Exact, F("searched_at_utc"), Item: F("term"), Group: Triage.Internet));
         Add(Br, "Bookmarks", new Projection(ActKind.Browsed, TimeKind.Exact, F("date_added_utc"), Item: F("url"), Group: Triage.Internet));
@@ -1335,8 +1354,11 @@ internal static class CorrelationTable
         Add(Mac, "Persistence (On-Disk Catalog)", new Projection(ActKind.Persisted, Account: F("profile:source_file"),
             Keys: Ks(K(JoinKind.Path, Norm.CommandPath, "program", "program_arguments"), K(JoinKind.Name, Norm.ToolName, "program", "name")),
             Item: F("name"), Process: F("program", "program_arguments"), Detail: F("Type|type", "Scope|scope"), Sig: Sig.UserWritable | Sig.Command | Sig.Catalogue, CommandFields: F("program", "program_arguments")));
-        Add(Mac, "Privacy Grants (TCC)", new Projection(ActKind.Persisted, TimeKind.Bound, F("last_modified_utc"), When: f => f.Fields.GetValueOrDefault("auth_value") is "Allowed" or "Limited",
-            Keys: Ks(K(JoinKind.Name, Norm.ToolName, "client")), Item: F("client"), Detail: F("Permission|service", "Granted|auth_value")));
+        Add(Mac, "Privacy Grants (TCC)", new Projection(ActKind.Persisted, TimeKind.Bound, F("last_modified_utc"), When: f => f.Fields.GetValueOrDefault("auth_value") is "Allowed" or "Limited" && RemoteGrant(f) is null,
+            Keys: Ks(K(JoinKind.Name, Norm.ToolName, "client")), Item: F("client"), Detail: F("Permission|service", "Granted|auth_value")),
+            Grant("screengrant"), Grant("controlgrant"));
+        static Projection Grant(string tag) => new(ActKind.Persisted, TimeKind.Bound, F("last_modified_utc"), When: f => RemoteGrant(f) == tag,
+            Keys: Ks(K(JoinKind.Name, Norm.BundleStem, "client")), Item: F("client"), Detail: F("Permission|service", "Granted|auth_value"), Group: Triage.Internet, Tag: tag, Sig: Sig.Family);
         Projection[] Ul() => new[]
         {
             new Projection(ActKind.Command, TimeKind.Exact, F("event_time"), Account: F("name:user_account"), When: Event("Sudo Command"),
@@ -1568,6 +1590,20 @@ internal static class CorrelationTable
         "anydesk", "teamviewer", "screenconnect", "connectwisecontrol", "rustdesk", "ngrok", "splashtop", "atera", "ateraagent", "meshagent",
         "tacticalrmm", "simplehelp", "remotepc", "supremo", "ultraviewer",
     };
+
+    private static bool IsRemoteName(string? stem) => stem is not null && RemoteAccessNames.Contains(stem);
+
+    private static bool IsRemoteInstaller(Fact f) => IsRemoteName(JoinKeys.AppStem(f.Fields.GetValueOrDefault("target_path")));
+
+    /// <summary>The kind of macOS permission a known remote-control app was allowed: screen or control; null for any other app, permission or a refusal.</summary>
+    private static string? RemoteGrant(Fact f) =>
+        f.Fields.GetValueOrDefault("auth_value") is not ("Allowed" or "Limited") || !IsRemoteName(JoinKeys.BundleStem(f.Fields.GetValueOrDefault("client"))) ? null
+        : f.Fields.GetValueOrDefault("service") switch
+        {
+            "kTCCServiceScreenCapture" => "screengrant",
+            "kTCCServiceAccessibility" or "kTCCServicePostEvent" => "controlgrant",
+            _ => null,
+        };
 
     /// <summary>Android package names and iOS bundle ids, each confirmed against a store listing (Google Play page, App Store lookup, or the vendor's source); a name matches exactly, never by prefix.</summary>
     private static readonly (Family Family, string[] Ids)[] PhonePackages =

@@ -100,6 +100,7 @@ export const RULE_INFO = {
   "COR-GATEKEEPER-01": { meaning: "Downloaded Program Opened", frags: () => [{ k: "arr", t: "was downloaded" }, { k: "open", t: "was opened" }] },
   "COR-DOCPROG-01": { meaning: "Document Launched a Program", frags: () => [{ k: "doc", t: "was launched from a document" }] },
   "COR-RAT-01": { meaning: "Remote Access Tool Ran", frags: (c) => [{ k: "rat", t: "is a remote-access tool" }, ...ranF(c)] },
+  "COR-RATSCREEN-01": { meaning: "Remote-Control App Can See the Screen", frags: (c) => [...(c.has(/installer downloaded/i) ? [{ k: "arr", t: "was downloaded" }] : []), { k: "rat", t: c.has(/control the computer/i) ? "is a remote-control app allowed to record the screen and control the computer" : "is a remote-control app allowed to record the screen" }] },
   "COR-REMOTERUN-01": { meaning: "Remote Access Then New Program", frags: (c) => [{ k: "remote", acct: c.acct }] },
   "COR-C2ORIGIN-01": { meaning: "Connection to a Listed Address", frags: () => [{ k: "c2", t: "has a live connection to an address on an indicator list" }] },
   "COR-PWGUESS-01": { meaning: "Account Takeover Pattern", frags: (c) => [{ k: "pw", t: `had ${c.n(/failed/i) || "several"} failed sign-ins, then signed in` }] },
