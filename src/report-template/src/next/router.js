@@ -17,7 +17,7 @@ const parse = () => {
 const segs = () => location.hash.replace(/^#\/?/, "").split("/").map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
 
 function notice(title, text, detail) {
-  return el("div", { class: "card" }, [el("div", { class: "flex gap3" }, [icon("alert"), el("h1", { class: "t-title3" }, title)]), el("p", { class: "t-subhead c-2", style: "margin-top:8px" }, text), detail ? el("p", { class: "mono t-footnote c-3", style: "word-break:break-all" }, detail) : null]);
+  return el("div", { class: "card" }, [el("div", { class: "notice-head flex gap3" }, [icon("alert"), el("h1", { class: "t-title3" }, title)]), el("p", { class: "t-subhead c-2", style: "margin-top:8px" }, text), detail ? el("p", { class: "mono t-footnote c-3", style: "word-break:break-all" }, detail) : null]);
 }
 
 export function startRouter(host, app) {
@@ -44,7 +44,7 @@ export function startRouter(host, app) {
       }
       const key = head === "m" ? "module" : head;
       const loader = screens[`./screens/${key}.js`];
-      if (!loader) return notice(`${NAMES[key] ?? key} not available`, "This screen is not part of this report. The data is in facts.json.");
+      if (!loader) return notice(`${NAMES[key] ?? "Page"} not available`, "This screen is not part of this report. The data is in facts.json.");
       return (await loader()).mount(host.page, app, { args: s.slice(1) });
     };
     try {

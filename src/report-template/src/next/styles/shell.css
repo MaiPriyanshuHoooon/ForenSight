@@ -9,6 +9,8 @@
 .nav-search-pop svg { width: 15px; height: 15px; flex: none; color: var(--label-3); }
 .nav-search-pop .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toolbar .seg { flex: none; }
+.notice-head { align-items: center; }
+.notice-head svg { width: 20px; height: 20px; flex: none; }
 .empty-state { padding: var(--s10) var(--s5); text-align: center; color: var(--label-3); }
 .card .note { color: var(--label-3); font-size: var(--fs-subhead); }
 @media print { .no-print { display: none !important; } .toolbar::before { display: none; } }
