@@ -34,6 +34,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     // list can carry a greedy pattern that spans a huge chunk of a large text field; capping here
     // is the "matched excerpts are length-capped" rule from the gateway (§4 Option C).
     private const int MaxExcerptLength = 256;
+    private const int MaxKeyBlock = 65536;   // characters of a private key block carried on its finding
 
     // Extensions a YARA residue candidate must have — bounds the tier to the file classes the
     // curated rule set actually targets (executables/scripts/archives/documents), per §4A "a
@@ -1219,6 +1220,18 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         return hit.Kind == PiiKind.PrivateKeyBlock && hit.Offset >= 0 && from < text.Length ? text.Substring(from, Math.Min(400, text.Length - from)) : "";
     }
 
+    /// <summary>The complete value where matchedValue holds only part of it: a private key from its header to its END line, or a value past the excerpt limit; null otherwise.</summary>
+    internal static string? FullValue(PiiHit hit, string text)
+    {
+        if (hit.Kind != PiiKind.PrivateKeyBlock) return hit.MatchedValue.Length > MaxExcerptLength ? hit.MatchedValue : null;
+        if (hit.Offset < 0) return null;
+        var body = hit.Offset + hit.MatchedValue.Length;
+        var end = body < text.Length ? text.IndexOf("-----END ", body, Math.Min(MaxKeyBlock, text.Length - body), StringComparison.Ordinal) : -1;
+        if (end <= body) return null;
+        var close = text.IndexOf("-----", end + 9, Math.Min(64, text.Length - end - 9), StringComparison.Ordinal);
+        return text[hit.Offset..(close < 0 ? end : close + 5)];
+    }
+
     /// <summary>Folds every checksum-valid seed-phrase hit into one "Seed Phrases" row per distinct phrase across the scan (replacing its per-artifact PII Hits, so nothing counts twice); every place is on alsoFoundAt.</summary>
     private static void FoldSeedPhrases(List<Fact> findings, Dictionary<HitKey, HitAgg> groups)
     {
@@ -1278,6 +1291,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["path"] = SourcePath(source),
                 ["entityType"] = PiiEngine.PresidioEntityName(hit.Kind),
                 ["matchedValue"] = Truncate(hit.MatchedValue),
+                ["fullValue"] = FullValue(hit, sourceText),
                 ["matchKind"] = $"pii:{hit.Kind}",
                 ["fieldName"] = fieldName,
                 ["sourceModuleId"] = source.ModuleId,
