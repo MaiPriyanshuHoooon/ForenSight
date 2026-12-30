@@ -21,28 +21,45 @@ const volKey = (s) => String(s ?? "").split(" (")[0].trim().replace(/[\\/]+$/, "
 const volName = (s) => String(s ?? "").split(" (")[0].trim() || "/";
 const has = (v) => v != null && v !== "" && v !== "None";
 
-/** Groups the facts by what they unlock; phone reports keep wallets and passwords only. */
+// PII Hit types that are a key or a token, with the name each value is shown under
+const TOKEN = {
+  API_KEY: (v) => (/^gh[pousr]_/.test(v) ? "GitHub Token" : /^xox/.test(v) ? "Slack Token" : /^AIza/.test(v) ? "Google API Key" : /^sk-ant-/.test(v) ? "Anthropic API Key" : "API Key"),
+  CLOUD_ACCESS_KEY: (v) => (v.startsWith("ASIA") ? "Temporary AWS Access Key ID" : "AWS Access Key ID"),
+  JWT: () => "Login Token (JWT)",
+  PAYMENT_GATEWAY_KEY: () => "Payment Gateway Key",
+  DB_CONNECTION_STRING: () => "Database Login",
+};
+// a value the scan rated weak is an example, a public key or a failed check; a login token must name its signing method
+function isToken(F) {
+  if (!Object.hasOwn(TOKEN, F.entityType ?? "") || !has(F.matchedValue) || /^weak/i.test(F.confidence ?? "")) return false;
+  if (F.entityType !== "JWT") return true;
+  try { return !!JSON.parse(atob(F.matchedValue.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))).alg; } catch { return false; }
+}
+
+/** Groups the facts by what they unlock; phone reports have no drives or memory keys. */
 export function keysModel(facts, phone) {
-  const m = { volumes: new Map(), wallets: [], passwords: [], privates: [], other: [], summary: null, rows: 0, worst: null };
+  const m = { volumes: new Map(), wallets: [], passwords: [], privates: [], tokens: [], other: [], summary: null, rows: 0, worst: null, wifiNoPw: 0 };
+  const byToken = new Map();
   const state = new Map(), crit = new Map(), vol = (name) => { const k = volKey(name); if (!m.volumes.has(k)) m.volumes.set(k, { name: volName(name), ram: [], disk: [] }); return m.volumes.get(k); };
   for (const f of facts) {
     const F = f.Fields ?? {}, s = f.SubArtifact;
     if (s === "FDE Volume State") state.set(volKey(F.volume), f);
     else if (s === "Active Full-Disk Encryption" && F.volume) crit.set(volKey(F.volume), f);
-    else if (phone && !(s === SEED || WALLETFILE.has(s) || WIFI.has(s))) continue;
+    else if (phone && !(s === SEED || s === "PII Hit" || WALLETFILE.has(s) || WIFI.has(s))) continue;
     else if (s === REC) { if (/rsa/i.test(F.key_type ?? "")) m.privates.push(f); else if (has(F.unlocks)) vol(F.unlocks).ram.push(f); else m.other.push(f); }
     else if (s === RECOV && F.recovery_password_present === "true") vol(F.volume).disk.push(f);
     else if (s === SEED) m.wallets.push(f);
     else if (s === "Memory Pattern Hits" && /wallet/i.test(F.kind ?? "")) m.wallets.push(f);
     else if (WALLETFILE.has(s) && walletHasSecret(F)) m.wallets.push(f);
-    else if (WIFI.has(s) && has(F.password)) m.passwords.push(f);
+    else if (WIFI.has(s)) { if (has(F.password)) m.passwords.push(f); else m.wifiNoPw++; }
+    else if (s === "PII Hit" && isToken(F)) { const t = byToken.get(F.matchedValue); if (t) t.all.push(f); else { const n = { f, all: [f] }; byToken.set(F.matchedValue, n); m.tokens.push(n); } } // one row per value
     else if (s === "PII Hit" && F.entityType === "PRIVATE_KEY") m.privates.push(f);
     else if (s === SUMMARY) m.summary = f;
   }
   for (const [k, v] of m.volumes) { v.state = state.get(k); v.crit = crit.get(k); }
   const otherN = m.other.length || Number(m.summary?.Fields?.unattributed_aes_count) || 0;
   m.otherN = otherN;
-  const keyFacts = [...[...m.volumes.values()].flatMap((v) => [...v.ram, ...v.disk]), ...m.wallets, ...m.passwords, ...m.privates, ...m.other];
+  const keyFacts = [...[...m.volumes.values()].flatMap((v) => [...v.ram, ...v.disk]), ...m.wallets, ...m.passwords, ...m.privates, ...m.tokens.map((t) => t.f), ...m.other];
   m.rows = keyFacts.length - m.other.length + (otherN ? 1 : 0); // the unmatched keys are one summary row
   for (const f of keyFacts) { if (!f.Severity) continue; const t = severityTier(f); if (m.worst == null || RANK[t] > RANK[m.worst]) m.worst = t; }
   return m;
@@ -105,16 +122,17 @@ export function mount(host, app) {
     const n = (v) => (typeof v === "number" ? fmt(v) : v);
     const tile = (v, l, d) => el("div", { class: "card ks-tile" }, [el("div", { class: `v${v ? "" : " zero"}` }, n(v)), el("div", { class: "l" }, l), d ? el("div", { class: "d" }, d) : null]);
     const lead = !m.rows
-      ? "Nothing recorded that unlocks a drive, a wallet, a network or a private key."
+      ? "Nothing recorded that unlocks a drive, a wallet, a network or an account."
       : `${fmt(m.rows)} ${m.rows === 1 ? "item" : "items"} found, grouped by what each one unlocks. Every value is shown in full.`;
     host.appendChild(el("div", { class: "page-head" }, [el("div", {}, [el("h1", {}, "Keys & Secrets"), el("p", {}, lead)])]));
+    const wifiNote = m.wifiNoPw ? `${plural(m.wifiNoPw, "saved Wi-Fi network")} ${m.wifiNoPw === 1 ? "was" : "were"} found without a password.` : "";
     if (!m.rows) {
       const mem = app.isPhone ? "" : mac ? MAC_NOTE + " " : m.summary ? "Memory was scanned for keys and none were recovered. " : "Memory was not scanned for keys: the option was not selected. ";
-      host.appendChild(emptyState("No keys or secrets recorded.", `${mem}No saved Wi-Fi password, wallet recovery phrase or private key was found in the other artifacts.`));
+      host.appendChild(emptyState("No keys or secrets recorded.", `${mem}No saved Wi-Fi password, wallet recovery phrase, private key, API key or login token was found in the other artifacts.${wifiNote ? ` ${wifiNote}` : ""}`));
       return;
     }
     const tiles = [...(app.isPhone ? [] : [tile(vols.length, vols.length === 1 ? "Drive or Container" : "Drives and Containers", vols.length ? `${plural(vols.reduce((a, v) => a + keysIn(v), 0), "key")} found` : "")]),
-      tile(m.wallets.length, "Wallet Items"), tile(m.passwords.length, "Saved Passwords"), ...(app.isPhone ? [] : [tile(m.privates.length, "Private Keys")])];
+      tile(m.wallets.length, "Wallet Items"), tile(m.passwords.length, "Saved Passwords"), tile(m.privates.length, "Private Keys"), tile(m.tokens.length, "API Keys and Tokens")];
     host.appendChild(el("div", { class: "stage-grid ks-tiles" }, tiles));
 
     const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
@@ -171,11 +189,15 @@ export function mount(host, app) {
       return f.SubArtifact === REC
         ? row(f, { title: F.key_type ?? "RSA private key", detail: dot(has(F.rsa_modulus_bits) ? `${F.rsa_modulus_bits}-bit` : "", has(F.rsa_public_fingerprint) ? `Public fingerprint ${F.rsa_public_fingerprint}` : ""), sec: F.key_hex, secLabel: "private key", meta: dot(F.unlocks_reason, has(F.export_file) ? `Saved as ${F.export_file}` : "") })
         : row(f, { withKept: true, title: "Private key block", detail: F.path ?? "", sec: PEM_HEADER.test(String(F.matchedValue ?? "").trim()) ? "" : F.matchedValue, secLabel: "private key", meta: "Found in a file", openLink: true }); };
+    const tokenRow = ({ f, all }) => { const F = f.Fields, places = [...new Set(all.map((x) => x.Fields.path || x.Fields.sourceSubArtifact).filter(has))];
+      return row(f, { withKept: true, title: TOKEN[F.entityType](F.matchedValue), detail: places.slice(0, 2).join(", "), sec: F.matchedValue, secLabel: "key or token", openLink: true,
+        meta: dot(places.length > 2 ? `${fmt(places.length)} places` : "", F.entityType === "CLOUD_ACCESS_KEY" ? "Names the AWS account; its secret key is stored separately" : "") }); };
     const otherRow = () => { const f = m.other[0] ?? m.summary, F = m.other[0]?.Fields ?? {}, file = has(F.export_file) ? F.export_file : m.summary?.Fields?.unattributed_export_file;
       return row(f, { title: `${fmt(m.otherN)} further ${m.otherN === 1 ? "key" : "keys"} found in memory`, detail: "Not matched to any drive on the selected volume", noConf: true, meta: has(file) ? `Saved as ${file}` : "" }); };
 
     const list = el("div", { class: "stack gap5" });
     host.appendChild(list);
+    if (wifiNote) host.appendChild(el("p", { class: "t-footnote c-3", style: "margin-top:var(--s5)" }, wifiNote));
     if (mac) host.appendChild(el("p", { class: "t-footnote c-3", style: "margin-top:var(--s5)" }, MAC_NOTE));
     function render() {
       clear(list);
@@ -184,6 +206,7 @@ export function mount(host, app) {
         group("wallets", "Wallets", m.wallets.map(seedRow), "Recovery phrases and wallet keys are shown in full — handle this report as a secret that can move funds."),
         group("passwords", "Network and Device Passwords", m.passwords.map(wifiRow)),
         group("privates", "Private Keys", m.privates.map(privRow)),
+        group("tokens", "API Keys and Tokens", m.tokens.map(tokenRow), "Each one can give access to an online account or service. The scan does not test whether it still works."),
         m.otherN ? group("other", "Other Keys in Memory", [otherRow()]) : null,
       ];
       for (const p of parts) if (p) list.appendChild(p);
