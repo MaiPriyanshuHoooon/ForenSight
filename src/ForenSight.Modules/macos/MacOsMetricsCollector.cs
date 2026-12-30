@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text;
 using ForenSight.Core;
@@ -864,12 +865,9 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/sbin/system_profiler", new[] { "SPApplicationsDataType", "-json" },
             moduleId, "Installed Applications", context.Footprint, ct, InstalledAppsTimeout);
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return Array.Empty<Fact>();
-
         var facts = new List<Fact>();
         var dropped = 0;
-        using var doc = JsonDocument.Parse(stdOut);
+        using var doc = JsonDocument.Parse(exitCode != 0 || string.IsNullOrWhiteSpace(stdOut) ? "{}" : stdOut);
         if (doc.RootElement.TryGetProperty("SPApplicationsDataType", out var apps))
             foreach (var app in apps.EnumerateArray())
             {
@@ -891,12 +889,64 @@ $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) are 
                     }));
             }
 
+        // system_profiler leaves out apps on a volume with Spotlight indexing off, so the app folders are read as well.
+        var listed = facts.Select(f => f.Fields["install_location"]!).ToHashSet(StringComparer.Ordinal);
+        var roots = BrowserHomes.ResolveHomeDirectories(moduleId, context)
+            .SelectMany(h => new[] { Path.Combine(h, "Applications"), Path.Combine(h, "Downloads") }).Prepend("/Applications");
+        var direct = ReadAppBundles(roots, moduleId, ct).Where(f => listed.Add(f.Fields["install_location"]!)).ToList();
+        facts.AddRange(direct);
+        if (direct.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Installed Applications: {direct.Count} of the reported applications were missing from the system_profiler list and were read from their own Info.plist in the application and download folders. " +
+                "macOS can leave applications out of that list when Spotlight indexing is off. Where these applications were obtained from is not recorded.");
+
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Installed Applications: {facts.Count} {(facts.Count == 1 ? "application" : "applications")} reported, {dropped} excluded as system activity. " +
 "Excluded: bundles under /System, /Library, /usr and /private (helpers, embedded agents, Xcode tools) and bundles with no version string (uninstaller stubs and cloud placeholders). " +
 "Only bundles under /Applications, a user's ~/Applications or a download folder are reported.");
 
         return facts;
+    }
+
+    /// <summary>App bundles up to two folders below each root, from their own Info.plist (no child process).</summary>
+    internal static IEnumerable<Fact> ReadAppBundles(IEnumerable<string> roots, string moduleId, CancellationToken ct)
+    {
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var pending = new Stack<(string Dir, int Depth)>(roots.Where(Directory.Exists).Select(r => (r, 0)));
+        while (pending.TryPop(out var next))
+        {
+            string[] children;
+            try { children = Directory.GetDirectories(next.Dir, "*", options); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var dir in children)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!dir.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (next.Depth < 2) pending.Push((dir, next.Depth + 1));
+                    continue;
+                }
+                Fact? fact = null;
+                try
+                {
+                    using var s = ReadOnlyOpen.Open(Path.Combine(dir, "Contents", "Info.plist"));
+                    if (PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(s, 4 * 1024 * 1024)) is IDictionary<string, object?> p
+                        && (p.TryGetValue("CFBundleShortVersionString", out var v) || p.TryGetValue("CFBundleVersion", out v))
+                        && v is string { Length: > 0 } version)
+                        fact = new Fact(moduleId, "Installed Applications", FactClassification.SystemContextMetric,
+                            new Dictionary<string, string?>
+                            {
+                                ["name"] = Path.GetFileNameWithoutExtension(dir),
+                                ["version"] = version,
+                                ["obtained_from"] = null,
+                                ["last_modified"] = Directory.GetLastWriteTimeUtc(dir).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                                ["install_location"] = dir,
+                            });
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException)) { }   // one unreadable bundle never stops the list
+                if (fact is not null) yield return fact;
+            }
+        }
     }
 
     /// <summary>True for a bundle a person actually installed. /System, /Library, /usr and /private hold
