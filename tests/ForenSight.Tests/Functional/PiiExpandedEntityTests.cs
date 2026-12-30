@@ -145,6 +145,10 @@ public sealed class PiiExpandedEntityTests
 
         None("text_content", "the quick brown fox jumps over the lazy dog again and again today", PiiKind.SeedPhrase);
         None("text_content", "\u0967. abandon \u0968. ability \u096E. about, a list numbered with Hindi digits", PiiKind.SeedPhrase); // once crashed the whole analysis
+        // ordinary repeated words that pass the checksum by chance, seen on a real Mac, and the published all-"abandon" sample
+        None("text_content", "West East, West, West, East East, West, East, West South, North, North,", PiiKind.SeedPhrase);
+        None("text_content", "false true false true true false true true true false true false true true false", PiiKind.SeedPhrase);
+        None("text_content", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", PiiKind.SeedPhrase);
     }
 
     [Fact]
@@ -404,10 +408,10 @@ public sealed class PiiExpandedEntityTests
     public void A_second_phrase_is_still_found_after_a_numbered_phrase_in_the_same_text()
     {
         var text = "wallet backup\n1. legal\n2. winner\n3. thank\n4. year\n5. wave\n6. sausage\n7. worth\n8. useful\n9. legal\n10. winner\n11. thank\n12. yellow\n" +
-            "second copy on paper: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+            "second copy on paper: letter advice cage absurd amount doctor acoustic avoid letter advice cage above";
         var phrases = PiiEngine.FindMatches("text_content", text).Where(h => h.Kind == PiiKind.SeedPhrase).Select(h => h.MatchedValue).ToList();
         Assert.Equal(2, phrases.Count);
         Assert.Contains(phrases, p => p.StartsWith("legal winner", StringComparison.Ordinal));
-        Assert.Contains(phrases, p => p.StartsWith("abandon abandon", StringComparison.Ordinal));
+        Assert.Contains(phrases, p => p.StartsWith("letter advice", StringComparison.Ordinal));
     }
 }

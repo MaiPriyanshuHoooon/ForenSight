@@ -1,40 +1,10 @@
-// The Document Text split: findings in one view, coverage in the other, and an analyzer that no
-// longer repeats what the findings view already shows.
+// The Document Text split: findings in one view, coverage in the other, while the analyzer still lists every match.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { splitDocumentViews } from "../src/modules/document-split.js";
+import { summarizeIndex, indexFromFacts } from "../src/modules/data.js";
 
 const CONTENT = "crossplatform.contentextraction";
-
-// Mirrors main.js's splitDocumentViews. Kept in the test rather than exported because main.js is the
-// report's entry point and importing it pulls in the whole DOM-bound module graph.
-function splitDocumentViews(facts, factsByModule) {
-  const contentSubs = factsByModule.get(CONTENT);
-  if (!contentSubs) return;
-  const contentFacts = [...contentSubs.values()].flat();
-  // Keyed on PROVENANCE (sourceModuleId), never on path membership in the content module's own
-  // (separately capped) carried facts -- see main.js's splitDocumentViews for the bug that caused.
-  const hits = facts.filter((f) => {
-    const fields = f.Fields ?? {};
-    return fields.matchKind && fields.sourceModuleId === CONTENT;
-  });
-  const pathsWithHits = new Set(hits.map((f) => f.Fields.path).filter(Boolean));
-  const promoted = new Set(hits);
-  for (const [moduleId, subs] of factsByModule) {
-    if (moduleId === CONTENT) continue;
-    for (const [sub, list] of [...subs]) {
-      const remaining = list.filter((f) => !promoted.has(f));
-      if (remaining.length === list.length) continue;
-      if (remaining.length === 0) subs.delete(sub);
-      else subs.set(sub, remaining);
-    }
-    if (subs.size === 0) factsByModule.delete(moduleId);
-  }
-  const noFindings = contentFacts.filter((f) => !pathsWithHits.has(f.Fields?.path));
-  contentSubs.clear();
-  if (hits.length > 0) contentSubs.set("Document Extraction", hits);
-  if (noFindings.length > 0) contentSubs.set("Files With No Findings", noFindings);
-  if (contentSubs.size === 0) factsByModule.delete(CONTENT);
-}
 
 const body = (path, extra = {}) => ({ ModuleId: CONTENT, Fields: { path, ...extra } });
 // A hit's provenance is what decides which view it lands in, not its path: `docHit` names the
@@ -69,26 +39,12 @@ test("findings and coverage become two views, and the flat body list is gone", (
   assert.deepEqual(subs.get("Files With No Findings"), [encrypted, quiet]);
 });
 
-test("a hit shown under Document Extraction is not repeated by the analyzer", () => {
-  const { facts, byModule, elsewhereHit } = fixture();
+test("the analyzer still lists every match, and a match counts once in the totals", () => {
+  const { facts, byModule, ledgerHit, elsewhereHit } = fixture();
   splitDocumentViews(facts, byModule);
-
-  // Only the hit found OUTSIDE an extracted document survives in the analyzer's own view.
-  assert.deepEqual(byModule.get("analyzers.keywordhash").get("PII Hit"), [elsewhereHit]);
-});
-
-test("an analyzer view whose every hit was promoted disappears rather than rendering empty", () => {
-  const doc = body("/home/s/a.docx");
-  const only = docHit("/home/s/a.docx");
-  const byModule = new Map([
-    [CONTENT, new Map([["Document Content", [doc]]])],
-    ["analyzers.keywordhash", new Map([["PII Hit", [only]]])],
-  ]);
-
-  splitDocumentViews([doc, only], byModule);
-
-  assert.equal(byModule.has("analyzers.keywordhash"), false);
-  assert.deepEqual([...byModule.get(CONTENT).keys()], ["Document Extraction"]);
+  assert.deepEqual(byModule.get("analyzers.keywordhash").get("PII Hit"), [ledgerHit, elsewhereHit]);
+  const index = new Map([...byModule].map(([id, subs]) => [id, indexFromFacts(subs)]));
+  assert.equal(summarizeIndex(index, index, [...byModule.keys()].map((Id) => ({ Id, DisplayName: Id }))).totalFacts, 4);
 });
 
 test("a document hit is recognised by provenance even when its file dropped out of the content module's own carried set", () => {
@@ -106,7 +62,6 @@ test("a document hit is recognised by provenance even when its file dropped out 
   splitDocumentViews([surviving, droppedPathHit], byModule);
 
   assert.deepEqual(byModule.get(CONTENT).get("Document Extraction"), [droppedPathHit]);
-  assert.equal(byModule.has("analyzers.keywordhash"), false);
 });
 
 test("every extracted file lands in exactly one view -- the coverage record stays complete", () => {

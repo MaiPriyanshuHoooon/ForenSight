@@ -7,11 +7,11 @@ installDomStub();
 const { summarizeIndex, indexFromStats } = await import("../src/modules/data.js");
 
 const st = (ModuleId, SubArtifact, Count, Low = Count, High = 0) => ({ ModuleId, SubArtifact, Count, CompleteCount: Count + 5, Low, Medium: 0, High, Critical: 0 });
-// Collected: content has 10 hits under "Hits"; the split moves 4 of them to "Document Extraction". Two modules share "Files".
+// Collected: content has 10 hits under "Hits"; the split also shows 4 of them under "Document Extraction", which totals and charts skip. Two modules share "Files".
 const raw = indexFromStats([st("a", "Files", 7), st("a", "Hits", 3, 3), st("b", "Files", 2, 1, 1), st("c", "Hits", 10, 10)]);
-const view = indexFromStats([st("a", "Files", 7), st("a", "Hits", 3, 3), st("b", "Files", 2, 1, 1), st("c", "Hits", 6, 6), st("c", "Document Extraction", 4, 4)]);
+const view = indexFromStats([st("a", "Files", 7), st("a", "Hits", 3, 3), st("b", "Files", 2, 1, 1), st("c", "Hits", 10, 10), st("c", "Document Extraction", 4, 4)]);
 const mods = ["a", "b", "c"].map((Id) => ({ Id, DisplayName: Id.toUpperCase() }));
-const sidebar = (id) => [...view.get(id).values()].reduce((n, b) => n + b.count, 0);
+const sidebar = (id) => [...view.get(id)].reduce((n, [sub, b]) => (sub === "Document Extraction" ? n : n + b.count), 0);
 
 test("module totals, rows, bars, severity and totals all equal the sidebar", () => {
   const s = summarizeIndex(raw, view, mods);
@@ -35,7 +35,7 @@ test("a repeated sub name is split per module and labelled with it; others keep 
   const labels = s.subArtifactRows.map((r) => r.subArtifact);
   assert.equal(new Set(labels).size, labels.length);
   assert.ok(labels.includes("Files (A)") && labels.includes("Files (B)") && !labels.includes("Files"));
-  assert.ok(labels.includes("Document Extraction"));
+  assert.ok(!labels.includes("Document Extraction"));
   assert.equal(s.factsCounts.find(([l]) => l === "Files (A)")[1], 7);
   assert.equal(s.factsCounts.find(([l]) => l === "Files (B)")[1], 2);
 });

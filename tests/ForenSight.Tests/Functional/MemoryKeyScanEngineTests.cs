@@ -206,7 +206,7 @@ public sealed class MemoryKeyScanEngineTests
         var image = Random(2 * 1024 * 1024, 41);
         void Put(int at, string s) => Encoding.ASCII.GetBytes(s).CopyTo(image, at);
         // fillers around planted text are random bytes, so each plant is its own run
-        const string seed = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        const string seed = "letter advice cage absurd amount doctor acoustic avoid letter advice cage above";
         Put(10_000, "\0" + seed + "\0");
         var u16 = Encoding.Unicode.GetBytes("zebra " + seed + " tail"); u16.CopyTo(image, 300_000);
         Put(50_000, "\0key=5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ\0");
