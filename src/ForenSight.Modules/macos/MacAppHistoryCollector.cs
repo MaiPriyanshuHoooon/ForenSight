@@ -7,6 +7,7 @@ namespace ForenSight.Modules.MacOS;
 internal static class MacAppHistoryCollector
 {
     public const string Sub = "Application Installs and Removals";
+    public const string RemovedSub = "Removed Applications";
     private const string HistoryPath = "/Library/Receipts/InstallHistory.plist";
     private const string NotFound = "No longer found";
 
@@ -15,7 +16,7 @@ internal static class MacAppHistoryCollector
         if (context.HostOs != HostOs.MacOS)
             return Array.Empty<Fact>();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var present = PresentApps(new[] { "/Applications", "/System/Applications", "/System/Library/CoreServices", Path.Combine(home, "Applications") });
+        var present = PresentApps(new[] { "/Applications", "/System/Applications", "/System/Library/CoreServices", Path.Combine(home, "Applications"), Path.Combine(home, "Downloads"), Path.Combine(home, "Desktop") });
 
         var installs = new List<Fact>();
         try
@@ -50,8 +51,8 @@ internal static class MacAppHistoryCollector
         // with no application folder readable, every trace would look like a removed application
         var missing = present.Count == 0 ? Array.Empty<Fact>() : Missing(moduleId, traces, present);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{Sub}: {installs.Count:N0} installed package{(installs.Count == 1 ? "" : "s")} listed from the macOS install history, and {missing.Count:N0} application{(missing.Count == 1 ? "" : "s")} with usage traces but no copy in the Applications folders. " +
-            "macOS keeps no uninstall date, so the last use is given instead. An application run from Downloads, a disk image or another drive is also listed as no longer found. " +
+            $"{Sub}: {installs.Count:N0} installed package{(installs.Count == 1 ? "" : "s")} listed from the macOS install history, and {missing.Count:N0} application{(missing.Count == 1 ? "" : "s")} with usage traces but no copy in the Applications, Downloads or Desktop folders. " +
+            "macOS keeps no uninstall date, so the last use is given instead. An application run from another folder, a disk image or another drive is also listed as no longer found. " +
             "Apple's own packages are not listed. An application copied into Applications by hand leaves no install record.");
         return installs.Concat(missing).ToList();
     }
@@ -82,7 +83,7 @@ internal static class MacAppHistoryCollector
         traces.Where(t => t.Bundle.Contains('.') && !t.Bundle.StartsWith("com.apple.", StringComparison.OrdinalIgnoreCase)
                 && !present.Any(p => t.Bundle.Equals(p, StringComparison.OrdinalIgnoreCase) || t.Bundle.StartsWith(p + ".", StringComparison.OrdinalIgnoreCase)))
             .GroupBy(t => t.Bundle, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            .Select(g => new Fact(moduleId, RemovedSub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
                 ["application"] = BundleIdNames.FriendlyName(g.Key) ?? EncryptionScan.Sanitize(g.Key), ["action"] = NotFound, ["time_created_utc"] = null,
                 ["first_installed_utc"] = null, ["install_count"] = null, ["version"] = null, ["last_used_utc"] = g.Max(t => t.LastUsed),

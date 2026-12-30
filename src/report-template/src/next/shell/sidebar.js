@@ -37,14 +37,18 @@ export function buildSidebar(app) {
   const corr = app.index.get(CORRELATION_MODULE)?.get("Correlated Finding");
   const { top, findings } = screenList(app, corr);
   const link = (href, name, ic, pip, hidden) => el("a", { class: "nav-item nav-top", href, "data-route": href, hidden: hidden ? "" : null }, [icon(ic), el("span", {}, name), pip ? el("span", { class: "pip" }, [pip[1] ? el("i", { class: `sevdot ${pip[1]}` }) : null, fmtN(pip[0])]) : null]);
+  // shown under the module an investigator looks in, whichever module read them
+  const HOME = { "Removed Applications": "crossplatform.deletedfiles", "AirDrop History": "crossplatform.osmetrics" };
+  const homeOf = (sub, id) => (app.shown.some((m) => m.Id === HOME[sub]) ? HOME[sub] : id);
+  const subsOf = (id) => [...(app.index.get(id) ?? [])].map(([sub, b]) => [sub, b, id]);
   const modNode = (m) => {
-    const subs = [...(app.index.get(m.Id) ?? [])];
+    const subs = app.shown.flatMap((x) => subsOf(x.Id)).filter(([s, , id]) => homeOf(s, id) === m.Id);
     const total = subs.reduce((n, [, b]) => n + b.count, 0), worst = subs.reduce((w, [, b]) => worstOf(w, worstTier(b)), null);
     const wrap = el("div", { class: "nav-mod" });
     const row = el("button", { type: "button", class: "nav-item nav-modlink nav-mod-row", "aria-expanded": "false", title: m.IncompleteReason ?? m.DisplayName }, [el("span", { class: "nav-chev" }, icon("chevron")), el("span", { class: "grow" }, m.DisplayName), worst ? el("i", { class: `sevdot ${worst}`, role: "img", "aria-label": `Highest severity: ${worst}` }) : null, el("span", { class: `count${m.IncompleteReason ? " warn" : ""}` }, fmtN(total))]);
     row.addEventListener("click", () => row.setAttribute("aria-expanded", String(wrap.classList.toggle("open"))));
     if (!subs.length) row.disabled = true;
-    const list = el("div", { class: "nav-sub" }, subs.map(([sub, b]) => { const r = subRoute(m.Id, sub), w = worstTier(b); return el("a", { class: "nav-item", href: r, "data-route": r, title: b.rawHits ? `${sub}: ${fmtN(b.count)} matches (the page lists one row per value)` : sub }, [el("span", {}, displayName(sub)), w ? el("i", { class: `sevdot ${w}`, role: "img", "aria-label": `Highest severity: ${w}` }) : null, el("span", { class: "count" }, fmtN(b.count))]); }));
+    const list = el("div", { class: "nav-sub" }, subs.map(([sub, b, id]) => { const r = subRoute(id, sub), w = worstTier(b); return el("a", { class: "nav-item", href: r, "data-route": r, title: b.rawHits ? `${sub}: ${fmtN(b.count)} matches (the page lists one row per value)` : sub }, [el("span", {}, displayName(sub)), w ? el("i", { class: `sevdot ${w}`, role: "img", "aria-label": `Highest severity: ${w}` }) : null, el("span", { class: "count" }, fmtN(b.count))]); }));
     wrap.append(row, list);
     return wrap;
   };

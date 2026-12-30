@@ -100,7 +100,7 @@ internal static class FactFilePaths
             "Recently Logged-On Users", "Saved Wi-Fi Networks", "USB Device History", "User Accounts", "Accounts (passwd/group)", "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)",
             "Auth / Logons (wtmpdb/lastlog2)", "Auth/Sudo Log", "Last Login (lastlog)", "Mount Config (fstab)", "SSH Keys/Trust", "System Journal (journald)", "System Log (syslog/messages)", "Unified Logs",
             "Unified Logs (Lab)", "Package History (dnf/yum)", "Package History (dpkg/apt)", "Package History RPMDB", "Gatekeeper Configuration", "Privacy Grants (TCC)", "App Usage", "App Usage Day",
-            "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Outgoing RDP Connections", "Application Installs and Removals", "Event Record",
+            "App Intents", "Mapped Network Drives", "Page & Hibernation Files", "Device Events", "Interactive Sessions", "Log Integrity", "Logon Events", "Task Events", "RDP Sessions", "Outgoing RDP Connections", "Application Installs and Removals", "Removed Applications", "AirDrop History", "Event Record",
             "EFS Encrypted File", "Archive Encryption", "BitLocker Recovery Key", "FDE Volume State", "Volume Header Signature" }),
         ("lists every file in the user folders; hashing them all would read the whole disk", new[] { "User File List" }),
         (Unverified, new[] { "Download Provenance (Quarantine)", "Downloads Without Source URL" }),

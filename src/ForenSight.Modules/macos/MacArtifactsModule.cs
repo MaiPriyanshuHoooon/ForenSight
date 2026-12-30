@@ -99,6 +99,7 @@ public sealed class MacArtifactsModule : ICollectorModule
             });
         }
         finally { await logTask; }
+        await RunTier("AirDrop History", () => Task.FromResult(MacAirDropHistory.FromLog(Id, facts.ToList())));
         return facts;
     }
 }

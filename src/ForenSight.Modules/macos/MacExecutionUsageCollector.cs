@@ -506,9 +506,13 @@ $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read 
         if (conn is null)
             return Array.Empty<Fact>();
 
-        var facts = await ReadQuarantineAsync(conn, moduleId, ct);
+        var facts = (await ReadQuarantineAsync(conn, moduleId, ct)).ToList();
+        var airDrop = MacAirDropHistory.FromDownloads(moduleId, facts);
         DiscloseMissingUrls(moduleId, context, facts);
-        return facts;
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"AirDrop History: {airDrop.Sum(f => int.Parse(f.Fields["item_count"]!, System.Globalization.CultureInfo.InvariantCulture)):N0} items received by AirDrop were read from the macOS download history and listed as {airDrop.Count:N0} transfers (items under 10 seconds apart are one transfer). " +
+            "They are not repeated in the download lists. The history records the time only: not the file name, the sender or anything sent. Sent transfers come from the system log, which keeps only recent days.");
+        return facts.Concat(airDrop).ToList();
     }
 
     /// <summary>
@@ -547,7 +551,7 @@ $"{offStarts.Count:N0} screen-off interval(s) from /display/isBacklit were read 
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{SubQuarantine}: {missing} of {facts.Count} downloads have no source URL. They are listed in a separate '{SubQuarantineNoUrl}' panel without the URL columns. " +
-"The URL is filled in by the downloading application and many never write it; AirDrop transfers (sharingd) have none. " +
+"The URL is filled in by the downloading application and many never write it. AirDrop transfers have none and are listed under AirDrop History. " +
 "Origin title, sender name, sender address and origin alias were checked and are empty. " +
 $"The event still records a file arriving and the application that brought it in. Most affected: {string.Join(", ", topAgents)}. " +
 "The browser's own history and download store, collected by the Browser Artifacts module, can supply the origin.");

@@ -75,13 +75,13 @@ export function keyDetails({ facts, meta = {}, modules = [], footprint = [] }) {
 
   // ---- AirDrop, Mac only ----
   if (os === "MacOS") {
-    const air = facts.filter((f) => /^Unified Logs/.test(f.SubArtifact) && f.Fields.event === "AirDrop Transfer").sort(latest("event_time"));
-    add("airdrop", "AirDrop", "pulse", air.map((f) => ({ k: f.Fields.direction ?? "Prepared to send", v: day(f.Fields.event_time), sub: join(f.Fields.approx_size, f.Fields.user_account, f.Fields.outcome === "failure" ? "Failed" : null), fact: f })), noted(/pass 'AirDrop/));
+    const air = subs("AirDrop History").sort(latest("transfer_time_utc"));
+    add("airdrop", "AirDrop", "pulse", air.map((f) => ({ k: f.Fields.direction, v: day(f.Fields.transfer_time_utc), sub: join(has(f.Fields.item_count) ? plural(Number(f.Fields.item_count), "item") : f.Fields.approx_size, f.Fields.result === "failure" ? "Failed" : null), fact: f })), noted(/^AirDrop History:/));
   }
 
   // ---- applications: removed first, then installed with a date ----
   const app = (f) => ({ k: f.Fields.application ?? "Application", v: `${f.Fields.action} ${day(f.Fields.time_created_utc) ?? ""}`.trim(), sub: join(has(f.Fields.last_used_utc) ? `Last used ${day(f.Fields.last_used_utc)}` : null, f.Fields.version, f.Fields.publisher, f.Fields.result === "Successful" ? null : f.Fields.result), fact: f });
-  const events = [...subs("Application Installs and Removals")].sort(latest("time_created_utc"));
+  const events = [...subs("Application Installs and Removals"), ...subs("Removed Applications")].sort(latest("time_created_utc"));
   const pkgs = facts.filter((f) => /^Package History \(/.test(f.SubArtifact)).map((f) => [f, /\b(?:remove|purge|Erased?|Removed):?\s+([^\s:]+)/.exec(f.Fields.raw_line ?? "")]).filter(([, m]) => m)
     .map(([f, m]) => ({ k: m[1], v: `Removed ${/\d{4}-\d\d-\d\d/.exec(f.Fields.raw_line)?.[0] ?? ""}`.trim(), sub: null, fact: f })).reverse();
   const gone = (f) => f.Fields.action === "Removed" || f.Fields.action === "No longer found", removed = [...events.filter(gone).map(app), ...pkgs], installs = events.filter((f) => !gone(f)).map(app);

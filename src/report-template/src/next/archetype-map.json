@@ -1990,6 +1990,22 @@
    ],
    "why": "This computer to each remote computer it controlled: a short sortable table."
   },
+  "AirDrop History": {
+   "archetype": "spec-sheet",
+   "secondary": null,
+   "os": [
+    "macos"
+   ],
+   "why": "A short sortable table: time, direction and number of items."
+  },
+  "Removed Applications": {
+   "archetype": "spec-sheet",
+   "secondary": null,
+   "os": [
+    "macos"
+   ],
+   "why": "A short sortable table: application, last use and where the trace was found."
+  },
   "Application Installs and Removals": {
    "archetype": "event-timeline",
    "secondary": null,

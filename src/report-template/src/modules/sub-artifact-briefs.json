@@ -2003,14 +2003,31 @@
     "matters": "Establishes which other machines this computer was used to control."
   },
   "Application Installs and Removals": {
-    "summary": "Programs installed on or removed from this computer, from the Windows Installer log or the macOS install history.",
+    "summary": "Programs installed on or removed from this computer, from the Windows Installer log or the macOS install history. On a Mac, applications that are no longer found are listed under Deleted Files, Removed Applications.",
     "shows": [
       "Program name, version and publisher",
       "Whether it was installed or removed, and when",
-      "Whether it succeeded (Windows)",
-      "On a Mac: applications with usage traces that are no longer found, and when they were last used"
+      "Whether it succeeded (Windows)"
     ],
-    "matters": "Shows software that is no longer on the computer, such as a wiping or messaging tool removed before the examination. On Windows an update also writes a removal followed by an install. macOS records no removal date."
+    "matters": "Shows software that is no longer on the computer, such as a wiping or messaging tool removed before the examination. On Windows an update also writes a removal followed by an install."
+  },
+  "AirDrop History": {
+    "summary": "Files received and sent by AirDrop on this Mac.",
+    "shows": [
+      "When each transfer took place",
+      "Whether it was received or sent",
+      "Number of items or approximate size, where recorded"
+    ],
+    "matters": "Shows files moving between this Mac and a nearby Apple device without internet, email or a USB drive. Received items go back years; sent ones only as far as the system log. macOS does not record the file name or the other device here."
+  },
+  "Removed Applications": {
+    "summary": "Applications that were used on this Mac and are no longer in the Applications, Downloads or Desktop folders.",
+    "shows": [
+      "Application name and package ID",
+      "When it was last used",
+      "Where the trace was found"
+    ],
+    "matters": "Shows software that may have been removed before the examination, such as a wiping or messaging tool. macOS records no removal date. An application run from another folder, a disk image or another drive is also listed."
   },
   "User File Counts": {
     "summary": "How many files of each type every user keeps, folder by folder.",

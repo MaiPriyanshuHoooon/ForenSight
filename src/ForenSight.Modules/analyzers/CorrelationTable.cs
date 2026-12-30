@@ -1328,6 +1328,8 @@ internal static class CorrelationTable
             Item: F("file_name"), Detail: F("Source|downloaded_from_url", "Downloaded by|responsible_app_name"), Group: Triage.Internet, Sig: Sig.Family));
         Add(Mac, "Downloads Without Source URL", new Projection(ActKind.Downloaded, TimeKind.Exact, F("quarantined_utc"), Keys: Ks(K(JoinKind.Name, Norm.AppStem, "file_name")),
             Item: F("file_name", "responsible_app_name"), Detail: F("Arrived by|arrival_method"), Group: Triage.Internet));
+        Add(Mac, "AirDrop History", new Projection(ActKind.Downloaded, TimeKind.Exact, F("transfer_time_utc"), When: f => f.Fields.GetValueOrDefault("direction") == "Received",
+            Item: F("direction"), Detail: F("Items|item_count", "Source|source"), Group: Triage.Internet));
         Add(Mac, "Recent Items (MRU)", new Projection(ActKind.Opened, Account: F("profile:source_file"), When: f => !(f.Fields.GetValueOrDefault("fidelity") ?? "").StartsWith("REDUCED", StringComparison.Ordinal),   // a reduced row holds no decoded path
             Keys: Ks(K(JoinKind.Path, Norm.Path, "path")), Item: F("path"), Detail: F("List|list")));
         Add(Mac, "Persistence (On-Disk Catalog)", new Projection(ActKind.Persisted, Account: F("profile:source_file"),
@@ -1525,6 +1527,7 @@ internal static class CorrelationTable
         ["Bluetooth Devices"] = Inventory, ["Crash Logs"] = Auto,
         ["User File Counts"] = Inventory, ["User File List"] = Inventory,
         ["Outgoing RDP Connections"] = "saved client history; the time is when the entry was last written, not when a connection was made",
+        ["Removed Applications"] = "an application that left traces and is no longer found; the removal has no recorded time",
         ["Application Installs and Removals"] = "installer log; names no actor reliably, and a program update writes the same removal and install pair",
         ["Notifications"] = "an app's alert posted to the phone; it records a message or event arriving, not something the person did (the messages themselves are read from Messages)",
         ["Setup and Reset History"] = "device-state record kept to answer whether the phone was wiped or restored; the setup time is when Setup Assistant last exited, which an update also writes, so it is not projected as a person's act",
