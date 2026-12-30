@@ -173,7 +173,8 @@ export function readModuleFacts(moduleId) {
 const COUNTED = new Set(["Messages", "WhatsApp Messages", "Call Log", "WhatsApp Calls", "WhatsApp Group Summary", "WhatsApp Group Events", "Contacts", "Contact Interactions", "Accounts", "Media", "Photos", "App Usage", "Process Activity",
   "Browsing History", "Search Terms", "Downloads", "Download Provenance (Quarantine)", "Trash", "Recycle Bin", "Installed Applications", "Prefetch", "UserAssist", "Shell Command History", "Process Execution", "Network Connections", "USB Device History",
   "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)", "Saved Wi-Fi Networks", "iPhone Wi-Fi Networks", "Android Wi-Fi Networks"]);
-const counted = (p) => COUNTED.has(p.SubArtifact) || p.RealId.startsWith("analyzers.");
+const OPENED = /LNK|Jump ?List|^Recent Files \(XBEL\)$|^Recent Items \(MRU\)$/i;   // the opened-file lists, as insight-kit.js reads them
+const counted = (p) => COUNTED.has(p.SubArtifact) || OPENED.test(p.SubArtifact) || p.RealId.startsWith("analyzers.");
 
 /** Every row of the counted types past the start-up limit, read once in the background; empty for most reports. */
 let countedRows;
