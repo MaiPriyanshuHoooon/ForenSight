@@ -900,6 +900,9 @@ remembers the entry for a while.
 - **Windows** — `<vol>\$Recycle.Bin\{SID}\$I*` metadata files paired with their `$R*` content
   siblings. Yields original path, deletion time, size.
 - **Linux** — XDG `~/.local/share/Trash/{files,info}`, `.trashinfo` metadata.
+- **macOS** — `~/.Trash` and the Trash of every drive attached during the scan (`/Volumes/*/.Trashes/<uid>`), with the
+  drive named on each row. A file deleted from an external drive stays on that drive, so it is listed only while the
+  drive is attached. The drive that holds the report is included and marked, because it can belong to the examiner.
 - **macOS** — `~/.Trash`, filename/size/mtime only. **macOS keeps no original-path metadata
   alongside a trashed file.** That limitation is disclosed rather than faked — you get the filename,
   not where it came from.
@@ -1490,7 +1493,7 @@ The Live and Lab tiers share one parser (`EvtxParser.cs`) and one channel-readin
 | `OS Install Log` | `/var/log/install.log` |
 | `Application Installs and Removals` | `/Library/Receipts/InstallHistory.plist`. Installs only |
 | `Removed Applications` | `App Usage` rows and `~/Library/Saved Application State`. Applications with usage traces and no copy in the Applications, Downloads or Desktop folders, with the last use. macOS keeps no removal date. The report shows it under Deleted Files |
-| `AirDrop History` | Received items from `QuarantineEventsV2` (items under 10 seconds apart are one transfer; time only, no file name or sender) and sent transfers from the system log, which keeps only recent days. The report shows it under OS Artifacts |
+| `AirDrop History` | Received items from `QuarantineEventsV2` (items under 10 seconds apart are one transfer; no sender; file names come from the quarantine tag on received files still in the user folders or Trash) and sent transfers from the system log, which keeps only recent days. The report shows it under OS Artifacts |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
 | `Unified Logs` | One curated `log show` pass (Gateway #25): sudo, SSH, screen-share and console logins, screen unlock, rejected passwords, password changes, Gatekeeper/XProtect checks and detections, manual profile installs |
 

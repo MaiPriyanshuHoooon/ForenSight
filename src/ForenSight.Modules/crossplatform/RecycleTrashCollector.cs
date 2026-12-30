@@ -228,13 +228,13 @@ internal static class RecycleTrashCollector
         {
             var trash = Path.Combine(home, ".Trash");
             if (!SafeDirExists(trash) || ReportDenied(moduleId, context, facts, trash, SubTrash, home)) continue;
-            ReadMacTrashDir(moduleId, trash, "/", home, facts, ct);
+            ReadMacTrashDir(moduleId, trash, "/", home, "This Mac", facts, ct);
         }
         CollectVolumeTrashes(moduleId, context, facts, ct, "/Volumes");
     }
 
-    /// <summary>Finder's Trash also merges every mounted volume's <c>.Trashes/&lt;uid&gt;</c>; the volume holding
-    /// --output is skipped, because on a real case that is the examiner's drive, not the suspect's.</summary>
+    /// <summary>Finder's Trash also merges every mounted volume's <c>.Trashes/&lt;uid&gt;</c>; each row names its drive,
+    /// and the drive holding --output is marked, because on a real case that can be the examiner's own.</summary>
     internal static void CollectVolumeTrashes(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct, string volumesRoot)
     {
         var output = Path.GetFullPath(context.OutputDirectory).TrimEnd('/') + "/";
@@ -245,24 +245,22 @@ internal static class RecycleTrashCollector
             try { if (new DirectoryInfo(volume).LinkTarget is not null) continue; } catch (IOException) { continue; }
             var trashes = Path.Combine(volume, ".Trashes");
             if (!SafeDirExists(trashes)) continue;
-            if (output.StartsWith(volume.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))
-            {
+            var holdsReport = output.StartsWith(volume.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+            if (holdsReport)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"The Trash on volume '{volume}' was skipped. It holds this scan's output folder, so its trash is the examiner's, not the target's.");
-                continue;
-            }
+                    $"The Trash on volume '{volume}' is included and marked. That drive also holds this report, so check whether it belongs to the examiner before relying on its items.");
             if (ReportDenied(moduleId, context, facts, trashes, SubTrash, volume)) continue;
             var before = facts.Count;
             var owners = SafeEnumerateEntries(trashes).ToList();
             foreach (var owner in owners)
-                ReadMacTrashDir(moduleId, owner, volume, $"uid {Path.GetFileName(owner)} on {volume}", facts, ct);
+                ReadMacTrashDir(moduleId, owner, volume, $"uid {Path.GetFileName(owner)} on {volume}", Path.GetFileName(volume) + (holdsReport ? " (also holds this report)" : ""), facts, ct);
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{facts.Count - before:N0} Trash items were read from volume '{volume}'. They came from {owners.Count} account folder(s).");
         }
     }
 
     // One trash folder: Put Back paths in its .DS_Store are relative to the root of the volume it lives on.
-    private static void ReadMacTrashDir(string moduleId, string trash, string volumeRoot, string owner, List<Fact> facts, CancellationToken ct)
+    private static void ReadMacTrashDir(string moduleId, string trash, string volumeRoot, string owner, string drive, List<Fact> facts, CancellationToken ct)
     {
         if (!SafeDirExists(trash))
             return;
@@ -283,6 +281,7 @@ internal static class RecycleTrashCollector
                 new Dictionary<string, string?>
                 {
                     ["user_home"] = owner,
+                    ["trash_drive"] = drive,
                     ["original_path"] = origin.Folder is null ? null : Path.Combine(volumeRoot, origin.Folder.Trim('/'), origin.Name ?? name),
                     ["deleted_name"] = origin.Name ?? name,
                     ["trash_name"] = origin.Name is not null && origin.Name != name ? name : null,
