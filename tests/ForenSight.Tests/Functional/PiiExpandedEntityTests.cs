@@ -216,6 +216,13 @@ public sealed class PiiExpandedEntityTests
         Assert.Equal(ContentClass.Text, ContentSanitizer.Classify(Pem('A'), out _));   // no spaces and high entropy, but a readable key file
         string Body(string t) => KeywordHashAnalyzerModule.KeyBody(PiiEngine.FindMatches("text_content", t).Single(h => h.Kind == PiiKind.PrivateKeyBlock), t);
         Assert.NotEqual(Body(Pem('A')), Body(Pem('a')));
+
+        // the finding carries the whole key, and a long token uncut
+        string? Full(string t, PiiKind k) => KeywordHashAnalyzerModule.FullValue(PiiEngine.FindMatches("text_content", t).Single(h => h.Kind == k), t);
+        Assert.Equal(Pem('A'), Full("x\n" + Pem('A') + "\ny", PiiKind.PrivateKeyBlock));
+        Assert.Null(Full("-----BEGIN RSA PRIVATE KEY-----", PiiKind.PrivateKeyBlock));
+        var jwt = $"eyJ{new string('a', 40)}.{new string('b', 400)}.{new string('c', 43)}";
+        Assert.Equal(jwt, Full("token " + jwt, PiiKind.Jwt));
     }
 
     [Fact]

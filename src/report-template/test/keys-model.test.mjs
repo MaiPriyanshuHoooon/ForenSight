@@ -5,7 +5,7 @@ import { installDomStub } from "./dom-stub.mjs";
 
 installDomStub();
 globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
-const { keysModel } = await import("../src/next/screens/keys.js");
+const { keysModel, wholeValue } = await import("../src/next/screens/keys.js");
 
 const fact = (SubArtifact, Fields, extra = {}) => ({ ModuleId: "mobile.ios", SubArtifact, Fields, ...extra });
 const keychainWallet = fact("Wallet Contents", { app: "Example Wallet", wallet_format: "ios_keychain", keychain_secret: "0xSYNTHETICPRIVATEKEY", decryption_source: "ios_keychain" });
@@ -82,4 +82,14 @@ test("a real private_keys field is always titled Private Key", async () => {
   mount(host, { isPhone: true, meta: {}, allFacts: async () => [fact("Wallet Contents", { app: "W", private_keys: "1234" })], openRecord() {} });
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(labels(host), ["Private Key (W). Open Details."]);
+});
+
+test("a cut token and a key's header line are completed from the row they were found in", () => {
+  const jwt = `eyJ${"a".repeat(300)}.${"b".repeat(40)}.${"c".repeat(43)}`, pem = `-----BEGIN RSA PRIVATE KEY-----\n${"M".repeat(90)}\n-----END RSA PRIVATE KEY-----`;
+  const rows = [fact("Messages", { body: `see ${jwt}, ok` }), fact("Document Content", { path: "/a", text: `x\n${pem}\ny` }), fact("Document Content", { path: "/b", text: `x\n${pem.replace(/M/g, "N")}\ny` })];
+  const cut = { matchedValue: `${jwt.slice(0, 256)}…`, sourceSubArtifact: "Messages", fieldName: "body" };
+  assert.equal(wholeValue(cut, rows), jwt);
+  assert.equal(wholeValue({ matchedValue: "-----BEGIN RSA PRIVATE KEY-----", sourceSubArtifact: "Document Content", fieldName: "text", path: "/b", offset: "2" }, rows), pem.replace(/M/g, "N"));
+  assert.equal(wholeValue(cut, []), cut.matchedValue); // the source row is not in the report
+  assert.equal(wholeValue({ ...cut, fullValue: "whole" }, []), "whole");
 });
