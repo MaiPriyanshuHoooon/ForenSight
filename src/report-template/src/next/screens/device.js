@@ -1,6 +1,7 @@
 // Device: the phone card, spyware indicator check, device record and accounts, plus the Money view and the contact drawer.
 // People show as the saved contact name; only numbers not in the address book show raw. Counts stay plain.
 import { loading } from "../shell/motion.js";
+import { minOf, maxOf } from "../../modules/dom.js";
 import { moduleLabel } from "../shell/names.js";
 import { ct, lbl, el, clear, S, ico, seg, pickChip, svgCard, vizCard, tipShow, tipHide, fmt, emptyState, sevPill, SEV, TIER_LABEL, TIER_RANK } from "./evkit.js";
 import { severityTier } from "../../modules/theme.js";
@@ -29,7 +30,7 @@ const sv = (w, h, kids) => S("svg", { width: w, height: h, class: "ev-chart", ro
 
 // ---------------------------------------------------------------- shared filter state per tab
 function filters(ds, spec, onChange) {
-  const chAll = [...ds.CH, "SMS"], days = ds.EV.map((e) => e.dn), lo = Math.min(...days), hi = Math.max(...days);
+  const chAll = [...ds.CH, "SMS"], days = ds.EV.map((e) => e.dn), lo = minOf(days), hi = maxOf(days);
   const F = { d0: null, d1: null, chs: new Set(chAll.map((_, i) => i)), sv: "all", dirs: new Set([0, 1, 2]), mdirs: new Set(["i", "o"]), src: new Set(spec.src ?? []), amin: 0 };
   const svOk = (p) => (F.sv === "all" ? true : F.sv === "s" ? p.saved : p.k !== "s" && p.k !== "b" ? true : false);
   F.day = (dn) => (F.d0 == null || dn >= F.d0) && (F.d1 == null || dn <= F.d1);
@@ -37,7 +38,7 @@ function filters(ds, spec, onChange) {
   F.okT = (x) => F.day(x.dn) && F.mdirs.has(x.k) && (!spec.src || F.src.has(x.b)) && x.a >= F.amin;
   const ALL = { chs: [...F.chs], dirs: [...F.dirs], mdirs: [...F.mdirs], src: [...F.src] };
   const upd = () => onChange(F);
-  const tl = spec.money ? ds.TX.map((x) => x.dn) : days, mn = spec.money ? Math.min(...tl) : lo, mx = spec.money ? Math.max(...tl) : hi;
+  const tl = spec.money ? ds.TX.map((x) => x.dn) : days, mn = spec.money ? minOf(tl) : lo, mx = spec.money ? maxOf(tl) : hi;
   const kids = [
     el("label", { class: "ev-date" }, ["From", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mn), onChange: (e) => { F.d0 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
     el("label", { class: "ev-date" }, ["To", el("input", { type: "date", min: ymd(mn), max: ymd(mx), value: ymd(mx), onChange: (e) => { F.d1 = e.target.value ? dayOf(e.target.value) : null; upd(); } })]),
@@ -67,7 +68,7 @@ function moneyTab(host, app, ds, facts = []) {
   if (!TX.length) { host.appendChild(emptyState("No bank or UPI messages recorded.")); return {}; }
   const src = [...new Set(TX.map((x) => x.b))].sort(), cards = [];
   const f = filters(ds, { money: true, src }, () => cards.forEach((c) => c.draw())), F = f.F;
-  const mi = TX.map((x) => x.mi), M0 = Math.min(...mi), NM = Math.max(...mi) - M0 + 1, tot = (l) => sum(l.map((x) => x.a)), pick = () => TX.filter(F.okT);
+  const mi = TX.map((x) => x.mi), M0 = minOf(mi), NM = maxOf(mi) - M0 + 1, tot = (l) => sum(l.map((x) => x.a)), pick = () => TX.filter(F.okT);
   const monthly = (l) => { const a = new Array(NM).fill(0), n = new Array(NM).fill(0); l.forEach((x) => { a[x.mi - M0] += x.a; n[x.mi - M0]++; }); return { a, n }; };
   const totals = (l) => { const i = l.filter((x) => x.k === "i"), o = l.filter((x) => x.k === "o"); const t = (v, k, c) => el("div", { class: `dz-tile ${c}` }, [el("div", { class: "v" }, v), el("div", { class: "k" }, k)]); return el("div", { class: "dz-tiles" }, [t(inr(tot(i)), `Money in · ${i.length} transactions`, "tone-in"), t(inr(tot(o)), `Money out · ${o.length} transactions`, "tone-out"), t(inrS(tot(i) - tot(o)), "Net (in minus out)", "")]); };
   let sep = false;
@@ -169,10 +170,10 @@ function overview(host, app, facts, ds) {
   // activity timeline with a range filter, anchored on the newest record (not on today)
   const scanEnd = Date.parse(meta.ScanEndUtc ?? "") || Infinity, stamps = phone.map(dt).filter((t) => t != null && t >= 9.46e11 && t <= scanEnd); // drop epoch-zero and future-dated records so they cannot stretch the axis
   if (stamps.length > 1) {
-    const dated = phone.map((f) => [dt(f), f.ModuleId]).filter(([t]) => t != null && t >= 9.46e11 && t <= scanEnd), hi = Math.max(...stamps), RANGES = [["24h", "24 hours", 1], ["7d", "7 days", 7], ["30d", "30 days", 30], ["all", "All", 0]]; let rk = "all";
+    const dated = phone.map((f) => [dt(f), f.ModuleId]).filter(([t]) => t != null && t >= 9.46e11 && t <= scanEnd), hi = maxOf(stamps), RANGES = [["24h", "24 hours", 1], ["7d", "7 days", 7], ["30d", "30 days", 30], ["all", "All", 0]]; let rk = "all";
     const tl = svgCard({ title: "Activity Timeline", ctrl: [seg(RANGES.map(([k, l]) => ({ key: k, label: l })), "all", (k) => { rk = k; tl.draw(); }, "Time range").node],
       draw(W) {
-        const days = RANGES.find((r) => r[0] === rk)[2], from = days ? hi - days * 864e5 : Math.min(...stamps), set = dated.filter(([t]) => t >= from), H = 220, L = 60, R = 12, T = 12, B = 46, PW = W - L - R, hrs = rk === "24h";
+        const days = RANGES.find((r) => r[0] === rk)[2], from = days ? hi - days * 864e5 : minOf(stamps), set = dated.filter(([t]) => t >= from), H = 220, L = 60, R = 12, T = 12, B = 46, PW = W - L - R, hrs = rk === "24h";
         const n = hrs ? 24 : Math.min(60, Math.max(1, Math.ceil((hi - from) / 864e5) + 1)), sp = hrs ? 36e5 : (hi - from + 1) / n, bins = Array.from({ length: n }, () => new Map());
         set.forEach(([t, m]) => { const b = bins[Math.min(n - 1, Math.floor((t - from) / sp))]; b.set(m, (b.get(m) ?? 0) + 1); });
         const tot = bins.map((b) => sum([...b.values()])), mx = Math.max(1, ...tot), bw = PW / n, y = (v) => T + (H - T - B) * (1 - v / mx), svg = sv(W, H), fmtT = (t) => { const d = new Date(toLocal(t)); return hrs ? `${pad(d.getUTCHours())}:00` : `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`; };

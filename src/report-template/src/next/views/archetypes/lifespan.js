@@ -1,7 +1,7 @@
 // Lifespans: one lane per app, one bar per session on a shared, zoomable time axis, with a history overview above.
 import { el, svg, icon, seg, chip, pickChip, tipBind, tipLine } from "../ui.js";
 import { opener, card, toolsFor, basename } from "../kit.js";
-import { fmtInstant, displayParts, fmtN } from "../../../modules/dom.js";
+import { fmtInstant, displayParts, fmtN, minOf, maxOf } from "../../../modules/dom.js";
 
 const W = 1000, LANE = 26, LBL = 170, DAY = 864e5;
 export const viable = (facts) => facts.filter((f) => Date.parse(f.Fields?.start_utc) && Date.parse(f.Fields?.end_utc)).length >= 5;
@@ -14,7 +14,7 @@ export function mount(host, app, ctx) {
   const rows = ctx.facts.map((f) => ({ f, a: Date.parse(f.Fields.start_utc), b: Date.parse(f.Fields.end_utc), lane: f.Fields.app || f.Fields.application || basename(f.Fields.bundle_id || f.Fields.package) || "Unknown", sus: f.Fields.interaction === "sustained" })).filter((r) => Number.isFinite(r.a) && Number.isFinite(r.b));
   const lanes = new Map(); for (const r of rows) { const l = lanes.get(r.lane) ?? { name: r.lane, rows: [], total: 0 }; l.rows.push(r); l.total += r.b - r.a; lanes.set(r.lane, l); }
   const laneList = [...lanes.values()].sort((a, b) => b.total - a.total);
-  const min = Math.min(...rows.map((r) => r.a)), max = Math.max(...rows.map((r) => r.b));
+  const min = minOf(rows.map((r) => r.a)), max = maxOf(rows.map((r) => r.b));
   const byDay = max - min <= 120 * DAY; // short records are bucketed per day, long ones per month
   const st = { t0: Math.max(min, max - 14 * DAY), t1: max + DAY / 2, sus: false, only: new Set(), q: "" };
   const def = () => { st.t0 = Math.max(min, max - 14 * DAY); st.t1 = max + DAY / 2; draw(); };

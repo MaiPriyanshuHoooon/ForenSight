@@ -1,7 +1,7 @@
 // Execution ledger: one row per program (not per record), with a run strip, run count, source corroboration dots and neutral flags; out-of-place programs pinned first.
 import { el, icon, seg, chip, pickChip, sevPill, isScored, tipBind, tipLine } from "../ui.js";
 import { opener } from "../kit.js";
-import { fmtN, fmtInstant, highlight } from "../../../modules/dom.js";
+import { fmtN, fmtInstant, highlight, minOf, maxOf } from "../../../modules/dom.js";
 import { fx, msOf, splitList, searchBox, sparkTicks, shortDay, trunc, nice } from "./shared.js";
 
 const PAGE = 70, DAY = 86400e3;
@@ -58,7 +58,7 @@ export function mount(host, app, ctx) {
   });
   const universe = [...rows.reduce((m, g) => { g.srcs.forEach((s) => m.set(s, (m.get(s) ?? 0) + 1)); return m; }, new Map())].sort((a, b) => b[1] - a[1]);
   const dots = universe.slice(0, 6).map(([s]) => s);
-  const all = rows.flatMap((g) => g.t), hi = Math.max(...all, 0), lo = all.length ? Math.max(Math.min(...all), hi - 30 * DAY) : 0;
+  const all = rows.flatMap((g) => g.t), hi = Math.max(maxOf(all), 0), lo = all.length ? Math.max(minOf(all), hi - 30 * DAY) : 0;
   const users = [...new Set(rows.flatMap((g) => [...g.users]))];
   const st = { q: "", src: new Set(), flagged: false, win: 0, user: new Set(), lim: { out: PAGE, third: PAGE, os: PAGE }, osOpen: false };
 

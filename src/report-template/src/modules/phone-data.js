@@ -101,8 +101,6 @@ export function buildPhoneDataset(facts) {
   const calls = callRows.map((c) => ({ t: epoch(c.timestamp_utc), c })).filter((x) => x.t != null && (x.c.counterpart ?? "").trim()).sort(ts);
   const C = calls.map(({ t, c }) => ({ t, p: pid(c.counterpart.trim(), c.counterpart_name), ch: Math.max(0, CH.indexOf(c.app)), d: DIRS[c.direction] ?? 0, u: Math.trunc(Number(c.duration_seconds) || 0) }));
 
-  const hitList = facts.filter((f) => f.ModuleId === "analyzers.keywordhash" && (f.Fields?.sourceSubArtifact === "Messages" || f.Fields?.sourceSubArtifact === "WhatsApp Messages") && f.Fields?.matchedValue)
-    .map((f) => [f.Fields.matchedValue, f.Fields.entityType || "REGEX", f.Severity]);
   const msgs = msgRows.map((m) => ({ t: epoch(m.timestamp_utc), m })).filter((x) => x.t != null).sort(ts);
   const M = [], TX = [], seen = [];
   for (const { t, m } of msgs) {
@@ -116,13 +114,13 @@ export function buildPhoneDataset(facts) {
       if (seen.some((y) => y.k === x.k && y.a === x.a && y.b === x.b && x.t - y.t >= 0 && x.t - y.t < 900)) { seen.push(x); continue; }
       seen.push(x); TX.push(x);
     } else if (raw) {
-      M.push({ t, p: pid(raw, null), o: m.direction === "outgoing" ? 1 : 0, b: body, h: hitList.filter(([v]) => body.includes(v)) });
+      M.push({ t, p: pid(raw, null), o: m.direction === "outgoing" ? 1 : 0 });
     }
   }
   for (const p of P) p.k = p.name ? "s" : hasAlpha(p.raw) ? "b" : "u";
 
   const SMS = CH.length;
-  const EV = [...C.map((c) => ({ ...c, m: 0 })), ...M.map((m) => ({ t: m.t, p: m.p, ch: SMS, d: m.o, u: 0, m: 1, b: m.b, h: m.h }))].sort(ts);
+  const EV = [...C.map((c) => ({ ...c, m: 0 })), ...M.map((m) => ({ t: m.t, p: m.p, ch: SMS, d: m.o, u: 0, m: 1 }))].sort(ts);
   if (!EV.length) return { empty: true, P: [], C: [], M: [], EV: [], TX: [], CH: [], cor: null };
   const PP = P.map((p, i) => ({ id: i, l: p.name || p.raw, name: p.name, raw: p.raw, k: p.k, saved: !!p.name }));
   const ds = { empty: false, CH, SMS, PP, EV, CALLS: EV.filter((e) => !e.m), PEV: PP.map(() => []), TX, cor: coverage(facts) };

@@ -1,7 +1,7 @@
 // Evidence chain: one horizontal chain per downloaded file or correlated finding, newest first; honest about links the record does not carry.
 import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
-import { fmtN, highlight } from "../../../modules/dom.js";
+import { fmtN, highlight, minOf, maxOf } from "../../../modules/dom.js";
 import { fx, msOf, shortDay, searchBox, trunc, nice, modulesWith } from "./shared.js";
 
 const PAGE = 40;
@@ -25,7 +25,7 @@ export function mount(host, app, ctx) {
   else {
     const by = new Map();
     for (const f of ctx.facts) { const k = `${fx(f, "responsible_app_name") ?? "Unknown app"}|${fx(f, "arrival_method") ?? "unknown"}`; (by.get(k) ?? by.set(k, []).get(k)).push(f); }
-    rows = [...by].map(([k, fs]) => { const ts = fs.map((f) => msOf(fx(f, "quarantined_utc"))).filter(Boolean); return { f: fs[0], fs, app: k.split("|")[0], how: k.split("|")[1], a: k.split("|")[1], b: k.split("|")[0], lo: Math.min(...ts), hi: Math.max(...ts), t: Math.max(...ts) }; });
+    rows = [...by].map(([k, fs]) => { const ts = fs.map((f) => msOf(fx(f, "quarantined_utc"))).filter(Boolean); return { f: fs[0], fs, app: k.split("|")[0], how: k.split("|")[1], a: k.split("|")[1], b: k.split("|")[0], lo: minOf(ts), hi: maxOf(ts), t: maxOf(ts) }; });
   }
   rows.sort((x, y) => mode === "nosrc" ? y.fs.length - x.fs.length : y.t - x.t);
 

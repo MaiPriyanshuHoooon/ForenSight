@@ -65,7 +65,7 @@ export function mount(host, app, ctx) {
     walk(root, 0);
     tree.replaceChildren(...out);
   }
-  const gather = (n, acc) => { acc.push(...n.items); for (const k of n.kids.values()) gather(k, acc); return acc; };
+  const gather = (n, acc) => { for (const x of n.items) acc.push(x); for (const k of n.kids.values()) gather(k, acc); return acc; };
   function drawList() {
     let rows = st.sub ? gather(st.sel, []) : st.sel.items.slice();
     rows = rows.filter((i) => (!st.flagged || i.flag) && (!st.q || i.name.toLowerCase().includes(st.q)) && (!st.types.size || st.types.has(i.type)));

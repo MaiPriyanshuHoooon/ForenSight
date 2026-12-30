@@ -5,6 +5,9 @@
 
 import { severityTier } from "./theme.js";
 import REPORT_GROUPS from "./report-groups.json";
+import { unpack } from "./scan-core.js";
+import { scanParts } from "./scan.js";
+import { CONTENT_MODULE_ID } from "./document-split.js";
 
 const DATA_ELEMENT_ID = "forensight-data";
 
@@ -41,23 +44,21 @@ export function readInjectedData() {
 // returning null: only the shell decode is allowed to degrade into the template-preview state; a
 // module island that fails must reach a caller that can say so out loud, because a view rendered
 // empty is indistinguishable from a module that legitimately collected nothing.
-async function decodeIsland(elementId, keep = false) {
+async function decodeIsland(elementId) {
   const node = document.getElementById(elementId);
   if (!node) throw new Error(`report data '${elementId}' is missing`);
   const raw = node.textContent?.trim();
   if (!raw) throw new Error(`report data '${elementId}' is empty`);
   // An un-injected template fails at atob (the token isn't base64) and lands in the same catch a
   // corrupt payload would.
-  const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  const parsed = JSON.parse(await new Response(stream).text());
+  const parsed = JSON.parse(await unpack(raw));
 
   // Release the raw island text. The page held TWO copies of the whole payload for its entire
   // life — the parsed object graph AND the source string still sitting in the DOM — and nothing
   // ever read the string again. Measured on a real macOS report: 18.8 MB of the ~55 MB the page
   // cost, and it scales with the payload — a 12x report held ~200 MB of dead string.
   // Emptied rather than removed so the element stays where the data contract says it is.
-  if (!keep) node.textContent = "";
+  node.textContent = "";
   return parsed;
 }
 
@@ -109,7 +110,7 @@ async function decodeInjectedData() {
     if (!parsed || typeof parsed !== "object") return null;
     islandIdsByModule = new Map();
     for (const m of parsed.ModuleIslands ?? []) if (!HIDDEN_MODULES.has(m.ModuleId)) (islandIdsByModule.get(m.ModuleId) ?? islandIdsByModule.set(m.ModuleId, []).get(m.ModuleId)).push(m.ElementId);
-    overflowParts = (parsed.OverflowParts ?? []).map((p) => ({ ...p, RealId: p.ModuleId, ModuleId: reportModuleOf(p.ModuleId, p.SubArtifact) ?? p.ModuleId }));
+    overflowParts = (parsed.OverflowParts ?? []).filter((p) => !HIDDEN_MODULES.has(p.ModuleId)).map((p) => ({ ...p, RealId: p.ModuleId, ModuleId: reportModuleOf(p.ModuleId, p.SubArtifact) ?? p.ModuleId }));
     const md = parsed.ScanMetadata; if (Array.isArray(md?.ModulesRun)) md.ModulesRun = md.ModulesRun.filter((m) => !HIDDEN_MODULES.has(m.Id));
     if (Array.isArray(parsed.FootprintEntries)) parsed.FootprintEntries = parsed.FootprintEntries.filter((e) => !HIDDEN_MODULES.has(e.ModuleId));
     regroupShell(parsed);
@@ -167,17 +168,38 @@ export function readModuleFacts(moduleId) {
   return promise;
 }
 
-/** The on-demand parts of one artifact type, in order: [{ count, load() }]. load() can be called again after its rows were released. */
-export function overflowOf(moduleId, sub) {
-  return overflowParts.filter((p) => p.ModuleId === moduleId && p.SubArtifact === sub).map((p) => ({
-    count: p.Count,
-    async load() {
-      const facts = await decodeIsland(p.ElementId, true);
-      if (p.RealId !== p.ModuleId) for (const f of facts) { f.CollectorModuleId = p.RealId; f.ModuleId = p.ModuleId; }
-      return facts;
-    },
-  }));
+// Artifact types whose rows are counted or placed in time by a screen (chats, calls, browsing, app use), so those screens need every row, not only the first ones.
+// The file-system logs are left out on purpose: they are the largest types and no screen adds them up from their rows.
+const COUNTED = new Set(["Messages", "WhatsApp Messages", "Call Log", "WhatsApp Calls", "WhatsApp Group Summary", "WhatsApp Group Events", "Contacts", "Contact Interactions", "Accounts", "Media", "Photos", "App Usage", "Process Activity",
+  "Browsing History", "Search Terms", "Downloads", "Download Provenance (Quarantine)", "Trash", "Recycle Bin", "Installed Applications", "Prefetch", "UserAssist", "Shell Command History", "Process Execution", "Network Connections", "USB Device History",
+  "Auth / Logons (journald)", "Auth / Logons (wtmp/btmp/utmp)", "Saved Wi-Fi Networks", "iPhone Wi-Fi Networks", "Android Wi-Fi Networks"]);
+const counted = (p) => COUNTED.has(p.SubArtifact) || p.RealId.startsWith("analyzers.");
+
+/** Every row of the counted types past the start-up limit, read once in the background; empty for most reports. */
+let countedRows;
+export function readCountedRows() {
+  return (countedRows ??= scanParts(overflowParts.filter(counted), { op: "rows", count: true }).then((l) => l.flatMap((r) => r.rows ?? [])));
 }
+
+/** The zipped parts an artifact page can load, in order. A document match is stored under its analyser and shown under Document Extraction too. */
+export function overflowOf(moduleId, sub) {
+  const mine = moduleId === CONTENT_MODULE_ID && sub === "Document Extraction" ? (p) => p.View === "document"
+    : moduleId === CONTENT_MODULE_ID && sub === "Files With No Findings" ? (p) => p.ModuleId === moduleId && p.View === "no-findings"
+    : (p) => p.ModuleId === moduleId && p.SubArtifact === sub;
+  return overflowParts.filter(mine).map((p) => ({ count: p.Count, load: async (onRows) => { const [r] = await scanParts([p], { op: "rows" }, { onRows }); return { rows: r.rows ?? [], bytes: r.bytes }; } }));
+}
+
+/** Artifacts per module held in the zipped parts: Map<moduleId, n>. */
+export function overflowCounts() { const m = new Map(); for (const p of overflowParts) m.set(p.ModuleId, (m.get(p.ModuleId) ?? 0) + p.Count); return m; }
+
+/** Looks for the search terms in every zipped part; onPart({ mod, n, hits }, artifactsSearched) as each one finishes. */
+export function searchOverflow(sets, limit, onPart, signal) {
+  let done = 0;
+  return Promise.all(overflowParts.map((p) => scanParts([p], { op: "search", sets, limit }, { signal, onPart: (r) => { done += p.Count; onPart({ mod: p.ModuleId, n: r.n, hits: r.hits }, done); } })));
+}
+
+/** Every zipped part as CSV or JSON text, for the whole-report export. */
+export const exportOverflow = (op, onProgress) => scanParts(overflowParts, { op }, { onPart: (_, done) => onProgress(done) });
 
 /** This module's facts if its island is already decoded, else undefined. Synchronous on purpose. */
 export function moduleFactsNow(moduleId) {

@@ -1,6 +1,6 @@
 // User Activity: recorded user activity (calendar, last 7 days, timeline, documents opened, programs run, USB sessions, cloud accounts).
 import { loading } from "../shell/motion.js";
-import { el, fmtN } from "../../modules/dom.js";
+import { el, fmtN, minOf, maxOf } from "../../modules/dom.js";
 import { buildPerson } from "../../modules/user-activity.js";
 import { SYSTEM_ACCT, hm, dkey, dlabel, when, base } from "../../modules/insight-kit.js";
 import { sheet, vizTools, tip as tipKit, sectionNav, activityCalendar, landOn } from "../shell/kit.js";
@@ -29,7 +29,7 @@ export async function mount(host, app, { args = [] } = {}) {
   P.events.forEach((e) => { e.text = cleanText(e.text); });
   P.docs.forEach((d) => { d.path = cleanText(d.path); });
   if (P.empty) { host.appendChild(card("User Activity", null, empty("No user activity recorded."))); return {}; }
-  const ts = P.events.map((e) => e.t).filter((t) => t && t <= P.ref), t0 = ts.length ? Math.min(...ts) : null, t1 = ts.length ? Math.max(...ts) : null;
+  const ts = P.events.map((e) => e.t).filter((t) => t && t <= P.ref), t0 = ts.length ? minOf(ts) : null, t1 = ts.length ? maxOf(ts) : null;
   if (t0) host.querySelector(".page-head p").textContent = `${plural(P.events.length, "recorded event")}, ${dlabel(dkey(t0))} to ${dlabel(dkey(t1))}`;
   const S = { acct: "all", range: "all" };
   const okA = (a) => S.acct === "all" || !a || a === S.acct;
@@ -54,7 +54,7 @@ export async function mount(host, app, { args = [] } = {}) {
   function usbBars(list) {
     const timed = list.filter((u) => u.first);
     if (!timed.length) return null;
-    const end = (u) => Math.max(u.removed ?? 0, u.last ?? 0, u.first), lo0 = Math.min(...timed.map((u) => u.first)) - 2 * DAY, hi0 = Math.max(...timed.map(end), lo0 + DAY) + 2 * DAY;
+    const end = (u) => Math.max(u.removed ?? 0, u.last ?? 0, u.first), lo0 = minOf(timed.map((u) => u.first)) - 2 * DAY, hi0 = Math.max(...timed.map(end), lo0 + DAY) + 2 * DAY;
     const a = uz?.a ?? lo0, b = uz?.b ?? hi0, W = Math.max(600, (document.querySelector(".page")?.clientWidth ?? 1000) - 100), Lm = Math.min(220, W * 0.26), R = W - 14, rh = 30, X = (t) => Lm + ((t - a) / (b - a)) * (R - Lm);
     const kids = [];
     for (let i = 0; i <= 4; i++) { const t = a + ((b - a) * i) / 4; kids.push(sv("line", { class: "grid-line", x1: X(t), x2: X(t), y1: 18, y2: 24 + timed.length * rh }), sv("text", { x: X(t), y: 10, "text-anchor": "middle" }, dkey(t))); }

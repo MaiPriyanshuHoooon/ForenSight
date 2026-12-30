@@ -1,7 +1,7 @@
 // People and identities: contact cards with linked message and call counts, interaction strips, group cards and account identity cards.
 import { el, icon, chip, pickChip, sevPill, isScored } from "../ui.js";
 import { opener } from "../kit.js";
-import { fmtN, highlight } from "../../../modules/dom.js";
+import { fmtN, highlight, minOf, maxOf } from "../../../modules/dom.js";
 import { peerKey } from "../../../modules/alt-views/chat-model.js";
 import { fx, msOf, monogram, searchBox, splitList, shortDay, sparkTicks, nice, modulesWith } from "./shared.js";
 
@@ -58,7 +58,7 @@ function groupLogons(facts) {
   return [...by].map(([u, fs]) => {
     const ts = fs.map((f) => msOf(fx(f, "login_time_utc", "key_last_write_utc", "last_login_utc"))).filter(Boolean);
     const srcs = [...new Set(fs.map((f) => fx(f, "source_meaning", "logon_provider")).filter(Boolean))];
-    return { name: u, sub: srcs.slice(0, 2).join(", ") || "Sign-in record", rows: [["Sessions recorded", fmtN(fs.length)], ["Last sign-in", ts.length ? shortDay(Math.max(...ts)) : "not recorded"], ["Security ID (SID)", fx(fs[0], "sid")], ["Signed in from", [...new Set(fs.map((f) => fx(f, "remote_host")).filter(Boolean))].slice(0, 3).join(", ") || null]].filter((r) => r[1] != null), tags: [], f: fs[0], facts: fs, section: /^(_|daemon|nobody)/.test(u) ? "Service Accounts" : "People on This Computer" };
+    return { name: u, sub: srcs.slice(0, 2).join(", ") || "Sign-in record", rows: [["Sessions recorded", fmtN(fs.length)], ["Last sign-in", ts.length ? shortDay(maxOf(ts)) : "not recorded"], ["Security ID (SID)", fx(fs[0], "sid")], ["Signed in from", [...new Set(fs.map((f) => fx(f, "remote_host")).filter(Boolean))].slice(0, 3).join(", ") || null]].filter((r) => r[1] != null), tags: [], f: fs[0], facts: fs, section: /^(_|daemon|nobody)/.test(u) ? "Service Accounts" : "People on This Computer" };
   });
 }
 
@@ -106,7 +106,7 @@ export function mount(host, app, ctx) {
       el("div", { class: "pe-top" }, [monogram(c.name), el("div", { class: "pe-id" }, [el("b", { class: "pe-name" }, [...highlight(c.name, terms, [], []), c.starred ? el("span", { class: "pe-star", title: "Starred contact" }, "★") : null]), c.sub ? el("div", { class: "av-meta pe-sub" }, c.sub) : null]), c.sev ? sevPill(c.sev) : null]),
       chips.length ? el("div", { class: "pe-chips" }, chips.slice(0, 4).map((s) => el("span", { class: "sh-pill" }, highlight(s, terms, [], []))).concat(chips.length > 4 ? [el("span", { class: "av-meta" }, `+${chips.length - 4}`)] : [])) : null,
       c.bar ? el("div", { class: "pe-bar" }, [el("div", { class: "pe-bartrack" }, c.bar.filter((b) => b[1]).map(([k, n], i) => el("i", { style: `flex:${n};background:${["var(--tint)", "var(--data)", "var(--label-4)"][i]}`, title: `${k}: ${fmtN(n)}` }))), el("div", { class: "pe-barkey" }, c.bar.map(([k, n], i) => !n ? null : el("span", {}, [el("i", { style: `background:${["var(--tint)", "var(--data)", "var(--label-4)"][i]}` }), `${fmtN(n)} ${k.toLowerCase()}`])))]) : null,
-      c.times?.length > 1 ? el("div", { class: "pe-strip" }, [sparkTicks(c.times.slice(-60), Math.min(...c.times), Math.max(...c.times), 160, 22)]) : null,
+      c.times?.length > 1 ? el("div", { class: "pe-strip" }, [sparkTicks(c.times.slice(-60), minOf(c.times), maxOf(c.times), 160, 22)]) : null,
       c.rows?.length ? el("dl", { class: "pe-kv" }, c.rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])) : null,
       c.tags?.length ? el("div", { class: "pe-chips" }, c.tags.map((s) => el("span", { class: "sh-pill" }, s))) : null,
       parts.length ? el("div", { class: "pe-link" }, parts.map(([s, n]) => { const label = LINKS.find((l) => l[0] === s)[2]; const a = el("a", { href: `#/m/${encodeURIComponent(linkMods[s])}/${encodeURIComponent(s)}`, title: `Open ${s}` }, `${fmtN(n)} ${n === 1 ? label.replace(/s$/, "") : label}`); a.addEventListener("click", (e) => e.stopPropagation()); return a; })) : (isContacts && Object.keys(counts).length ? el("div", { class: "av-meta" }, "No messages or calls recorded") : null),

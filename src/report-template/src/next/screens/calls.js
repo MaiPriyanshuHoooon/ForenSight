@@ -1,5 +1,6 @@
 // Call Logs: who was called, when, and for how long. Shared helpers (dataset, filters, items drawer) are exported for Call Network.
 import { loading } from "../shell/motion.js";
+import { minOf, maxOf } from "../../modules/dom.js";
 import { ct, el, clear, S, seg, pickChip, svgCard, vizCard, tipShow, tipHide, SERIES, fmt, emptyState } from "./evkit.js";
 import { phoneDataset, relocalize } from "../../modules/phone-data.js";
 import { toLocal } from "../../modules/correlation-ui.js";
@@ -44,7 +45,7 @@ export function openCalls(app, evs) {
 
 // ---------------------------------------------------------------- filters
 export function filters(ds, onChange) {
-  const chAll = [...ds.CH, "SMS"], days = ds.EV.map((e) => e.dn), lo = Math.min(...days), hi = Math.max(...days);
+  const chAll = [...ds.CH, "SMS"], days = ds.EV.map((e) => e.dn), lo = minOf(days), hi = maxOf(days);
   const F = { d0: null, d1: null, chs: new Set(chAll.map((_, i) => i)), sv: "all", dirs: new Set([0, 1, 2]) };
   const svOk = (p) => (F.sv === "all" ? true : F.sv === "s" ? p.saved : p.k !== "s" && p.k !== "b");
   F.okE = (e) => (F.d0 == null || e.dn >= F.d0) && (F.d1 == null || e.dn <= F.d1) && F.chs.has(e.ch) && F.dirs.has(e.d) && svOk(ds.PP[e.p]) && ds.PP[e.p].k !== "b";
@@ -133,7 +134,7 @@ export function mount(host, app) {
         const ev = ds.CALLS.filter((e) => F.okE(e) && e.hr < 6);
         if (!ev.length) return null;
         const tot = new Map(); ev.forEach((e) => tot.set(e.p, (tot.get(e.p) || 0) + 1));
-        const top = [...tot].sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]), ti = new Map(top.map((p, i) => [p, i])), mis = ev.map((e) => e.mi), m0 = Math.min(...mis), nm = Math.max(...mis) - m0 + 1;
+        const top = [...tot].sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x[0]), ti = new Map(top.map((p, i) => [p, i])), mis = ev.map((e) => e.mi), m0 = minOf(mis), nm = maxOf(mis) - m0 + 1;
         const B = Array.from({ length: nm }, () => new Array(7).fill(0)); ev.forEach((e) => { B[e.mi - m0][ti.has(e.p) ? ti.get(e.p) : 6]++; });
         const hh = 340, L = 48, Bm = 108, T = 10, mx = Math.max(...B.map(sum)), x = lin(0, nm, L, W - 4), y = lin(0, mx * 1.05, hh - Bm, T), bw = Math.max(3, (W - L - 4) / nm - 3), svg = sv(W, hh), col = (i) => (i < 6 ? `var(${SERIES[i]})` : "var(--label-4)");
         for (let k = 0; k <= 4; k++) { const v = Math.round((mx * 1.05 * k) / 4); svg.append(S("line", { class: "grd", x1: L, x2: W, y1: y(v), y2: y(v), stroke: "var(--hairline)" }), S("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v)); }

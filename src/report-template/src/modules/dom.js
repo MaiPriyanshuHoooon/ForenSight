@@ -280,3 +280,7 @@ export function highlight(value, literalTerms, expandedSubstring, expandedBounda
 
 // Numbers print identically on every examiner's machine (never the browser locale).
 export const fmtN = (n) => Number(n).toLocaleString("en-US");
+
+/** Smallest and largest of a list of any length: Math.min(...list) fails past about 100,000 values. */
+export const minOf = (l) => { let m = Infinity; for (const v of l) if (v < m) m = v; return m; };
+export const maxOf = (l) => { let m = -Infinity; for (const v of l) if (v > m) m = v; return m; };
