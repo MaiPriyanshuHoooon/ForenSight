@@ -66,7 +66,7 @@ export function mount(host, app, opts = {}) {
     const counts = new Map(); for (const f of facts) counts.set(f.ModuleId, (counts.get(f.ModuleId) ?? 0) + 1);
     const rest = sevBase ? new Map() : app.overflowCounts?.() ?? new Map(), restN = [...rest.values()].reduce((a, b) => a + b, 0);   // artifacts Search reads from the zipped parts
     for (const [id, n] of rest) counts.set(id, (counts.get(id) ?? 0) + n);
-    let stopRest = null; const bar = loadBar(), endRest = () => { stopRest?.abort(); stopRest = null; bar.node.remove(); }; onUnmount.push(endRest);
+    let stopRest = null; const bar = loadBar("Searched"), endRest = () => { stopRest?.abort(); stopRest = null; bar.node.remove(); }; onUnmount.push(endRest);
     const input = el("input", { type: "search", class: "ev-input", placeholder: "Search all artifacts", "aria-label": "Search all artifacts", autocomplete: "off" });
     const smartBox = el("input", { type: "checkbox", checked: "checked", "aria-label": "Smart Match", onChange: () => run() });
     const disclosure = el("p", { class: "t-footnote c-3", style: "margin:0", hidden: "" }), summary = el("p", { class: "t-subhead c-3", style: "margin:0", "aria-live": "polite", hidden: "" });
@@ -199,14 +199,14 @@ export function mount(host, app, opts = {}) {
       refresh();
       if (!restN || !tokens.length) return;
       // the zipped parts are read in the background while the first matches are already on screen
-      const all = facts.length + restN, words = (n) => `Searched ${fmt(n)} of ${fmt(all)} artifacts`, ctl = (stopRest = new AbortController());
-      summary.after(bar.node); bar.set(facts.length, all, words(facts.length));
+      const all = facts.length + restN, ctl = (stopRest = new AbortController());
+      summary.after(bar.node); bar.set(facts.length, all);
       await new Promise((r) => setTimeout(r, 250)); if (ctl.signal.aborted) return;   // still typing: the next letter starts its own search
       let kept = 0;
       try {
         await app.searchRest(sets, 5000, ({ mod, n, hits: found }, done) => {
           if (tok !== runTok || !alive) return;
-          bar.set(facts.length + done, all, words(facts.length + done));
+          bar.set(facts.length + done, all);
           if (!n) return;
           const add = found.slice(0, Math.max(0, REST_LIST - kept)), g = groups.get(mod) ?? groups.set(mod, []).get(mod); kept += add.length;
           for (const f of add) { g.push(f); view.flat.push(f); }
@@ -214,6 +214,7 @@ export function mount(host, app, opts = {}) {
         }, ctl.signal);
       } catch (e) { if (ctl.signal.aborted || !alive) return; endRest(); disclosure.hidden = false; disclosure.textContent = `Unable to search every artifact. The report data is damaged (${e?.message ?? e}). The full record is in facts.json.`; return; }
       if (tok !== runTok || !alive) return;
+      await bar.finish(); if (tok !== runTok || !alive) return;
       endRest(); if (!sumCounts(view.cnt)) none(); else fit();
     }
     input.addEventListener("input", run);

@@ -46,13 +46,14 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   // loads the next part (or every part left), then draws the page again with the added rows
   const loadMore = async (all, bar) => {
     const todo = all ? more.reduce((n, p, i) => n + (isHeld(i) ? 0 : p.count), 0) : more[nextPart()].count;
-    let got = 0, dropped = false; const step = (l) => { got += l.length; bar.set(got, todo, `Loading ${fmtN(got)} of ${fmtN(todo)} artifacts`); };
+    let got = 0, dropped = false; const step = (l) => { got += l.length; bar.set(got, todo); };
     for (let i = nextPart(); i >= 0; i = nextPart()) {
       const { rows, bytes } = await more[i].load(step); if (dead) return;
       held.push({ i, rows, bytes }); last = i;
       while (held.length > 1 && held.reduce((n, p) => n + p.bytes, 0) > MAX_BYTES) { held.shift(); released = dropped = true; } // the zipped copy stays in the page, so these can be loaded again
       if (!all || dropped) break;
     }
+    await bar.finish(); if (dead) return;
     await draw();
   };
 
@@ -128,7 +129,7 @@ export function mountSubArtifact(host, app, moduleId, subArtifact) {
   function moreNote(shown) {
     const next = nextPart(), left = more.reduce((n, p, i) => n + (isHeld(i) ? 0 : p.count), 0), total = shown + left, fits = more.length * PART_BYTES <= MAX_BYTES;
     const run = (all) => {
-      const bar = loadBar("Loading…"); box.replaceChildren(el("div", { style: "flex:1" }, [bar.node, ...[72, 94].map((w) => el("i", { class: "sk", style: `width:${w}%`, "aria-hidden": "true" }))]));
+      const bar = loadBar("Loading"); box.replaceChildren(el("div", { style: "flex:1" }, [bar.node, ...[72, 94].map((w) => el("i", { class: "sk", style: `width:${w}%`, "aria-hidden": "true" }))]));
       loadMore(all, bar).catch((err) => { if (!dead) box.replaceWith(note("bad", "warn", el("b", {}, "Unable to load more artifacts. "), `The full record is in facts.json. ${err?.message ?? err}`)); });
     };
     const btn = (label, all) => el("button", { type: "button", class: "btn", onClick: () => run(all) }, label);

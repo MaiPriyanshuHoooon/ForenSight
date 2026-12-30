@@ -9,7 +9,13 @@
 /* a running job: the bar fills with the artifacts read so far, and a light passes over it while it works */
 .ld { display: grid; gap: var(--s2); }
 .ld-bar { height: 6px; border-radius: 3px; background: var(--fill-1); overflow: hidden; }
-.ld-bar i { position: relative; display: block; width: 0; height: 100%; border-radius: 3px; background: var(--tint); overflow: hidden; }
+.ld-bar i { position: relative; display: block; transform: translateX(-100%); height: 100%; border-radius: 3px; background: var(--tint); overflow: hidden; }
+
+/* the count beside it: one strip of digits per place, turned by shell/motion.js */
+.odo { display: inline-flex; font-variant-numeric: tabular-nums; line-height: 1.3; user-select: none; }
+.odo > span { height: 1.3em; overflow: hidden; }
+.odo > span:has(> i) { -webkit-mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+.odo i { display: block; font-style: normal; white-space: pre; will-change: transform; }
 
 /* toolbar search: matched letters and the option the arrow keys are on */
 .nav-search-pop mark { background: var(--tint-fill); color: inherit; border-radius: 3px; }
@@ -63,7 +69,6 @@
   @keyframes m-breathe { to { opacity: .45; } }
 
   .ld { animation: m-unfold 220ms var(--ease); }
-  .ld-bar i { transition: width 260ms var(--ease); }
   .ld-bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation: m-sweep 1.2s linear infinite; }
   @keyframes m-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 

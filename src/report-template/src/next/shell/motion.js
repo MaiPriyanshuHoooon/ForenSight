@@ -1,5 +1,5 @@
 // Shared motion helpers. Every one lands on its end state at once under reduced motion, in a background tab, or when printing.
-import { el } from "../../modules/dom.js";
+import { el, fmtN } from "../../modules/dom.js";
 import { icon } from "./icons.js";
 
 export const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -85,9 +85,42 @@ export function confirmOn(btn, ok, text) {
 /** The waiting card: the words stay readable, quiet bars show that content is on its way. */
 export const loading = (text) => el("div", { class: "card flat sk-card" }, [el("p", { class: "t-subhead c-3", style: "margin:0" }, text), ...[72, 94, 58].map((w) => el("i", { class: "sk", style: `width:${w}%`, "aria-hidden": "true" }))]);
 
-/** A bar that fills with the real progress of a job: set(done, total, text). */
-export function loadBar(text = "") {
-  const fill = el("i", {}), label = el("p", { class: "t-subhead", style: "margin:0", "aria-live": "polite" }, text);
-  const node = el("div", { class: "ld no-print" }, [label, el("div", { class: "ld-bar", "aria-hidden": "true" }, fill)]);
-  return { node, set(done, total, t) { fill.style.width = `${total ? Math.min(100, (done / total) * 100) : 0}%`; if (t != null) label.textContent = t; } };
+/** A figure whose digits turn like an odometer. set(n) glides there at the pace the reports arrive and never shows more than was reported; finish() resolves once it stands still. */
+export function odometer(onFrame) {
+  const node = el("span", { class: "odo", "aria-hidden": "true" }), cols = [];
+  let v = 0, to = 0, rate = 0, gap = 300, said = 0, prev = 0, raf = 0, resting = [];
+  const still = () => reduced() || document.hidden || document.documentElement.dataset.printMode;
+  const paint = (dt) => {
+    while (!cols.length || v >= 10 ** cols.length) {
+      if (cols.length && cols.length % 3 === 0) node.prepend(el("span", {}, ","));
+      const strip = el("i", {}, "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n0"); cols.push({ strip, at: 0 }); node.prepend(el("span", {}, strip));
+    }
+    let moving = false;
+    cols.forEach((c, i) => {
+      const goal = Math.floor(v / 10 ** i); let left = Math.min(1, goal - c.at) * Math.exp(-dt / 70);   // a digit is never more than one turn behind
+      if (left < .01) left = 0; else moving = true;
+      c.at = goal - left; c.strip.style.transform = `translateY(${-(c.at % 10) * 1.3}em)`;
+    });
+    onFrame?.(v); return moving || v < to;
+  };
+  const rest = () => { cancelAnimationFrame(raf); raf = 0; v = to; paint(Infinity); resting.splice(0).forEach((r) => r()); };
+  const step = (t) => { const dt = Math.max(0, t - prev); prev = t; v = Math.min(to, v + rate * dt); if (paint(dt)) raf = requestAnimationFrame(step); else rest(); };
+  const go = (ms) => { if (still()) return rest(); rate = (to - v) / ms; if (!raf) { prev = performance.now(); raf = requestAnimationFrame(step); } };
+  return {
+    node,
+    set(n) {
+      const now = performance.now(); if (said) gap = gap * .7 + Math.min(900, now - said) * .3; said = now;
+      if (n < v) { v = n; cols.forEach((c, i) => { c.at = Math.floor(n / 10 ** i); }); }
+      to = n; go(Math.max(120, gap * 1.3));
+    },
+    finish: () => new Promise((r) => { resting.push(r); go(160); setTimeout(() => { if (resting.includes(r)) rest(); }, 500); }),
+  };
+}
+
+/** A bar that fills with the real progress of a job, with the count rolling beside it: "<verb> 12,000 of 60,000 artifacts". */
+export function loadBar(verb) {
+  let total = 0;
+  const fill = el("i", {}), of = el("span", {}), n = odometer((v) => { fill.style.transform = `translateX(${total ? Math.min(100, (v / total) * 100) - 100 : -100}%)`; });
+  const node = el("div", { class: "ld no-print", role: "progressbar", "aria-label": `${verb} artifacts`, "aria-valuemin": "0" }, [el("p", { class: "t-subhead", style: "margin:0" }, [`${verb} `, n.node, of]), el("div", { class: "ld-bar", "aria-hidden": "true" }, fill)]);
+  return { node, finish: n.finish, set(done, all) { total = all; of.textContent = ` of ${fmtN(all)} artifacts`; node.setAttribute("aria-valuemax", all); node.setAttribute("aria-valuenow", done); n.set(done); } };
 }

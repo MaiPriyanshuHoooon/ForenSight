@@ -7,7 +7,7 @@ import { printExhibit, completePages, installNativePrint } from "./print.js";
 import { fmtN } from "../../modules/dom.js";
 import { viewExport } from "./viewexport.js";
 import { getTheme, themePicker } from "./theme.js";
-import { copyText, confirmOn } from "./motion.js";
+import { copyText, confirmOn, odometer } from "./motion.js";
 
 const MAC = /Mac|iP/.test(navigator.platform);
 
@@ -62,8 +62,8 @@ export function buildToolbar(app) {
   const copyLink = async () => { const ok = await copyText(location.href); confirmOn(exp, ok, ok ? "Link Copied" : "Link Not Copied"); };
   // the export button shows how far a large export has come
   const whole = async (kind) => {
-    const label = [...exp.childNodes]; exp.disabled = true;
-    try { await exportWhole(app, kind, (n) => { exp.textContent = `Exporting ${fmtN(n)} artifacts`; }); exp.replaceChildren(...label); }
+    const label = [...exp.childNodes], n = odometer(); exp.disabled = true;
+    try { await exportWhole(app, kind, (done) => { if (!n.node.isConnected) exp.replaceChildren("Exporting ", n.node, " artifacts"); n.set(done); }); exp.replaceChildren(...label); }
     catch { exp.replaceChildren(...label); confirmOn(exp, false, "Export Not Completed"); }
     finally { exp.disabled = false; }
   };
