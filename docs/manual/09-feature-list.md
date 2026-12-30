@@ -428,7 +428,7 @@ survives. Applications that are operating-system plumbing are left out by design
   execution creates. A partial log is written even when a scan is cancelled or fails. `[P4]`
 - **Integrity hashes.** `SHA256SUMS.txt` covers every file in the case folder. The SHA-256 of
   `facts.json` is taken over the bytes written and stored in the report metadata. `[P5]`
-- **Report size budget.** `--report-fact-cap` (default 50,000 per artifact type) sets how many artifacts load when the report opens. The rest are in the same file and load on request.
+- **Report size budget.** `--report-fact-cap` (default 50,000 per artifact type) sets how many artifacts load when the report opens. The rest are in the same file and load on request. Search, the Timeline, the totals and the exports cover all of them.
   Medium and above findings are kept first. Every cut is recorded; `facts.json` is not cut. `[P6]`
 - **System activity is removed, not hidden.** Operating-system background records are classified and
   removed from the report and `facts.json`, counted per artifact type in the Scan Activity Log. A

@@ -144,7 +144,7 @@ label. The corrected list produced **56**.
 | Symptom | Control |
 |---|---|
 | Long historic tail | `--since <days>` — tags stale, hides behind a toggle, **drops nothing** |
-| Slow report | `--report-fact-cap <n>` (default 50,000) loads fewer rows at the start. Findings are kept first, the other rows load from the page of their artifact type, and all rows remain in `facts.json` |
+| Slow report | `--report-fact-cap <n>` (default 50,000) loads fewer rows at the start. Findings are kept first, the other rows load from the page of their artifact type, Search covers all of them, and all rows remain in `facts.json` |
 | Known-good files in results | Provision `hashsets/known-good/` — hits suppress |
 
 ---

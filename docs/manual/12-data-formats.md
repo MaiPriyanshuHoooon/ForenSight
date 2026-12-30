@@ -95,7 +95,7 @@ The shell island (`#forensight-data`):
 }
 ```
 
-A module whose JSON is over about 48 MB has several entries with the same `ModuleId`; join them in order. `OverflowParts` (absent when empty) lists the rows past the report limit: `{ "ModuleId", "SubArtifact", "ElementId", "Count" }`, one island per part, decoded only when the operator loads it.
+A module whose JSON is over about 48 MB has several entries with the same `ModuleId`; join them in order. `OverflowParts` (absent when empty) lists the rows past the report limit: `{ "ModuleId", "SubArtifact", "ElementId", "Count", "View" }`, one island per part. A part is decoded when the operator loads it, searches or exports, and when a total needs its rows. `View` has the meanings given under `FactTruncation`. `SubArtifactStats` counts include the rows in the parts.
 
 **There is no `Facts` array here.** `ModuleIslands` is the manifest: one entry per module that
 produced facts, in collection order, naming the script element carrying that module's facts. Each
@@ -194,7 +194,7 @@ without hardcoding an analyzer module list.
 ```
 
 One entry per (module, sub-artifact) **partition** that the Gateway #19 report volume budget
-trimmed — absent for a partition nothing was dropped from. `Carried`/`Total` describe **that
+trimmed and whose left-out rows are not all in `OverflowParts`, so it is normally absent and those rows are in `facts.json` only. `Carried`/`Total` describe **that
 partition only**. `ReportGenerator.Summarize` builds `SubArtifactStat.CompleteCount` as the
 sub-artifact's carried `Count` plus the sum of `Total - Carried` over EVERY truncation sharing its
 (module, sub-artifact) — so a sub-artifact split into several partitions, some untrimmed (no record),
