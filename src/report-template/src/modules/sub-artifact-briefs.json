@@ -901,6 +901,15 @@
     ],
     "matters": "Identifies programs disguised as another file type or running from an unexpected location."
   },
+  "Binary Integrity Heuristic": {
+    "summary": "Running or auto-start programs whose file or location looks unusual.",
+    "shows": [
+      "Program and file location",
+      "What looked unusual, such as a temporary folder or a mismatched file type",
+      "Severity"
+    ],
+    "matters": "Points to programs worth checking first. An unusual location is not proof of malware, as developer tools also run from such folders."
+  },
   "Connected Devices (ARP)": {
     "summary": "Devices on the local network that this machine recently communicated with.",
     "shows": [
@@ -2016,9 +2025,10 @@
     "shows": [
       "When each transfer took place",
       "Whether it was received or sent",
+      "Names of received files still on this Mac",
       "Number of items or approximate size, where recorded"
     ],
-    "matters": "Shows files moving between this Mac and a nearby Apple device without internet, email or a USB drive. Received items go back years; sent ones only as far as the system log. macOS does not record the file name or the other device here."
+    "matters": "Shows files moving between this Mac and a nearby Apple device without internet, email or a USB drive. Received items go back years; sent ones only as far as the system log. Received files that were deleted or moved have no name, macOS hides the names of sent files, and the other device is not recorded."
   },
   "Removed Applications": {
     "summary": "Applications that were used on this Mac and are no longer in the Applications, Downloads or Desktop folders.",
