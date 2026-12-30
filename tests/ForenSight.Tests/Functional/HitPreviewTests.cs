@@ -32,6 +32,18 @@ public sealed class HitPreviewTests : IDisposable
         return new Fact("test.analyzer", "Keyword Hit", FactClassification.ThreatAnomaly, fields, severity);
     }
 
+    [Fact]
+    public void A_recovered_picture_gets_a_preview_and_a_row_never_reaches_outside_the_carved_folder()
+    {
+        using var output = new TempDirectory();
+        var outside = Jpeg(output.Path, "outside.jpg");
+        Jpeg(Directory.CreateDirectory(Path.Combine(output.Path, "carved")).FullName, "1f00_JPEG_image.jpg");
+        Fact Row(string rel) => new("crossplatform.carving", "Recovered Pictures", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["relative_path"] = rel });
+        var result = ThumbnailStage.AttachRecovered(new[] { Row("carved/1f00_JPEG_image.jpg"), Row("../outside.jpg"), Row(outside) }, new FootprintLog(), output.Path, 2, CancellationToken.None);
+        Assert.True(File.Exists(Path.Combine(output.Path, result[0].Fields[ThumbnailStage.FileField]!)));
+        Assert.All(result.Skip(1), f => Assert.False(f.Fields.ContainsKey(ThumbnailStage.FileField)));
+    }
+
     private static string Jpeg(string dir, string name, int side = 16)
     {
         var path = Path.Combine(dir, name);

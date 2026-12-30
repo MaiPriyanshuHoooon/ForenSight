@@ -50,11 +50,16 @@ public class QuarantineArrivalTests
     [Fact]
     public void AirDrop_items_close_together_are_one_transfer_and_leave_the_download_list()
     {
-        static Fact D(string t, string by) => new("m", "Downloads Without Source URL", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["quarantined_utc"] = t, ["arrival_method"] = by });
+        static Fact D(string t, string by) => new("m", "Downloads Without Source URL", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["quarantined_utc"] = t, ["arrival_method"] = by, ["file_name"] = t.Contains(":05") ? "b.jpg" : null });
         var downloads = new List<Fact> { D("2025-01-01T10:00:00Z", "AirDrop"), D("2025-01-01T10:00:05Z", "AirDrop"), D("2025-01-02T10:00:00Z", "AirDrop"), D("2025-01-03T10:00:00Z", "Web") };
         var history = MacAirDropHistory.FromDownloads("m", downloads);
         Assert.Single(downloads);
         Assert.Equal(new[] { "1", "2" }, history.Select(f => f.Fields["item_count"]));
+        Assert.Equal(new[] { null, "b.jpg" }, history.Select(f => f.Fields["file_names"]));
+        const string id = "0b1f3c1e-7d0f-4c55-9f0e-0c8a2a6d1b11";
+        Assert.Equal(id, MacQuarantineNames.EventId("0081;66c9f3a0;sharingd;" + id.ToUpperInvariant()));
+        Assert.Null(MacQuarantineNames.EventId("0081;66c9f3a0;Safari;"));
+        Assert.Equal(new[] { "/d/F", "/d/F b.txt" }, MacQuarantineNames.Group(new[] { ("/d/F/a.txt", id), ("/d/F b.txt", id), ("/d/F", id) })[id]);
         static Fact L(string t, string way) => new("m", "Unified Logs", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["event"] = "AirDrop Transfer", ["direction"] = way, ["event_time"] = t });
         var log = MacAirDropHistory.FromLog("m", history.Append(L("2025-01-02T10:00:01Z", "Received")).Append(L("2025-01-04T10:00:00Z", "Sent")).ToList());
         Assert.Equal("Sent", Assert.Single(log).Fields["direction"]);

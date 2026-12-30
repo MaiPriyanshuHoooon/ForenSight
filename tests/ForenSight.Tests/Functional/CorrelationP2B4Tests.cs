@@ -827,7 +827,7 @@ public sealed class CorrelationP2B4Tests
                 if (pb.Steps[s].AllowUndated && CorrelationTable.LinkOfStep(pb.Steps[s]) is LinkType.Value) open.Add($"{pb.Id}/{pb.Steps[s].Name}");
         Assert.Equal(new[]
         {
-            "COR-BROWSERWIPE-01/Deleted history recovered", "COR-COVER-01/Wiper settings found", "COR-ENCHIDE-01/Container in program history",
+            "COR-APPGONE-01/Last used, and no longer found", "COR-BROWSERWIPE-01/Deleted history recovered", "COR-COVER-01/Wiper settings found", "COR-ENCHIDE-01/Container in program history",
             "COR-GATEKEEPER-01/App opened or set to start", "COR-GATEKEEPER-01/Downloaded", "COR-PH31-01/Account registered to that number", "COR-RATSCREEN-01/Allowed to control the computer", "COR-RATSCREEN-01/Installer downloaded", "COR-RATSCREEN-01/Program ran", "COR-ROOTCRON-01/Entry's account switched to root", "COR-USBOUT-01/Same-name file in user folder",
             "COR-WALLET-01/Address on watchlist", "COR-WALLET-01/Program ran",
         }, open.OrderBy(x => x));   // B5 adds the name-and-size step; W2 adds the browser-profile, Gatekeeper and wallet steps

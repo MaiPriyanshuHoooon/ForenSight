@@ -489,6 +489,28 @@ public sealed class CorrelationP5W2Tests
         None(new[] { dl, Grant("kTCCServiceScreenCapture", value: "Denied"), Grant("kTCCServiceScreenCapture", "us.zoom.xos") }, "COR-RATSCREEN-01");
     }
 
+    // ---- COR-SEARCHINST-01 and COR-APPGONE-01 -----------------------------------------------------------------
+
+    private static Fact Pkg(string app, int min) => Mc("Application Installs and Removals", ("application", app), ("action", "Installed"), ("time_created_utc", T(min)));
+
+    [Fact]
+    public void A_searched_tool_installed_the_same_day_links_and_a_later_install_or_an_ordinary_app_does_not()
+    {
+        static Fact Search(string term) => Mod("crossplatform.browser", "Search Terms", ("term", term), ("searched_at_utc", T(0)));
+        Assert.Equal(Severity.Medium, One(new[] { Search("download veracrypt mac"), Pkg("VeraCrypt 1.26.30", 9) }, "COR-SEARCHINST-01").Severity);
+        None(new[] { Search("veracrypt"), Pkg("VeraCrypt 1.26.30", 1500) }, "COR-SEARCHINST-01");
+        None(new[] { Search("zoom"), Pkg("Zoom 6.1", 9) }, "COR-SEARCHINST-01");
+    }
+
+    [Fact]
+    public void A_downloaded_installed_app_no_longer_found_links_only_with_all_three_records()
+    {
+        var gone = Mc("Removed Applications", ("application", "com.visicom.ManyCam.application"), ("package_id", "com.visicom.ManyCam.application"), ("action", "No longer found"), ("last_used_utc", T(60)));
+        Assert.Equal(Severity.Low, One(new[] { Quarantine("ManyCam.dmg"), Pkg("ManyCam 7.10.1.3", 2), gone }, "COR-APPGONE-01").Severity);
+        None(new[] { Quarantine("ManyCam.dmg"), Pkg("ManyCam 7.10.1.3", 2) }, "COR-APPGONE-01");
+        None(new[] { Pkg("ManyCam 7.10.1.3", 2), gone }, "COR-APPGONE-01");
+    }
+
     // ---- COR-WALLET-01 ----------------------------------------------------------------------------------------
 
     [Fact]

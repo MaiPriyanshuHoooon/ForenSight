@@ -407,7 +407,7 @@ public sealed class ApfsAllocationMapTests
         b.WriteOmap(60, treeBlockNum: 61);
         b.WriteOmapLeaf(61, volumes.Select(v => (v.Oid, v.Paddr)).ToArray());
         foreach (var v in volumes)
-            b.WriteVolumeSuperblock(v.Paddr, v.Name, v.Unencrypted, v.Snapshots);
+            b.WriteVolumeSuperblock(v.Paddr, v.Name, v.Unencrypted, v.Snapshots, role: (ushort)(v.Name == "Preboot" ? 0x10 : 0));
         return b;
     }
 
@@ -437,6 +437,8 @@ public sealed class ApfsAllocationMapTests
         Assert.NotNull(map.Caveat);
         Assert.Contains("are encrypted", map.Caveat);
         Assert.Contains("pooled at container level", map.Caveat);
+        Assert.False(map.OnlySystemReadable);   // a readable volume without a system role can hold user files
+        Assert.True(ReadImage(HappyPathWithVolumes((1026, 80, "Data", Unencrypted: false, Snapshots: 0), (1027, 81, "Preboot", Unencrypted: true, Snapshots: 0)).ToImage(HappyBlockCount)).OnlySystemReadable);
     }
 
     [Fact]
@@ -736,7 +738,7 @@ public sealed class ApfsAllocationMapTests
             Checksum(b);
         }
 
-        public void WriteVolumeSuperblock(long blockNum, string name, bool unencrypted, long numSnapshots)
+        public void WriteVolumeSuperblock(long blockNum, string name, bool unencrypted, long numSnapshots, ushort role = 0)
         {
             var b = Block(blockNum);
             Array.Clear(b);
@@ -745,6 +747,7 @@ public sealed class ApfsAllocationMapTests
             BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0xD8), (ulong)numSnapshots);
             BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0x108), unencrypted ? 1UL : 0UL); // APFS_FS_UNENCRYPTED
             System.Text.Encoding.UTF8.GetBytes(name).CopyTo(b.AsSpan(0x2C0));
+            BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(0x3C4), role);
             Checksum(b);
         }
 

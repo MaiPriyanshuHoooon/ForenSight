@@ -4,11 +4,11 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
-/// <summary>Finder's Trash merges each volume's .Trashes/&lt;uid&gt;; the output volume and AppleDouble sidecars are skipped.</summary>
+/// <summary>Finder's Trash merges each volume's .Trashes/&lt;uid&gt;; the output volume is marked, and AppleDouble sidecars are skipped.</summary>
 public sealed class VolumeTrashTests
 {
     [Fact]
-    public void Reads_other_volumes_trash_skips_the_output_volume_symlinks_and_sidecars()
+    public void Reads_other_volumes_trash_marks_the_output_volume_and_skips_symlinks_and_sidecars()
     {
         if (!OperatingSystem.IsMacOS()) return; // /Volumes/.Trashes is a macOS layout; symlinks need privilege on Windows runners
         using var root = new TempDirectory();
@@ -34,9 +34,11 @@ public sealed class VolumeTrashTests
 
         RecycleTrashCollector.CollectVolumeTrashes("crossplatform.deletedfiles", context, facts, CancellationToken.None, root.Path);
 
-        var item = Assert.Single(facts);
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("Evidence (also holds this report)", Assert.Single(facts, f => f.Fields["deleted_name"] == "examiner.txt").Fields["trash_drive"]);
+        var item = Assert.Single(facts, f => f.Fields["trash_drive"] == "USB");
         Assert.Equal("plans.docx", item.Fields["deleted_name"]);
         Assert.Equal($"uid 501 on {Path.Combine(root.Path, "USB")}", item.Fields["user_home"]);
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("holds this scan's output folder"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("also holds this report"));
     }
 }
