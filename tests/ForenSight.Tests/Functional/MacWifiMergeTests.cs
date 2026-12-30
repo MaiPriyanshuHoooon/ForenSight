@@ -68,4 +68,13 @@ public class MacWifiMergeTests
         var keys = rows.Select(r => r.Ssid.Trim().ToLowerInvariant()).ToList();
         Assert.Equal(keys.Distinct().Count(), keys.Count);
     }
+
+    [Fact]
+    public void App_folders_are_read_directly_when_the_system_list_misses_them()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var apps = MacOsMetricsCollector.ReadAppBundles(new[] { "/Applications" }, "m", default).ToList();
+        Assert.NotEmpty(apps);
+        Assert.All(apps, a => Assert.False(string.IsNullOrEmpty(a.Fields["version"])));
+    }
 }

@@ -49,6 +49,19 @@ public sealed class NoiseAndBudgetTests
         Assert.False(result[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField));
     }
 
+    [Theory]
+    [InlineData(null, true)]                    // finished: a document with no match is excluded
+    [InlineData("Analyser failed", false)]      // crashed: "no match" was never established, so the document stays
+    public void Documents_with_no_match_are_excluded_only_when_matching_finished(string? incomplete, bool excluded)
+    {
+        var doc = new Fact("crossplatform.contentextraction", "Document Content", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["path"] = "/Users/x/Documents/letter.pdf", ["text_content"] = "A plain letter about the weather." });
+        var runs = new[] { new ModuleRun("analyzers.keywordhash", "Keyword Matches", incomplete, IsAnalyzer: true) };
+        var result = AnalysisPostPass.Apply(new[] { doc }, HostOs.MacOS, null, "/nonexistent-sidecar", new FootprintLog(), modulesRun: runs);
+        var kept = result.Single(f => f.SubArtifact == "Document Content");
+        Assert.Equal(excluded, kept.Fields.ContainsKey(NoiseClassifier.NoiseClassField));
+    }
+
     [Fact]
     public void Recency_is_off_unless_a_cutoff_is_supplied_and_never_classifies_an_undated_fact()
     {

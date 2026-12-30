@@ -32,6 +32,8 @@ test("Windows groups are filled from their artifacts", () => {
 test("not checked and none recorded stay apart", () => {
   const old = run("MacOS", [], [], ["crossplatform.osmetrics"]);
   assert.equal(old.bluetooth.state, "Not checked"); assert.equal(old.airdrop.state, "Not checked"); assert.equal(old.usb.state, "None recorded");
+  const air = run("MacOS", [f("AirDrop History", { direction: "Received", transfer_time_utc: "2025-03-01T10:00:00Z", item_count: "2" })]).airdrop;
+  assert.deepEqual([air.rows[0].k, air.rows[0].sub], ["Received", "2 items"]);
   assert.equal(run("MacOS", [], ["Bluetooth Devices: 0 remembered devices were listed."]).bluetooth.state, "None recorded");
 });
 

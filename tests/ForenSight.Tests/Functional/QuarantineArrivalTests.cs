@@ -1,3 +1,4 @@
+using ForenSight.Core;
 using ForenSight.Modules.MacOS;
 using Xunit;
 
@@ -44,5 +45,18 @@ public class QuarantineArrivalTests
         Assert.Equal("Instant Message Attachment", MacExecutionUsageCollector.QuarantineTypeLabel(3));
         Assert.Null(MacExecutionUsageCollector.QuarantineTypeLabel(null));
         Assert.Equal("Unrecognized type 6", MacExecutionUsageCollector.QuarantineTypeLabel(6));
+    }
+
+    [Fact]
+    public void AirDrop_items_close_together_are_one_transfer_and_leave_the_download_list()
+    {
+        static Fact D(string t, string by) => new("m", "Downloads Without Source URL", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["quarantined_utc"] = t, ["arrival_method"] = by });
+        var downloads = new List<Fact> { D("2025-01-01T10:00:00Z", "AirDrop"), D("2025-01-01T10:00:05Z", "AirDrop"), D("2025-01-02T10:00:00Z", "AirDrop"), D("2025-01-03T10:00:00Z", "Web") };
+        var history = MacAirDropHistory.FromDownloads("m", downloads);
+        Assert.Single(downloads);
+        Assert.Equal(new[] { "1", "2" }, history.Select(f => f.Fields["item_count"]));
+        static Fact L(string t, string way) => new("m", "Unified Logs", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["event"] = "AirDrop Transfer", ["direction"] = way, ["event_time"] = t });
+        var log = MacAirDropHistory.FromLog("m", history.Append(L("2025-01-02T10:00:01Z", "Received")).Append(L("2025-01-04T10:00:00Z", "Sent")).ToList());
+        Assert.Equal("Sent", Assert.Single(log).Fields["direction"]);
     }
 }
