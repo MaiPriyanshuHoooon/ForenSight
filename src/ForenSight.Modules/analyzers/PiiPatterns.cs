@@ -741,7 +741,8 @@ internal static class PiiPatterns
         return token.Length is 1 or 2 && char.IsAsciiDigit(token[0]) && (token.Length == 1 || char.IsAsciiDigit(token[1]));
     }
 
-    private static readonly System.Text.RegularExpressions.Regex NumberedWord = new(@"(?<![\w.])(\d{1,2})\s?[.)]\s*([a-z]{3,8})\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // [0-9], not \d: \d also matches Hindi and other digits, which int.Parse rejects.
+    private static readonly System.Text.RegularExpressions.Regex NumberedWord = new(@"(?<![\w.])([0-9]{1,2})\s?[.)]\s*([a-z]{3,8})\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     // A wallet backup screen in two columns OCRs column by column (1,3,5… then 2,4,6…); the numbers give the true order.
     private static bool TryNumberedPhrase(string text, List<PiiHit> hits, out string? blanked)

@@ -177,7 +177,7 @@ internal static class HitRater
             case PiiKind.MoneroAddress: p.Ok("prefix + exact length"); if (lab) p.Ok("wallet context"); break;
             case PiiKind.SeedPhrase:
                 if (!hit.ChecksumValid) { p.Fail("BIP-39 checksum"); break; }
-                var words = Regex.Match(v, @"\((\d+) words") is { Success: true } wm ? int.Parse(wm.Groups[1].Value, CultureInfo.InvariantCulture) : v.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                var words = Regex.Match(v, @"\(([0-9]+) words") is { Success: true } wm ? int.Parse(wm.Groups[1].Value, CultureInfo.InvariantCulture) : v.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
                 var strong = !hit.PartialRun && words >= 18;   // a 12/15-word checksum passes by chance 1 in 16/32; 18+ words 1 in 64 or less
                 p.Ok(strong ? "BIP-39 checksum, long phrase" : hit.PartialRun ? "BIP-39 checksum (chance-valid window)" : "BIP-39 checksum (12-15 words, 1-in-16+ by chance)", strong ? 2 : 1);
                 if (lab) p.Ok("wallet context");
@@ -195,7 +195,7 @@ internal static class HitRater
                 if (lab) p.Ok("label word");
                 break;
             case PiiKind.GpsCoordinates:
-                if (Regex.Matches(v, @"-?\d+\.\d+").Select(m => m.Value).ToList() is { Count: >= 2 } n && n.All(x => x.Split('.')[1].Length >= 4))
+                if (Regex.Matches(v, @"-?[0-9]+\.[0-9]+").Select(m => m.Value).ToList() is { Count: >= 2 } n && n.All(x => x.Split('.')[1].Length >= 4))
                 {
                     var lat = double.Parse(n[0], CultureInfo.InvariantCulture); var lon = double.Parse(n[1], CultureInfo.InvariantCulture);
                     if (Math.Abs(lat) > 90 || Math.Abs(lon) > 180 || (lat == 0 && lon == 0)) p.Fail("coordinate range"); else p.Ok("lat/lon in range, 4+ decimals", 2);
@@ -230,7 +230,7 @@ internal static class HitRater
                 if (v.Contains("imei", StringComparison.OrdinalIgnoreCase) || Labelled(hit.Kind, Window(text, o, v.Length))) return null;
                 return Regex.IsMatch(Digits(v), @"^(?:0\d|10|30|33|35|44|45|49|5[0-4]|86|91|98|99)") ? null : "15-digit number with no IMEI label and no valid device-type prefix";
             case PiiKind.GpsCoordinates:
-                if (Regex.Matches(v, @"-?\d+\.\d+").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList() is { Count: >= 2 } n && Math.Abs(n[0]) < 1 && Math.Abs(n[1]) < 1) return "pair of values near zero, not a position";
+                if (Regex.Matches(v, @"-?[0-9]+\.[0-9]+").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToList() is { Count: >= 2 } n && Math.Abs(n[0]) < 1 && Math.Abs(n[1]) < 1) return "pair of values near zero, not a position";
                 var end = o + v.Length;
                 if (Regex.IsMatch(text[end..Math.Min(text.Length, end + 4)], @"^\s*,\s*-?\d") || Regex.IsMatch(text[Math.Max(0, o - 4)..o], @"\d\s*,\s*$")) return "pair is part of a longer list of numbers";
                 return null;
