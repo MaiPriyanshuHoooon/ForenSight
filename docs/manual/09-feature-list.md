@@ -400,7 +400,9 @@ medium.
 | User File Counts (PDF, Word, Excel, image, video and other files per folder) | Yes | Yes | Yes |
 | User File List (name, type, size and dates; up to 100,000 files) | Yes | Yes | Yes |
 | Bluetooth Devices | - | Yes | - |
-| Application Installs and Removals | - | Yes, with last use for applications no longer found | - |
+| Application Installs and Removals | - | Yes, installs only | - |
+| Removed Applications (under Deleted Files) | - | Yes, with last use | - |
+| AirDrop History (under OS Artifacts) | - | Yes | - |
 
 `[O1]` USB history on Windows recovers vendor, product, serial and connection times, including for
 devices that are no longer attached. macOS keeps no equivalent record: no serial number or attach time

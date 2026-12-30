@@ -1488,7 +1488,9 @@ The Live and Lab tiers share one parser (`EvtxParser.cs`) and one channel-readin
 | `Recent Items (MRU)` | Per-app Shared File List (`*.sfl2`/`*.sfl3`/`*.sfl4`) |
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
 | `OS Install Log` | `/var/log/install.log` |
-| `Application Installs and Removals` | `/Library/Receipts/InstallHistory.plist`, `App Usage` rows and `~/Library/Saved Application State`. Applications with usage traces and no copy in the Applications folders read "No longer found", with the last use. macOS keeps no removal date |
+| `Application Installs and Removals` | `/Library/Receipts/InstallHistory.plist`. Installs only |
+| `Removed Applications` | `App Usage` rows and `~/Library/Saved Application State`. Applications with usage traces and no copy in the Applications, Downloads or Desktop folders, with the last use. macOS keeps no removal date. The report shows it under Deleted Files |
+| `AirDrop History` | Received items from `QuarantineEventsV2` (items under 10 seconds apart are one transfer; time only, no file name or sender) and sent transfers from the system log, which keeps only recent days. The report shows it under OS Artifacts |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
 | `Unified Logs` | One curated `log show` pass (Gateway #25): sudo, SSH, screen-share and console logins, screen unlock, rejected passwords, password changes, Gatekeeper/XProtect checks and detections, manual profile installs |
 
