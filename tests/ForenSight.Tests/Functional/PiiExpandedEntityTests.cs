@@ -144,6 +144,7 @@ public sealed class PiiExpandedEntityTests
         Assert.Equal(mnemonic, hit.MatchedValue);
 
         None("text_content", "the quick brown fox jumps over the lazy dog again and again today", PiiKind.SeedPhrase);
+        None("text_content", "\u0967. abandon \u0968. ability \u096E. about, a list numbered with Hindi digits", PiiKind.SeedPhrase); // once crashed the whole analysis
     }
 
     [Fact]
