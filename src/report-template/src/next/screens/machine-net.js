@@ -26,7 +26,6 @@ export function networkMap(E, flagOf, open) {
     ctrl: [seg([{ key: "all", label: "All" }, { key: "conn", label: "Connected" }, { key: "listen", label: "Listening" }], "all", (k) => { st.state = k; build(); }, "Connection state").node,
       chip("Flagged Only", false, (on) => { st.flagged = on; build(); }),
       el("input", { type: "search", class: "ev-select", placeholder: "Search programs and addresses", "aria-label": "Search programs and addresses", style: "margin-left:auto;width:240px", onInput: (e) => { st.q = e.target.value.trim().toLowerCase(); build(); } }), count],
-    extraTools: [el("button", { type: "button", class: "txt", title: "Return every node to its place", "aria-label": "Reset Layout", onClick: () => relayout() }, "Reset Layout")],
     onZoom: (f) => G?.zoom(G.zoom() * f, 250), onReset: () => fit(), onExpand: () => setTimeout(() => { size(); build(); }, 120),
   });
   const empty = el("div", { class: "gv-empty", hidden: "" }, "No connections match these filters.");
@@ -44,6 +43,16 @@ export function networkMap(E, flagOf, open) {
     const x0 = Math.min(...nodes.map((n) => n.tx - n.w / 2)), x1 = Math.max(...nodes.map((n) => n.tx + n.w / 2)), y0 = Math.min(...nodes.map((n) => n.ty - (n.h ?? PH) / 2)), y1 = Math.max(...nodes.map((n) => n.ty + (n.h ?? PH) / 2));
     const k = Math.max(0.05, Math.min(3, Math.min((host.clientWidth - 48) / (x1 - x0), (host.clientHeight - 48) / (y1 - y0))));
     G.zoom(k, 0); G.centerAt((x0 + x1) / 2, (y0 + y1) / 2, 0);
+  };
+  // a two-finger scroll moves the map; at its edge, or when it all fits, the page scrolls instead
+  const pan = (e) => {
+    if (!nodes.length) return;
+    const k = G.zoom(), c = G.centerAt(), unit = e.deltaMode === 1 ? 16 : 1, M = 24 / k;
+    const step = (at, d, lo, hi, view) => { const a = lo - M + view / 2, b = hi + M - view / 2; return a >= b ? at : Math.max(Math.min(a, at), Math.min(Math.max(b, at), at + (d * unit) / k)); };
+    const x = step(c.x, e.deltaX, Math.min(...nodes.map((n) => n.tx - n.w / 2)), Math.max(...nodes.map((n) => n.tx + n.w / 2)), host.clientWidth / k);
+    const y = step(c.y, e.deltaY, Math.min(...nodes.map((n) => n.ty - (n.h ?? PH) / 2)), Math.max(...nodes.map((n) => n.ty + (n.h ?? PH) / 2)), host.clientHeight / k);
+    if (Math.abs(x - c.x) + Math.abs(y - c.y) < 0.01) return;
+    e.preventDefault(); tipHide(); G.centerAt(x, y, 0);
   };
   const colour = (m) => (m ? rgbVar(`--sev-${m.tier}`) : null);
   // edges flow continuously; paused when off screen, in print, or under reduced motion
@@ -124,11 +133,10 @@ export function networkMap(E, flagOf, open) {
   const rowsFor = (o) => tipRows(o.fs);
   const related = (n) => hov == null || hov === n || (hov.kind ? links.some((l) => (l.source === hov || l.target === hov) && (l.source === n || l.target === n)) : hov.source === n || hov.target === n);
   const titleFor = (o) => (o.kind ? o.full : `${o.from} → ${o.listen ? "listening" : o.target.full}`);
-  const relayout = () => cal?.relayout();   // each box eases back from wherever it was dragged
 
   function ensure() {
     if (G || dead) return;
-    G = new ForceGraph(host).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.35).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false)
+    G = new ForceGraph(host).backgroundColor("rgba(0,0,0,0)").nodeRelSize(1).d3VelocityDecay(0.35).nodeLabel(() => "").linkLabel(() => "").enableZoomInteraction(false).enableNodeDrag(false)
       .onRenderFramePre(() => { C = { fill: rgbVar("--fill-2"), line: rgbVar("--hairline-strong"), tint: rgbVar("--tint"), l1: rgbVar("--label-1"), l2: rgbVar("--label-2"), l3: rgbVar("--label-3") }; if (!host.isConnected) G.pauseAnimation(); })
       .linkCanvasObjectMode(() => "replace")
       .linkCanvasObject((l, g, s) => {
@@ -156,12 +164,12 @@ export function networkMap(E, flagOf, open) {
     const pull = (a) => { const k = Math.max(a, 0.1); ns.forEach((n) => { if (n.fx != null) return; n.vx += (n.tx - n.x) * 0.4 * k; n.vy += (n.ty - n.y) * 0.4 * k; }); };
     pull.initialize = (a) => { ns = a; };
     G.d3Force("pull", pull);
-    cal = calm(G, { live: true, warmup: 0, settle: () => animate() });
+    cal = calm(G, { warmup: 0, settle: () => animate() });
     io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; animate(); }); io.observe(host);
     host.addEventListener("pointermove", (e) => { last = e; if (hov) tipShow(e, titleFor(hov), rowsFor(hov), colour(hov.m)); }, sig);
     host.addEventListener("pointerleave", () => { tipHide(); if (hov) { hov = null; animate(); } }, sig);
     addEventListener("scroll", () => { if (hov) { hov = null; animate(); } tipHide(); }, { capture: true, passive: true, signal: ac.signal });
-    host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false, signal: ac.signal });
+    host.addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey)) return pan(e); e.preventDefault(); G.zoom(Math.max(0.15, Math.min(6, G.zoom() * Math.exp(-e.deltaY * 0.01))), 0); }, { passive: false, signal: ac.signal });
     let t;
     ro = new ResizeObserver(() => { if (!host.clientWidth) return; size(); clearTimeout(t); t = setTimeout(() => { if (Math.abs(host.clientWidth - lastW) > 8) build(); }, 200); }); ro.observe(host);
     size();
