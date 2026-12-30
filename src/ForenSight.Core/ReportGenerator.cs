@@ -20,8 +20,8 @@ public sealed record ModuleRun(string Id, string DisplayName, string? Incomplete
 /// <summary>One module's facts island: the module id and the script element carrying its facts.</summary>
 public sealed record ReportModuleIsland(string ModuleId, string ElementId);
 
-/// <summary>One on-demand part: rows of an artifact type past the start-up limit, decoded only when the operator loads them.</summary>
-public sealed record ReportOverflowPart(string ModuleId, string SubArtifact, string ElementId, int Count);
+/// <summary>One on-demand part: rows of an artifact type past the start-up limit, decoded only when a screen needs them. View is set for document matches and document text (see <see cref="FactTruncation"/>).</summary>
+public sealed record ReportOverflowPart(string ModuleId, string SubArtifact, string ElementId, int Count, string? View = null);
 
 /// <summary>
 /// Precomputed per (module, sub-artifact) counts and severity mix. The narrow carve-out to
@@ -34,7 +34,7 @@ public sealed record ReportOverflowPart(string ModuleId, string SubArtifact, str
 public sealed record SubArtifactStat(
     string ModuleId,
     string SubArtifact,
-    /// Facts this sub-artifact carries IN THIS EXHIBIT — after the report budget trimmed it.
+    /// Facts this sub-artifact carries IN THIS EXHIBIT, on-demand parts included.
     int Count,
     /// Facts this sub-artifact actually produced, BEFORE the report budget. Equal to
     /// <see cref="Count"/> when nothing was trimmed; otherwise the complete figure, so the
@@ -224,14 +224,19 @@ public static class ReportGenerator
                 islands.Add(new ReportModuleIsland(moduleId, Add(data)));
 
         var parts = new List<ReportOverflowPart>();
-        foreach (var g in (payload.Overflow ?? Array.Empty<Fact>()).GroupBy(f => (f.ModuleId, f.SubArtifact)))
+        var hitPaths = payload.Overflow is { Count: > 0 } ? ReportBudget.DocumentHitPaths(payload.Facts.Concat(payload.Overflow)) : new HashSet<string>();
+        foreach (var g in (payload.Overflow ?? Array.Empty<Fact>()).GroupBy(f => (f.ModuleId, f.SubArtifact, View: ReportBudget.ViewOf(f, hitPaths))))
             foreach (var (data, count) in Pack(g, cancellationToken))
-                parts.Add(new ReportOverflowPart(g.Key.ModuleId, g.Key.SubArtifact, Add(data), count));
+                parts.Add(new ReportOverflowPart(g.Key.ModuleId, g.Key.SubArtifact, Add(data), count, g.Key.View));
 
+        // A table whose left-out rows all ride along as parts is complete in this file, so the counts include them and it is not listed as trimmed.
+        var embedded = parts.GroupBy(p => (p.ModuleId, p.SubArtifact, p.View)).ToDictionary(g => g.Key, g => g.Sum(p => p.Count));
+        var trimmed = payload.Truncations?.Where(t => t.Total - t.Carried > embedded.GetValueOrDefault((t.ModuleId, t.SubArtifact, t.View))).ToList();
+        var leftOut = (payload.Overflow ?? Array.Empty<Fact>()).ToLookup(f => f.ModuleId);
         var shell = new ReportShell(
-            payload.ScanMetadata with { SubArtifactStats = Summarize(byModule, payload.Truncations) },
+            payload.ScanMetadata with { SubArtifactStats = Summarize(byModule.Select(m => KeyValuePair.Create(m.Key, m.Value.Concat(leftOut[m.Key]))), trimmed) },
             payload.FootprintEntries,
-            payload.Truncations,
+            trimmed,
             islands,
             parts.Count == 0 ? null : parts);
 
@@ -281,7 +286,7 @@ public static class ReportGenerator
     /// whose Total is the pre-budget group size, so the dashboard can state what the scan actually
     /// collected instead of what the budget left behind.</summary>
     private static List<SubArtifactStat> Summarize(
-        List<KeyValuePair<string, List<Fact>>> byModule, List<FactTruncation>? truncations)
+        IEnumerable<KeyValuePair<string, IEnumerable<Fact>>> byModule, List<FactTruncation>? truncations)
     {
         // Facts dropped per (module, sub-artifact), summed over its partitions (View) — a
         // partitioned sub-artifact has several truncation records, and each only accounts for its own.

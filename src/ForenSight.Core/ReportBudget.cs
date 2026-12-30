@@ -113,11 +113,10 @@ public static class ReportBudget
         var truncations = new List<FactTruncation>();
 
         // Per-group results, assembled in first-seen order at the end. Content-extraction groups are
-        // budgeted AFTER every other group because "which files have a finding" is defined by the
-        // document hits that actually SURVIVED the cap — exactly the set main.js sees when it splits
-        // the view — so the two sides classify every file identically by construction.
+        // budgeted AFTER every other group because "which files have a finding" is defined by every document hit, carried or not.
         var results = new Dictionary<(string, string), (List<Fact> Carried, List<FactTruncation> Truncs)>();
-        var hitPaths = new HashSet<string>(StringComparer.Ordinal);
+        var hitPaths = DocumentHitPaths(facts);
+        var hitsTrimmed = false;
 
         foreach (var key in order.Where(k => k.Item1 != ContentExtractionModuleId))
         {
@@ -137,9 +136,7 @@ public static class ReportBudget
             if (restFacts.Count > 0)
                 ProcessGroup(restFacts, moduleId, subArtifact, null, perSubArtifactCap, groupCarried, groupTruncs);
 
-            foreach (var f in groupCarried)
-                if (IsDocumentHit(f) && f.Fields.TryGetValue("path", out var hp) && !string.IsNullOrEmpty(hp))
-                    hitPaths.Add(hp);
+            hitsTrimmed |= docFacts.Count > perSubArtifactCap;
             results[key] = (groupCarried, groupTruncs);
         }
 
@@ -150,14 +147,15 @@ public static class ReportBudget
             var groupCarried = new List<Fact>();
             var groupTruncs = new List<FactTruncation>();
 
-            if (group.Count <= perSubArtifactCap)
+            // With trimmed hits the browser cannot tell which files have one, so those files are left out of the start rows.
+            if (group.Count <= perSubArtifactCap && !hitsTrimmed)
             {
                 groupCarried.AddRange(group);
             }
             else
             {
-                // Over the cap: the "Files With No Findings" view is the only place these facts are
-                // shown as rows (a file WITH a surviving hit is represented by its hit rows in
+                // The "Files With No Findings" view is the only place these facts are
+                // shown as rows (a file WITH a hit is represented by its hit rows in
                 // "Document Extraction"), so the budget is spent on that partition alone and gets its
                 // own carried/total. The with-hits bodies are NOT carried — they stay in facts.json —
                 // and that omission is disclosed as a "with-hits" truncation (Carried 0) so the
@@ -182,14 +180,23 @@ public static class ReportBudget
         return (carried, truncations);
     }
 
-    /// <summary>The rows <see cref="Apply"/> left out, embedded as on-demand parts. Document text and analyser hits stay in facts.json only:
-    /// their views are re-grouped across modules, so a part could not be placed. Call before <see cref="InlineThumbnails"/>, which replaces records.</summary>
+    /// <summary>The rows <see cref="Apply"/> left out, embedded as on-demand parts. Call before <see cref="InlineThumbnails"/>, which replaces records.</summary>
     public static List<Fact> Overflow(IReadOnlyList<Fact> facts, List<Fact> carried)
     {
         if (carried.Count == facts.Count) return new List<Fact>();
         var kept = new HashSet<Fact>(carried, ReferenceEqualityComparer.Instance);
-        return facts.Where(f => !kept.Contains(f) && f.ModuleId != ContentExtractionModuleId && !f.ModuleId.StartsWith("analyzers.", StringComparison.Ordinal)).ToList();
+        return facts.Where(f => !kept.Contains(f)).ToList();
     }
+
+    /// <summary>The report view a left-out row belongs to, as <see cref="FactTruncation.View"/> names it: null for an ordinary row. <paramref name="hitPaths"/> are the files with a document match.</summary>
+    internal static string? ViewOf(Fact fact, HashSet<string> hitPaths) =>
+        IsDocumentHit(fact) ? "document"
+        : fact.ModuleId != ContentExtractionModuleId ? null
+        : fact.Fields.TryGetValue("path", out var p) && p is not null && hitPaths.Contains(p) ? "with-hits" : "no-findings";
+
+    /// <summary>Files named by a document match among <paramref name="facts"/>.</summary>
+    internal static HashSet<string> DocumentHitPaths(IEnumerable<Fact> facts) =>
+        facts.Where(IsDocumentHit).Select(f => f.Fields.GetValueOrDefault("path")).Where(p => !string.IsNullOrEmpty(p)).Select(p => p!).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Caps ONE partition of a (module, sub-artifact) group — the whole group when it isn't
     /// split, or one side of a document/non-document split. Appends what survives to
@@ -494,7 +501,8 @@ public static class ReportBudget
         var dropped = truncations.Sum(t => t.Total - t.Carried);
         return $"Report size limit: {dropped:N0} artifacts across {truncations.Count} artifact types " +
                $"are past the limit of {cap} per artifact type that report.html loads at the start ({detail}). " +
-               $"{onDemand:N0} of them are also inside report.html and load from the page of their artifact type; the other {dropped - onDemand:N0} are in facts.json only. " +
+               $"{onDemand:N0} of them are also inside report.html: Search reads them, and they load from the page of their artifact type. " +
+               (dropped > onDemand ? $"The other {dropped - onDemand:N0} are in facts.json only. " : "") +
                "Every artifact is in facts.json in this folder, complete and unchanged. " +
                "No table exceeds the limit, findings included. Artifacts an analyser scored Medium or above, and every Critical " +
                "encryption or live-indicator finding, are carried first, most severe first and newest first within a severity. " +
