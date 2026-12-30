@@ -124,7 +124,29 @@ internal static class ContentExtraction
         && !(f is "doc" or "xls" or "ppt" or "msg" && size > MaxWholeFileLoadBytes)
         && !HostFileStat.IsDataless(path);   // a cloud-only file is never read: reading it downloads it
 
-    public static string? FormatFor(string path) => FormatByExtension.GetValueOrDefault(Path.GetExtension(path));
+    public static string? FormatFor(string path) => FormatByExtension.GetValueOrDefault(Path.GetExtension(path)) ?? (IsSecretFile(path) ? "text" : null);
+
+    private static readonly HashSet<string> SecretNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".env", ".npmrc", ".netrc", "_netrc", ".pgpass", ".pypirc", ".s3cfg", ".git-credentials", "credentials",
+        "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+    };
+    private static readonly HashSet<string> SecretExtensions = new(StringComparer.OrdinalIgnoreCase) 
+    {
+        ".pem", ".key", ".ppk", ".p8", ".asc", ".ovpn", ".yml", ".yaml", ".properties", ".toml", ".tfvars", ".tfstate",
+    };
+
+    /// <summary>Plain-text files that hold keys and passwords by convention: .env and settings files, PEM keys, cloud, VPN and package logins, and any private key in a .ssh folder.</summary>
+    internal static bool IsSecretFile(string path)
+    {
+        var slash = path.LastIndexOfAny(new[] { '/', '\\' });   // the path can come from another OS (a phone or a mounted volume)
+        var name = path[(slash + 1)..];
+        if (SecretNames.Contains(name) || SecretExtensions.Contains(Path.GetExtension(name))) return true;
+        if (name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) return true;
+        if (name == "config" && slash > 0 && path[..slash].EndsWith(".kube", StringComparison.Ordinal)) return true;
+        return slash > 0 && !name.Contains('.') && path[..slash].EndsWith(".ssh", StringComparison.Ordinal)
+            && name is not ("known_hosts" or "config" or "authorized_keys" or "agent");
+    }
 
     public static bool IsSupported(string? fileName) => !string.IsNullOrEmpty(fileName) && FormatFor(fileName) is not null;
 

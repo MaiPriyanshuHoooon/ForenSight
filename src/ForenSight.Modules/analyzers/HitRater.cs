@@ -406,7 +406,7 @@ internal static class HitRater
                 return;
             case PiiKind.ApiKeySecret:
             {
-                var m = Regex.Match(v, @"^(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?(.+)$", RegexOptions.IgnoreCase);
+                var m = Regex.Match(v, @"^(?:api[_-]?key|api[_-]?secret|secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?(.+)$", RegexOptions.IgnoreCase);
                 var body = m.Success ? m.Groups[1].Value : v;
                 if (IsPlaceholder(body)) { p.Fail("placeholder or test value"); return; }
                 p.Ok(m.Success ? "labelled assignment" : "known issuer prefix");

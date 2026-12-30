@@ -90,6 +90,10 @@ internal static class ContentSanitizer
             return ContentClass.Binary;
         }
 
+        // A PEM or PuTTY key is base64 with no spaces, so it measures like ciphertext; its header says it is a readable key file.
+        if (text.Contains("-----BEGIN ", StringComparison.Ordinal) || text.StartsWith("PuTTY-User-Key-File-", StringComparison.Ordinal))
+            return ContentClass.Text;
+
         if (text.Length >= MinEncryptedBlobLength && (double)whitespace / text.Length < MinProseWhitespaceRatio)
         {
             var entropy = ShannonEntropyBitsPerChar(text);

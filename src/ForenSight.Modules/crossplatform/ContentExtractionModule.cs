@@ -182,6 +182,9 @@ public sealed class ContentExtractionModule : ICollectorModule
                 foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots, ownPaths: ownPaths))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
+            // A home target walks its document folders only, so the login files directly in the home folder (.netrc, .git-credentials) are added here.
+            if (context.ContentScopeRoots.Count == 0 && DocumentRoots.IsHomeDirectory(context.TargetPath, context))
+                candidates.AddRange(Directory.EnumerateFiles(context.TargetPath, "*", PerDirectoryEnumOptions).Where(f => ContentExtraction.IsSecretFile(f) && seen.Add(f)));
             candidates = ReadableCandidates(candidates, context.Footprint, Id, context.Workers);
 
             // Per-file, on the file actually being read — a Lab sweep opens tens of thousands of

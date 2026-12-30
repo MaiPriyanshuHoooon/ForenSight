@@ -55,6 +55,8 @@ internal static class DocumentRoots
         "Google Drive",
         "Nextcloud",
         "Sync",
+        // Where keys and cloud logins are kept.
+        ".ssh", ".aws", ".azure", ".kube", ".docker", ".gnupg", ".config/gcloud", ".config/gh",
     };
 
     /// <summary>The roots the platform can redirect elsewhere, asked for by name so the ordering in

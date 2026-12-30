@@ -521,7 +521,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             }
                             var rating = HitRater.RatePii(hit, value, fieldName, SourcePath(fact), userFile, knownPublic.Contains(hit.MatchedValue), outsideHome);
                             var (severity, basis) = (rating.Severity, rating.Basis);
-                            Track(hitGroups, findings, new HitKey($"pii:{hit.Kind}", NormValue(hit.Kind, hit.MatchedValue), fact.ModuleId, fact.SubArtifact, ""),
+                            Track(hitGroups, findings, new HitKey($"pii:{hit.Kind}", NormValue(hit.Kind, hit.MatchedValue) + KeyBody(hit, value), fact.ModuleId, fact.SubArtifact, ""),
                                 fact, where, fieldName, value, hit.Offset, hit.MatchedValue.Length, severity, rating.Conf,
                                 () => BuildPiiFinding(fact, fieldName, hit, value, severity, basis, rating.Confidence), out _, userFile);
 
@@ -1211,6 +1211,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     }
 
     private static readonly string[] SeedTimeFields = { "timestamp_utc", "modified_utc", "created_utc", "sent_utc", "date_utc" };
+
+    /// <summary>Every private key file starts with the same header line, so the body after it tells two keys apart; empty for any other kind.</summary>
+    internal static string KeyBody(PiiHit hit, string text)
+    {
+        var from = hit.Offset + hit.MatchedValue.Length;
+        return hit.Kind == PiiKind.PrivateKeyBlock && hit.Offset >= 0 && from < text.Length ? text.Substring(from, Math.Min(400, text.Length - from)) : "";
+    }
 
     /// <summary>Folds every checksum-valid seed-phrase hit into one "Seed Phrases" row per distinct phrase across the scan (replacing its per-artifact PII Hits, so nothing counts twice); every place is on alsoFoundAt.</summary>
     private static void FoldSeedPhrases(List<Fact> findings, Dictionary<HitKey, HitAgg> groups)

@@ -431,8 +431,9 @@ internal static class PiiPatterns
 
         // The generic labelled form, for every issuer not enumerated above. The assignment operator
         // is mandatory: "api_key" in prose is documentation, "api_key = <32 chars>" is a credential.
+        // Not \b: '_' is a word character, so \b misses OPENAI_API_KEY=... in a .env file.
         new(PiiKind.ApiKeySecret,
-            Rx(@"\b(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?[A-Za-z0-9/+_\-\.]{16,255}", ignoreCase: true), MinLength: 23, RequiresAny: ":="),
+            Rx(@"(?<![A-Za-z0-9])(?:api[_-]?key|api[_-]?secret|secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?[A-Za-z0-9/+_\-\.]{16,255}", ignoreCase: true), MinLength: 23, RequiresAny: ":="),
 
         // A connection string with an inline password — user:pass@host over a database scheme.
         new(PiiKind.DatabaseCredential,
