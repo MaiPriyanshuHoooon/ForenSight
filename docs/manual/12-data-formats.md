@@ -95,6 +95,8 @@ The shell island (`#forensight-data`):
 }
 ```
 
+A module whose JSON is over about 48 MB has several entries with the same `ModuleId`; join them in order. `OverflowParts` (absent when empty) lists the rows past the report limit: `{ "ModuleId", "SubArtifact", "ElementId", "Count" }`, one island per part, decoded only when the operator loads it.
+
 **There is no `Facts` array here.** `ModuleIslands` is the manifest: one entry per module that
 produced facts, in collection order, naming the script element carrying that module's facts. Each
 of those islands decodes to a plain `Fact[]` -- nothing else, no wrapper object:

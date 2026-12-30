@@ -208,7 +208,7 @@ Every method reports what it could not examine, separately from what it found.
 ### 4.3 Document content (Lab, opt-in: `--content-extraction`)
 
 - **Text extraction** from PDF, Word, Excel and PowerPoint (current and legacy formats), RTF, plain text
-  and similar (`.txt .csv .log .ini .cfg .conf .json .xml .md`), `.eml` and `.msg`, including
+  and similar (`.txt .csv .log .ini .cfg .conf .json .xml .md .yml .toml .properties`), key and login files (`.env`, `.pem`, `.key`, `.ppk`, SSH private keys, cloud and package logins), `.eml` and `.msg`, including
   attachments to a limited depth. `[G1]`
 - **OCR** of images (PNG, JPEG, TIFF, BMP, WebP) and scanned PDFs with the bundled OCR engine. OCR can
   be turned off (`--no-ocr`). `[G2]`
@@ -428,7 +428,7 @@ survives. Applications that are operating-system plumbing are left out by design
   execution creates. A partial log is written even when a scan is cancelled or fails. `[P4]`
 - **Integrity hashes.** `SHA256SUMS.txt` covers every file in the case folder. The SHA-256 of
   `facts.json` is taken over the bytes written and stored in the report metadata. `[P5]`
-- **Report size budget.** `--report-fact-cap` (default 5,000 per artifact type) keeps the report openable.
+- **Report size budget.** `--report-fact-cap` (default 50,000 per artifact type) sets how many artifacts load when the report opens. The rest are in the same file and load on request.
   Medium and above findings are kept first. Every cut is recorded; `facts.json` is not cut. `[P6]`
 - **System activity is removed, not hidden.** Operating-system background records are classified and
   removed from the report and `facts.json`, counted per artifact type in the Scan Activity Log. A

@@ -686,7 +686,7 @@ Hosts in the logs: macOS 26.2 on an Apple Silicon MacBook Air (not a VM); Window
 - Real-host record: Parallel SHA256SUMS over 246,146 files verified on Mac (phone run); case-folder pass is recent.
 
 ### P6
-- Claim: - **Report size budget.** `--report-fact-cap` (default 5,000 per artifact type) keeps the report openable. Medium and above findings are kept first. Every cut is recorded; `facts.json` is not cut. 
+- Claim: - **Report size budget.** `--report-fact-cap` (default 50,000 per artifact type) sets how many artifacts load when the report opens; the rest load on request (`ReportBudget.Overflow`, `ReportGenerator.Pack`). Medium and above findings are kept first. Every cut is recorded; `facts.json` is not cut. 
 - Code: `src/ForenSight.Core/ReportBudget.cs:59`; `src/ForenSight.Cli/Program.cs:169`
 - Real-host record: Ubuntu ARM64 VM: docs/LINUX-VM-PROGRESS.md (261 MB -> fixed) / Windows VM (ARM64) + physical Windows laptop: docs/WINDOWS-VM-PROGRESS.md (177 MB -> 7.58 MB)
 

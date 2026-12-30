@@ -1019,6 +1019,7 @@ free.
 | Legacy OLE2/CFB | `.doc .dot .xls .xlt .ppt .pps` |
 | Rich text | `.rtf` |
 | Plain text | `.txt .csv .log .ini .cfg .conf .json .xml .md` |
+| Key, login and settings files (read as text) | `.env` and `.env.*`, `.pem .key .ppk .p8 .asc .ovpn .yml .yaml .properties .toml .tfvars .tfstate`, `.npmrc .netrc .pgpass .pypirc .s3cfg .git-credentials`, `credentials`, private keys in `.ssh`, `.kube/config` |
 | Email | `.eml` (RFC 5322), `.msg` (Outlook CFB) |
 | Images → OCR | `.png .jpg .jpeg .tif .tiff .bmp .webp` (HEIC and HEIF are not read: the OCR library has no decoder for them) |
 

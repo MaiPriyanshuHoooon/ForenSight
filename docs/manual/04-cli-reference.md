@@ -110,7 +110,7 @@ act by a person or account, and the Scan Activity Log states the exact counts of
 | Option | Description |
 |---|---|
 | `--since <days>` | Exclude artifacts older than N days. Excluded artifacts are removed from `facts.json` and `report.html`. An artifact is kept when an analyser scored a finding of Medium or above against its path, or a correlated finding cites it. Off by default, because an age limit would hide older artifacts that possession cases depend on |
-| `--report-fact-cap <n>` | Artifacts per artifact type shown in `report.html`. Default 5000; `0` = unlimited. The cap exists because a full-system scan produced a **177 MB report no browser could open**. The cap applies to findings too. Artifacts scored Medium or above, and every Critical finding, are carried first (most severe, then newest within a severity), so they are trimmed last. A table whose findings alone exceed the cap is still trimmed, from its least severe and oldest end. `facts.json` is never capped |
+| `--report-fact-cap <n>` | Artifacts per artifact type that `report.html` loads at the start. Default 50000; `0` = unlimited. Artifacts past the cap are also inside `report.html`, in small parts that load from the page of their artifact type with **Load More** or **Load All**. Document text and analyser matches past the cap are in `facts.json` only. The cap applies to findings too. Artifacts scored Medium or above, and every Critical finding, are carried first (most severe, then newest within a severity), so they are trimmed last. A table whose findings alone exceed the cap is still trimmed, from its least severe and oldest end. `facts.json` is never capped |
 
 ### Report time zone and case database
 

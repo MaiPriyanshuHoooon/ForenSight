@@ -144,7 +144,7 @@ label. The corrected list produced **56**.
 | Symptom | Control |
 |---|---|
 | Long historic tail | `--since <days>` — tags stale, hides behind a toggle, **drops nothing** |
-| Huge report file | `--report-fact-cap <n>` (default 5,000). The limit applies to every table; findings are kept first, and all rows remain in `facts.json` |
+| Slow report | `--report-fact-cap <n>` (default 50,000) loads fewer rows at the start. Findings are kept first, the other rows load from the page of their artifact type, and all rows remain in `facts.json` |
 | Known-good files in results | Provision `hashsets/known-good/` — hits suppress |
 
 ---
@@ -227,7 +227,7 @@ run-stamp folder.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Browser hangs or refuses | Report too large | `--report-fact-cap 1000`. A full-system scan once produced a 177 MB report no browser could open |
+| Browser hangs or refuses | Report too large | `--report-fact-cap 5000`. Fewer rows load at the start; the rest load from the page of their artifact type |
 | Blank page | Corrupt output | Check the exit code and the Scan Activity Log |
 | Missing styling | — | Should be impossible: everything is inlined. Report as a bug |
 
