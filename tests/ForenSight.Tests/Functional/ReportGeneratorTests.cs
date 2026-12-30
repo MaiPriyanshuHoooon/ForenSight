@@ -129,7 +129,7 @@ public sealed class ReportGeneratorTests
         var facts = Enumerable.Range(0, 40).Select(i => Row("a.one", "Alpha", i)).Concat(Enumerable.Range(40, 30).Select(i => Row("analyzers.x", "Hit", i))).ToList();
         var (carried, truncations) = ReportBudget.Apply(facts, 25);
         var overflow = ReportBudget.Overflow(facts, carried);
-        Assert.Equal(15, overflow.Count);   // 40 - 25; the analyser's 5 stay in facts.json only
+        Assert.Equal(20, overflow.Count);   // 40 - 25 and the analyser's 30 - 25
 
         using var dir = new TempDirectory();
         var before = ReportGenerator.IslandBytes;
@@ -145,11 +145,32 @@ public sealed class ReportGeneratorTests
         Assert.True(shell.RootElement.GetProperty("ModuleIslands").EnumerateArray().Count(m => m.GetProperty("ModuleId").GetString() == "a.one") > 1);
         var parts = shell.RootElement.GetProperty("OverflowParts").EnumerateArray().ToList();
         Assert.True(parts.Count > 1);
-        Assert.Equal(15, parts.Sum(p => p.GetProperty("Count").GetInt32()));
+        Assert.Equal(40, shell.RootElement.GetProperty("ScanMetadata").GetProperty("SubArtifactStats")[0].GetProperty("Count").GetInt32());
+        Assert.Equal(0, shell.RootElement.GetProperty("Truncations").GetArrayLength());   // nothing is held only in facts.json
+        Assert.Equal(20, parts.Sum(p => p.GetProperty("Count").GetInt32()));
         using var whole = JsonDocument.Parse(IslandJson(html));
         var ids = whole.RootElement.GetProperty("Facts").EnumerateArray().Select(f => f.GetProperty("Fields").GetProperty("i").GetString()).ToList();
-        Assert.Equal(65, ids.Distinct().Count());
-        Assert.Equal(65, ids.Count);
+        Assert.Equal(70, ids.Distinct().Count());
+        Assert.Equal(70, ids.Count);
+    }
+
+    /// <summary>A left-out row names the report view it belongs to, so a document match loads under Document Extraction and a document under the right list.</summary>
+    [Fact]
+    public void Left_out_document_rows_name_their_view()
+    {
+        const string Doc = ReportBudget.ContentExtractionModuleId;
+        Fact Row(string module, params (string, string)[] f) => new(module, "S", FactClassification.SystemContextMetric, f.ToDictionary(x => x.Item1, x => (string?)x.Item2));
+        var hit = Row("analyzers.keywordhash", ("matchKind", "x"), ("sourceModuleId", Doc), ("path", "/a"));
+        var paths = ReportBudget.DocumentHitPaths(new[] { hit });
+        Assert.Equal("document", ReportBudget.ViewOf(hit, paths));
+        Assert.Equal("with-hits", ReportBudget.ViewOf(Row(Doc, ("path", "/a")), paths));
+        Assert.Equal("no-findings", ReportBudget.ViewOf(Row(Doc, ("path", "/b")), paths));
+        Assert.Null(ReportBudget.ViewOf(Row("a.one", ("path", "/a")), paths));
+
+        // one of two hits is past the limit: neither file may be carried as a file with no findings
+        var hitB = Row("analyzers.keywordhash", ("matchKind", "x"), ("sourceModuleId", Doc), ("path", "/b"));
+        var (carried, _) = ReportBudget.Apply(new[] { hit, hitB, Row(Doc, ("path", "/a")), Row(Doc, ("path", "/b")), Row(Doc, ("path", "/c")) }, 1);
+        Assert.Equal(new[] { "/c" }, carried.Where(f => f.ModuleId == Doc).Select(f => f.Fields["path"]));
     }
 
     [Fact]
