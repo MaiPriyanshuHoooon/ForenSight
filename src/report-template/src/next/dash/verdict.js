@@ -51,9 +51,12 @@ function citedGo(ctx, g, text) {
   if (f) return () => openFrom(ctx, f);
   return page ? () => { sheet.close(true); ctx.app.go(subRoute(g.module, g.sub)); landRow(text); } : null;
 }
+/** Why an artifact was flagged, from the analyzer's own signals; the internal field name is dropped. */
+const whyOf = (f) => { const s = String(f?.Fields?.signals ?? "").replace(/ \(field '[^']*'\)/g, ""); return s ? cleanText(`Reason: ${s}`) : ""; };
 /** One cited value as a full-width row; a link when the artifact (or its page) can be opened. */
 function citedRow(ctx, g, text) {
-  const go = citedGo(ctx, g, text), cls = "cited-row", body = cleanText(text);
+  const go = citedGo(ctx, g, text), cls = "cited-row", why = whyOf(ctx.findFact(g.module, g.sub, text));
+  const body = why ? [el("span", { style: "display:block" }, cleanText(text)), el("span", { class: "c-3 t-footnote", style: "display:block" }, why)] : cleanText(text);
   return go ? el("button", { type: "button", class: `${cls} link-row`, title: "Open this artifact", onClick: go }, body) : el("div", { class: cls }, body);
 }
 /** Example Artifacts: the cited values grouped by module and artifact type, each value once. */

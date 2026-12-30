@@ -163,7 +163,7 @@ internal static class CorrelationVerdict
 
     private static string? V(Fact f, string k) => f.Fields.GetValueOrDefault(k);
 
-    private static readonly string[] TextFields = { "path", "image", "executable", "remote_address", "address", "matchedValue", "app", "tool", "name", "client", "torrent_name", "volume_path", "title", "target_path", "local_path", "command", "url", "host", "provider" };
+    private static readonly string[] TextFields = { "path", "subject", "image", "executable", "remote_address", "address", "matchedValue", "app", "tool", "name", "client", "torrent_name", "volume_path", "title", "target_path", "local_path", "command", "url", "host", "provider" };
 
     /// <summary>Cited text with control characters (NULs from recovered slack, line breaks) removed, then escaped for any left-over format characters.</summary>
     private static string Cln(string s)
