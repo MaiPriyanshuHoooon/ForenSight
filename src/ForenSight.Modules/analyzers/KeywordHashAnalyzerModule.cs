@@ -365,6 +365,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             // One work item per non-empty (fact, field), scheduled longest value first (huge raw-XML values start early); results land by item index so assembly stays in fact/field order.
             // Chunked by fact so the work-item arrays stay bounded on a million-fact store; each chunk drains before the next starts.
             const int ChunkFacts = 20_000;
+            var unmatchedValues = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
             var itemFact = new List<int>();
             var itemField = new List<string>();
             var itemValue = new List<string>();
@@ -409,9 +410,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         return;
                     var subArtifact = facts[itemFact[k]].SubArtifact;
                     // Values over the cap are effectively unique (0 repeats measured on 223k Spotlight blobs): memoising them only costs memory.
-                    slots[k] = value.Length <= MaxMemoLength
-                        ? matchMemo.GetOrAdd((fieldName, subArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
-                        : MatchField(fieldName, subArtifact, value, keywordLists, regexLists);
+                    try
+                    {
+                        slots[k] = value.Length <= MaxMemoLength
+                            ? matchMemo.GetOrAdd((fieldName, subArtifact, value), key => MatchField(key.Item1, key.Item2, key.Item3, keywordLists, regexLists))
+                            : MatchField(fieldName, subArtifact, value, keywordLists, regexLists);
+                    }
+                    catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))   // one bad value never stops the other matches
+                    {
+                        unmatchedValues.AddOrUpdate($"{subArtifact} / {fieldName} ({ex.GetType().Name})", 1, (_, n) => n + 1);
+                    }
                 });
 
                 var itemIndex = 0;
@@ -430,6 +438,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     fieldMatches[i] = row.Count == 0 ? Array.Empty<FieldMatch>() : row.ToArray();
                 }
             }
+            if (!unmatchedValues.IsEmpty)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Keyword Matches: {unmatchedValues.Values.Sum():N0} values could not be checked because of an error, so a match in them would be missing. Every other value was checked. " +
+                    $"By artifact type and field: {string.Join("; ", unmatchedValues.OrderByDescending(p => p.Value).Take(20).Select(p => $"{p.Key} {p.Value:N0}"))}.");
             timings.Add($"parallel match {phase.Elapsed.TotalSeconds:0.00}s wall/{(System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds:0.00}s process CPU over {itemTotal:N0} values in {facts.Count:N0} artifacts, longest first per {ChunkFacts:N0}-artifact chunk");
             phase.Restart();
 
