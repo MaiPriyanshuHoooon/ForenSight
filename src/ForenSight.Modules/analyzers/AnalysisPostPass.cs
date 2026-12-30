@@ -24,7 +24,8 @@ public static class AnalysisPostPass
         Correlate(
             FrequencyStacker.Apply(
                 CarvedNameAnalyzer.MergeIntoCarves(
-                    NoiseClassifier.Classify(StampFindings(facts), hostOs, staleBefore, sidecarBaseDirectory, footprint, maxDegree), footprint),
+                    NoiseClassifier.Classify(StampFindings(facts), hostOs, staleBefore, sidecarBaseDirectory, footprint, maxDegree,
+                        matchingRan: modulesRun is null || ContentSignalStage.MatchingRan(modulesRun)), footprint),
                 footprint),
             sidecarBaseDirectory, footprint, modulesRun, self);
 

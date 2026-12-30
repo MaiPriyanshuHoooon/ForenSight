@@ -56,6 +56,10 @@ public static class ContentSignalStage
     private static readonly HashSet<string> StructuredDataFormats =
         new(StringComparer.OrdinalIgnoreCase) { "text" };
 
+    /// <summary>"No match" only means something when Keyword Matches finished; after a crash, or when it was not selected, it is false for every file.</summary>
+    public static bool MatchingRan(IEnumerable<ModuleRun> modulesRun) =>
+        modulesRun.Any(m => m.Id == "analyzers.keywordhash" && m.IncompleteReason is null);
+
     public static IReadOnlyList<Fact> Apply(IReadOnlyList<Fact> facts, FootprintLog footprint)
     {
         // Every path any hit pointed at. This is only possible because keyword/regex/PII findings now

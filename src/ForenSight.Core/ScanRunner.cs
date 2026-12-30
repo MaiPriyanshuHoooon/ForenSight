@@ -725,7 +725,8 @@ public static class ScanRunner
             // forbidden from making that judgement (§0.1). Never an extension filter: see the class
             // doc for why refusing to open .json/.txt would be the wrong fix twice over.
             stageClock.Restart();
-            allFacts = ContentSignalStage.Apply(allFacts, footprint);
+            if (ContentSignalStage.MatchingRan(modulesRun))
+                allFacts = ContentSignalStage.Apply(allFacts, footprint);
             RecordStageTime(footprint, "Content extraction outcome check", allFacts.Count, stageClock);
 
             // OPERATOR-DIRECTED (2026-09-11): classifier-tagged system noise is removed from the

@@ -130,8 +130,12 @@ public static class NoiseClassifier
     /// Null (the default — <c>--since</c> is opt-in) disables recency classification entirely.</param>
     public static IReadOnlyList<Fact> Classify(
         IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
-        string sidecarBaseDirectory, FootprintLog footprint, int maxDegree = -1) // -1 = TPL default; the scan passes its --workers cap
+        string sidecarBaseDirectory, FootprintLog footprint, int maxDegree = -1, // -1 = TPL default; the scan passes its --workers cap
+        bool matchingRan = true)
     {
+        if (!matchingRan && facts.Any(f => f.ModuleId == ContentExtractionModuleId))
+            footprint.Record(FootprintKind.Other, ContentExtractionModuleId,
+                "Document Text: documents with no match were kept in this report. Keyword Matches did not finish or was not selected, so the scan cannot say which documents hold no match.");
         var (ruleSet, source) = LoadRules(sidecarBaseDirectory);
         var applicable = ruleSet.Rules
             .Where(r => string.IsNullOrWhiteSpace(r.Os) || string.Equals(r.Os, hostOs.ToString(), StringComparison.OrdinalIgnoreCase))
@@ -156,7 +160,7 @@ public static class NoiseClassifier
         // Each fact's verdict is a pure function of the fact, so verdicts are computed in parallel and
         // tallied below in fact order — identical output to a one-at-a-time loop, on every core.
         var verdicts = new (Fact Result, NoiseKind Kind, string? Key)[facts.Count];
-        Parallel.For(0, facts.Count, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i => verdicts[i] = Decide(facts[i], applicable, pathsWithFindings, staleBefore));
+        Parallel.For(0, facts.Count, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i => verdicts[i] = Decide(facts[i], applicable, pathsWithFindings, staleBefore, matchingRan));
 
         foreach (var (fact, kind, key) in verdicts)
         {
@@ -204,7 +208,7 @@ public static class NoiseClassifier
 
     /// <summary>One fact's classification, first matching class wins. Pure: reads only its arguments.</summary>
     private static (Fact, NoiseKind, string?) Decide(
-        Fact fact, IReadOnlyList<CompiledRule> applicable, HashSet<string> pathsWithFindings, DateTimeOffset? staleBefore)
+        Fact fact, IReadOnlyList<CompiledRule> applicable, HashSet<string> pathsWithFindings, DateTimeOffset? staleBefore, bool matchingRan)
     {
         // A fact an analyzer already flagged is never classified as noise. The severity floor in
         // ReportBudget protects it from the volume cap; this protects it from the toggle, so a
@@ -239,8 +243,8 @@ public static class NoiseClassifier
         // everything else.
         // Every extracted body is stamped with whether anything matched IN it, noise or not, so
         // the report can offer it as an explicit chip rather than only as a hidden default.
-        var marked = WithEntityHitMarker(fact, pathsWithFindings) ?? fact;
-        if (ContentNoiseReason(fact, pathsWithFindings) is { } contentReason)
+        var marked = (matchingRan ? WithEntityHitMarker(fact, pathsWithFindings) : null) ?? fact;
+        if (matchingRan && ContentNoiseReason(fact, pathsWithFindings) is { } contentReason)
             return (WithNoise(marked, ClassSystemNoise, contentReason.Reason), NoiseKind.Content, contentReason.Code);
         if (!ReferenceEquals(marked, fact))
             return (marked, NoiseKind.None, null);
