@@ -22,12 +22,8 @@ export const CONTENT_MODULE_ID = "crossplatform.contentextraction";
  * Every file the module opened lands in exactly one of the two, so the coverage record stays
  * complete without the flat body list sitting beside it repeating both.
  *
- * The promoted hits are also REMOVED from the analyzer sub-artifact they came from. They used to
- * appear twice — once here and once under "PII Hit"/"Keyword Hit"/"Regex Hit" — so an investigator
- * reading the analyzer view saw document findings mixed in with hits from everywhere else and had no
- * way to tell them apart. Now the analyzer views carry what was found ANYWHERE ELSE on the system,
- * and this module carries what was found inside documents. Nothing is dropped from facts.json;
- * this is display grouping only, and each fact keeps its own ModuleId.
+ * The hits also stay in the analyzer view they came from, so Keyword Matches lists every match in the
+ * scan; summarizeIndex skips "Document Extraction" so a match still counts once in totals and charts.
  */
 export function splitDocumentViews(facts, factsByModule) {
   const contentSubs = factsByModule.get(CONTENT_MODULE_ID);
@@ -46,19 +42,6 @@ export function splitDocumentViews(facts, factsByModule) {
     return fields.matchKind && fields.sourceModuleId === CONTENT_MODULE_ID;
   });
   const pathsWithHits = new Set(hits.map((f) => f.Fields.path).filter(Boolean));
-
-  // The analyzer keeps only what it found outside the extracted documents.
-  const promoted = new Set(hits);
-  for (const [moduleId, subs] of factsByModule) {
-    if (moduleId === CONTENT_MODULE_ID) continue;
-    for (const [sub, list] of [...subs]) {
-      const remaining = list.filter((f) => !promoted.has(f));
-      if (remaining.length === list.length) continue;
-      if (remaining.length === 0) subs.delete(sub);
-      else subs.set(sub, remaining);
-    }
-    if (subs.size === 0) factsByModule.delete(moduleId);
-  }
 
   // A file with no hit on it, whatever the reason — unreadable, binary, or simply nothing matched.
   const noFindings = contentFacts.filter((f) => !pathsWithHits.has(f.Fields?.path));
@@ -81,18 +64,9 @@ export function splitPairIds(stats) {
 }
 
 /** Gateway #19: a view-aware truncation lookup, replacing a naive (ModuleId, SubArtifact) `find()`.
- * A plain find() is wrong once splitDocumentViews has run, three ways:
- *
- *  - ReportBudget caps a mixed analyzer sub-artifact (e.g. "PII Hit") as TWO partitions -- document
- *    hits and everything else -- each its own truncation record, tagged `View: "document"` or
- *    `View: null`. The analyzer's own (unchanged name/ModuleId) view must read only the `View: null`
- *    partition, or it would attribute the document partition's numbers to itself.
- *  - "Document Extraction" is assembled from potentially SEVERAL analyzers' document partitions
- *    (PII Hit, Keyword Hit, Regex Hit, ...), so its banner SUMS every `View: "document"` truncation
- *    rather than reading a single record.
- *  - "Files With No Findings" reads the content module's `View: "no-findings"` record: ReportBudget
- *    budgets that partition on its own (files with a surviving document hit are shown as their hit
- *    rows, not as body rows), so its Carried/Total describe exactly the rows this view shows.
+ * ReportBudget caps a mixed analyzer sub-artifact as two partitions (document hits, everything else),
+ * each its own record, and drops the record of a partition it did not trim. The analyzer view and
+ * "Document Extraction" both sum the records they show; "Files With No Findings" reads its own.
  */
 export function resolveTruncation(moduleId, sub, truncations) {
   if (moduleId === CONTENT_MODULE_ID && sub === "Document Extraction") {
@@ -109,5 +83,6 @@ export function resolveTruncation(moduleId, sub, truncations) {
   if (moduleId === CONTENT_MODULE_ID && sub === "Files With No Findings") {
     return truncations.find((t) => t.ModuleId === CONTENT_MODULE_ID && t.View === "no-findings") ?? null;
   }
-  return truncations.find((t) => t.ModuleId === moduleId && t.SubArtifact === sub && !t.View) ?? null;
+  const own = truncations.filter((t) => t.ModuleId === moduleId && t.SubArtifact === sub && (!t.View || t.View === "document"));
+  return own.length < 2 ? own[0] ?? null : { ...own[0], View: null, PerSource: null, Carried: own.reduce((n, t) => n + t.Carried, 0), Total: own.reduce((n, t) => n + t.Total, 0) };
 }

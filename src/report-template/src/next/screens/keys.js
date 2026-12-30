@@ -88,7 +88,9 @@ function keptTile(src) {
 const PEM_HEADER = /^-{3,}\s*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{3,}$/; // a header alone holds no secret material
 const MAC_NOTE = "Memory key recovery is not available on macOS, so no encryption keys were recovered from memory.";
 const CONF = { Weak: 0, Plausible: 1, Validated: 2, Confirmed: 3 };
-const conf = (c) => (c ? el("span", { class: "ks-conf", "data-c": String(CONF[c] ?? 0), title: "How sure the scan is that this key is what it appears to be" }, c) : null);
+// "plausible: BIP-39 checksum (...)" shows as "Plausible"; the full basis is in the record
+const confWord = (c) => { const w = String(c ?? "").split(":")[0].trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
+const conf = (c0) => { const c = confWord(c0); return c ? el("span", { class: "ks-conf", "data-c": String(CONF[c] ?? 0), title: "How sure the scan is that this key is what it appears to be" }, c) : null; };
 const dot = (...p) => p.filter(has).join(" · ");
 
 export function mount(host, app) {
@@ -117,10 +119,10 @@ export function mount(host, app) {
 
     const src = (f) => el("a", { class: "ks-src", href: subRoute(f.ModuleId, f.SubArtifact) }, `${moduleLabel(f.ModuleId)} › ${displayName(f.SubArtifact)}`);
     const findKept = keptIndex(facts);
-    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptTile(sf) : null; return el("div", { class: "ks-row" }, [
+    const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept, noSrc }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptTile(sf) : null; return el("div", { class: "ks-row" }, [
       el("div", { class: "ks-l" }, [
         el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
-        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, src(f)]), kt]),
+        el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, noSrc ? null : src(f)]), kt]),
       sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
       el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]); };
 
@@ -161,7 +163,7 @@ export function mount(host, app) {
     const seedRow = (f) => { const F = f.Fields ?? {};
       if (WALLETFILE.has(f.SubArtifact)) return walletFileRow(f);
       const memHit = f.SubArtifact !== SEED;
-      return row(f, { withKept: true, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
+      return row(f, { withKept: true, noSrc: !memHit, openLink: !memHit, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
         meta: dot(has(F.sourceApp) ? `In ${F.sourceApp}` : "", has(F.locationCount) ? `${fmt(F.locationCount)} ${F.locationCount === "1" ? "place" : "places"}` : "", has(F.occurrenceCount) ? `${fmt(F.occurrenceCount)} ${F.occurrenceCount === "1" ? "occurrence" : "occurrences"}` : "", has(F.timestamp_utc) ? fmtInstant(F.timestamp_utc) : "") }); };
     const wifiRow = (f) => { const F = f.Fields ?? {};
       return row(f, { title: F.ssid ?? "Saved network", detail: dot(has(F.security_type) ? F.security_type : "", F.status), sec: F.password, secLabel: "network password", meta: dot(has(F.last_connected_utc) ? `Last connected ${fmtInstant(F.last_connected_utc)}` : "") }); };

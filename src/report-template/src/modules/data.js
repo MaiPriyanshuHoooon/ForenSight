@@ -364,6 +364,7 @@ export function summarizeIndex(rawIndex, viewIndex, modules) {
     let n = 0;
     const t = { low: 0, medium: 0, high: 0, critical: 0 };
     for (const [sub, b] of subs) {
+      if (sub === "Document Extraction") continue; // the same matches are counted under their analyzer
       n += b.count;
       for (const k of Object.keys(t)) t[k] += b[k];
       subArtifactRows.push({ module: mod.DisplayName, subArtifact: labelOf(sub, mod), count: b.count });

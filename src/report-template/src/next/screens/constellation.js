@@ -207,7 +207,7 @@ export function mount(host, app, { args = [] } = {}) {
   // ---- dock: KPIs, search, shortcuts
   const S = app.summary;
   const idxAll = [...app.index].filter(([id]) => id !== CORRELATION_MODULE);
-  const hiPlus = idxAll.reduce((n, [, s]) => n + [...s.values()].reduce((m, b) => m + b.high + b.critical, 0), 0);
+  const hiPlus = idxAll.reduce((n, [, s]) => n + [...s].reduce((m, [sub, b]) => (sub === "Document Extraction" ? m : m + b.high + b.critical), 0), 0);
   const hits = [...(app.index.get("analyzers.keywordhash") ?? [])].reduce((n, [, b]) => n + b.count, 0);
   let nFind = 0;
   const kpiVerdict = el("b", { class: "num" }, "-"), kpiFacts = el("b", { class: "num" }, fmtN(S.totalFacts));
