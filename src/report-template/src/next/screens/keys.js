@@ -9,7 +9,7 @@ import { hueOf } from "../views/archetypes/shared.js";
 import { relativeHref } from "../../modules/ram-manifest.js";
 import { subRoute } from "../shell/sidebar.js";
 import { isMac, volumeLabel } from "../../modules/mac-volumes.js";
-import { copyText, confirmOn, loading } from "../shell/motion.js";
+import { copyText, loading } from "../shell/motion.js";
 import "./keys.css";
 
 const REC = "Recovered Encryption Keys", RECOV = "BitLocker Recovery Key", SEED = "Seed Phrases", SUMMARY = "Memory Key Scan Summary";
@@ -67,12 +67,15 @@ export function keysModel(facts, phone) {
 
 const printing = () => !!document.documentElement.dataset.printMode;
 
-/** A value shown in full with a Copy control — ForenSight reveals every secret it collects. */
+/** A value shown in full with a copy symbol beside it, which turns into a drawn tick (or a cross) for 1.4 s. */
 function secret(full, label) {
-  const v = el("span", { class: "ks-v num" }, ct(String(full)));
-  const cp = el("button", { type: "button", class: "btn ghost ks-act", "aria-label": `Copy ${label}` }, "Copy");
-  cp.addEventListener("click", () => copyText(String(full)).then((ok) => confirmOn(cp, ok, ok ? "Copied" : "Not Copied")));
-  return el("div", { class: "ks-sec" }, [v, cp]);
+  const said = el("span", { class: "sr", role: "status" }); let timer;
+  const cp = el("button", { type: "button", class: "ks-cp no-print", "aria-label": `Copy ${label}`, title: "Copy" }, [icon("copy", "ks-cp-i"), icon("check", "ks-cp-ok"), icon("x", "ks-cp-no")]);
+  cp.addEventListener("click", () => copyText(String(full)).then((ok) => {
+    clearTimeout(timer); cp.dataset.st = ok ? "ok" : "no"; said.textContent = ok ? "Copied" : "Not copied";
+    timer = setTimeout(() => { delete cp.dataset.st; said.textContent = ""; }, 1400);
+  }));
+  return [el("span", { class: "ks-v num" }, ct(String(full))), cp, said];
 }
 
 const PATH_FIELDS = ["path", "file_path", "full_path", "source_file", "original_path", "image_path"];
@@ -139,9 +142,9 @@ export function mount(host, app) {
     const findKept = keptIndex(facts);
     const row = (f, { title, detail, meta, sec, secLabel, noConf, openLink, withKept, noSrc }) => { const sf = withKept ? findKept(f) : null, kt = sf ? keptTile(sf) : null; return el("div", { class: "ks-row" }, [
       el("div", { class: "ks-l" }, [
-        el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, [el("span", { class: "t" }, ct(title)), detail ? el("span", { class: "d" }, ct(detail)) : null]),
+        el("div", { class: "ks-line" }, [el("button", { type: "button", class: "ks-main", "aria-label": `${title}. Open Details.`, onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, ct(title)), ...(sec != null && sec !== "" ? secret(sec, secLabel ?? title) : [])]),
+        detail ? el("div", { class: "ks-d" }, ct(detail)) : null,
         el("div", { class: "ks-meta" }, [meta ? el("span", {}, ct(meta)) : null, openLink ? el("button", { type: "button", class: "ks-src ks-link", onClick: () => app.openRecord(f, { title: f.SubArtifact, siblings: [] }) }, "Open Record") : null, noSrc ? null : src(f)]), kt]),
-      sec != null && sec !== "" ? secret(sec, secLabel ?? title) : null,
       el("div", { class: "ks-end" }, [noConf ? null : conf(f.Fields?.confidence), f.Severity ? sevPill(f) : null])]); };
 
     const ramRow = (f) => { const F = f.Fields ?? {};
@@ -168,7 +171,7 @@ export function mount(host, app) {
     const srcLabel = (s) => s === "operator-password" ? "Decrypted with a supplied password" : s === "plaintext" ? "Read as plaintext (wallet had no password)" : "";
     const walletFileRow = (f) => { const F = f.Fields ?? {}, app = F.product_name || F.app || "Wallet";
       if (has(F.seed_phrase))
-        return row(f, { title: `Seed Phrase (${app})`, detail: ct(String(F.seed_phrase)), sec: F.seed_phrase, secLabel: "seed phrase",
+        return row(f, { title: `Seed Phrase (${app})`, sec: F.seed_phrase, secLabel: "seed phrase",
           meta: dot(srcLabel(F.decryption_source), has(F.path) ? F.path : "") });
       if (has(F.private_keys) || has(F.master_private_key) || has(F.keychain_secret)) {
         // a keychain item can be a PIN, password or token; it is called a private key only when its shape is one
@@ -181,7 +184,7 @@ export function mount(host, app) {
     const seedRow = (f) => { const F = f.Fields ?? {};
       if (WALLETFILE.has(f.SubArtifact)) return walletFileRow(f);
       const memHit = f.SubArtifact !== SEED;
-      return row(f, { withKept: true, noSrc: !memHit, openLink: !memHit, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: ct(String(F.matchedValue ?? "")), sec: memHit ? F.value : "", secLabel: "wallet key",
+      return row(f, { withKept: true, noSrc: !memHit, openLink: !memHit, title: memHit ? `Wallet key${F.chain ? ` (${F.chain})` : ""}` : `${has(F.wordCount) ? `${F.wordCount}-word ` : ""}Seed Phrase`, detail: memHit ? String(F.matchedValue ?? "") : "", sec: memHit ? F.value : F.matchedValue, secLabel: memHit ? "wallet key" : "seed phrase",
         meta: dot(has(F.sourceApp) ? `In ${F.sourceApp}` : "", has(F.locationCount) ? `${fmt(F.locationCount)} ${F.locationCount === "1" ? "place" : "places"}` : "", has(F.occurrenceCount) ? `${fmt(F.occurrenceCount)} ${F.occurrenceCount === "1" ? "occurrence" : "occurrences"}` : "", has(F.timestamp_utc) ? fmtInstant(F.timestamp_utc) : "") }); };
     const wifiRow = (f) => { const F = f.Fields ?? {};
       return row(f, { title: F.ssid ?? "Saved network", detail: dot(has(F.security_type) ? F.security_type : "", F.status), sec: F.password, secLabel: "network password", meta: dot(has(F.last_connected_utc) ? `Last connected ${fmtInstant(F.last_connected_utc)}` : "") }); };
