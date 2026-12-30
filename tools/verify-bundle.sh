@@ -53,9 +53,9 @@ done
 LICENSE="${LICENSE:-$BUNDLE/license.forensight}"
 [ -f "$LICENSE" ] || { echo "FATAL: licence file not found: $LICENSE" >&2; exit 2; }
 
-# Licence notices must travel with the bundle (docs/manual/22-open-source-compliance.md); a bundle without them is not shippable.
+# Licence notices must travel with the bundle, or once beside the OS folders (docs/manual/22-open-source-compliance.md); a bundle without them is not shippable.
 for notice in THIRD-PARTY-NOTICES.md third-party-licenses/README.md third-party-licenses/licence-texts/Apache-2.0.txt third-party-licenses/dotnet/LICENSE.TXT; do
-    [ -f "$BUNDLE/$notice" ] || { echo "FAIL: bundle is missing $notice (licence notices must ship in every bundle)" >&2; exit 1; }
+    [ -f "$BUNDLE/$notice" ] || [ -f "$BUNDLE/../$notice" ] || { echo "FAIL: bundle is missing $notice (licence notices must ship in every bundle)" >&2; exit 1; }
 done
 
 command -v python3 >/dev/null || { echo "FATAL: python3 is required (report islands are gzip+base64)" >&2; exit 2; }

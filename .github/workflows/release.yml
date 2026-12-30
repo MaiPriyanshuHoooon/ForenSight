@@ -383,12 +383,13 @@ jobs:
     steps:
       # softprops over `gh release create`: one step creates-or-updates the release, attaches a glob
       # and generates the notes, where gh needs a create/upload split plus its own exists-handling.
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
 
       # The download a customer actually wants: one zip laid out exactly like their drive — every OS
-      # folder, the Installation Guide once at the top instead of once per OS, and an empty cases/. It carries no
+      # folder, the two guides and the licence notices once at the top instead of once per OS, and an empty cases/. It carries no
       # sidecar/ and no licence, so unzipping it over an existing drive can overwrite neither.
       - name: Assemble full bundle
         shell: bash
@@ -402,10 +403,13 @@ jobs:
             tar -xzf "$t" -C full
             mv "full/$name" "full/ForenSight/$rid"
             mv -f "full/ForenSight/$rid/ForenSight-Installation-Guide.pdf" "full/ForenSight/ForenSight-Installation-Guide.pdf"
+            rm -rf "full/ForenSight/$rid/THIRD-PARTY-NOTICES.md" "full/ForenSight/$rid/third-party-licenses"
             count=$((count + 1))
           done
+          cp docs/product/ForenSight-User-Guide.pdf THIRD-PARTY-NOTICES.md full/ForenSight/
           dirs=$(find full/ForenSight -mindepth 1 -maxdepth 1 -type d ! -name cases | wc -l)
           [ "$dirs" -eq "$count" ] && [ "$count" -gt 0 ] || { echo "expected $count OS folders, found $dirs"; ls -la full/ForenSight; exit 1; }
+          cp -R third-party-licenses full/ForenSight/
           # zip -y keeps symlinks as links; Info-ZIP stores Unix modes, so executables stay executable.
           (cd full && zip -qry "../dist/ForenSight-$version.zip" ForenSight)
           ls -la full/ForenSight
